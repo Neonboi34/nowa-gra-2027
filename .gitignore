@@ -1,0 +1,6 @@
+tools/.venv/
+tools/osm/cache/
+game/.godot/
+*.tmp
+export/
+__pycache__/

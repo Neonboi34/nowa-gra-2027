@@ -1,0 +1,179 @@
+class_name ProcTex
+extends RefCounted
+
+static var _cache: Dictionary = {}
+
+
+static func _new_img(w: int, h: int) -> Image:
+	var img := Image.create_empty(w, h, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	return img
+
+
+static func _finish(img: Image) -> ImageTexture:
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
+
+
+static func _in_rrect(x: float, y: float, x0: float, y0: float, x1: float, y1: float, r: float) -> bool:
+	if x < x0 or x > x1 or y < y0 or y > y1:
+		return false
+	var cx := clampf(x, x0 + r, x1 - r)
+	var cy := clampf(y, y0 + r, y1 - r)
+	return Vector2(x - cx, y - cy).length() <= r
+
+
+static func _rrect(img: Image, x0: float, y0: float, x1: float, y1: float, r: float, col: Color) -> void:
+	for y in range(int(y0), int(ceil(y1)) + 1):
+		for x in range(int(x0), int(ceil(x1)) + 1):
+			if x < 0 or y < 0 or x >= img.get_width() or y >= img.get_height():
+				continue
+			if _in_rrect(x + 0.5, y + 0.5, x0, y0, x1, y1, r):
+				img.set_pixel(x, y, col)
+
+
+static func _shade_edges(img: Image, amount: float) -> void:
+	var w := img.get_width()
+	for y in img.get_height():
+		for x in w:
+			var c := img.get_pixel(x, y)
+			if c.a <= 0.0:
+				continue
+			var e := absf((x + 0.5) / w - 0.5) * 2.0
+			if e > 0.8:
+				img.set_pixel(x, y, c.darkened(amount * (e - 0.8) / 0.2))
+
+
+static func car(col: Color, variant: int = 0) -> Texture2D:
+	var key := "car_%s_%d" % [col.to_html(), variant]
+	if _cache.has(key):
+		return _cache[key]
+	var img := _new_img(48, 100)
+	var glass := Color(0.1, 0.13, 0.18)
+	_rrect(img, 3, 2, 45, 98, 10, col)
+	_rrect(img, 1, 31, 4, 35, 1, col.darkened(0.3))
+	_rrect(img, 44, 31, 47, 35, 1, col.darkened(0.3))
+	var roof_end := 72 if variant == 0 else 86
+	_rrect(img, 7, 30, 41, 44, 4, glass)
+	_rrect(img, 8, 44, 40, roof_end, 3, col.lightened(0.12))
+	if variant == 0:
+		_rrect(img, 8, 72, 40, 82, 3, glass)
+	else:
+		_rrect(img, 8, 86, 40, 94, 2, glass)
+	_rrect(img, 6, 3, 14, 7, 2, Color(1.0, 0.97, 0.8))
+	_rrect(img, 34, 3, 42, 7, 2, Color(1.0, 0.97, 0.8))
+	_rrect(img, 6, 94, 13, 97, 1, Color(0.75, 0.08, 0.06))
+	_rrect(img, 35, 94, 42, 97, 1, Color(0.75, 0.08, 0.06))
+	for y in range(10, 28):
+		var c := img.get_pixel(24, y)
+		img.set_pixel(24, y, c.darkened(0.08))
+	_shade_edges(img, 0.35)
+	var tex := _finish(img)
+	_cache[key] = tex
+	return tex
+
+
+static func bus(col: Color) -> Texture2D:
+	var key := "bus_%s" % col.to_html()
+	if _cache.has(key):
+		return _cache[key]
+	var img := _new_img(56, 260)
+	var roof := Color(0.9, 0.9, 0.88)
+	_rrect(img, 2, 2, 54, 258, 6, col)
+	_rrect(img, 5, 16, 51, 254, 4, roof)
+	_rrect(img, 5, 3, 51, 15, 4, Color(0.1, 0.13, 0.18))
+	_rrect(img, 14, 60, 42, 100, 3, Color(0.62, 0.64, 0.66))
+	_rrect(img, 14, 170, 42, 200, 3, Color(0.62, 0.64, 0.66))
+	_rrect(img, 18, 120, 38, 134, 2, Color(0.55, 0.57, 0.6))
+	_rrect(img, 18, 215, 38, 229, 2, Color(0.55, 0.57, 0.6))
+	_rrect(img, 4, 2, 12, 5, 1, Color(1.0, 0.97, 0.8))
+	_rrect(img, 44, 2, 52, 5, 1, Color(1.0, 0.97, 0.8))
+	_shade_edges(img, 0.3)
+	var tex := _finish(img)
+	_cache[key] = tex
+	return tex
+
+
+static func person(jacket: Color) -> Texture2D:
+	var key := "person_%s" % jacket.to_html()
+	if _cache.has(key):
+		return _cache[key]
+	var img := _new_img(32, 32)
+	for y in 32:
+		for x in 32:
+			var p := Vector2(x + 0.5 - 16.0, y + 0.5 - 17.0)
+			if (p.x * p.x) / (13.0 * 13.0) + (p.y * p.y) / (7.0 * 7.0) <= 1.0:
+				img.set_pixel(x, y, jacket.darkened(absf(p.x) / 40.0))
+	for y in 32:
+		for x in 32:
+			var d := Vector2(x + 0.5 - 16.0, y + 0.5 - 16.0).length()
+			if d <= 6.0:
+				img.set_pixel(x, y, Color(0.25, 0.17, 0.1).lightened(0.15 - d / 40.0))
+	_rrect(img, 13, 6, 19, 9, 2, Color(0.86, 0.68, 0.55))
+	var tex := _finish(img)
+	_cache[key] = tex
+	return tex
+
+
+static func tree(base: Color, seed_v: int) -> Texture2D:
+	var key := "tree_%s_%d" % [base.to_html(), seed_v]
+	if _cache.has(key):
+		return _cache[key]
+	var n := FastNoiseLite.new()
+	n.seed = seed_v
+	n.frequency = 0.09
+	var edge := FastNoiseLite.new()
+	edge.seed = seed_v + 7
+	edge.frequency = 1.3
+	var img := _new_img(64, 64)
+	for y in 64:
+		for x in 64:
+			var p := Vector2(x + 0.5 - 32.0, y + 0.5 - 32.0)
+			var ang := p.angle()
+			var rad := 26.0 + edge.get_noise_2d(cos(ang) * 3.0, sin(ang) * 3.0) * 5.0
+			var d := p.length()
+			if d > rad:
+				continue
+			var v := n.get_noise_2d(x, y)
+			var light := clampf(0.5 - (p.x + p.y) / 90.0, 0.0, 1.0)
+			var c := base.lightened(v * 0.18 + light * 0.18).darkened(pow(d / rad, 3.0) * 0.4)
+			img.set_pixel(x, y, c)
+	var tex := _finish(img)
+	_cache[key] = tex
+	return tex
+
+
+static func wall() -> Texture2D:
+	if _cache.has("wall"):
+		return _cache["wall"]
+	var img := _new_img(32, 32)
+	img.fill(Color(0.95, 0.95, 0.95))
+	for y in 32:
+		for x in 32:
+			if y >= 30:
+				img.set_pixel(x, y, Color(0.8, 0.8, 0.8))
+	_rrect(img, 9, 8, 23, 23, 0, Color(0.55, 0.55, 0.55))
+	_rrect(img, 10, 9, 22, 22, 0, Color(0.2, 0.24, 0.3))
+	_rrect(img, 10, 9, 15, 15, 0, Color(0.3, 0.35, 0.42))
+	var tex := _finish(img)
+	_cache["wall"] = tex
+	return tex
+
+
+static func noise_gray(seed_v: int, lo: float, hi: float, freq: float) -> Texture2D:
+	var key := "noise_%d_%f_%f_%f" % [seed_v, lo, hi, freq]
+	if _cache.has(key):
+		return _cache[key]
+	var n := FastNoiseLite.new()
+	n.seed = seed_v
+	n.frequency = freq
+	n.fractal_octaves = 4
+	var src := n.get_seamless_image(128, 128)
+	var img := Image.create_empty(128, 128, false, Image.FORMAT_RGBA8)
+	for y in 128:
+		for x in 128:
+			var v := lerpf(lo, hi, src.get_pixel(x, y).r)
+			img.set_pixel(x, y, Color(v, v, v))
+	var tex := _finish(img)
+	_cache[key] = tex
+	return tex
