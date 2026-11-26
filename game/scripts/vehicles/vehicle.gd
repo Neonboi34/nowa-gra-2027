@@ -111,6 +111,9 @@ var parts: CarParts
 var _broken_lamps: Dictionary = {}
 var _part_hits: Array = []
 var deform: CarDeform
+var systems: CarSystems
+var _wob := 0.0
+var _lamp_home: Dictionary = {}
 var _dent_hit: Array = []
 
 
@@ -171,6 +174,8 @@ func _ready() -> void:
 	add_child(parts)
 	parts.setup(self)
 	deform = CarDeform.new(self)
+	systems = CarSystems.new()
+	systems.setup(self)
 
 
 func lamp_heads() -> Array[MeshInstance3D]:
@@ -179,6 +184,28 @@ func lamp_heads() -> Array[MeshInstance3D]:
 
 func lamp_tails() -> Array[MeshInstance3D]:
 	return _tails
+
+
+func lamp_is_broken(lamp: MeshInstance3D) -> bool:
+	return _broken_lamps.has(lamp)
+
+
+func engine_running() -> bool:
+	return not wrecked and fuel > 0.0 and (systems == null or systems.alive())
+
+
+func _restore_lamps() -> void:
+	_broken_lamps.clear()
+	for l in _lamp_home:
+		var m := l as MeshInstance3D
+		m.position = _lamp_home[l]
+		m.visible = true
+		m.set_instance_shader_parameter("power", 0.0)
+	for h in _heads:
+		h.set_instance_shader_parameter("lamp_col", Vector3(1.0, 0.95, 0.8))
+	_cone.scale = Vector3.ONE
+	_cone.position.x = 0.0
+	_lamp_state = -1
 
 
 func lamp_broken(lamp: MeshInstance3D, _head: bool) -> void:
@@ -225,6 +252,10 @@ func take_damage(amount: float, info: Dictionary) -> void:
 	hp = maxf(hp - amount, 1.0) if crash else hp - amount
 	if parts and info.has("from") and not crash:
 		parts.hit_from(info["from"], amount / 12.0)
+		if systems:
+			var lf := to_local(info["from"])
+			var k := minf((width * 0.5) / maxf(absf(lf.x), 0.01), (length * 0.5) / maxf(absf(lf.z), 0.01))
+			systems.shot(Vector2(lf.x, lf.z) * minf(k, 1.0), amount)
 	var src: Variant = info.get("source")
 	if src is Player:
 		last_attacker = src as Player
@@ -253,12 +284,19 @@ func repair() -> void:
 	_explode_pending = false
 	if deform:
 		deform.reset()
+	if systems:
+		systems.reset()
+	_restore_lamps()
+	if parts:
+		parts.rebuild()
 
 
 func repaint(col: Color) -> void:
 	body_color = col
 	if deform:
 		deform.reset()
+	if parts:
+		parts.rebuild()
 	var tex: Texture2D = ProcTex.bus(col) if kind == "bus" else ProcTex.car(col, variant)
 	_sprite.texture = tex
 	_body.mesh = VehicleBody.mesh(kind, col, variant, length, roof_height, wheel_radius * (0.6 if kind == "bus" else 0.85))
@@ -318,6 +356,13 @@ func _update_damage(delta: float) -> void:
 	if _crash_other and is_instance_valid(_crash_other):
 		hit_vehicle.emit(_crash_other, _crash_dv)
 	_crash_other = null
+	if systems and not wrecked:
+		systems.tick(delta, engine_running() and driver != null, throttle)
+		var lk := systems.leak()
+		if lk > 0.0:
+			fuel = maxf(0.0, fuel - lk * delta)
+		if systems.tank_ruptured and _burn_t <= 0.0:
+			_burn_t = 0.001
 	if _burn_t > 0.0 and not wrecked:
 		_burn_t += delta
 		hp -= max_hp * 0.015 * delta
@@ -328,13 +373,14 @@ func _update_damage(delta: float) -> void:
 	if wrecked:
 		_wreck_t -= delta
 	var r := health_ratio()
-	var smoking := (r < 0.4 and not wrecked) or (wrecked and _wreck_t > -60.0)
+	var eng := 1.0 if systems == null else minf(systems.hp[CarSystems.ENGINE], 1.0 if not systems.steaming() else 0.45)
+	var smoking := ((r < 0.4 or eng < 0.5) and not wrecked) or (wrecked and _wreck_t > -60.0)
 	var burning := (_burn_t > 0.0 and not wrecked) or (wrecked and _wreck_t > 0.0)
 	if smoking and _dmg_smoke == null:
 		_dmg_smoke = _make_fx(false)
 	if _dmg_smoke:
 		_dmg_smoke.emitting = smoking
-		_dmg_smoke.color = Color(0.12, 0.12, 0.12, 0.6) if r < 0.2 or wrecked else Color(0.55, 0.55, 0.55, 0.45)
+		_dmg_smoke.color = Color(0.12, 0.12, 0.12, 0.6) if r < 0.2 or wrecked or eng < 0.2 else (Color(0.85, 0.87, 0.9, 0.4) if r >= 0.4 and systems.steaming() else Color(0.55, 0.55, 0.55, 0.45))
 	if burning and _dmg_fire == null:
 		_dmg_fire = _make_fx(true)
 	if _dmg_fire:
@@ -415,6 +461,7 @@ func _make_lights() -> void:
 		t.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(t)
 		_tails.append(t)
+		_lamp_home[t] = t.position
 		var h := MeshInstance3D.new()
 		h.mesh = lq
 		h.material_override = lamp_mat
@@ -423,6 +470,7 @@ func _make_lights() -> void:
 		h.set_instance_shader_parameter("lamp_col", Vector3(1.0, 0.95, 0.8))
 		add_child(h)
 		_heads.append(h)
+		_lamp_home[h] = h.position
 
 
 func _update_lights() -> void:
@@ -533,7 +581,7 @@ func _engine_k() -> float:
 		return 0.0
 	var r := health_ratio()
 	var k := 1.0 if r > 0.4 else lerpf(0.5, 1.0, r / 0.4)
-	return k * (1.0 - 0.45 * deform.engine_hit()) if deform else k
+	return k * systems.power() if systems else k
 
 
 func _tire_curve(alpha: float) -> float:
@@ -633,6 +681,8 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 	if handbrake:
 		steer_lim = steer_max
 	var target_steer := steer_input * steer_lim
+	if systems:
+		target_steer = clampf(target_steer + systems.pull, -steer_max, steer_max)
 	var human := driver is Player
 	var vel_n := v.normalized() if spd > 0.5 else fwd
 	_beta = atan2(vel_n.dot(right), maxf(vel_n.dot(fwd), 0.05)) if spd > 3.0 and vlong_body > 0.0 else 0.0
@@ -645,6 +695,8 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 	var rate := steer_rate if absf(target_steer) > absf(steer) else steer_return
 	if human:
 		rate /= 1.0 + absf(vlong_body) / 30.0
+	if systems:
+		rate *= systems.steer_rate_k()
 	steer = move_toward(steer, target_steer, rate * dt)
 
 	var want_reverse := auto_reverse and brake > 0.1 and vlong_body < 0.8 and throttle < 0.1
@@ -664,7 +716,7 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 	var wheel_rpm := absf(vlong_body) / wheel_radius * 60.0 / TAU
 	var engine_rpm := wheel_rpm * ratio
 	if gear > 0 and _shift_timer <= 0.0:
-		if engine_rpm > redline * 0.93 and gear < gears.size():
+		if engine_rpm > redline * 0.93 and gear < (gears.size() if systems == null else systems.max_gear(gears.size())):
 			gear += 1
 			_shift_timer = shift_time
 		elif gear > 1:
@@ -675,6 +727,8 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 	_shift_timer = maxf(0.0, _shift_timer - dt)
 	var clutch_rpm := lerpf(idle_rpm, minf(peak_rpm * 1.15, redline * 0.85), throttle_eff)
 	var target_rpm := maxf(engine_rpm, clutch_rpm if absi(gear) == 1 and engine_rpm < clutch_rpm else idle_rpm)
+	if not engine_running():
+		target_rpm = 0.0
 	rpm = lerpf(rpm, minf(target_rpm, redline + 150.0), 1.0 - exp(-12.0 * dt))
 
 	var drive := 0.0
@@ -699,14 +753,19 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 		var r := fwd * (cg_to_front if is_front else -cg_to_rear)
 		var pv := v + state.angular_velocity.cross(r)
 		pv.y = 0
-		var a_fwd := fwd.rotated(Vector3.UP, -steer) if is_front else fwd
+		var toe := 0.0
+		var bent := 0.0
+		if parts:
+			toe = parts.axle_toe(is_front)
+			bent = minf(parts.axle_bend(is_front) / 0.3, 1.0)
+		var a_fwd := fwd.rotated(Vector3.UP, (-steer if is_front else 0.0) + toe)
 		var a_right := a_fwd.cross(Vector3.UP)
 		var vlat := pv.dot(a_right)
 		var vlong := pv.dot(a_fwd)
 		var fz := fz_front if is_front else fz_rear
 		var load_k := 1.0 - 0.08 * (fz / fz_static - 1.0)
 		var miss := 0 if parts == null else parts.axle_missing(is_front)
-		var mu := tire_mu * grip * load_k * (1.0 if is_front else rear_grip_factor) * (1.0 - 0.3 * miss)
+		var mu := tire_mu * grip * load_k * (1.0 if is_front else rear_grip_factor) * (1.0 - 0.3 * miss) * (1.0 - 0.3 * bent)
 		var max_f := mu * fz
 
 		var alpha := atan2(vlat, maxf(absf(vlong), 4.0))
@@ -727,6 +786,8 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 			locked = absf(vlong) > 0.5
 			f_long += clampf(-vlong * vehicle_mass * 0.5 / dt * 0.5, -handbrake_force, handbrake_force)
 		f_long += -vlong * rolling_coef * surface_roll * fz / maxf(absf(vlong), 1.0)
+		if bent > 0.0:
+			f_long -= clampf(vlong, -1.0, 1.0) * fz * 0.3 * bent
 
 		var slide := 0.0
 		var combined := Vector2(f_long / max_f, f_lat / max_f).length()
@@ -750,6 +811,11 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 		_tc = move_toward(_tc, 1.0, 2.0 * dt)
 
 	state.apply_central_force(-v * spd * drag_coef)
+	if parts and spd > 2.0:
+		var wob := parts.axle_bend(true) + parts.axle_bend(false)
+		if wob > 0.02:
+			_wob = fmod(_wob + spd * 0.55 * dt, TAU)
+			state.apply_torque(Vector3(0, inertia.y * minf(wob, 0.6) * 4.0 * sin(_wob) * minf(spd / 10.0, 1.0), 0))
 	if parts and spd > 0.5:
 		for wi in 4:
 			if parts.missing_wheels[wi] == 0:

@@ -15,6 +15,7 @@ var _sq_phase := 0.0
 var _rng := RandomNumberGenerator.new()
 var _rpm_s := 900.0
 var _thr_s := 0.0
+var _on := 1.0
 
 
 func _ready() -> void:
@@ -42,7 +43,9 @@ func _engine_audio_step(delta: float) -> void:
 	var frames := _playback.get_frames_available()
 	var fire := _rpm_s / 60.0 * cylinders * 0.5
 	var cutoff := lerpf(0.06, 0.22, _thr_s) + _rpm_s / 40000.0
-	var load_amp := lerpf(0.35, 0.75, _thr_s)
+	var on_t := 0.0 if not vehicle.engine_running() else (0.2 if vehicle.systems and vehicle.systems.misfire > 0.0 else 1.0)
+	_on = lerpf(_on, on_t, 1.0 - exp(-(20.0 if on_t < _on else 6.0) * delta))
+	var load_amp := lerpf(0.35, 0.75, _thr_s) * _on
 	var squeal_target := clampf((vehicle.sliding - 0.25) * 1.6, 0.0, 1.0) * clampf(absf(vehicle.speed()) / 6.0, 0.0, 1.0)
 	for i in frames:
 		_phase = fmod(_phase + fire / RATE, 1.0)

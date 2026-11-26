@@ -17,6 +17,7 @@ var vehicle: Vehicle
 var parts: Array = []
 var missing_wheels := PackedInt32Array([0, 0, 0, 0])
 var heads_left := 2
+var bend := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
 var _paint: StandardMaterial3D
 var _sparks: Array = []
 
@@ -105,7 +106,47 @@ func _mesh(m: Mesh, mat: Material, pos: Vector3) -> MeshInstance3D:
 func steer_wheels(angle: float) -> void:
 	for p in parts:
 		if p["kind"] == WHEEL and int(p["index"]) < 2 and p.has("node"):
-			(p["node"] as Node3D).rotation = Vector3(0, -angle, PI * 0.5)
+			var n := p["node"] as Node3D
+			n.rotation = Vector3(0, -angle + bend[int(p["index"])], n.rotation.z)
+
+
+func bend_wheel(i: int, amount: float) -> void:
+	if missing_wheels[i] == 1:
+		return
+	bend[i] = clampf(bend[i] + amount, -0.4, 0.4)
+	for p in parts:
+		if p["kind"] == WHEEL and int(p["index"]) == i and p.has("node"):
+			var n := p["node"] as Node3D
+			n.rotation = Vector3(0, n.rotation.y if i < 2 else bend[i], PI * 0.5 + absf(bend[i]) * 0.6 * (-1.0 if i % 2 == 0 else 1.0))
+
+
+func axle_toe(front: bool) -> float:
+	var a := 0 if front else 2
+	return (bend[a] + bend[a + 1]) * 0.5
+
+
+func axle_bend(front: bool) -> float:
+	var a := 0 if front else 2
+	return absf(bend[a]) + absf(bend[a + 1])
+
+
+func detach(p: Dictionary, dv: float) -> void:
+	if p.has("node"):
+		_detach(p, dv)
+
+
+func rebuild() -> void:
+	for p in parts:
+		if p.has("node") and p["kind"] != HEAD and p["kind"] != TAIL:
+			(p["node"] as Node).queue_free()
+	for fx in _sparks:
+		(fx as Node).queue_free()
+	_sparks.clear()
+	parts.clear()
+	missing_wheels.fill(0)
+	bend.fill(0.0)
+	heads_left = 2
+	setup(vehicle)
 
 
 func hit(local: Vector3, dv: float) -> void:
@@ -167,6 +208,7 @@ func _detach(p: Dictionary, dv: float) -> void:
 			node.queue_free()
 			if kind == WHEEL:
 				missing_wheels[int(p["index"])] = 1
+				bend[int(p["index"])] = 0.0
 				_add_sparks(p["pos"])
 	vehicle.impact.emit(1.2)
 

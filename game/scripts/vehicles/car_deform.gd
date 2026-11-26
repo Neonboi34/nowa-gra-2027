@@ -60,19 +60,17 @@ func dent(local: Vector3, dv: float, body: MeshInstance3D, sprite: Sprite3D) -> 
 		limit = vehicle.length * (0.12 if bus else 0.3)
 	if crush[zone] >= limit:
 		return
-	var target := minf(crush[zone] + depth, limit)
+	var prev := crush[zone]
+	var target := minf(prev + depth, limit)
 	crush[zone] = target
 	_dent_mesh(p, dir, target, radius, body)
 	_dent_sprite(p, dir, target, radius, sprite)
-	_dent_parts(p, dir, target, radius)
+	_dent_parts(p, dir, prev, target, radius, dv, side)
+	if vehicle.systems:
+		vehicle.systems.crush(p, dir, prev, target, radius)
 
 
-func engine_hit() -> float:
-	var lim := vehicle.length * (0.12 if vehicle.kind == "bus" else 0.3)
-	return clampf(crush[FRONT] / lim, 0.0, 1.0)
-
-
-static func _w(lat: float, radius: float) -> float:
+static func falloff(lat: float, radius: float) -> float:
 	var t := clampf(lat / radius, 0.0, 1.0)
 	return 1.0 - t * t * (3.0 - 2.0 * t)
 
@@ -108,7 +106,7 @@ func _dent_mesh(p: Vector2, dir: Vector2, target: float, radius: float, body: Me
 		var q2 := Vector2(q.x, q.z)
 		var rel := q2 - p
 		var s := rel.dot(dir)
-		var w := _w(absf(rel.dot(perp)), radius)
+		var w := falloff(absf(rel.dot(perp)), radius)
 		var plane := target * w
 		if w <= 0.0 or s >= plane + 0.25:
 			continue
@@ -189,7 +187,7 @@ func _dent_sprite(p: Vector2, dir: Vector2, target: float, radius: float, sprite
 			var q := Vector2((x + 0.5 - iw * 0.5) * ps, (y + 0.5 - ih * 0.5) * ps)
 			var rel := q - p
 			var s := rel.dot(dir)
-			var w := _w(absf(rel.dot(perp)), radius)
+			var w := falloff(absf(rel.dot(perp)), radius)
 			if w <= 0.0:
 				continue
 			var plane := target * w
@@ -213,18 +211,57 @@ func _dent_sprite(p: Vector2, dir: Vector2, target: float, radius: float, sprite
 	sprite.texture = _tex
 
 
-func _dent_parts(p: Vector2, dir: Vector2, target: float, radius: float) -> void:
-	if vehicle.parts == null:
+func _dent_parts(p: Vector2, dir: Vector2, prev: float, target: float, radius: float, dv: float, side: bool) -> void:
+	var cp := vehicle.parts
+	if cp == null:
 		return
 	var perp := Vector2(-dir.y, dir.x)
-	for part in vehicle.parts.parts:
-		if not part.has("node") or part["kind"] == CarParts.WHEEL:
+	var lost := []
+	for part in cp.parts:
+		if not part.has("node"):
 			continue
 		var node := part["node"] as Node3D
 		var q := Vector2(node.position.x, node.position.z)
 		var rel := q - p
 		var s := rel.dot(dir)
-		var plane := target * _w(absf(rel.dot(perp)), radius)
-		if s < plane:
-			q += dir * (plane - s + 0.02)
-			node.position = Vector3(q.x, node.position.y, q.y)
+		var w := falloff(absf(rel.dot(perp)), radius)
+		if w <= 0.0:
+			continue
+		var plane := target * w
+		var push := plane - s
+		match int(part["kind"]):
+			CarParts.WHEEL:
+				var wr := vehicle.wheel_radius
+				var pen := push + wr * 0.8
+				if pen <= 0.0:
+					continue
+				if pen > (0.42 if side else wr * 2.4):
+					lost.append(part)
+					continue
+				var inc := pen - maxf(prev * w - s + wr * 0.8, 0.0)
+				if inc > 0.0:
+					var sgn: float
+					if side:
+						sgn = -dir.x if p.y < q.y else dir.x
+					else:
+						sgn = signf(p.x - q.x + 0.001) * dir.y
+					cp.bend_wheel(int(part["index"]), sgn * inc * (1.1 if side else 0.5))
+				if push > 0.0 and not side:
+					node.position += Vector3(dir.x, 0.0, dir.y) * push
+			CarParts.MIRROR:
+				if push > (0.06 if side else -0.3):
+					lost.append(part)
+			_:
+				if push > 0.22:
+					lost.append(part)
+				elif push > 0.0:
+					q += dir * (push + 0.02)
+					node.position = Vector3(q.x, node.position.y, q.y)
+	for part in lost:
+		cp.detach(part, dv)
+	for lamp in vehicle.lamp_heads() + vehicle.lamp_tails():
+		if not lamp.visible or not vehicle.lamp_is_broken(lamp):
+			continue
+		var rel := Vector2(lamp.position.x, lamp.position.z) - p
+		if target * falloff(absf(rel.dot(perp)), radius) > rel.dot(dir) - 0.05:
+			lamp.visible = false
