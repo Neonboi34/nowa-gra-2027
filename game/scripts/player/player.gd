@@ -2,18 +2,42 @@ class_name Player
 extends CharacterBody3D
 
 signal vehicle_changed(v: Vehicle)
+signal downed(was_busted: bool)
 
 @export var walk_speed := 4.2
 @export var run_speed := 7.5
+@export var roll_speed := 11.0
 @export var enter_range := 4.0
 
 var vehicle: Vehicle = null
 var riding: Vehicle = null
+var camera: Camera3D
+var max_hp := 100.0
+var hp := 100.0
+var armor := 0.0
+var stamina := 100.0
+var money := 0
+var inventory := Inventory.new()
+var dead := false
+var invuln := 0.0
+var hurt_t := 0.0
+var calm_t := 0.0
+var aim_point := Vector3.ZERO
+var aiming := false
+
 var _sprite: Sprite3D
+var _gun: MeshInstance3D
 var _audio: EngineAudio
 var _busy := false
 var _shape: CollisionShape3D
 var _facing := Vector2(0, -1)
+var _aim_dir := Vector2(0, -1)
+var _aim_hold := 0.0
+var _roll_t := 0.0
+var _roll_cd := 0.0
+var _roll_dir := Vector2.ZERO
+var _exhausted := false
+var _knock := Vector3.ZERO
 
 
 func _ready() -> void:
@@ -36,9 +60,47 @@ func _ready() -> void:
 	_sprite.shaded = true
 	_sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
 	add_child(_sprite)
+	_gun = MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.09, 0.09, 0.6)
+	_gun.mesh = bm
+	var gm := StandardMaterial3D.new()
+	gm.albedo_color = Color(0.08, 0.08, 0.09)
+	_gun.material_override = gm
+	_gun.position = Vector3(0.24, 1.62, -0.45)
+	add_child(_gun)
+	inventory.changed.connect(_refresh_gun)
+	_refresh_gun()
+
+
+func _refresh_gun() -> void:
+	var w := inventory.current
+	_gun.visible = WeaponDefs.kind_of(w) == WeaponDefs.Kind.GUN or w == WeaponDefs.BAT
+	var bm := _gun.mesh as BoxMesh
+	match w:
+		WeaponDefs.PISTOL:
+			bm.size = Vector3(0.09, 0.09, 0.5)
+		WeaponDefs.BAT:
+			bm.size = Vector3(0.1, 0.1, 0.95)
+		_:
+			bm.size = Vector3(0.1, 0.1, 0.85)
+
+
+func target_position() -> Vector3:
+	if vehicle:
+		return vehicle.global_position
+	if riding:
+		return riding.global_position
+	return global_position
+
+
+func rolling() -> bool:
+	return _roll_t > 0.0
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if dead:
+		return
 	if event.is_action_pressed("board_bus") and not _busy and vehicle == null:
 		if riding:
 			_alight()
@@ -50,11 +112,31 @@ func _unhandled_input(event: InputEvent) -> void:
 			_exit_vehicle()
 		else:
 			_try_enter()
+		return
+	if event.is_action_pressed("weapon_next"):
+		inventory.cycle(1)
+	elif event.is_action_pressed("weapon_prev"):
+		inventory.cycle(-1)
+	elif event.is_action_pressed("reload"):
+		inventory.start_reload()
+	else:
+		for i in WeaponDefs.COUNT:
+			if event.is_action_pressed("weapon_%d" % (i + 1)):
+				inventory.select(i)
 
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
+	if dead:
+		return
+	invuln = maxf(0.0, invuln - delta)
+	hurt_t = maxf(0.0, hurt_t - delta)
+	calm_t += delta
+	inventory.tick(delta)
+	if calm_t > 5.0 and hp < max_hp * 0.25:
+		hp = minf(hp + 4.0 * delta, max_hp * 0.25)
 	if _busy:
 		return
+	_update_aim(delta)
 	if riding:
 		if not is_instance_valid(riding):
 			riding = null
@@ -62,22 +144,241 @@ func _physics_process(_delta: float) -> void:
 			_set_collisions(true)
 			return
 		global_position = riding.global_position
+		_vehicle_fire()
 		return
 	if vehicle:
+		if not is_instance_valid(vehicle):
+			vehicle = null
+			visible = true
+			_set_collisions(true)
+			return
 		global_position = vehicle.global_position
 		var t := Input.get_action_strength("move_up")
 		var b := Input.get_action_strength("move_down")
 		var s := Input.get_action_strength("move_right") - Input.get_action_strength("move_left")
 		vehicle.set_controls(t, b, s, Input.is_action_pressed("handbrake"))
+		_vehicle_fire()
 		return
+	_move_on_foot(delta)
+	_attack_on_foot()
+
+
+func _update_aim(delta: float) -> void:
+	var stick := Input.get_vector("aim_left", "aim_right", "aim_up", "aim_down")
+	var origin := target_position()
+	if stick.length() > 0.3:
+		_aim_dir = stick.normalized()
+		aim_point = origin + Vector3(_aim_dir.x, 0, _aim_dir.y) * 12.0
+		_aim_hold = 0.3
+	elif camera:
+		var mp := get_viewport().get_mouse_position()
+		var ro := camera.project_ray_origin(mp)
+		var rn := camera.project_ray_normal(mp)
+		if absf(rn.y) > 0.001:
+			var t := (1.0 - ro.y) / rn.y
+			aim_point = ro + rn * t
+			var d := Vector2(aim_point.x - origin.x, aim_point.z - origin.z)
+			if d.length() > 0.2:
+				_aim_dir = d.normalized()
+	_aim_hold = maxf(0.0, _aim_hold - delta)
+	aiming = Input.is_action_pressed("aim") or Input.is_action_pressed("fire") or _aim_hold > 0.0
+
+
+func _move_on_foot(delta: float) -> void:
+	_roll_cd = maxf(0.0, _roll_cd - delta)
 	var dir := Input.get_vector("move_left", "move_right", "move_up", "move_down")
-	var spd := run_speed if Input.is_action_pressed("run") else walk_speed
-	velocity = Vector3(dir.x, 0, dir.y) * spd
+	if _roll_t > 0.0:
+		_roll_t -= delta
+		velocity = Vector3(_roll_dir.x, 0, _roll_dir.y) * roll_speed
+		_sprite.rotation_degrees = Vector3(-90, 0, (1.0 - _roll_t / 0.35) * 360.0)
+		move_and_slide()
+		global_position.y = 0.0
+		if _roll_t <= 0.0:
+			_sprite.rotation_degrees = Vector3(-90, 0, 0)
+		return
+	if Input.is_action_just_pressed("dodge") and _roll_cd <= 0.0 and stamina >= 25.0 and dir.length() > 0.2:
+		_roll_t = 0.35
+		_roll_cd = 0.7
+		_roll_dir = dir.normalized()
+		stamina -= 25.0
+		Sfx.play_at("throw", global_position, -10.0)
+		return
+	var running := Input.is_action_pressed("run") and dir.length() > 0.1 and not _exhausted
+	if running:
+		stamina = maxf(0.0, stamina - 12.0 * delta)
+		if stamina <= 0.0:
+			_exhausted = true
+	else:
+		stamina = minf(100.0, stamina + 18.0 * delta)
+		if stamina > 25.0:
+			_exhausted = false
+	var spd := run_speed if running else walk_speed
+	if aiming:
+		spd = minf(spd, walk_speed * 0.95)
+	velocity = Vector3(dir.x, 0, dir.y) * spd + _knock
+	_knock = _knock.move_toward(Vector3.ZERO, 18.0 * delta)
 	move_and_slide()
 	global_position.y = 0.0
-	if dir.length() > 0.1:
+	if aiming:
+		rotation.y = atan2(-_aim_dir.x, -_aim_dir.y)
+	elif dir.length() > 0.1:
 		_facing = dir.normalized()
 		rotation.y = atan2(-_facing.x, -_facing.y)
+
+
+func _attack_on_foot() -> void:
+	var w := inventory.current
+	var def := WeaponDefs.get_def(w)
+	var want := Input.is_action_pressed("fire") if def["auto"] else Input.is_action_just_pressed("fire")
+	if not want or Combat.inst == null:
+		return
+	rotation.y = atan2(-_aim_dir.x, -_aim_dir.y)
+	_aim_hold = 0.5
+	var k := WeaponDefs.kind_of(w)
+	if k == WeaponDefs.Kind.MELEE:
+		if inventory.try_use():
+			Combat.inst.melee(self, w, "player")
+		return
+	if not inventory.try_use():
+		if Input.is_action_just_pressed("fire") and inventory.reload_t <= 0.0:
+			Sfx.play_at("click", global_position, -4.0)
+		return
+	var muzzle := global_position + Vector3(0, 1.3, 0) + Vector3(_aim_dir.x, 0, _aim_dir.y) * 0.6
+	if k == WeaponDefs.Kind.THROW:
+		Combat.inst.throw_grenade(self, muzzle + Vector3(0, 0.3, 0), aim_point)
+	else:
+		Combat.inst.fire(self, muzzle, _aim_dir, w, 1.0, "player")
+
+
+func _vehicle_fire() -> void:
+	var w := inventory.current
+	if w != WeaponDefs.PISTOL and w != WeaponDefs.SMG:
+		return
+	var def := WeaponDefs.get_def(w)
+	var want := Input.is_action_pressed("fire") if def["auto"] else Input.is_action_just_pressed("fire")
+	if not want or Combat.inst == null:
+		return
+	if not inventory.try_use():
+		return
+	var car: Vehicle = vehicle if vehicle else riding
+	var origin := car.global_position + Vector3(0, 1.3, 0) + Vector3(_aim_dir.x, 0, _aim_dir.y) * (car.width * 0.5 + 0.4)
+	Combat.inst.fire(self, origin, _aim_dir, w, 0.8, "player")
+
+
+func take_damage(amount: float, info: Dictionary) -> void:
+	if dead or invuln > 0.0:
+		return
+	if (vehicle or riding) and String(info.get("kind", "")) != "explosion":
+		return
+	calm_t = 0.0
+	var d := amount
+	if armor > 0.0:
+		var a := minf(d, armor)
+		armor -= a
+		d -= a * 0.85
+	hp -= d
+	hurt_t = 0.35
+	var push: Vector3 = info.get("push", Vector3.ZERO)
+	if String(info.get("kind", "")) != "bullet":
+		_knock = push
+	if Combat.inst and Combat.inst.camera:
+		Combat.inst.camera.add_shake(clampf(d / 60.0, 0.05, 0.6))
+	if hp <= 0.0:
+		hp = 0.0
+		die()
+
+
+func kill_in_vehicle() -> void:
+	if dead:
+		return
+	hp = 0.0
+	die()
+
+
+func die() -> void:
+	if dead:
+		return
+	_leave_vehicle_now()
+	dead = true
+	_roll_t = 0.0
+	velocity = Vector3.ZERO
+	_set_collisions(false)
+	visible = true
+	_gun.visible = false
+	_sprite.rotation_degrees = Vector3(-90, randf_range(-60.0, 60.0), 0)
+	_sprite.scale = Vector3(1.0, 1.55, 1.0)
+	_sprite.position = Vector3(0, 0.3, 0)
+	_sprite.modulate = Color(0.75, 0.75, 0.75)
+	add_child(Combat.make_puddle())
+	Sfx.play_at("fail", global_position, -2.0)
+	downed.emit(false)
+
+
+func get_busted() -> void:
+	if dead:
+		return
+	_leave_vehicle_now()
+	dead = true
+	velocity = Vector3.ZERO
+	_gun.visible = false
+	Sfx.play_at("fail", global_position, -2.0)
+	downed.emit(true)
+
+
+func respawn(pos: Vector3, was_busted: bool) -> int:
+	var fee := int(money * (0.12 if was_busted else 0.08))
+	money -= fee
+	hp = max_hp
+	if was_busted:
+		inventory.halve_ammo()
+	else:
+		armor = 0.0
+	stamina = 100.0
+	dead = false
+	invuln = 2.0
+	_knock = Vector3.ZERO
+	for c in get_children():
+		if c is MeshInstance3D and c != _gun and (c as MeshInstance3D).mesh is QuadMesh:
+			c.queue_free()
+	_sprite.rotation_degrees = Vector3(-90, 0, 0)
+	_sprite.scale = Vector3.ONE
+	_sprite.position = Vector3(0, 1.75, 0)
+	_sprite.modulate = Color.WHITE
+	global_position = pos
+	visible = true
+	_set_collisions(true)
+	_refresh_gun()
+	return fee
+
+
+func place_at(pos: Vector3) -> void:
+	_leave_vehicle_now()
+	_roll_t = 0.0
+	_knock = Vector3.ZERO
+	velocity = Vector3.ZERO
+	global_position = pos
+	visible = true
+	_set_collisions(true)
+
+
+func _leave_vehicle_now() -> void:
+	if vehicle:
+		var v := vehicle
+		v.clear_controls()
+		v.handbrake = true
+		v.driver = null
+		vehicle = null
+		if _audio:
+			_audio.queue_free()
+			_audio = null
+		var spot := v.exit_point(-1)
+		global_position = Vector3(spot.x, 0, spot.z)
+		vehicle_changed.emit(null)
+	if riding:
+		var spot2 := riding.exit_point(1)
+		riding = null
+		global_position = Vector3(spot2.x, 0, spot2.z)
+		vehicle_changed.emit(null)
 
 
 func _try_enter() -> void:
@@ -85,14 +386,24 @@ func _try_enter() -> void:
 	var best_d := enter_range
 	for v in get_tree().get_nodes_in_group("vehicles"):
 		var veh := v as Vehicle
+		if veh.wrecked:
+			continue
 		var d := _dist_to_vehicle(veh)
 		if d < best_d:
 			best_d = d
 			best = veh
 	if best == null:
 		return
-	if best.driver and best.driver.has_method("release"):
-		best.driver.release()
+	if best.police:
+		best.siren = false
+		Wanted.crime_at(0.6, best.global_position)
+	if best.driver and not (best.driver is Player):
+		if best.kind == "bus" and best.driver is RouteDriver:
+			best.driver.call("release")
+		elif Combat.inst:
+			Combat.inst.eject_driver(best, self)
+		elif best.driver.has_method("release"):
+			best.driver.call("release")
 	best.driver = self
 	best.auto_reverse = true
 	best.freeze = false
@@ -111,7 +422,7 @@ func _try_enter() -> void:
 func boardable_bus() -> Vehicle:
 	for v in get_tree().get_nodes_in_group("vehicles"):
 		var veh := v as Vehicle
-		if veh.kind != "bus" or not (veh.driver is RouteDriver):
+		if veh.kind != "bus" or not (veh.driver is RouteDriver) or veh.wrecked:
 			continue
 		if absf(veh.speed()) < 1.2 and _dist_to_vehicle(veh) < 5.0:
 			return veh
@@ -207,3 +518,15 @@ func current_speed() -> float:
 	if riding:
 		return riding.speed()
 	return velocity.length()
+
+
+func to_dict() -> Dictionary:
+	var p := target_position()
+	return {"pos": [p.x, p.z], "hp": hp, "armor": armor, "money": money, "inventory": inventory.to_dict()}
+
+
+func from_dict(d: Dictionary) -> void:
+	hp = clampf(float(d.get("hp", max_hp)), 1.0, max_hp)
+	armor = clampf(float(d.get("armor", 0.0)), 0.0, 100.0)
+	money = int(d.get("money", 0))
+	inventory.from_dict(d.get("inventory", {}))

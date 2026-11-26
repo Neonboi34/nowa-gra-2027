@@ -1,0 +1,334 @@
+class_name Wanted
+extends Node
+
+signal busted
+
+static var inst: Wanted
+
+var level := 0.0
+var bust_contact := false
+var busted_t := 0.0
+var unseen := 0.0
+var search_c := Vector3.ZERO
+var seen := false
+
+var player: Player
+var combat: Combat
+var traffic: TrafficManager
+var streamer: WorldStreamer
+var pedestrians: PedestrianManager
+var camera: TopDownCamera
+
+var _seen_t := 0.0
+var _cop_cd := 0.0
+var _car_cd := 0.0
+var _block_cd := 0.0
+var _clean_t := 0.0
+var _rng := RandomNumberGenerator.new()
+
+
+func _enter_tree() -> void:
+	inst = self
+
+
+func _exit_tree() -> void:
+	if inst == self:
+		inst = null
+
+
+func setup(p: Player, c: Combat, t: TrafficManager, s: WorldStreamer, pm: PedestrianManager, cam: TopDownCamera) -> void:
+	player = p
+	combat = c
+	traffic = t
+	streamer = s
+	pedestrians = pm
+	camera = cam
+	_rng.randomize()
+
+
+static func crime_at(sev: float, pos: Vector3) -> void:
+	if inst:
+		inst.crime(sev, pos)
+
+
+func stars() -> int:
+	return clampi(ceili(level - 0.0001), 0, 5)
+
+
+func crime(sev: float, pos: Vector3) -> void:
+	if sev <= 0.0 or player == null or player.dead:
+		return
+	if cop_sees_player():
+		level = clampf(maxf(level + sev * 0.7, 1.0 if sev >= 0.3 else level), 0.0, 5.0)
+		seen = true
+		unseen = 0.0
+		search_c = player.global_position
+		return
+	if sev >= 0.3 and pedestrians:
+		pedestrians.call_witnesses(Vector2(pos.x, pos.z), 18.0, maxf(sev, 0.4))
+
+
+func report(sev: float, pos: Vector3) -> void:
+	if player == null or player.dead:
+		return
+	var before := stars()
+	level = clampf(maxf(level, 1.0) + sev * 0.3, 0.0, 5.0)
+	if unseen > 5.0:
+		search_c = pos
+		unseen = 5.0
+	if stars() > before and Hud.inst:
+		Hud.inst.toast("A witness called the police.")
+
+
+func cop_sees_player() -> bool:
+	if player == null or combat == null:
+		return false
+	var pp := player.target_position()
+	for n in get_tree().get_nodes_in_group("fighters"):
+		var f := n as Fighter
+		if f.alive and f.team == "police" and f.global_position.distance_to(pp) < 32.0 and combat.line_of_sight(f.global_position, pp, f):
+			return true
+	for n in get_tree().get_nodes_in_group("police_cars"):
+		var v := n as Vehicle
+		if v.wrecked or v == player.vehicle:
+			continue
+		var drv := v.driver as PoliceDriver
+		if drv == null and not v.siren:
+			continue
+		if v.global_position.distance_to(pp) < 40.0 and combat.line_of_sight(v.global_position, pp, v):
+			return true
+	return false
+
+
+func clear() -> void:
+	level = 0.0
+	busted_t = 0.0
+	unseen = 0.0
+	seen = false
+	if combat:
+		combat.clear_police()
+	for n in get_tree().get_nodes_in_group("police_cars"):
+		if player and (n == player.vehicle or n == player.riding):
+			continue
+		n.queue_free()
+	if Sfx.inst:
+		Sfx.inst.set_siren(INF)
+
+
+func _physics_process(delta: float) -> void:
+	if player == null:
+		return
+	if player.dead:
+		bust_contact = false
+		if Sfx.inst:
+			Sfx.inst.set_siren(INF)
+		return
+	level = clampf(level, 0.0, 5.0)
+	_seen_t -= delta
+	if _seen_t <= 0.0:
+		_seen_t = 0.25
+		seen = level > 0.0 and cop_sees_player()
+	if seen:
+		unseen = 0.0
+		search_c = player.target_position()
+	else:
+		unseen += delta
+	var st := stars()
+	var search_r := 25.0 + st * 13.0
+	if unseen > 5.0 and level > 0.0:
+		var pp := player.target_position()
+		var rate := 3.0 if Vector2(pp.x - search_c.x, pp.z - search_c.z).length() > search_r else 7.0
+		level = maxf(level - delta / rate, 0.0)
+		if level < 0.001:
+			level = 0.0
+			_calm_down()
+			if Hud.inst:
+				Hud.inst.toast("You lost the police.")
+	var can_bust := level > 0.0 and st <= 2 and player.vehicle == null and player.riding == null and player.velocity.length() < 4.5
+	if bust_contact and can_bust:
+		busted_t += delta
+	else:
+		busted_t = maxf(busted_t - delta * 1.5, 0.0)
+	bust_contact = false
+	if busted_t > 2.0:
+		busted_t = 0.0
+		busted.emit()
+		return
+	_clean_t -= delta
+	if _clean_t <= 0.0:
+		_clean_t = 1.0
+		_cleanup_fighters()
+	_cop_cd -= delta
+	_car_cd -= delta
+	_block_cd -= delta
+	_update_siren()
+	if st < 1:
+		return
+	_spawn_foot(st)
+	_spawn_cars(st)
+	if st >= 4 and _block_cd <= 0.0:
+		_block_cd = 40.0
+		_roadblock()
+
+
+func _calm_down() -> void:
+	for n in get_tree().get_nodes_in_group("police_cars"):
+		var v := n as Vehicle
+		if not (v.driver is PoliceDriver):
+			v.siren = false
+
+
+func _cleanup_fighters() -> void:
+	var pp := player.global_position
+	var vh := _view_half() + 6.0
+	for n in get_tree().get_nodes_in_group("fighters"):
+		var f := n as Fighter
+		var d := f.global_position.distance_to(pp)
+		var gone := d > 150.0
+		if not gone and d > vh:
+			gone = (not f.alive and f.down_t > 40.0) or (f.alive and not f.hostile())
+		if gone:
+			f.queue_free()
+
+
+func _update_siren() -> void:
+	if Sfx.inst == null:
+		return
+	var best := INF
+	var pp := player.global_position
+	for n in get_tree().get_nodes_in_group("police_cars"):
+		var v := n as Vehicle
+		if v.siren and not v.wrecked:
+			best = minf(best, v.global_position.distance_to(pp))
+	Sfx.inst.set_siren(best)
+
+
+func _cop_loadout(st: int) -> Array:
+	if st >= 5:
+		return [WeaponDefs.RIFLE, 110.0, 40.0]
+	if st >= 4:
+		return [WeaponDefs.RIFLE if _rng.randf() < 0.5 else WeaponDefs.SMG, 100.0, 40.0]
+	if st >= 3:
+		return [WeaponDefs.SMG if _rng.randf() < 0.5 else WeaponDefs.PISTOL, 80.0, 0.0]
+	return [WeaponDefs.PISTOL, 70.0, 0.0]
+
+
+func _spawn_foot(st: int) -> void:
+	if _cop_cd > 0.0 or player.current_speed() > 9.0:
+		return
+	var pp := player.target_position()
+	var count := 0
+	for n in get_tree().get_nodes_in_group("fighters"):
+		var f := n as Fighter
+		if f.alive and f.team == "police" and f.global_position.distance_to(pp) < 90.0:
+			count += 1
+	if count >= mini(st + 1, 6):
+		return
+	_cop_cd = 2.5
+	var spot := _find_spot(pp, 30.0, 48.0)
+	if spot.x == INF:
+		return
+	var lo := _cop_loadout(st)
+	var cop := combat.spawn_fighter("police", spot, int(lo[0]), float(lo[1]), float(lo[2]))
+	cop.say("Police! Drop it!" if st >= 3 else "Police! Stop!", 1.6)
+
+
+func _spawn_cars(st: int) -> void:
+	if _car_cd > 0.0 or traffic == null:
+		return
+	var pp := player.target_position()
+	var count := 0
+	for n in get_tree().get_nodes_in_group("police_cars"):
+		var v := n as Vehicle
+		if v.wrecked or not (v.driver is PoliceDriver) or not (v.driver as PoliceDriver).active():
+			continue
+		if v.global_position.distance_to(pp) < 220.0:
+			count += 1
+	if count >= mini(st, 5):
+		return
+	_car_cd = 2.2
+	traffic.spawn_police(player)
+
+
+func deploy(v: Vehicle) -> void:
+	var n := 4 if stars() >= 4 else 2
+	var f := -v.global_transform.basis.z
+	var s := v.global_transform.basis.x
+	var pp := player.global_position
+	var far := 1.0 if (v.global_position + s * 2.0).distance_to(pp) > (v.global_position - s * 2.0).distance_to(pp) else -1.0
+	for k in n:
+		var side := far if k < 2 else -far
+		var spot := v.global_position + s * side * (v.width * 0.5 + 0.9) + f * (float(k % 2) * 2.4 - 1.2)
+		if not combat.free_spot(spot):
+			continue
+		var lo := _cop_loadout(stars())
+		var cop := combat.spawn_fighter("police", spot, int(lo[0]), float(lo[1]), float(lo[2]))
+		if k == 0:
+			cop.say(Fighter.ARREST_LINES[_rng.randi() % Fighter.ARREST_LINES.size()], 1.6)
+	v.driver = null
+
+
+func _view_half() -> float:
+	var h := 40.0
+	if camera:
+		h = camera.global_position.y
+	return h * 0.75
+
+
+func _find_spot(center: Vector3, r0: float, r1: float) -> Vector3:
+	var vh := _view_half()
+	for i in 10:
+		var a := _rng.randf() * TAU
+		var r := maxf(_rng.randf_range(r0, r1), vh + 4.0)
+		var p := center + Vector3(cos(a), 0, sin(a)) * r
+		if not streamer.is_area_loaded(p):
+			continue
+		var rd := streamer.nearest_road(p, 22.0)
+		if rd.is_empty():
+			continue
+		var q: Vector2 = rd["point"]
+		var dir: Vector2 = rd["dir"]
+		var side := Vector2(-dir.y, dir.x) * (1.0 if _rng.randf() < 0.5 else -1.0)
+		var w: float = float(rd["edge"]["w"]) * 0.5 + 1.1
+		var cand := Vector3(q.x + side.x * w, 0, q.y + side.y * w)
+		if combat.free_spot(cand):
+			return cand
+		cand = Vector3(q.x, 0, q.y)
+		if combat.free_spot(cand):
+			return cand
+	return Vector3(INF, 0, INF)
+
+
+func _roadblock() -> void:
+	var pp := player.target_position()
+	var vel := Vector3.ZERO
+	if player.vehicle:
+		vel = player.vehicle.linear_velocity
+	var dir := Vector2(vel.x, vel.z)
+	if dir.length() < 3.0:
+		return
+	dir = dir.normalized()
+	var ahead := Vector3(pp.x + dir.x * 80.0, 0, pp.z + dir.y * 80.0)
+	if not streamer.is_area_loaded(ahead):
+		return
+	var rd := streamer.nearest_road(ahead, 30.0)
+	if rd.is_empty():
+		return
+	var q: Vector2 = rd["point"]
+	var rdir: Vector2 = rd["dir"]
+	var w: float = rd["edge"]["w"]
+	var perp := Vector2(-rdir.y, rdir.x)
+	var toward := 1.0 if (Vector2(pp.x, pp.z) - q).dot(rdir) > 0.0 else -1.0
+	var lanes := maxi(1, int(round(w / 4.0)))
+	for k in lanes:
+		var off := (float(k) - float(lanes - 1) * 0.5) * 4.2
+		var c := q + perp * off
+		var yaw := atan2(-perp.x, -perp.y)
+		traffic.spawn_parked_police(Vector3(c.x, 0, c.y), yaw + (0.25 if k % 2 == 0 else -0.25))
+	for k in 2:
+		var cp := q + rdir * toward * 3.2 + perp * (float(k) * 2.0 - 1.0) * (w * 0.5 + 1.2)
+		var spot := Vector3(cp.x, 0, cp.y)
+		if combat.free_spot(spot):
+			combat.spawn_fighter("police", spot, WeaponDefs.RIFLE, 100.0, 40.0)
+	if Hud.inst:
+		Hud.inst.toast("Police roadblock ahead!")

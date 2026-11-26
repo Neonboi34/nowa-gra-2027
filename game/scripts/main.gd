@@ -12,11 +12,24 @@ var traffic: TrafficManager
 var pedestrians: PedestrianManager
 var parking: ParkingManager
 var atmosphere: Atmosphere
+var combat: Combat
+var wanted: Wanted
+var pickups: Pickups
+var sfx: Sfx
+var spawn_point := Vector3.ZERO
 var _focus_timer := 0.0
+var _respawn_t := -1.0
+var _respawn_busted := false
 
 
 func _ready() -> void:
 	InputSetup.ensure()
+	sfx = Sfx.new()
+	sfx.name = "Sfx"
+	add_child(sfx)
+	combat = Combat.new()
+	combat.name = "Combat"
+	add_child(combat)
 	atmosphere = Atmosphere.new()
 	atmosphere.name = "Atmosphere"
 	add_child(atmosphere)
@@ -60,6 +73,9 @@ func _ready() -> void:
 	add_child(cam)
 	cam.snap()
 	atmosphere.camera = cam
+	player.camera = cam
+	sfx.listener = player
+	spawn_point = player.global_position
 
 	for v in get_tree().get_nodes_in_group("vehicles"):
 		_hook_vehicle(v as Vehicle)
@@ -79,6 +95,17 @@ func _ready() -> void:
 	add_child(parking)
 	parking.car_spawned.connect(_hook_vehicle)
 	parking.setup(streamer, player, cam)
+	combat.setup(player, streamer, traffic, pedestrians, cam)
+	wanted = Wanted.new()
+	wanted.name = "Wanted"
+	add_child(wanted)
+	wanted.setup(player, combat, traffic, streamer, pedestrians, cam)
+	wanted.busted.connect(player.get_busted)
+	player.downed.connect(_on_player_downed)
+	pickups = Pickups.new()
+	pickups.name = "Pickups"
+	add_child(pickups)
+	pickups.setup(player, streamer, spawn_point)
 
 	hud = Hud.new()
 	hud.player = player
@@ -98,6 +125,9 @@ func _ready() -> void:
 
 func _hook_vehicle(v: Vehicle) -> void:
 	v.surface_query = streamer.surface_at
+	v.hit_vehicle.connect(func(other: Vehicle, dv: float) -> void:
+		if combat:
+			combat.on_vehicle_hit(v, other, dv))
 	v.impact.connect(func(strength: float) -> void:
 		if player and (player.vehicle == v or player.riding == v):
 			cam.add_shake(clampf(strength / 8.0, 0.1, 1.2)))
@@ -108,6 +138,67 @@ func _unhandled_input(event: InputEvent) -> void:
 		atmosphere.skip_hours(1.0)
 	elif event.is_action_pressed("toggle_rain"):
 		atmosphere.toggle_rain()
+	elif event.is_action_pressed("quick_save"):
+		_quick_save()
+	elif event.is_action_pressed("quick_load"):
+		_quick_load()
+
+
+func _on_player_downed(was_busted: bool) -> void:
+	_respawn_busted = was_busted
+	_respawn_t = 4.0
+	if was_busted:
+		hud.show_big("BUSTED", "The police took you in.", 4.5)
+	else:
+		hud.show_big("WASTED", "You were taken to the hospital.", 4.5)
+
+
+func _respawn() -> void:
+	_respawn_t = -1.0
+	wanted.clear()
+	var fee := player.respawn(spawn_point, _respawn_busted)
+	cam.snap()
+	streamer.update_focus(player.global_position)
+	if fee > 0:
+		hud.toast(("Fine: -%d zł" if _respawn_busted else "Hospital bill: -%d zł") % fee)
+	if _respawn_busted:
+		hud.toast("Half of your ammo was confiscated.")
+
+
+func _quick_save() -> void:
+	if player.dead:
+		return
+	if wanted.level > 0.0:
+		hud.toast("You can't save while the police are after you.")
+		return
+	var data := {"player": player.to_dict(), "hour": Atmosphere.hour, "raining": atmosphere.raining,
+		"kills": combat.kills, "wrecks": combat.wrecks}
+	if SaveGame.write(1, data):
+		hud.toast("Game saved.")
+	else:
+		hud.toast("Saving failed.")
+
+
+func _quick_load() -> void:
+	var data := SaveGame.read(1)
+	if data.is_empty():
+		hud.toast("No saved game.")
+		return
+	if player.dead:
+		_respawn_t = -1.0
+		player.respawn(spawn_point, false)
+	wanted.clear()
+	var pd: Dictionary = data.get("player", {})
+	var pos: Array = pd.get("pos", [spawn_point.x, spawn_point.z])
+	player.place_at(Vector3(float(pos[0]), 0, float(pos[1])))
+	player.from_dict(pd)
+	Atmosphere.hour = float(data.get("hour", Atmosphere.hour))
+	atmosphere.raining = bool(data.get("raining", false))
+	combat.kills = int(data.get("kills", 0))
+	combat.wrecks = int(data.get("wrecks", 0))
+	cam.snap()
+	streamer.update_focus(player.global_position)
+	hud.toast("Game loaded.")
 
 
 func _spawn_bus() -> void:
@@ -127,6 +218,10 @@ func _spawn_bus() -> void:
 func _process(delta: float) -> void:
 	if player == null:
 		return
+	if _respawn_t > 0.0:
+		_respawn_t -= delta
+		if _respawn_t <= 0.0:
+			_respawn()
 	_focus_timer -= delta
 	if _focus_timer <= 0.0:
 		_focus_timer = 0.25

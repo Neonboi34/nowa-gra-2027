@@ -78,6 +78,24 @@ func _draw() -> void:
 			sp = area.get_center() + (sp - area.get_center()).limit_length(area.size.x * 0.5 - 6)
 		draw_circle(sp, 6.0 if big else 5.0, Color(0, 0, 0, 0.8))
 		draw_circle(sp, 4.5 if big else 3.5, m[1])
+	var blink := fmod(Time.get_ticks_msec() / 1000.0, 0.5) < 0.25
+	for n in get_tree().get_nodes_in_group("police_cars"):
+		var pv := n as Vehicle
+		if not pv.siren:
+			continue
+		var cp: Vector2 = to_screen.call(Vector2(pv.global_position.x, pv.global_position.z))
+		if not big and not area.has_point(cp):
+			continue
+		draw_circle(cp, 5.0, Color(0, 0, 0, 0.8))
+		draw_circle(cp, 3.8, Color(0.3, 0.5, 1.0) if blink else Color(1.0, 0.25, 0.2))
+	for n in get_tree().get_nodes_in_group("fighters"):
+		var f := n as Fighter
+		if not f.alive or not f.hostile():
+			continue
+		var fp: Vector2 = to_screen.call(f.pos2())
+		if not big and not area.has_point(fp):
+			continue
+		draw_circle(fp, 2.6, Color(0.35, 0.55, 1.0) if f.team == "police" else Color(1.0, 0.35, 0.25))
 	var me: Vector2 = to_screen.call(pp)
 	var heading := Vector2(0, -1)
 	var src_node: Node3D = player.vehicle if player.vehicle else player

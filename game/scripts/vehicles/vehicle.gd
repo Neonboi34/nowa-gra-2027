@@ -2,6 +2,8 @@ class_name Vehicle
 extends RigidBody3D
 
 signal impact(strength: float)
+signal hit_vehicle(other: Vehicle, dv: float)
+signal exploded
 
 @export var kind := "car"
 @export var body_color := Color(0.7, 0.1, 0.1)
@@ -44,6 +46,8 @@ signal impact(strength: float)
 @export var drivetrain_eff := 0.85
 @export var self_align := 0.55
 @export var drift_stability_cut := 0.65
+@export var max_hp := 700.0
+@export var police := false
 
 var throttle := 0.0
 var brake := 0.0
@@ -82,10 +86,28 @@ static var _cone_mat: ShaderMaterial
 var _cone: MeshInstance3D
 static var _lamp_shader: Shader
 var _beta := 0.0
+var hp := 700.0
+var wrecked := false
+var siren := false
+var last_attacker: Node = null
+var _burn_t := 0.0
+var _wreck_t := 0.0
+var _explode_pending := false
+var _crash_dmg := 0.0
+var _crash_other: Vehicle = null
+var _crash_dv := 0.0
+var _crime_cd := 0.0
+var _dmg_smoke: CPUParticles3D
+var _dmg_fire: CPUParticles3D
+var _bar_mats: Array[StandardMaterial3D] = []
+var _siren_t := 0.0
 
 
 func _ready() -> void:
 	add_to_group("vehicles")
+	if police:
+		add_to_group("police_cars")
+	hp = max_hp
 	mass = vehicle_mass
 	gravity_scale = 0.0
 	axis_lock_linear_y = true
@@ -124,6 +146,166 @@ func _ready() -> void:
 	_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	add_child(_sprite)
 	_make_lights()
+	if police:
+		_make_lightbar()
+
+
+func _make_lightbar() -> void:
+	var bq := BoxMesh.new()
+	bq.size = Vector3(0.55, 0.12, 0.26)
+	for sx in [-1.0, 1.0]:
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.albedo_color = Color(0.1, 0.14, 0.3)
+		var mi := MeshInstance3D.new()
+		mi.mesh = bq
+		mi.material_override = m
+		mi.position = Vector3(sx * 0.32, body_height + 0.09, 0.15)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi)
+		_bar_mats.append(m)
+
+
+func _update_lightbar(delta: float) -> void:
+	if _bar_mats.is_empty():
+		return
+	if not siren or wrecked:
+		for m in _bar_mats:
+			m.albedo_color = Color(0.1, 0.14, 0.3)
+		return
+	_siren_t += delta
+	var step := int(_siren_t * 8.0) % 8
+	for i in _bar_mats.size():
+		var on := step < 3 and step != 1 if i == 0 else step >= 4 and step != 5 and step < 7
+		_bar_mats[i].albedo_color = Color(0.35, 0.55, 3.2) if on else Color(0.1, 0.14, 0.3)
+
+
+func take_damage(amount: float, info: Dictionary) -> void:
+	if wrecked:
+		return
+	hp -= amount
+	var src: Variant = info.get("source")
+	if src is Player:
+		last_attacker = src as Player
+		if police and _crime_cd <= 0.0 and driver != src:
+			_crime_cd = 1.0
+			Wanted.crime_at(0.5, global_position)
+	if hp <= max_hp * 0.15 and _burn_t <= 0.0:
+		_burn_t = 0.001
+	if hp <= 0.0:
+		_explode_pending = true
+
+
+func health_ratio() -> float:
+	return clampf(hp / max_hp, 0.0, 1.0)
+
+
+func explode() -> void:
+	if wrecked:
+		return
+	wrecked = true
+	_explode_pending = false
+	hp = 0.0
+	siren = false
+	_burn_t = 0.0
+	_wreck_t = 12.0
+	_sprite.modulate = Color(0.22, 0.2, 0.19)
+	var drv := driver
+	if drv is Player:
+		(drv as Player).kill_in_vehicle()
+	elif drv and drv.has_method("release"):
+		drv.call("release")
+	driver = null
+	if Combat.inst and Combat.inst.player and Combat.inst.player.riding == self:
+		Combat.inst.player.kill_in_vehicle()
+	clear_controls()
+	handbrake = true
+	_cone.visible = false
+	for t in _tails:
+		t.set_instance_shader_parameter("power", 0.0)
+	for h in _heads:
+		h.visible = false
+	if _spot:
+		_spot.visible = false
+	if Combat.inst:
+		Combat.inst.wrecks += 1
+		Combat.inst.explode(global_position + Vector3(0, 0.6, 0), 6.5, 110.0, last_attacker)
+	exploded.emit()
+
+
+func _update_damage(delta: float) -> void:
+	_crime_cd = maxf(0.0, _crime_cd - delta)
+	if _crash_dmg > 0.0:
+		var src: Node = driver
+		var d := _crash_dmg
+		_crash_dmg = 0.0
+		take_damage(d, {"source": src, "kind": "crash"})
+	if _crash_other and is_instance_valid(_crash_other):
+		hit_vehicle.emit(_crash_other, _crash_dv)
+	_crash_other = null
+	if _burn_t > 0.0 and not wrecked:
+		_burn_t += delta
+		hp -= max_hp * 0.03 * delta
+		if _burn_t > 6.0 or hp <= 0.0:
+			_explode_pending = true
+	if _explode_pending and not wrecked:
+		explode()
+	if wrecked:
+		_wreck_t -= delta
+	var r := health_ratio()
+	var smoking := (r < 0.4 and not wrecked) or (wrecked and _wreck_t > -60.0)
+	var burning := (_burn_t > 0.0 and not wrecked) or (wrecked and _wreck_t > 0.0)
+	if smoking and _dmg_smoke == null:
+		_dmg_smoke = _make_fx(false)
+	if _dmg_smoke:
+		_dmg_smoke.emitting = smoking
+		_dmg_smoke.color = Color(0.12, 0.12, 0.12, 0.6) if r < 0.2 or wrecked else Color(0.55, 0.55, 0.55, 0.45)
+	if burning and _dmg_fire == null:
+		_dmg_fire = _make_fx(true)
+	if _dmg_fire:
+		_dmg_fire.emitting = burning
+
+
+func _make_fx(fire: bool) -> CPUParticles3D:
+	var fx := CPUParticles3D.new()
+	fx.amount = 28 if fire else 22
+	fx.lifetime = 0.7 if fire else 1.8
+	fx.local_coords = false
+	fx.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	fx.emission_box_extents = Vector3(width * 0.3, 0.1, 0.4)
+	fx.direction = Vector3.UP
+	fx.spread = 25.0
+	fx.initial_velocity_min = 1.0 if fire else 1.2
+	fx.initial_velocity_max = 2.5 if fire else 2.6
+	fx.gravity = Vector3(0, 1.5, 0)
+	fx.scale_amount_min = 0.7 if fire else 1.0
+	fx.scale_amount_max = 1.4 if fire else 2.6
+	var curve := Curve.new()
+	curve.add_point(Vector2(0, 0.6 if fire else 0.4))
+	curve.add_point(Vector2(1, 0.2 if fire else 1.8))
+	fx.scale_amount_curve = curve
+	var grad := Gradient.new()
+	if fire:
+		grad.set_color(0, Color(1.0, 0.85, 0.35, 0.95))
+		grad.set_color(1, Color(0.9, 0.2, 0.05, 0.0))
+	else:
+		grad.set_color(0, Color(1, 1, 1, 0.8))
+		grad.set_color(1, Color(1, 1, 1, 0.0))
+	fx.color_ramp = grad
+	var q := QuadMesh.new()
+	q.size = Vector2.ONE
+	var m := StandardMaterial3D.new()
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.vertex_color_use_as_albedo = true
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.albedo_texture = ProcTex.puff()
+	q.material = m
+	fx.mesh = q
+	fx.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	fx.position = Vector3(0, body_height + 0.1, -length * 0.32)
+	add_child(fx)
+	return fx
 
 
 func _make_lights() -> void:
@@ -208,6 +390,10 @@ func speed() -> float:
 
 
 func set_controls(t: float, b: float, s: float, hb: bool) -> void:
+	if wrecked:
+		t = 0.0
+		b = 1.0
+		hb = true
 	throttle = clampf(t, 0.0, 1.0)
 	brake = clampf(b, 0.0, 1.0)
 	steer_input = clampf(s, -1.0, 1.0)
@@ -254,6 +440,13 @@ func _torque_at(r: float) -> float:
 	return peak_torque * t
 
 
+func _engine_k() -> float:
+	if wrecked:
+		return 0.0
+	var r := health_ratio()
+	return 1.0 if r > 0.4 else lerpf(0.5, 1.0, r / 0.4)
+
+
 func _tire_curve(alpha: float) -> float:
 	var b := tan(PI / (2.0 * tire_shape)) / slip_peak
 	return sin(tire_shape * atan(b * alpha))
@@ -266,8 +459,11 @@ func _physics_process(delta: float) -> void:
 		_surface_timer = 0.12
 		var s: Dictionary = surface_query.call(global_position)
 		set_surface(s.get("grip", 1.0), s.get("roll", 1.0), s.get("name", "asphalt"))
+	_update_damage(delta)
+	_update_lightbar(delta)
 	_update_skids()
-	_update_lights()
+	if not wrecked:
+		_update_lights()
 	var a := Vector2(clampf(_accel_lat, -12.0, 12.0), clampf(_accel_long, -12.0, 12.0))
 	_lean = _lean.lerp(a, 1.0 - exp(-6.0 * delta))
 	if _sprite:
@@ -347,7 +543,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	if _shift_timer <= 0.0:
 		if throttle_eff > 0.0 and not (gear < 0 and vlong_body < -9.0):
 			var limiter := clampf((redline - engine_rpm) / (redline * 0.05), 0.0, 1.0)
-			drive = _torque_at(rpm) * throttle_eff * ratio * drivetrain_eff / wheel_radius * limiter * _tc
+			drive = _torque_at(rpm) * throttle_eff * ratio * drivetrain_eff / wheel_radius * limiter * _tc * _engine_k()
 			if gear < 0:
 				drive = -drive
 		elif throttle_eff <= 0.0 and absf(vlong_body) > 1.0:
@@ -441,6 +637,14 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		if dv > 1.5:
 			_impact_cool = 0.25
 			impact.emit(dv)
+			if dv > 3.0:
+				_crash_dmg += (dv - 3.0) * (dv - 3.0) * 4.0 * (0.45 if kind == "bus" else 1.0)
+			for i in state.get_contact_count():
+				var o := state.get_contact_collider_object(i)
+				if o is Vehicle:
+					_crash_other = o as Vehicle
+					_crash_dv = dv
+					break
 
 
 func _update_skids() -> void:

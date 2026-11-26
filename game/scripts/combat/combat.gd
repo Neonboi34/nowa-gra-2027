@@ -1,0 +1,573 @@
+class_name Combat
+extends Node3D
+
+const MAX_DECALS := 90
+
+static var inst: Combat
+static var _puddle_mat: StandardMaterial3D
+static var _scorch_mat: StandardMaterial3D
+
+var player: Player
+var streamer: WorldStreamer
+var traffic: TrafficManager
+var pedestrians: PedestrianManager
+var camera: TopDownCamera
+var kills := 0
+var wrecks := 0
+
+var _tracer_mat: StandardMaterial3D
+var _flash_mat: StandardMaterial3D
+var _grenade_mesh: SphereMesh
+var _grenade_mat: StandardMaterial3D
+var _grenades: Array = []
+var _decals: Array[Node3D] = []
+var _hit_cool: Dictionary = {}
+var _time := 0.0
+var _rng := RandomNumberGenerator.new()
+
+
+func _enter_tree() -> void:
+	inst = self
+
+
+func _exit_tree() -> void:
+	if inst == self:
+		inst = null
+
+
+func setup(p: Player, s: WorldStreamer, t: TrafficManager, pm: PedestrianManager, cam: TopDownCamera) -> void:
+	player = p
+	streamer = s
+	traffic = t
+	pedestrians = pm
+	camera = cam
+	_rng.randomize()
+	_tracer_mat = StandardMaterial3D.new()
+	_tracer_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_tracer_mat.albedo_color = Color(1.0, 0.92, 0.6)
+	_tracer_mat.emission_enabled = true
+	_tracer_mat.emission = Color(1.0, 0.85, 0.4)
+	_tracer_mat.emission_energy_multiplier = 2.0
+	_flash_mat = StandardMaterial3D.new()
+	_flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_flash_mat.albedo_color = Color(1.0, 0.75, 0.3, 0.9)
+	_flash_mat.albedo_texture = ProcTex.puff()
+	_flash_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	_grenade_mesh = SphereMesh.new()
+	_grenade_mesh.radius = 0.16
+	_grenade_mesh.height = 0.32
+	_grenade_mat = StandardMaterial3D.new()
+	_grenade_mat.albedo_color = Color(0.22, 0.28, 0.16)
+
+
+static func make_puddle() -> MeshInstance3D:
+	if _puddle_mat == null:
+		_puddle_mat = StandardMaterial3D.new()
+		_puddle_mat.albedo_color = Color(0.28, 0.03, 0.03, 0.85)
+		_puddle_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_puddle_mat.albedo_texture = ProcTex.puff()
+		_puddle_mat.roughness = 0.25
+	var mi := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2.ONE
+	q.orientation = PlaneMesh.FACE_Y
+	mi.mesh = q
+	mi.material_override = _puddle_mat
+	mi.position = Vector3(0, 0.22, 0)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.scale = Vector3.ONE * 0.2
+	return mi
+
+
+func line_of_sight(from: Vector3, to: Vector3, exclude: Node = null) -> bool:
+	var space := get_world_3d().direct_space_state
+	var q := PhysicsRayQueryParameters3D.create(from + Vector3(0, 1.3, 0), to + Vector3(0, 1.3, 0), 1)
+	if exclude is CollisionObject3D:
+		q.exclude = [(exclude as CollisionObject3D).get_rid()]
+	return space.intersect_ray(q).is_empty()
+
+
+func _excludes(shooter: Node) -> Array[RID]:
+	var out: Array[RID] = []
+	if shooter is CollisionObject3D:
+		out.append((shooter as CollisionObject3D).get_rid())
+	if shooter is Player:
+		var p := shooter as Player
+		if p.vehicle:
+			out.append(p.vehicle.get_rid())
+		if p.riding:
+			out.append(p.riding.get_rid())
+	return out
+
+
+func fire(shooter: Node3D, origin: Vector3, dir2: Vector2, w: int, accuracy: float, team: String) -> void:
+	var def := WeaponDefs.get_def(w)
+	var pellets: int = def["pellets"]
+	var spread: float = float(def["spread"]) * (2.0 - accuracy) + (1.0 - accuracy) * 0.12
+	var rng: float = def["range"]
+	var dmg: float = def["dmg"]
+	var knock: float = def["knock"]
+	var base := dir2.normalized()
+	var space := get_world_3d().direct_space_state
+	var ex := _excludes(shooter)
+	var by_player := shooter is Player
+	for i in pellets:
+		var a := _rng.randfn(0.0, spread * 0.5)
+		var d2 := base.rotated(a)
+		var end := origin + Vector3(d2.x, 0, d2.y) * rng * _rng.randf_range(0.92, 1.0)
+		var q := PhysicsRayQueryParameters3D.create(origin, end, 1 | 2 | 4 | 8)
+		q.exclude = ex
+		var hit := space.intersect_ray(q)
+		var hit_pos := end
+		var hit_t := 1.0
+		var collider: Object = null
+		if not hit.is_empty():
+			hit_pos = hit["position"]
+			collider = hit["collider"]
+			hit_t = origin.distance_to(hit_pos) / maxf(origin.distance_to(end), 0.01)
+		var ped := _ped_on_ray(origin, end, hit_t, shooter)
+		var info := {"source": shooter, "kind": "bullet", "from": origin, "push": Vector3(d2.x, 0, d2.y) * knock, "team": team}
+		if ped:
+			hit_pos = Vector3(ped.global_position.x, 1.1, ped.global_position.z)
+			ped.take_damage(dmg, info)
+			_burst(hit_pos, Color(0.6, 0.05, 0.04), 10, 2.5)
+		elif collider and collider.has_method("take_damage"):
+			if collider is Vehicle:
+				collider.take_damage(dmg * 0.8, info)
+				_burst(hit_pos, Color(1.0, 0.85, 0.4), 6, 4.0)
+			elif collider is Fighter or collider is Player:
+				if not (team == "police" and collider is Fighter and (collider as Fighter).team == "police"):
+					collider.take_damage(dmg, info)
+					_burst(hit_pos, Color(0.6, 0.05, 0.04), 10, 2.5)
+		elif collider:
+			_burst(hit_pos, Color(0.85, 0.8, 0.7), 5, 3.0)
+			if _rng.randf() < 0.25:
+				Sfx.play_at("ricochet", hit_pos, -8.0)
+		_tracer(origin, hit_pos)
+	_flash(origin)
+	Sfx.play_at(String(def["sound"]), origin, 0.0 if by_player else -3.0)
+	noise(origin, float(def["noise"]))
+	if by_player:
+		Wanted.crime_at(0.25, origin)
+
+
+func _ped_on_ray(a: Vector3, b: Vector3, max_t: float, shooter: Node) -> Pedestrian:
+	var a2 := Vector2(a.x, a.z)
+	var ab := Vector2(b.x, b.z) - a2
+	var l2 := ab.length_squared()
+	if l2 < 0.01:
+		return null
+	var best: Pedestrian = null
+	var best_t := max_t
+	for n in get_tree().get_nodes_in_group("pedestrians"):
+		var ped := n as Pedestrian
+		if ped == shooter or ped.state == Pedestrian.State.DOWN:
+			continue
+		var p := ped.pos2() - a2
+		var t := p.dot(ab) / l2
+		if t <= 0.0 or t >= best_t:
+			continue
+		if (p - ab * t).length() < 0.42:
+			best_t = t
+			best = ped
+	return best
+
+
+func melee(attacker: Node3D, w: int, team: String) -> void:
+	var def := WeaponDefs.get_def(w)
+	var reach: float = def["range"]
+	var dmg: float = def["dmg"]
+	var fwd := -attacker.global_transform.basis.z
+	var f2 := Vector2(fwd.x, fwd.z).normalized()
+	var a2 := Vector2(attacker.global_position.x, attacker.global_position.z)
+	var info := {"source": attacker, "kind": "melee", "from": attacker.global_position, "push": Vector3(f2.x, 0, f2.y) * float(def["knock"]), "team": team}
+	var targets: Array = []
+	for n in get_tree().get_nodes_in_group("pedestrians"):
+		if (n as Pedestrian).state != Pedestrian.State.DOWN:
+			targets.append(n)
+	for n in get_tree().get_nodes_in_group("fighters"):
+		if (n as Fighter).alive and n != attacker:
+			targets.append(n)
+	if player and not (attacker is Player) and not player.dead and player.vehicle == null and player.riding == null:
+		targets.append(player)
+	var hit_any := false
+	for n in targets:
+		var t := n as Node3D
+		var rel := Vector2(t.global_position.x, t.global_position.z) - a2
+		var dist := rel.length()
+		if dist > reach + 0.35 or (dist > 0.3 and rel.normalized().dot(f2) < 0.45):
+			continue
+		if team == "police" and t is Fighter and (t as Fighter).team == "police":
+			continue
+		t.call("take_damage", dmg, info)
+		hit_any = true
+		_burst(t.global_position + Vector3(0, 1.1, 0), Color(0.6, 0.05, 0.04), 5, 1.5)
+	if not hit_any and player and not (attacker is Player) and (player.vehicle or player.riding):
+		var car: Vehicle = player.vehicle if player.vehicle else player.riding
+		var rel2 := Vector2(car.global_position.x, car.global_position.z) - a2
+		if rel2.length() < car.length * 0.5 + reach + 0.6:
+			car.take_damage(dmg * 0.5, info)
+			hit_any = true
+	Sfx.play_at("punch" if hit_any else "throw", attacker.global_position, -4.0 if hit_any else -14.0)
+
+
+func noise(pos: Vector3, radius: float) -> void:
+	if pedestrians and radius > 6.0:
+		pedestrians.panic_around(Vector2(pos.x, pos.z), radius, 7.0)
+
+
+func throw_grenade(shooter: Node3D, from: Vector3, to: Vector3) -> void:
+	var d := Vector3(to.x - from.x, 0, to.z - from.z)
+	if d.length() > 18.0:
+		d = d.normalized() * 18.0
+	var target := from + d
+	target.y = 0.2
+	var mi := MeshInstance3D.new()
+	mi.mesh = _grenade_mesh
+	mi.material_override = _grenade_mat
+	add_child(mi)
+	mi.global_position = from
+	var flight := clampf(d.length() / 13.0, 0.25, 1.4)
+	_grenades.append({"node": mi, "from": from, "to": target, "t": 0.0, "flight": flight, "fuse": 2.2, "source": shooter})
+	Sfx.play_at("throw", from, -6.0)
+
+
+func explode(pos: Vector3, radius: float, dmg: float, source: Node) -> void:
+	var p2 := Vector2(pos.x, pos.z)
+	var by_player := source is Player
+	var info_base := {"source": source, "kind": "explosion", "from": pos}
+	for n in get_tree().get_nodes_in_group("pedestrians"):
+		var ped := n as Pedestrian
+		var d := ped.pos2().distance_to(p2)
+		if d < radius:
+			var info := info_base.duplicate()
+			var away := (ped.pos2() - p2).normalized()
+			info["push"] = Vector3(away.x, 0, away.y) * 9.0
+			ped.take_damage(dmg * (1.0 - d / radius) + 10.0, info)
+	for n in get_tree().get_nodes_in_group("fighters"):
+		var f := n as Fighter
+		var d := f.pos2().distance_to(p2)
+		if f.alive and d < radius:
+			var info := info_base.duplicate()
+			var away := (f.pos2() - p2).normalized()
+			info["push"] = Vector3(away.x, 0, away.y) * 9.0
+			f.take_damage(dmg * (1.0 - d / radius) + 10.0, info)
+	if player and not player.dead:
+		var pp := player.global_position
+		var d := Vector2(pp.x, pp.z).distance_to(p2)
+		if d < radius and player.vehicle == null and player.riding == null:
+			var info := info_base.duplicate()
+			var away := (Vector2(pp.x, pp.z) - p2).normalized()
+			info["push"] = Vector3(away.x, 0, away.y) * 9.0
+			player.take_damage(dmg * (1.0 - d / radius) + 5.0, info)
+	for n in get_tree().get_nodes_in_group("vehicles"):
+		var v := n as Vehicle
+		var vp := Vector2(v.global_position.x, v.global_position.z)
+		var d := vp.distance_to(p2)
+		if d < radius * 1.3 and d > 0.05:
+			var away := (vp - p2) / d
+			var k := 1.0 - d / (radius * 1.3)
+			v.apply_central_impulse(Vector3(away.x, 0, away.y) * v.vehicle_mass * 7.0 * k)
+			v.apply_torque_impulse(Vector3(0, _rng.randf_range(-1.0, 1.0) * v.vehicle_mass * 6.0 * k, 0))
+			var info := info_base.duplicate()
+			v.take_damage(dmg * 3.5 * k, info)
+	_explosion_fx(pos, radius)
+	Sfx.play_at("boom", pos, 4.0)
+	noise(pos, 70.0)
+	if camera and player:
+		var cd := Vector2(player.global_position.x, player.global_position.z).distance_to(p2)
+		camera.add_shake(clampf(1.4 - cd / 40.0, 0.0, 1.2))
+	if by_player:
+		Wanted.crime_at(1.0, pos)
+
+
+func _physics_process(delta: float) -> void:
+	_time += delta
+	_tick_grenades(delta)
+	_run_over_checks()
+
+
+func _tick_grenades(delta: float) -> void:
+	var i := 0
+	while i < _grenades.size():
+		var g: Dictionary = _grenades[i]
+		var node: MeshInstance3D = g["node"]
+		g["t"] = float(g["t"]) + delta
+		g["fuse"] = float(g["fuse"]) - delta
+		var k := minf(float(g["t"]) / float(g["flight"]), 1.0)
+		var from: Vector3 = g["from"]
+		var to: Vector3 = g["to"]
+		var p := from.lerp(to, k)
+		p.y = lerpf(from.y, to.y, k) + sin(k * PI) * maxf(from.distance_to(to) * 0.3, 1.0)
+		node.global_position = p
+		node.rotation.x += delta * 12.0
+		if float(g["fuse"]) <= 0.0:
+			var src: Variant = g["source"]
+			explode(Vector3(p.x, 0.3, p.z), 7.0, 130.0, src as Node if is_instance_valid(src) else null)
+			node.queue_free()
+			_grenades.remove_at(i)
+			continue
+		i += 1
+
+
+func _run_over_checks() -> void:
+	var actors: Array = []
+	if player and not player.dead and player.vehicle == null and player.riding == null and player.visible:
+		actors.append(player)
+	for n in get_tree().get_nodes_in_group("fighters"):
+		if (n as Fighter).alive:
+			actors.append(n)
+	if actors.is_empty():
+		return
+	for vn in get_tree().get_nodes_in_group("vehicles"):
+		var v := vn as Vehicle
+		var vel := v.linear_velocity
+		var spd := Vector2(vel.x, vel.z).length()
+		if spd < 3.0:
+			continue
+		var vp := v.global_position
+		var reach := v.length * 0.5 + 1.0
+		for a in actors:
+			var act := a as Node3D
+			var ap := act.global_position
+			if absf(ap.x - vp.x) > reach or absf(ap.z - vp.z) > reach:
+				continue
+			var local := v.global_transform.affine_inverse() * ap
+			if absf(local.x) > v.width * 0.5 + 0.35 or absf(local.z) > v.length * 0.5 + 0.35:
+				continue
+			var id := act.get_instance_id()
+			if float(_hit_cool.get(id, -1.0)) > _time:
+				continue
+			_hit_cool[id] = _time + 0.6
+			var side := v.global_transform.basis.x * signf(local.x if absf(local.x) > 0.01 else 1.0)
+			var push := Vector3(vel.x, 0, vel.z) * 0.8 + side * 3.0
+			var info := {"source": v.driver if v.driver else v, "kind": "vehicle", "from": vp, "push": push}
+			var dmg := (spd - 3.0) * 7.0
+			act.call("take_damage", dmg, info)
+			if act is Player:
+				var out := vp + side * (v.width * 0.5 + 0.7) + Vector3(vel.x, 0, vel.z).normalized() * 0.5
+				act.global_position = Vector3(out.x, 0, out.z)
+			elif act is Fighter and (act as Fighter).alive:
+				(act as Fighter).knock(push)
+			v.apply_central_impulse(-vel.normalized() * minf(spd, 20.0) * 50.0)
+			v.impact.emit(clampf(spd * 0.25, 1.6, 6.0))
+			Sfx.play_at("splat", ap, -2.0)
+
+
+func eject_driver(v: Vehicle, by: Player) -> void:
+	var drv := v.driver
+	if drv == null or drv is Player:
+		return
+	if drv.has_method("release"):
+		drv.call("release")
+	var spot := v.exit_point(1)
+	if drv is PoliceDriver:
+		var cop := spawn_fighter("police", spot, WeaponDefs.PISTOL, 70.0, 0.0)
+		cop.say("Hey! That's a police car!")
+		Wanted.crime_at(1.0, spot)
+		return
+	if drv is TrafficDriver:
+		Wanted.crime_at(0.35, spot)
+		if _rng.randf() < 0.2:
+			_road_rage_driver(spot, "Get out of my car!")
+		elif pedestrians:
+			pedestrians.spawn_loose(Vector2(spot.x, spot.z), Vector2(by.global_position.x, by.global_position.z))
+
+
+func on_vehicle_hit(v: Vehicle, other: Vehicle, dv: float) -> void:
+	if player == null or player.vehicle != v or other.wrecked:
+		return
+	if other.driver is PoliceDriver:
+		Wanted.crime_at(0.5, other.global_position)
+		return
+	if not (other.driver is TrafficDriver) or dv < 3.5 or _rng.randf() > 0.3:
+		return
+	(other.driver as TrafficDriver).release()
+	other.driver = null
+	other.clear_controls()
+	other.handbrake = true
+	var spot := other.exit_point(-1)
+	_road_rage_driver(spot, "Are you blind?!")
+
+
+func _road_rage_driver(spot: Vector3, line: String) -> void:
+	var r := _rng.randi_range(0, 9)
+	var w := WeaponDefs.FISTS if r < 6 else (WeaponDefs.BAT if r < 9 else WeaponDefs.PISTOL)
+	var f := spawn_fighter("rage", spot, w, 60.0, 0.0)
+	f.give_up = 25.0
+	f.speed = 5.2
+	f.say(line, 2.0)
+
+
+func spawn_fighter(team: String, pos: Vector3, w: int, hp: float, armor: float) -> Fighter:
+	var f := Fighter.new()
+	f.team = team
+	f.weapon = w
+	f.hp = hp
+	f.max_hp = hp
+	f.armor = armor
+	if team == "police":
+		f.jacket = Color(0.12, 0.17, 0.32) if armor <= 0.0 else Color(0.1, 0.1, 0.12)
+		f.cap = Color(0.06, 0.08, 0.16) if armor <= 0.0 else Color(0.2, 0.2, 0.22)
+		f.accuracy = 0.6 if armor <= 0.0 else 0.75
+	else:
+		f.jacket = Pedestrian.JACKETS[_rng.randi() % Pedestrian.JACKETS.size()]
+		f.cap = Color(0, 0, 0, 0)
+		f.accuracy = 0.45
+	add_child(f)
+	f.global_position = Vector3(pos.x, 0, pos.z)
+	return f
+
+
+func free_spot(p: Vector3) -> bool:
+	var space := get_world_3d().direct_space_state
+	var q := PhysicsShapeQueryParameters3D.new()
+	var sph := SphereShape3D.new()
+	sph.radius = 0.45
+	q.shape = sph
+	q.transform = Transform3D(Basis(), p + Vector3(0, 0.9, 0))
+	q.collision_mask = 1 | 2
+	return space.intersect_shape(q, 1).is_empty()
+
+
+func clear_police() -> void:
+	for n in get_tree().get_nodes_in_group("fighters"):
+		n.queue_free()
+	for g in _grenades:
+		(g["node"] as Node).queue_free()
+	_grenades.clear()
+
+
+func _tracer(a: Vector3, b: Vector3) -> void:
+	var len_ab := a.distance_to(b)
+	if len_ab < 0.3:
+		return
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.05, 0.05, len_ab)
+	mi.mesh = bm
+	mi.material_override = _tracer_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	mi.global_position = (a + b) * 0.5
+	mi.look_at(b, Vector3.UP if absf((b - a).normalized().y) < 0.99 else Vector3.RIGHT)
+	var tw := mi.create_tween()
+	tw.tween_interval(0.045)
+	tw.tween_callback(mi.queue_free)
+
+
+func _flash(p: Vector3) -> void:
+	var mi := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(0.9, 0.9)
+	mi.mesh = q
+	mi.material_override = _flash_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	mi.global_position = p
+	var tw := mi.create_tween()
+	tw.tween_property(mi, "scale", Vector3.ONE * 0.3, 0.05)
+	tw.tween_callback(mi.queue_free)
+
+
+func _burst(p: Vector3, col: Color, amount: int, vel: float) -> void:
+	var fx := CPUParticles3D.new()
+	fx.one_shot = true
+	fx.explosiveness = 1.0
+	fx.amount = amount
+	fx.lifetime = 0.45
+	fx.direction = Vector3.UP
+	fx.spread = 80.0
+	fx.initial_velocity_min = vel * 0.4
+	fx.initial_velocity_max = vel
+	fx.gravity = Vector3(0, -9.0, 0)
+	fx.scale_amount_min = 0.08
+	fx.scale_amount_max = 0.16
+	fx.color = col
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.vertex_color_use_as_albedo = true
+	var bm := BoxMesh.new()
+	bm.size = Vector3.ONE
+	bm.material = m
+	fx.mesh = bm
+	fx.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(fx)
+	fx.global_position = p
+	fx.emitting = true
+	fx.finished.connect(fx.queue_free)
+
+
+func _explosion_fx(p: Vector3, radius: float) -> void:
+	var fire := CPUParticles3D.new()
+	fire.one_shot = true
+	fire.explosiveness = 0.9
+	fire.amount = 40
+	fire.lifetime = 0.9
+	fire.direction = Vector3.UP
+	fire.spread = 180.0
+	fire.initial_velocity_min = radius * 0.6
+	fire.initial_velocity_max = radius * 1.4
+	fire.damping_min = radius * 1.2
+	fire.damping_max = radius * 1.8
+	fire.gravity = Vector3(0, 2.0, 0)
+	fire.scale_amount_min = 1.6
+	fire.scale_amount_max = 3.4
+	var grad := Gradient.new()
+	grad.set_color(0, Color(1.0, 0.9, 0.5, 1.0))
+	grad.add_point(0.35, Color(1.0, 0.45, 0.1, 0.9))
+	grad.set_color(grad.get_point_count() - 1, Color(0.15, 0.13, 0.12, 0.0))
+	fire.color_ramp = grad
+	var q := QuadMesh.new()
+	q.size = Vector2.ONE
+	var m := StandardMaterial3D.new()
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.vertex_color_use_as_albedo = true
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.albedo_texture = ProcTex.puff()
+	q.material = m
+	fire.mesh = q
+	fire.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(fire)
+	fire.global_position = p + Vector3(0, 0.8, 0)
+	fire.emitting = true
+	fire.finished.connect(fire.queue_free)
+	var light := OmniLight3D.new()
+	light.light_color = Color(1.0, 0.6, 0.25)
+	light.light_energy = 9.0
+	light.omni_range = radius * 3.0
+	add_child(light)
+	light.global_position = p + Vector3(0, 3.0, 0)
+	var tw := light.create_tween()
+	tw.tween_property(light, "light_energy", 0.0, 0.7)
+	tw.tween_callback(light.queue_free)
+	_decal(p, radius * 0.7, _scorch())
+
+
+func _scorch() -> StandardMaterial3D:
+	if _scorch_mat == null:
+		_scorch_mat = StandardMaterial3D.new()
+		_scorch_mat.albedo_color = Color(0.03, 0.03, 0.03, 0.8)
+		_scorch_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_scorch_mat.albedo_texture = ProcTex.puff()
+	return _scorch_mat
+
+
+func _decal(p: Vector3, size: float, mat: Material) -> void:
+	var mi := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(size, size) * 2.0
+	q.orientation = PlaneMesh.FACE_Y
+	mi.mesh = q
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	mi.global_position = Vector3(p.x, 0.235, p.z)
+	mi.rotation.y = _rng.randf() * TAU
+	_decals.append(mi)
+	while _decals.size() > MAX_DECALS:
+		var old: Node3D = _decals.pop_front()
+		if is_instance_valid(old):
+			old.queue_free()

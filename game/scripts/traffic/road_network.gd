@@ -33,6 +33,7 @@ var trapped: Dictionary = {}
 var cluster_of := PackedInt32Array()
 var cluster_members: Dictionary = {}
 var _ow: PackedInt32Array
+var edge_len := PackedFloat32Array()
 
 
 func setup(roads: Dictionary) -> void:
@@ -59,6 +60,7 @@ func setup(roads: Dictionary) -> void:
 		for p in e["pts"]:
 			pts.append(Vector2(p[0], p[1]))
 		edge_pts.append(pts)
+		edge_len.append(line_length(pts))
 		var a: int = e["a"]
 		var b: int = e["b"]
 		degree[a] += 1
@@ -477,3 +479,77 @@ static func sub_line(pts: PackedVector2Array, d0: float, d1: float) -> PackedVec
 	if out.size() < 2:
 		out = PackedVector2Array([pts[0], pts[pts.size() - 1]])
 	return out
+
+
+func route(from_lane: int, goal: Vector2, max_iter := 3000) -> Array[int]:
+	var out: Array[int] = []
+	if nodes[lane_to(from_lane)].distance_to(goal) < 25.0:
+		return out
+	var heap: Array = []
+	var g_cost: Dictionary = {from_lane: 0.0}
+	var came: Dictionary = {}
+	_heap_push(heap, [nodes[lane_to(from_lane)].distance_to(goal), from_lane])
+	var best := -1
+	var best_h := INF
+	var iter := 0
+	while not heap.is_empty() and iter < max_iter:
+		iter += 1
+		var top: Array = _heap_pop(heap)
+		var lane: int = top[1]
+		var h := nodes[lane_to(lane)].distance_to(goal)
+		if h < best_h and lane != from_lane:
+			best_h = h
+			best = lane
+		if h < 25.0 and lane != from_lane:
+			best = lane
+			break
+		var g: float = g_cost[lane]
+		for nxt in continuations(lane):
+			if trapped.has(nxt):
+				continue
+			var ng: float = g + edge_len[nxt >> 1]
+			if ng < float(g_cost.get(nxt, INF)):
+				g_cost[nxt] = ng
+				came[nxt] = lane
+				_heap_push(heap, [ng + nodes[lane_to(nxt)].distance_to(goal), nxt])
+	if best < 0:
+		return out
+	var cur := best
+	while cur != from_lane and came.has(cur):
+		out.push_front(cur)
+		cur = came[cur]
+	return out
+
+
+static func _heap_push(h: Array, item: Array) -> void:
+	h.append(item)
+	var i := h.size() - 1
+	while i > 0:
+		var p := (i - 1) >> 1
+		if float(h[p][0]) <= float(item[0]):
+			break
+		h[i] = h[p]
+		i = p
+	h[i] = item
+
+
+static func _heap_pop(h: Array) -> Array:
+	var top: Array = h[0]
+	var last: Array = h.pop_back()
+	if h.is_empty():
+		return top
+	var i := 0
+	var n := h.size()
+	while true:
+		var l := i * 2 + 1
+		if l >= n:
+			break
+		var c := l
+		if l + 1 < n and float(h[l + 1][0]) < float(h[l][0]):
+			c = l + 1
+		if float(h[c][0]) >= float(last[0]):
+			break
+		h[i] = h[c]
+		i = c
+	h[i] = last
+	return top

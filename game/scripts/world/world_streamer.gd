@@ -212,7 +212,7 @@ func nearest_road(pos: Vector3, max_dist := 40.0) -> Dictionary:
 					var d := q.distance_to(p)
 					if d < best_d:
 						best_d = d
-						best = {"edge": edges[i], "point": q, "dir": (b - a).normalized(), "dist": d}
+						best = {"edge": edges[i], "index": i, "point": q, "dir": (b - a).normalized(), "dist": d}
 	return best
 
 

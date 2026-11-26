@@ -176,7 +176,7 @@ func _spawn_some() -> void:
 	var target := _target
 	var active := 0
 	for c in cars:
-		if is_instance_valid(c) and c.driver is TrafficDriver:
+		if is_instance_valid(c) and c.driver is TrafficDriver and not (c.driver is PoliceDriver):
 			active += 1
 	if active >= target:
 		return
@@ -234,6 +234,67 @@ func _spawn_car(lane: int, d: float, p: Vector2, dir: Vector2) -> void:
 	cars.append(car)
 	obstacles.append(car)
 	car_spawned.emit(car)
+
+
+func spawn_police(target: Player) -> Vehicle:
+	var fp := _focus_pos()
+	var vr := _view_radius()
+	var near := _near
+	if near.is_empty():
+		return null
+	for attempt in 30:
+		var ei: int = near[_rng.randi() % near.size()]
+		var lane := ei * 2 + (_rng.randi() & 1)
+		if not net.lane_allowed(lane) or net.trapped.has(lane):
+			lane ^= 1
+			if not net.lane_allowed(lane) or net.trapped.has(lane):
+				continue
+		var pts := net.lane_points(lane)
+		var ln := RoadNetwork.line_length(pts)
+		if ln < 14.0:
+			continue
+		var d := _rng.randf_range(4.0, ln - 6.0)
+		var sub := RoadNetwork.sub_line(pts, d, d + 2.0)
+		var p := sub[0]
+		var dist := p.distance_to(fp)
+		if dist < vr + 10.0 or dist > spawn_max or _occupied(p, 12.0):
+			continue
+		if not streamer.is_area_loaded(Vector3(p.x, 0, p.y)):
+			continue
+		var dir := (sub[sub.size() - 1] - p).normalized()
+		_seed += 1
+		var car := VehicleFactory.police_car()
+		car.name = "Police%d" % _seed
+		add_child(car)
+		car.global_transform = Transform3D(Basis(Vector3.UP, atan2(-dir.x, -dir.y)), Vector3(p.x, 0, p.y))
+		car.surface_query = streamer.surface_at
+		var drv := PoliceDriver.new()
+		drv.name = "Driver"
+		drv.target = target
+		car.add_child(drv)
+		drv.setup(car, net, self, lane, d, _seed * 7919)
+		car.driver = drv
+		car.linear_velocity = Vector3(dir.x, 0, dir.y) * 8.0
+		cars.append(car)
+		obstacles.append(car)
+		car_spawned.emit(car)
+		return car
+	return null
+
+
+func spawn_parked_police(pos: Vector3, yaw: float) -> Vehicle:
+	_seed += 1
+	var car := VehicleFactory.police_car()
+	car.name = "Roadblock%d" % _seed
+	add_child(car)
+	car.global_transform = Transform3D(Basis(Vector3.UP, yaw), pos)
+	car.surface_query = streamer.surface_at
+	car.handbrake = true
+	car.siren = true
+	cars.append(car)
+	obstacles.append(car)
+	car_spawned.emit(car)
+	return car
 
 
 func reserve(node: int, drv: TrafficDriver, h: Vector2, minor: bool) -> bool:

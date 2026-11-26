@@ -1,6 +1,8 @@
 class_name Hud
 extends CanvasLayer
 
+static var inst: Hud
+
 var player: Player
 var streamer: WorldStreamer
 var bus_driver: RouteDriver
@@ -20,6 +22,36 @@ var _credit: Label
 var _help: Label
 var _timer := 0.0
 var _debug_on := false
+var _overlay: Control
+var _font: Font
+var _toasts: Array = []
+var _big := ""
+var _big_sub := ""
+var _big_t := 0.0
+var _star_blink := 0.0
+
+
+func _enter_tree() -> void:
+	inst = self
+
+
+func _exit_tree() -> void:
+	if inst == self:
+		inst = null
+
+
+func toast(text: String) -> void:
+	if text.is_empty():
+		return
+	_toasts.append([text, 3.5])
+	while _toasts.size() > 4:
+		_toasts.pop_front()
+
+
+func show_big(title: String, sub: String, t: float) -> void:
+	_big = title
+	_big_sub = sub
+	_big_t = t
 
 
 func _ready() -> void:
@@ -60,7 +92,13 @@ func _ready() -> void:
 	_help.offset_right = -270
 	_help.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_help.modulate = Color(1, 1, 1, 0.75)
-	_help.text = "WASD move / drive   S brake / reverse   Shift run   F enter / exit\nG board bus   Space handbrake   Wheel or +/- zoom   M map\nT +1 hour   Y toggle rain   F3 debug"
+	_help.text = "WASD move / drive   S brake / reverse   Shift run   F enter / exit\nMouse aim   LMB fire   RMB aim   R reload   Q/E or 1-7 weapons\nSpace dodge / handbrake   G board bus   Wheel or +/- zoom   M map\nF5 save   F9 load   T +1 hour   Y toggle rain   F3 debug"
+	_font = ThemeDB.fallback_font
+	_overlay = Control.new()
+	_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_overlay.draw.connect(_draw_overlay)
+	add_child(_overlay)
 	minimap = Minimap.new()
 	minimap.anchor_left = 1.0
 	minimap.anchor_right = 1.0
@@ -128,6 +166,13 @@ func _set_big_map(on: bool) -> void:
 func _process(delta: float) -> void:
 	if player == null:
 		return
+	_big_t = maxf(0.0, _big_t - delta)
+	_star_blink += delta
+	for t in _toasts:
+		t[1] = float(t[1]) - delta
+	while not _toasts.is_empty() and float(_toasts[0][1]) <= 0.0:
+		_toasts.pop_front()
+	_overlay.queue_redraw()
 	var v := player.vehicle
 	_rpm_bar.visible = v != null
 	if v:
@@ -185,3 +230,110 @@ func _compass(d: Vector2) -> String:
 	var dirs := ["E", "SE", "S", "SW", "W", "NW", "N", "NE"]
 	var a := fposmod(atan2(d.y, d.x), TAU)
 	return dirs[int(round(a / (TAU / 8.0))) % 8]
+
+
+func _draw_overlay() -> void:
+	var c := _overlay
+	var vp := c.get_size()
+	if player.hurt_t > 0.0:
+		var a := player.hurt_t / 0.35 * 0.35
+		c.draw_rect(Rect2(Vector2.ZERO, vp), Color(0.7, 0.0, 0.0, a * 0.5))
+	var x := 24.0
+	var y := vp.y - 150.0
+	c.draw_rect(Rect2(x - 10, y - 12, 300, 132), Color(0, 0, 0, 0.45))
+	_bar(Vector2(x, y), 280.0, 14.0, player.hp / player.max_hp, Color(0.85, 0.15, 0.12))
+	_bar(Vector2(x, y + 20), 280.0, 9.0, player.armor / 100.0, Color(0.3, 0.5, 1.0))
+	_bar(Vector2(x, y + 35), 280.0, 5.0, player.stamina / 100.0, Color(0.9, 0.85, 0.4))
+	var inv := player.inventory
+	var w := inv.current
+	var def := WeaponDefs.get_def(w)
+	var wtxt := String(def["name"])
+	if WeaponDefs.kind_of(w) == WeaponDefs.Kind.GUN:
+		wtxt += "   %d / %d" % [inv.mag[w], inv.ammo[w]]
+	elif WeaponDefs.kind_of(w) == WeaponDefs.Kind.THROW:
+		wtxt += "   x%d" % inv.ammo[w]
+	_text(Vector2(x, y + 66), wtxt, 20, Color(1, 1, 1))
+	if inv.reload_t > 0.0:
+		_bar(Vector2(x, y + 74), 160.0, 5.0, inv.reload_progress(), Color(1.0, 0.75, 0.3))
+		_text(Vector2(x + 170, y + 80), "Reloading", 13, Color(1.0, 0.8, 0.4))
+	_text(Vector2(x, y + 108), "%s zł" % _thousands(player.money), 24, Color(0.55, 1.0, 0.55))
+	_draw_stars(vp)
+	var ty := vp.y * 0.72
+	for t in _toasts:
+		var a2 := clampf(float(t[1]) / 0.5, 0.0, 1.0)
+		_text_center(Vector2(vp.x * 0.5, ty), String(t[0]), 20, Color(1, 1, 0.9, a2))
+		ty += 28.0
+	if _big_t > 0.0:
+		var a3 := clampf(_big_t / 0.6, 0.0, 1.0)
+		c.draw_rect(Rect2(0, vp.y * 0.38, vp.x, 140), Color(0, 0, 0, 0.55 * a3))
+		var col := Color(0.85, 0.12, 0.1, a3) if _big == "WASTED" else Color(0.35, 0.55, 1.0, a3)
+		_text_center(Vector2(vp.x * 0.5, vp.y * 0.38 + 78), _big, 72, col)
+		_text_center(Vector2(vp.x * 0.5, vp.y * 0.38 + 118), _big_sub, 20, Color(1, 1, 1, a3))
+	if not player.dead and _crosshair_on():
+		var mp := c.get_local_mouse_position()
+		var col2 := Color(1, 1, 1, 0.85)
+		c.draw_arc(mp, 9.0, 0, TAU, 20, col2, 1.5)
+		c.draw_line(mp + Vector2(-15, 0), mp + Vector2(-5, 0), col2, 1.5)
+		c.draw_line(mp + Vector2(5, 0), mp + Vector2(15, 0), col2, 1.5)
+		c.draw_line(mp + Vector2(0, -15), mp + Vector2(0, -5), col2, 1.5)
+		c.draw_line(mp + Vector2(0, 5), mp + Vector2(0, 15), col2, 1.5)
+
+
+func _crosshair_on() -> bool:
+	var w := player.inventory.current
+	if player.vehicle or player.riding:
+		return w == WeaponDefs.PISTOL or w == WeaponDefs.SMG
+	return WeaponDefs.kind_of(w) != WeaponDefs.Kind.MELEE
+
+
+func _draw_stars(vp: Vector2) -> void:
+	if Wanted.inst == null:
+		return
+	var n := Wanted.inst.stars()
+	var cx := vp.x * 0.5 - 2.0 * 34.0
+	var blink := not Wanted.inst.seen and n > 0 and fmod(_star_blink, 0.8) < 0.4
+	for i in 5:
+		var on := i < n
+		var col := Color(1.0, 0.85, 0.2) if on else Color(0.2, 0.2, 0.2, 0.55)
+		if on and blink:
+			col = Color(0.6, 0.5, 0.15)
+		_star(Vector2(cx + i * 34.0, 34.0), 14.0, col)
+
+
+func _star(p: Vector2, r: float, col: Color) -> void:
+	var pts := PackedVector2Array()
+	for k in 10:
+		var a := -PI * 0.5 + k * PI / 5.0
+		var rr := r if k % 2 == 0 else r * 0.45
+		pts.append(p + Vector2(cos(a), sin(a)) * rr)
+	var outline := PackedVector2Array()
+	for k in 10:
+		var a := -PI * 0.5 + k * PI / 5.0
+		var rr := (r + 2.5) if k % 2 == 0 else (r + 2.5) * 0.45
+		outline.append(p + Vector2(cos(a), sin(a)) * rr)
+	_overlay.draw_colored_polygon(outline, Color(0, 0, 0, 0.8))
+	_overlay.draw_colored_polygon(pts, col)
+
+
+func _bar(p: Vector2, w: float, h: float, k: float, col: Color) -> void:
+	_overlay.draw_rect(Rect2(p, Vector2(w, h)), Color(0, 0, 0, 0.6))
+	_overlay.draw_rect(Rect2(p, Vector2(w * clampf(k, 0.0, 1.0), h)), col)
+
+
+func _text(p: Vector2, t: String, size: int, col: Color) -> void:
+	_overlay.draw_string_outline(_font, p, t, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 5, Color(0, 0, 0, 0.8 * col.a))
+	_overlay.draw_string(_font, p, t, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
+
+
+func _text_center(p: Vector2, t: String, size: int, col: Color) -> void:
+	var w := _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	_text(p - Vector2(w * 0.5, 0), t, size, col)
+
+
+func _thousands(n: int) -> String:
+	var s := str(absi(n))
+	var out := ""
+	while s.length() > 3:
+		out = "," + s.substr(s.length() - 3) + out
+		s = s.substr(0, s.length() - 3)
+	return ("-" if n < 0 else "") + s + out

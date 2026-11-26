@@ -9,6 +9,18 @@ static func car(color: Color, variant: int = 0) -> Vehicle:
 	return v
 
 
+static func police_car() -> Vehicle:
+	var v := Vehicle.new()
+	v.body_color = Color(0.86, 0.88, 0.9)
+	v.variant = 2
+	v.police = true
+	v.max_hp = 850.0
+	v.peak_torque = 300.0
+	v.tire_mu = 1.36
+	v.brake_torque_force = 17000.0
+	return v
+
+
 static func city_bus(color: Color) -> Vehicle:
 	var v := Vehicle.new()
 	v.kind = "bus"
@@ -39,4 +51,5 @@ static func city_bus(color: Color) -> Vehicle:
 	v.peak_rpm = 1500.0
 	v.redline = 2600.0
 	v.shift_time = 0.4
+	v.max_hp = 2200.0
 	return v

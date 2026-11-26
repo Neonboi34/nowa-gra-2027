@@ -148,6 +148,33 @@ func _hit(ped: Pedestrian, veh: Vehicle, cv: Vector2) -> void:
 	_panic_around(ped.pos2(), 28.0, 6.0)
 
 
+func panic_around(p: Vector2, r: float, dur: float) -> void:
+	_panic_around(p, r, dur)
+
+
+func call_witnesses(p: Vector2, r: float, sev: float) -> int:
+	var n := 0
+	for o in peds:
+		var ped := o as Pedestrian
+		if not is_instance_valid(ped) or ped.state == Pedestrian.State.DOWN or ped.called:
+			continue
+		if ped.pos2().distance_to(p) < r and _rng.randf() < 0.15:
+			ped.start_call(sev)
+			n += 1
+	return n
+
+
+func spawn_loose(p: Vector2, threat: Vector2) -> Pedestrian:
+	var ped := Pedestrian.new()
+	ped.manager = self
+	add_child(ped)
+	ped.global_position = Vector3(p.x, 0, p.y)
+	ped.speed = _rng.randf_range(1.05, 1.6)
+	peds.append(ped)
+	ped.panic(threat, 6.0)
+	return ped
+
+
 func _panic_around(p: Vector2, r: float, dur: float) -> void:
 	for o in peds:
 		var ped := o as Pedestrian

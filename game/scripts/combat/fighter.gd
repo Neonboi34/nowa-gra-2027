@@ -1,0 +1,345 @@
+class_name Fighter
+extends CharacterBody3D
+
+const ARREST_LINES := ["Police! Stop right there!", "Hands where I can see them!", "On the ground, now!", "You're under arrest!"]
+const COMBAT_LINES := ["Shots fired!", "Suspect is armed!", "Flank them!", "Take cover!", "Requesting backup!"]
+const RELOAD_LINES := ["Reloading!", "Cover me!"]
+const RAGE_LINES := ["Get out of the car!", "You think that's funny?", "I'll teach you to drive!", "Come here!"]
+
+var team := "police"
+var hp := 70.0
+var max_hp := 70.0
+var armor := 0.0
+var weapon := WeaponDefs.PISTOL
+var mag := 12
+var accuracy := 0.6
+var speed := 4.6
+var alive := true
+var down_t := 0.0
+var give_up := 0.0
+var jacket := Color(0.12, 0.17, 0.32)
+var cap := Color(0.08, 0.1, 0.2)
+
+var _reload_t := 0.0
+var _cd := 0.6
+var _think_t := 0.0
+var _strafe := 1.0
+var _last_seen := Vector3.ZERO
+var _los := false
+var _los_t := 0.0
+var _flank_a := NAN
+var _blocked_t := 0.0
+var _detour_t := 0.0
+var _detour := Vector3.ZERO
+var _stagger_t := 0.0
+var _push := Vector3.ZERO
+var _sprite: Sprite3D
+var _gun: MeshInstance3D
+var _bubble: Label3D
+var _bubble_t := 0.0
+var _puddle: MeshInstance3D
+var _rng := RandomNumberGenerator.new()
+
+
+func _ready() -> void:
+	add_to_group("fighters")
+	add_to_group("traffic_obstacles")
+	_rng.randomize()
+	motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
+	collision_layer = 8
+	collision_mask = 1 | 2 | 8
+	var cs := CollisionShape3D.new()
+	var cap_shape := CapsuleShape3D.new()
+	cap_shape.radius = 0.33
+	cap_shape.height = 1.8
+	cs.shape = cap_shape
+	cs.position = Vector3(0, 0.9, 0)
+	add_child(cs)
+	_sprite = Sprite3D.new()
+	_sprite.texture = ProcTex.person(jacket, cap)
+	_sprite.pixel_size = 0.028
+	_sprite.rotation_degrees = Vector3(-90, 0, 0)
+	_sprite.position = Vector3(0, 1.72, 0)
+	_sprite.shaded = true
+	_sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+	add_child(_sprite)
+	if WeaponDefs.kind_of(weapon) != WeaponDefs.Kind.MELEE:
+		_gun = MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.09, 0.09, 0.55 if weapon == WeaponDefs.PISTOL else 0.85)
+		_gun.mesh = bm
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color(0.08, 0.08, 0.09)
+		_gun.material_override = m
+		_gun.position = Vector3(0.22, 1.6, -0.45)
+		add_child(_gun)
+	_bubble = Label3D.new()
+	_bubble.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_bubble.pixel_size = 0.012
+	_bubble.font_size = 44
+	_bubble.outline_size = 12
+	_bubble.position = Vector3(0, 2.6, -1.2)
+	_bubble.no_depth_test = true
+	_bubble.visible = false
+	add_child(_bubble)
+	mag = int(WeaponDefs.get_def(weapon)["mag"])
+	_strafe = 1.0 if _rng.randf() < 0.5 else -1.0
+
+
+func pos2() -> Vector2:
+	return Vector2(global_position.x, global_position.z)
+
+
+func say(text: String, t := 1.8) -> void:
+	_bubble.text = text
+	_bubble.modulate = Color(0.75, 0.85, 1.0) if team == "police" else Color(1.0, 0.8, 0.7)
+	_bubble.visible = true
+	_bubble_t = t
+
+
+func hostile() -> bool:
+	if not alive:
+		return false
+	if team == "police":
+		return Wanted.inst != null and Wanted.inst.level > 0.0
+	return give_up > 0.0
+
+
+func take_damage(amount: float, info: Dictionary) -> void:
+	if not alive:
+		return
+	var d := amount
+	if armor > 0.0:
+		var a := minf(d, armor) * 0.7
+		armor -= a
+		d -= a
+	hp -= d
+	var src: Variant = info.get("source")
+	var by_player := src is Player
+	if by_player:
+		if team == "police":
+			Wanted.crime_at(1.0 if hp > 0.0 else 1.6, global_position)
+		elif team == "rage":
+			give_up = maxf(give_up, 20.0)
+	var push: Vector3 = info.get("push", Vector3.ZERO)
+	_push = push
+	if hp <= 0.0:
+		_die(push)
+	elif info.get("kind", "") == "vehicle":
+		_stagger_t = 0.8
+
+
+func knock(push: Vector3) -> void:
+	_push = push
+	_stagger_t = 0.9
+
+
+func _die(push: Vector3) -> void:
+	alive = false
+	remove_from_group("traffic_obstacles")
+	collision_layer = 0
+	collision_mask = 0
+	_push = push * 1.4
+	down_t = 0.0
+	_bubble.visible = false
+	if _gun:
+		_gun.visible = false
+	_sprite.rotation_degrees = Vector3(-90, _rng.randf_range(-70.0, 70.0), 0)
+	_sprite.scale = Vector3(1.0, 1.55, 1.0)
+	_sprite.position = Vector3(0, 0.3, 0)
+	_sprite.modulate = Color(0.75, 0.75, 0.75)
+	Sfx.play_at("splat", global_position, -4.0)
+	if Pickups.inst:
+		if WeaponDefs.kind_of(weapon) == WeaponDefs.Kind.GUN and _rng.randf() < 0.7:
+			Pickups.inst.drop_weapon(global_position, weapon, maxi(mag, 6))
+		elif team != "police":
+			Pickups.inst.drop_cash(global_position, _rng.randi_range(10, 60))
+	if Combat.inst:
+		Combat.inst.kills += 1
+
+
+func _physics_process(delta: float) -> void:
+	if _bubble_t > 0.0:
+		_bubble_t -= delta
+		if _bubble_t <= 0.0:
+			_bubble.visible = false
+	if not alive:
+		_tick_down(delta)
+		return
+	if _push.length() > 0.05 or _stagger_t > 0.0:
+		_stagger_t -= delta
+		velocity = _push
+		_push = _push.move_toward(Vector3.ZERO, 14.0 * delta)
+		move_and_slide()
+		global_position.y = 0.0
+		return
+	var c := Combat.inst
+	if c == null or c.player == null:
+		return
+	var pl := c.player
+	if give_up > 0.0 and team != "police":
+		give_up -= delta
+	if not hostile() or pl.dead:
+		_idle(delta, pl)
+		return
+	_reload_t = maxf(0.0, _reload_t - delta)
+	_cd -= delta
+	_think_t -= delta
+	var tp := pl.target_position()
+	var d := Vector3(tp.x - global_position.x, 0, tp.z - global_position.z)
+	var dist := d.length()
+	_los_t -= delta
+	if _los_t <= 0.0:
+		_los_t = 0.15
+		_los = c.line_of_sight(global_position, tp, self)
+	if _los:
+		_last_seen = tp
+	var in_car := pl.vehicle != null or pl.riding != null
+	var calm := team == "police" and Wanted.inst.level < 2.0
+	if calm and not in_car:
+		_arrest(delta, d, dist)
+		return
+	var melee := WeaponDefs.kind_of(weapon) == WeaponDefs.Kind.MELEE
+	var pref := WeaponDefs.preferred_range(weapon)
+	if _think_t <= 0.0:
+		_think_t = _rng.randf_range(0.5, 1.1)
+		if _rng.randf() < 0.3:
+			_strafe = -_strafe
+		if _bubble_t <= 0.0 and _rng.randf() < 0.08:
+			say(RAGE_LINES[_rng.randi() % RAGE_LINES.size()] if team == "rage" else COMBAT_LINES[_rng.randi() % COMBAT_LINES.size()])
+	var want := Vector3.ZERO
+	var dir := d.normalized() if dist > 0.01 else Vector3.FORWARD
+	var flank := not melee and team == "police" and Wanted.inst.level >= 3.0
+	if flank and is_nan(_flank_a):
+		var off := (float(get_instance_id() % 7) - 3.0) * 0.42
+		_flank_a = atan2(global_position.z - tp.z, global_position.x - tp.x) + off
+	if melee:
+		var goal := tp if _los else _last_seen
+		if dist > 0.9:
+			want = (goal - global_position).normalized() * speed * 1.1
+	elif flank:
+		var goal := tp + Vector3(cos(_flank_a), 0, sin(_flank_a)) * maxf(pref, 8.0)
+		var to_goal := goal - global_position
+		to_goal.y = 0
+		var suppress := _los and dist < float(WeaponDefs.get_def(weapon)["range"]) * 0.85 and get_instance_id() % 3 == 0
+		if suppress:
+			want = Vector3(-dir.z, 0, dir.x) * _strafe * speed * 0.25
+		elif to_goal.length() > 2.5:
+			want = (to_goal.normalized() if _los else (_last_seen - global_position).normalized()) * speed
+		elif _los:
+			want = Vector3(-dir.z, 0, dir.x) * _strafe * speed * 0.35
+	elif not _los or dist > pref + 2.0:
+		var goal2 := tp if _los else _last_seen
+		want = (goal2 - global_position).normalized() * speed
+	elif dist < pref - 3.5:
+		want = -dir * speed * 0.6
+	else:
+		want = Vector3(-dir.z, 0, dir.x) * _strafe * speed * 0.5
+	want.y = 0.0
+	_face(dir, delta)
+	_move(want, delta)
+	if melee:
+		var reach := 1.25 if not in_car else 2.6
+		if dist < reach and _cd <= 0.0:
+			_cd = 0.8 if weapon == WeaponDefs.FISTS else 0.9
+			c.melee(self, weapon, team)
+	elif not calm and _los and dist < float(WeaponDefs.get_def(weapon)["range"]) * 1.05 and _cd <= 0.0 and _reload_t <= 0.0 and _facing_ok(dir):
+		_shoot(dir, in_car, pl)
+
+
+func _shoot(dir: Vector3, in_car: bool, pl: Player) -> void:
+	var def := WeaponDefs.get_def(weapon)
+	if mag <= 0:
+		_reload_t = float(def["reload"]) * 1.3
+		mag = int(def["mag"])
+		if _bubble_t <= 0.0 and _rng.randf() < 0.4:
+			say(RELOAD_LINES[_rng.randi() % RELOAD_LINES.size()], 1.2)
+		return
+	var acc := accuracy
+	var calm_cop := team == "police" and Wanted.inst.level < 3.0
+	if calm_cop:
+		acc *= 0.6
+	if in_car:
+		acc *= 0.7
+	if pl.rolling():
+		acc *= 0.3
+	var muzzle := global_position + Vector3(0, 1.3, 0) + dir * 0.6
+	Combat.inst.fire(self, muzzle, Vector2(dir.x, dir.z), weapon, acc, team)
+	mag -= 1
+	_cd = float(def["rate"]) * _rng.randf_range(1.4, 2.2)
+	if def["auto"]:
+		_cd = float(def["rate"]) * 1.6
+		if _rng.randf() < 0.18:
+			_cd = _rng.randf_range(0.7, 1.3)
+	if calm_cop:
+		_cd = _cd * 2.5 + 0.6
+	if mag <= 0:
+		_reload_t = float(def["reload"]) * 1.3
+		mag = int(def["mag"])
+
+
+func _arrest(delta: float, d: Vector3, dist: float) -> void:
+	var dir := d.normalized() if dist > 0.01 else Vector3.FORWARD
+	_face(dir, delta)
+	var want := Vector3.ZERO
+	if dist > 1.0:
+		var goal := Combat.inst.player.global_position if _los else _last_seen
+		want = (goal - global_position).normalized() * speed
+		want.y = 0.0
+	_move(want, delta)
+	if dist < 1.6 and _los:
+		Wanted.inst.bust_contact = true
+	if _bubble_t <= 0.0 and _rng.randf() < delta * 0.4:
+		say(ARREST_LINES[_rng.randi() % ARREST_LINES.size()], 1.6)
+
+
+func _idle(delta: float, pl: Player) -> void:
+	var away := Vector3(global_position.x - pl.global_position.x, 0, global_position.z - pl.global_position.z)
+	var want := Vector3.ZERO
+	if away.length() < 25.0:
+		want = away.normalized() * speed * 0.35
+	_move(want, delta)
+	if want.length() > 0.1:
+		_face(want.normalized(), delta)
+
+
+func _face(dir: Vector3, delta: float) -> void:
+	if dir.length() < 0.01:
+		return
+	var target := atan2(-dir.x, -dir.z)
+	rotation.y = rotate_toward(rotation.y, target, 9.0 * delta)
+
+
+func _facing_ok(dir: Vector3) -> bool:
+	return absf(angle_difference(rotation.y, atan2(-dir.x, -dir.z))) < 0.5
+
+
+func _move(want: Vector3, delta: float) -> void:
+	if _detour_t > 0.0:
+		_detour_t -= delta
+		want = _detour * maxf(want.length(), speed * 0.8)
+	velocity = want
+	move_and_slide()
+	global_position.y = 0.0
+	if want.length() > 1.0 and get_real_velocity().length() < want.length() * 0.3:
+		_blocked_t += delta
+		if _blocked_t > 0.5 and _detour_t <= 0.0:
+			_blocked_t = 0.0
+			var side := 1.0 if _rng.randf() < 0.5 else -1.0
+			_detour = want.normalized().rotated(Vector3.UP, side * 1.25)
+			_detour_t = 1.0
+			_strafe = -_strafe
+	else:
+		_blocked_t = 0.0
+
+
+func _tick_down(delta: float) -> void:
+	down_t += delta
+	if _push.length() > 0.05:
+		global_position += _push * delta
+		_push = _push.move_toward(Vector3.ZERO, 7.5 * delta)
+	if down_t > 0.6 and _puddle == null:
+		_puddle = Combat.make_puddle()
+		add_child(_puddle)
+	if _puddle:
+		_puddle.scale = Vector3.ONE * minf(0.2 + (down_t - 0.6) * 0.35, 1.8)

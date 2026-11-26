@@ -1,7 +1,7 @@
 class_name Pedestrian
 extends Node3D
 
-enum State { WALK, DODGE, FLEE, DOWN }
+enum State { WALK, DODGE, FLEE, DOWN, CALL }
 
 const JACKETS := [
 	Color(0.22, 0.26, 0.32), Color(0.45, 0.16, 0.14), Color(0.2, 0.34, 0.24), Color(0.52, 0.46, 0.36),
@@ -21,11 +21,15 @@ var speed := 1.3
 var vel := Vector2.ZERO
 var timer := 0.0
 var down_time := 0.0
+var hp := 40.0
+var called := false
+var call_sev := 0.0
 
 var _sprite: Sprite3D
 var _puddle: MeshInstance3D
 var _phase := 0.0
 var _away := Vector2.ZERO
+var _phone: Label3D
 
 
 func _ready() -> void:
@@ -55,11 +59,62 @@ func set_path(p: PackedVector2Array, d: float) -> void:
 func knock(by: Vehicle, impact_v: Vector2) -> void:
 	if state == State.DOWN:
 		return
-	state = State.DOWN
-	remove_from_group("traffic_obstacles")
 	var away := pos2() - Vector2(by.global_position.x, by.global_position.z)
-	vel = impact_v * 1.05 + away.normalized() * 1.5
+	_go_down(impact_v * 1.05 + away.normalized() * 1.5)
+	if by.driver is Player:
+		Wanted.crime_at(0.6, global_position)
+
+
+func take_damage(amount: float, info: Dictionary) -> void:
+	if state == State.DOWN:
+		return
+	hp -= amount
+	var src: Variant = info.get("source")
+	var by_player := src is Player
+	var from: Vector3 = info.get("from", global_position)
+	if hp <= 0.0:
+		var push: Vector3 = info.get("push", Vector3.ZERO)
+		_go_down(Vector2(push.x, push.z) * 1.2)
+		Sfx.play_at("splat", global_position, -6.0)
+		if Combat.inst and by_player:
+			Combat.inst.kills += 1
+		if by_player:
+			Wanted.crime_at(1.0, global_position)
+		return
+	if by_player:
+		Wanted.crime_at(0.4, global_position)
+	panic(Vector2(from.x, from.z), 7.0)
+
+
+func start_call(sev: float) -> void:
+	if state == State.DOWN or called:
+		return
+	called = true
+	call_sev = sev
+	state = State.CALL
+	timer = 4.0
+	_phone = Label3D.new()
+	_phone.text = "Calling the police..."
+	_phone.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_phone.pixel_size = 0.01
+	_phone.font_size = 38
+	_phone.outline_size = 10
+	_phone.modulate = Color(0.85, 0.9, 1.0)
+	_phone.position = Vector3(0, 2.4, -1.0)
+	_phone.no_depth_test = true
+	add_child(_phone)
+
+
+func _go_down(v: Vector2) -> void:
+	state = State.DOWN
+	if _phone:
+		_phone.queue_free()
+		_phone = null
+	remove_from_group("traffic_obstacles")
+	vel = v
 	down_time = 0.0
+	if Pickups.inst and randf() < 0.35:
+		Pickups.inst.drop_cash(global_position, randi_range(5, 40))
 	var ang := randf_range(-1.2, 1.2)
 	_sprite.rotation_degrees = Vector3(-90, rad_to_deg(ang), 0)
 	_sprite.scale = Vector3(1.0, 1.55, 1.0)
@@ -68,7 +123,7 @@ func knock(by: Vehicle, impact_v: Vector2) -> void:
 
 
 func panic(from: Vector2, duration: float) -> void:
-	if state == State.DOWN:
+	if state == State.DOWN or state == State.CALL:
 		return
 	state = State.FLEE
 	timer = duration
@@ -84,6 +139,8 @@ func tick(delta: float) -> void:
 			return
 		State.FLEE, State.DODGE:
 			_tick_escape(delta)
+		State.CALL:
+			_tick_call(delta)
 		_:
 			_tick_walk(delta)
 	_phase += delta * (speed * 5.5 if state == State.WALK else 11.0)
@@ -115,8 +172,25 @@ func _tick_escape(delta: float) -> void:
 		manager.rejoin(self)
 
 
+func _tick_call(delta: float) -> void:
+	timer -= delta
+	if Combat.inst and Combat.inst.player:
+		var pp := Combat.inst.player.global_position
+		var d := Vector2(pp.x - global_position.x, pp.z - global_position.z)
+		if d.length() > 0.1:
+			rotation.y = atan2(-d.x, -d.y)
+	if timer <= 0.0:
+		if _phone:
+			_phone.queue_free()
+			_phone = null
+		if Wanted.inst:
+			Wanted.inst.report(call_sev, global_position)
+		state = State.WALK
+		manager.rejoin(self)
+
+
 func dodge(away: Vector2, t: float) -> void:
-	if state == State.DOWN or state == State.FLEE:
+	if state == State.DOWN or state == State.FLEE or state == State.CALL:
 		return
 	state = State.DODGE
 	_away = away

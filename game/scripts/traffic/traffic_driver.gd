@@ -85,7 +85,7 @@ func _extend() -> void:
 	var guard := 0
 	while not dead_end and total_len() - progress < 90.0 and guard < 8:
 		guard += 1
-		var nxt := net.pick_next(last_lane, rng)
+		var nxt := _choose_next(last_lane)
 		if nxt < 0:
 			dead_end = true
 			break
@@ -102,6 +102,57 @@ func _extend() -> void:
 		_append(npts)
 		last_lane = nxt
 		_add_event_for(nxt)
+
+
+func _choose_next(lane: int) -> int:
+	return net.pick_next(lane, rng)
+
+
+func resync() -> bool:
+	if manager == null or manager.streamer == null:
+		return false
+	var rd := manager.streamer.nearest_road(vehicle.global_position, 40.0)
+	if rd.is_empty() or not net.is_drivable(int(rd["index"])):
+		return false
+	var ei: int = rd["index"]
+	var rdir: Vector2 = rd["dir"]
+	var lane := ei * 2 + (0 if rdir.dot(heading()) >= 0.0 else 1)
+	if not net.lane_allowed(lane):
+		lane ^= 1
+		if not net.lane_allowed(lane):
+			return false
+	manager.release_all(self)
+	var pts := net.lane_points(lane)
+	var p2 := Vector2(vehicle.global_position.x, vehicle.global_position.z)
+	var d := 0.0
+	var acc := 0.0
+	var best := INF
+	for i in pts.size() - 1:
+		var q := Geometry2D.get_closest_point_to_segment(p2, pts[i], pts[i + 1])
+		var dd := q.distance_to(p2)
+		if dd < best:
+			best = dd
+			d = acc + pts[i].distance_to(q)
+		acc += pts[i].distance_to(pts[i + 1])
+	path = PackedVector2Array()
+	cum = PackedFloat32Array()
+	events.clear()
+	limits.clear()
+	progress = 0.0
+	_last_progress = 0.0
+	_seg = 0
+	dead_end = false
+	wants_despawn = false
+	_bypass_from = -1.0
+	_bypass_to = -1.0
+	_append(RoadNetwork.sub_line(pts, d, RoadNetwork.line_length(pts)))
+	if path.size() < 2:
+		_append(pts)
+	limits.append([0.0, net.speed_of(lane >> 1)])
+	last_lane = lane
+	_add_event_for(lane)
+	_extend()
+	return true
 
 
 func _rebase() -> void:

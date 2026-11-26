@@ -53,10 +53,10 @@ static func car(col: Color, variant: int = 0) -> Texture2D:
 	_rrect(img, 3, 2, 45, 98, 10, col)
 	_rrect(img, 1, 31, 4, 35, 1, col.darkened(0.3))
 	_rrect(img, 44, 31, 47, 35, 1, col.darkened(0.3))
-	var roof_end := 72 if variant == 0 else 86
+	var roof_end := 86 if variant == 1 else 72
 	_rrect(img, 7, 30, 41, 44, 4, glass)
 	_rrect(img, 8, 44, 40, roof_end, 3, col.lightened(0.12))
-	if variant == 0:
+	if variant != 1:
 		_rrect(img, 8, 72, 40, 82, 3, glass)
 	else:
 		_rrect(img, 8, 86, 40, 94, 2, glass)
@@ -67,6 +67,12 @@ static func car(col: Color, variant: int = 0) -> Texture2D:
 	for y in range(10, 28):
 		var c := img.get_pixel(24, y)
 		img.set_pixel(24, y, c.darkened(0.08))
+	if variant == 2:
+		var blue := Color(0.1, 0.2, 0.55)
+		_rrect(img, 3, 46, 7, 70, 1, blue)
+		_rrect(img, 41, 46, 45, 70, 1, blue)
+		_rrect(img, 3, 12, 45, 17, 1, blue)
+		_rrect(img, 3, 86, 45, 90, 1, blue)
 	_shade_edges(img, 0.35)
 	var tex := _finish(img)
 	_cache[key] = tex
@@ -94,8 +100,8 @@ static func bus(col: Color) -> Texture2D:
 	return tex
 
 
-static func person(jacket: Color) -> Texture2D:
-	var key := "person_%s" % jacket.to_html()
+static func person(jacket: Color, cap := Color(0, 0, 0, 0)) -> Texture2D:
+	var key := "person_%s_%s" % [jacket.to_html(), cap.to_html()]
 	if _cache.has(key):
 		return _cache[key]
 	var img := _new_img(32, 32)
@@ -110,6 +116,13 @@ static func person(jacket: Color) -> Texture2D:
 			if d <= 6.0:
 				img.set_pixel(x, y, Color(0.25, 0.17, 0.1).lightened(0.15 - d / 40.0))
 	_rrect(img, 13, 6, 19, 9, 2, Color(0.86, 0.68, 0.55))
+	if cap.a > 0.0:
+		for y in 32:
+			for x in 32:
+				var d := Vector2(x + 0.5 - 16.0, y + 0.5 - 16.5).length()
+				if d <= 5.6:
+					img.set_pixel(x, y, cap.lightened(0.1 - d / 50.0))
+		_rrect(img, 12, 8, 20, 11, 1, cap.darkened(0.3))
 	var tex := _finish(img)
 	_cache[key] = tex
 	return tex
