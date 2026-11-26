@@ -2,6 +2,23 @@ class_name VehicleFactory
 extends RefCounted
 
 
+static func prewarm() -> void:
+	var ref := Vehicle.new()
+	var cols: Array[Color] = []
+	for c in TrafficManager.CAR_COLORS:
+		for k in 3:
+			cols.append((c as Color).darkened(float(k) * 0.05))
+	for c in cols:
+		for variant in 2:
+			ProcTex.car(c, variant)
+			VehicleBody.mesh("car", c, variant, ref.length, ref.roof_height, ref.wheel_radius * 0.85)
+	var pc := police_car()
+	ProcTex.car(pc.body_color, pc.variant)
+	VehicleBody.mesh("car", pc.body_color, pc.variant, pc.length, pc.roof_height, pc.wheel_radius * 0.85)
+	pc.free()
+	ref.free()
+
+
 static func car(color: Color, variant: int = 0) -> Vehicle:
 	var v := Vehicle.new()
 	v.body_color = color

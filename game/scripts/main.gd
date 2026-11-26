@@ -98,6 +98,7 @@ func _ready() -> void:
 
 	for v in get_tree().get_nodes_in_group("vehicles"):
 		_hook_vehicle(v as Vehicle)
+	VehicleFactory.prewarm()
 	traffic = TrafficManager.new()
 	traffic.name = "Traffic"
 	add_child(traffic)
