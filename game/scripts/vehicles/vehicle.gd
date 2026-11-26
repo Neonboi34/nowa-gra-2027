@@ -121,6 +121,7 @@ var _tilt: Node3D
 var _under: MeshInstance3D
 var _side_f := 0.0
 var _fwd_f := 0.0
+var _shove := 0.0
 
 
 func _ready() -> void:
@@ -822,7 +823,7 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 		var load_k := 1.0 - 0.08 * (fz / fz_static - 1.0)
 		var miss := 0 if parts == null else parts.axle_missing(is_front)
 		var mu := tire_mu * grip * load_k * (1.0 if is_front else rear_grip_factor) * (1.0 - 0.3 * miss) * (1.0 - 0.3 * bent)
-		var max_f := mu * fz * roll.grip_k
+		var max_f := mu * fz * roll.grip_k * (1.0 - 0.65 * _shove)
 
 		var alpha := atan2(vlat, maxf(absf(vlong), 4.0))
 		var f_lat_peak := -max_f * _tire_curve(alpha)
@@ -907,6 +908,7 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 		f_side -= scrub * v.dot(right) / spd * vehicle_mass
 		f_fwd -= scrub_long * vehicle_mass
 	_scrub_long = lerpf(_scrub_long, scrub_long, 0.15)
+	_shove = maxf(0.0, _shove - dt * 1.3)
 	_side_f = lerpf(_side_f, f_side / vehicle_mass, 0.35)
 	_fwd_f = lerpf(_fwd_f, f_fwd / vehicle_mass, 0.2)
 	var a_roll := _side_f
@@ -936,7 +938,10 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 					hc = (oc as Vehicle).roof_height * 0.45
 					break
 			hc = clampf(hc, 0.3, roof_height * 0.9)
-			roll.crash(acc.dot(right) * dt - _side_f * dt, hc)
+			var dvl := acc.dot(right) * dt - _side_f * dt
+			roll.crash(dvl, hc)
+			if absf(dvl) > 2.5:
+				_shove = maxf(_shove, minf(absf(dvl) * 0.09, 1.0))
 			var inv := state.transform.affine_inverse()
 			var best := -1.0
 			for i in state.get_contact_count():

@@ -24,6 +24,8 @@ var _cg := 0.55
 var _lean_grad := 0.08
 var _pitch_grad := 0.035
 var _assist := 3.0
+var _settling := false
+var _settle_to := 0.0
 
 
 func setup(v: Vehicle) -> void:
@@ -60,6 +62,7 @@ func reset() -> void:
 	grip_k = 1.0
 	tipped = false
 	flipped = false
+	_settling = false
 
 
 func _rot(p: Vector2, a: float) -> Vector2:
@@ -90,9 +93,16 @@ func step(dt: float, a_lat: float, a_long: float, push: float) -> void:
 				li = i
 			if ri < 0 or _rp[i].x > _rp[ri].x:
 				ri = i
+	var face_ok := li != ri and mini(li, ri) % 2 == 0 and maxi(li, ri) == mini(li, ri) + 1
+	if face_ok or push != 0.0:
+		_settling = false
 	var p := push
-	if _wheel[li] + _wheel[ri] == 1 and absf(phi) < 1.4:
-		p -= signf(phi) * 6.0
+	if _settling:
+		var dd := wrapf(_settle_to - phi, -PI, PI)
+		if absf(dd) < 0.03:
+			_settling = false
+		else:
+			p += signf(dd) * 7.0
 	var pivot := -1
 	if omega > 0.002:
 		pivot = ri
@@ -104,6 +114,14 @@ func step(dt: float, a_lat: float, a_long: float, push: float) -> void:
 		pivot = li
 	else:
 		omega = 0.0
+		if not face_ok:
+			_settling = true
+			if absf(phi) < 1.2:
+				_settle_to = 0.0
+			elif absf(phi) > 2.3:
+				_settle_to = PI
+			else:
+				_settle_to = signf(phi) * PI * 0.5
 	if pivot >= 0:
 		var pv := _rp[pivot]
 		var acc := _alpha(pv, a_lat) + p
@@ -144,8 +162,8 @@ func step(dt: float, a_lat: float, a_long: float, push: float) -> void:
 
 
 func crash(dv_lat: float, contact_h: float) -> void:
-	var lever := contact_h - _cg + 0.12
-	omega += lever * dv_lat / (_i_cg + 0.3)
+	var lever := (contact_h - _cg) * 0.5
+	omega += clampf(lever * dv_lat / (_i_cg + 0.3), -4.0, 4.0)
 
 
 func resting_upright() -> bool:

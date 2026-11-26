@@ -77,7 +77,8 @@ func dent(local: Vector3, dv: float, body: MeshInstance3D, sprite: Sprite3D) -> 
 		dir = Vector2(-signf(local.x), 0.0)
 		p = Vector2(signf(local.x) * hw, clampf(local.z, -hl, hl))
 		zone = LEFT if local.x < 0.0 else RIGHT
-		limit = vehicle.width * 0.32
+		limit = vehicle.width * 0.38
+		energy *= 1.7
 		along = p.y
 	else:
 		dir = Vector2(0.0, -signf(local.z))
