@@ -22,6 +22,8 @@ var _credit: Label
 var _help: Label
 var _timer := 0.0
 var _debug_on := false
+var _worst_proc := 0.0
+var _worst_phys := 0.0
 var _overlay: Control
 var _font: Font
 var _toasts: Array = []
@@ -212,6 +214,14 @@ func _process(delta: float) -> void:
 	if _debug_on:
 		var p := player.global_position
 		var dl := ["pos %.1f, %.1f   fps %d" % [p.x, p.z, Engine.get_frames_per_second()]]
+		var t_proc := Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
+		var t_phys := Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
+		_worst_proc = maxf(_worst_proc * 0.995, t_proc)
+		_worst_phys = maxf(_worst_phys * 0.995, t_phys)
+		dl.append("process %.1f ms (peak %.1f)   physics %.1f ms (peak %.1f)" % [t_proc, _worst_proc, t_phys, _worst_phys])
+		dl.append("vehicles %d  nodes %d  draw calls %d" % [get_tree().get_nodes_in_group("vehicles").size(),
+			int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)),
+			int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))])
 		if camera:
 			dl.append("zoom %.2f" % camera.zoom)
 		if traffic:

@@ -23,6 +23,8 @@ var _near_t := -INF
 var _target := 0
 var _time := 0.0
 var _avoid_tick := 0.0
+var _skip := false
+var _skipped := 0.0
 
 
 func setup(s: WorldStreamer, t: TrafficManager, focus_node: Node3D, cam: Camera3D) -> void:
@@ -76,6 +78,12 @@ func _physics_process(delta: float) -> void:
 	if not enabled or focus == null:
 		return
 	_time += delta
+	_skip = not _skip
+	if _skip:
+		_skipped += delta
+		return
+	delta += _skipped
+	_skipped = 0.0
 	var cars := _moving_cars()
 	_avoid_tick -= delta
 	var check_avoid := _avoid_tick <= 0.0

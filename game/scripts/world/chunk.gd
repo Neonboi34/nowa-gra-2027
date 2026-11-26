@@ -8,35 +8,67 @@ var _tree_body := RID()
 static var _trunk_shapes: Dictionary = {}
 
 
-func apply(built: Dictionary) -> void:
+static func prepare(built: Dictionary) -> void:
 	if built.has("splat"):
+		built["splat_tex"] = ImageTexture.create_from_image(built["splat"])
+	var meshes := {}
+	var ground: Dictionary = built["ground"]
+	for layer in ground:
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, ground[layer])
+		meshes[layer] = mesh
+	built["ground"] = meshes
+	var walls: Array = built["walls"]
+	if not walls.is_empty():
+		var bm := ArrayMesh.new()
+		bm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, walls)
+		var roofs: Array = built["roofs"]
+		if not roofs.is_empty():
+			bm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, roofs)
+		built["building_mesh"] = bm
+	built.erase("walls")
+	built.erase("roofs")
+	for group in ["trees", "props"]:
+		var src: Dictionary = built.get(group, {})
+		var mms := {}
+		for kind in src:
+			if kind is String:
+				mms[kind] = src[kind]
+				continue
+			var buf: PackedFloat32Array = src[kind]
+			if buf.is_empty():
+				continue
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.use_colors = true
+			mm.instance_count = buf.size() / 16
+			mm.buffer = buf
+			mms[kind] = mm
+		built[group] = mms
+
+
+func apply(built: Dictionary) -> void:
+	if built.has("splat_tex"):
 		splat_image = built["splat"]
-		var tex := ImageTexture.create_from_image(splat_image)
 		var pm := PlaneMesh.new()
 		pm.size = Vector2(size, size)
 		var gmi := MeshInstance3D.new()
 		gmi.mesh = pm
 		gmi.position = Vector3(size * 0.5, 0.0, size * 0.5)
-		gmi.material_override = Mats.ground_splat(tex)
+		gmi.material_override = Mats.ground_splat(built["splat_tex"])
 		gmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(gmi)
 	var ground: Dictionary = built["ground"]
 	for layer in ground:
-		var mesh := ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, ground[layer])
 		var mi := MeshInstance3D.new()
-		mi.mesh = mesh
+		mi.mesh = ground[layer]
 		mi.material_override = Mats.ground(layer)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
-	var walls: Array = built["walls"]
-	if not walls.is_empty():
-		var bm := ArrayMesh.new()
-		bm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, walls)
+	if built.has("building_mesh"):
+		var bm: ArrayMesh = built["building_mesh"]
 		bm.surface_set_material(0, Mats.walls())
-		var roofs: Array = built["roofs"]
-		if not roofs.is_empty():
-			bm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, roofs)
+		if bm.get_surface_count() > 1:
 			bm.surface_set_material(1, Mats.roofs())
 		var bmi := MeshInstance3D.new()
 		bmi.mesh = bm
@@ -60,27 +92,20 @@ func apply(built: Dictionary) -> void:
 		if kind is String:
 			continue
 		var mmi := _multi(trees[kind], TreeMeshes.mesh(kind), TreeMeshes.material(kind))
-		if mmi and kind == TreeMeshes.TRUNK:
+		if kind == TreeMeshes.TRUNK:
 			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var props: Dictionary = built.get("props", {})
 	for kind in props:
 		var mmi := _multi(props[kind], PropMeshes.mesh(kind), PropMeshes.material(kind))
-		if mmi and kind in [PropMeshes.POOL, PropMeshes.LAMP_HEAD, PropMeshes.PARK_HEAD]:
+		if kind in [PropMeshes.POOL, PropMeshes.LAMP_HEAD, PropMeshes.PARK_HEAD]:
 			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		if mmi and kind == PropMeshes.POOL:
+		if kind == PropMeshes.POOL:
 			mmi.add_to_group("light_pools")
 			mmi.visible = Atmosphere.lights_on
 
 
-func _multi(buf: PackedFloat32Array, mesh: Mesh, mat: Material) -> MultiMeshInstance3D:
-	if buf.is_empty():
-		return null
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_colors = true
+func _multi(mm: MultiMesh, mesh: Mesh, mat: Material) -> MultiMeshInstance3D:
 	mm.mesh = mesh
-	mm.instance_count = buf.size() / 16
-	mm.buffer = buf
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
 	mmi.material_override = mat
@@ -93,7 +118,6 @@ func _add_trunk_collision(cols: PackedVector3Array) -> void:
 		return
 	_tree_body = PhysicsServer3D.body_create()
 	PhysicsServer3D.body_set_mode(_tree_body, PhysicsServer3D.BODY_MODE_STATIC)
-	PhysicsServer3D.body_set_space(_tree_body, get_world_3d().space)
 	PhysicsServer3D.body_set_collision_layer(_tree_body, 1)
 	PhysicsServer3D.body_set_collision_mask(_tree_body, 0)
 	PhysicsServer3D.body_set_state(_tree_body, PhysicsServer3D.BODY_STATE_TRANSFORM, global_transform)
@@ -104,6 +128,7 @@ func _add_trunk_collision(cols: PackedVector3Array) -> void:
 			PhysicsServer3D.shape_set_data(sh, {"radius": r, "height": 3.0})
 			_trunk_shapes[r] = sh
 		PhysicsServer3D.body_add_shape(_tree_body, _trunk_shapes[r], Transform3D(Basis(), Vector3(c.x, 1.5, c.y)))
+	PhysicsServer3D.body_set_space(_tree_body, get_world_3d().space)
 
 
 func _exit_tree() -> void:

@@ -358,10 +358,14 @@ func release_all(drv: TrafficDriver) -> void:
 
 func _update_lights() -> void:
 	var fp := _focus_pos()
+	var built := 0
 	for si in net.signals.size():
 		var pos: Vector2 = net.signals[si]["pos"]
 		var d := pos.distance_to(fp)
 		if d < 190.0 and not _lights.has(si):
+			if built >= 3:
+				continue
+			built += 1
 			_lights[si] = _build_light(si)
 		elif d > 240.0 and _lights.has(si):
 			_lights[si].queue_free()

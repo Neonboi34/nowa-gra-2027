@@ -117,7 +117,7 @@ func _ready() -> void:
 	angular_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
 	linear_damp = 0.0
 	angular_damp = 0.4
-	continuous_cd = true
+	continuous_cd = false
 	can_sleep = false
 	contact_monitor = true
 	max_contacts_reported = 4
@@ -453,6 +453,12 @@ func _tire_curve(alpha: float) -> float:
 
 
 func _physics_process(delta: float) -> void:
+	var want_ccd := driver is Player
+	if continuous_cd != want_ccd:
+		continuous_cd = want_ccd
+	if freeze:
+		_update_damage(delta)
+		return
 	_impact_cool = maxf(0.0, _impact_cool - delta)
 	_surface_timer -= delta
 	if _surface_timer <= 0.0 and surface_query.is_valid():

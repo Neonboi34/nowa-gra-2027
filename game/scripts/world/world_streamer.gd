@@ -138,6 +138,7 @@ func _build_task(k: Vector2i, path: String) -> void:
 	if data is Dictionary:
 		built = ChunkBuilder.build(data)
 		built["origin"] = data["origin"]
+		WorldChunk.prepare(built)
 	_mutex.lock()
 	_ready_queue.append([k, built])
 	_mutex.unlock()
