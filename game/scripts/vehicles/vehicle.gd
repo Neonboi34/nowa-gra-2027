@@ -123,6 +123,8 @@ var _side_f := 0.0
 var _fwd_f := 0.0
 var _shove := 0.0
 var _lod_k := 1
+var _skid_on := false
+var _tilt_key := Vector4.ZERO
 var _lod_tick := 0
 var _tick_vel := Vector3.ZERO
 static var focus := Vector3.ZERO
@@ -212,6 +214,10 @@ func set_collision_hull(shape: Shape3D) -> void:
 func restore_collision() -> void:
 	if _col and _col.shape != _col_box:
 		_col.shape = _col_box
+
+
+func lod() -> int:
+	return _lod_k
 
 
 func refresh_lamps() -> void:
@@ -677,8 +683,11 @@ func _vehicle_visuals(delta: float) -> void:
 	if not wrecked:
 		_update_lights()
 	if _tilt and roll:
-		var b := roll.visual_basis()
-		_tilt.transform = Transform3D(b, roll.visual_origin(b))
+		var key := Vector4(roll.phi, roll.lean, roll.pitch, roll.cg_now)
+		if not key.is_equal_approx(_tilt_key):
+			_tilt_key = key
+			var b := roll.visual_basis()
+			_tilt.transform = Transform3D(b, roll.visual_origin(b))
 
 
 func _vehicle_step(delta: float) -> void:
@@ -992,6 +1001,21 @@ func _update_skids() -> void:
 			return
 		var id := str(get_instance_id())
 		_skid_keys = PackedStringArray([id + "a", id + "b", id + "c", id + "d"])
+	var spd_abs := absf(speed())
+	var any := sliding > 0.04 or (handbrake and spd_abs > 2.0) or (throttle > 0.8 and spd_abs < 8.0)
+	if parts and not any:
+		for i in 4:
+			if parts.missing_wheels[i] == 1:
+				any = true
+	if not any:
+		if _skid_on:
+			_skid_on = false
+			for i in 4:
+				_skids.track(_skid_keys[i], Vector3.ZERO, 0.0, 0.0)
+		if _smoke:
+			_smoke.emitting = false
+		return
+	_skid_on = true
 	var wp := wheel_positions()
 	var paved := surface_name == "asphalt"
 	for i in 4:

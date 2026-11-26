@@ -251,7 +251,8 @@ func _physics_process(delta: float) -> void:
 		_think_i = int(get_instance_id() % THINK_EVERY)
 	_think_acc += delta
 	_think_i += 1
-	if _think_i % THINK_EVERY != 0 and _recover_t <= 0.0:
+	var every := THINK_EVERY if vehicle == null or vehicle.lod() == 1 else THINK_EVERY * 2
+	if _think_i % every != 0 and _recover_t <= 0.0:
 		return
 	var t0 := Prof.t()
 	_traffic_ai_step(_think_acc)
@@ -322,7 +323,7 @@ func _traffic_ai_step(delta: float) -> void:
 
 	_scan_t -= delta
 	if _scan_t <= 0.0:
-		_scan_t = 0.1 + rng.randf() * 0.04
+		_scan_t = (0.1 if vehicle.lod() == 1 else 0.22) + rng.randf() * 0.04
 		_scan_lead(front_off)
 		_predict_conflicts(spd)
 	if _lead_gap < INF and _lead_obj != null and absf(spd) < 0.4 and _lead_gap < 4.0:

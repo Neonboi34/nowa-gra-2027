@@ -65,8 +65,14 @@ func _is_parked_obstacle(o: Node3D) -> bool:
 
 
 func _physics_process(delta: float) -> void:
+	_think_acc += delta
+	_think_i += 1
+	var every := 2 if _direct or _rev_t > 0.0 else (THINK_EVERY if vehicle == null or vehicle.lod() == 1 else THINK_EVERY * 2)
+	if _think_i % every != 0 and _recover_t <= 0.0:
+		return
 	var t0 := Prof.t()
-	_police_ai_step(delta)
+	_police_ai_step(_think_acc)
+	_think_acc = 0.0
 	Prof.add(&"police_ai", t0)
 
 

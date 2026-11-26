@@ -177,9 +177,18 @@ func _project(pos: Vector2, around: float) -> float:
 	return best
 
 
+var _bus_acc := 0.0
+var _bus_i := 0
+
+
 func _physics_process(delta: float) -> void:
+	_bus_acc += delta
+	_bus_i += 1
+	if _bus_i % 2 != 0:
+		return
 	var t0 := Prof.t()
-	_bus_ai_step(delta)
+	_bus_ai_step(_bus_acc)
+	_bus_acc = 0.0
 	Prof.add(&"bus_ai", t0)
 
 
