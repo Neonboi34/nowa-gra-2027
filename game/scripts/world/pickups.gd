@@ -116,7 +116,7 @@ func _make_node(data: Dictionary) -> Node3D:
 	var root := Node3D.new()
 	add_child(root)
 	var p: Vector2 = data["pos"]
-	root.global_position = Vector3(p.x, 0, p.y)
+	root.global_position = Terrain.at2(p)
 	var mi := MeshInstance3D.new()
 	mi.mesh = _box
 	var col := Color(0.3, 0.85, 0.35)

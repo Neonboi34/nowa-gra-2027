@@ -11,6 +11,10 @@ static var _trunk_shapes: Dictionary = {}
 static func prepare(built: Dictionary) -> void:
 	if built.has("splat"):
 		built["splat_tex"] = ImageTexture.create_from_image(built["splat"])
+	if built.has("terrain"):
+		var tm := ArrayMesh.new()
+		tm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, built["terrain"])
+		built["terrain"] = tm
 	var meshes := {}
 	var ground: Dictionary = built["ground"]
 	for layer in ground:
@@ -50,12 +54,16 @@ static func prepare(built: Dictionary) -> void:
 func apply(built: Dictionary) -> void:
 	if built.has("splat_tex"):
 		splat_image = built["splat"]
-		var pm := PlaneMesh.new()
-		pm.size = Vector2(size, size)
+	if built.has("terrain") or built.has("splat_tex"):
 		var gmi := MeshInstance3D.new()
-		gmi.mesh = pm
-		gmi.position = Vector3(size * 0.5, 0.0, size * 0.5)
-		gmi.material_override = Mats.ground_splat(built["splat_tex"])
+		if built.has("terrain"):
+			gmi.mesh = built["terrain"]
+		else:
+			var pm := PlaneMesh.new()
+			pm.size = Vector2(size, size)
+			gmi.mesh = pm
+			gmi.position = Vector3(size * 0.5, 0.0, size * 0.5)
+		gmi.material_override = Mats.ground_splat(built["splat_tex"]) if built.has("splat_tex") else Mats.ground_terrain()
 		gmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(gmi)
 	var ground: Dictionary = built["ground"]
@@ -128,7 +136,8 @@ func _add_trunk_collision(cols: PackedVector3Array) -> void:
 			var sh := PhysicsServer3D.cylinder_shape_create()
 			PhysicsServer3D.shape_set_data(sh, {"radius": r, "height": 3.0})
 			_trunk_shapes[r] = sh
-		PhysicsServer3D.body_add_shape(_tree_body, _trunk_shapes[r], Transform3D(Basis(), Vector3(c.x, 1.5, c.y)))
+		var gy := Terrain.height(c.x + position.x, c.y + position.z)
+		PhysicsServer3D.body_add_shape(_tree_body, _trunk_shapes[r], Transform3D(Basis(), Vector3(c.x, gy + 1.5, c.y)))
 	PhysicsServer3D.body_set_space(_tree_body, get_world_3d().space)
 
 

@@ -178,7 +178,7 @@ func _tick_walk(delta: float) -> void:
 	lat = move_toward(lat, lat_target, 1.6 * delta)
 	if lat != 0.0:
 		p += Vector2(-dir.y, dir.x) * lat
-	global_position = Vector3(p.x, 0, p.y)
+	global_position = Terrain.at2(p)
 	if dir.length() > 0.1:
 		rotation.y = atan2(-dir.x, -dir.y)
 
@@ -187,6 +187,7 @@ func _tick_escape(delta: float) -> void:
 	timer -= delta
 	var v := _away * (5.2 if state == State.FLEE else 4.2)
 	global_position += Vector3(v.x, 0, v.y) * delta
+	global_position.y = Terrain.height(global_position.x, global_position.z)
 	rotation.y = atan2(-_away.x, -_away.y)
 	if timer <= 0.0:
 		state = State.WALK
@@ -225,6 +226,7 @@ func _tick_down(delta: float) -> void:
 		var dec := minf(spd, 7.5 * delta)
 		vel -= vel / spd * dec
 		global_position += Vector3(vel.x, 0, vel.y) * delta
+		global_position.y = Terrain.height(global_position.x, global_position.z)
 	if down_time > 0.6 and _puddle == null:
 		_puddle = MeshInstance3D.new()
 		var q := QuadMesh.new()

@@ -57,7 +57,7 @@ func setup(p: Player, s: WorldStreamer, c: Combat, h: Hud, start: Vector3, hook:
 		var pos := _resolve(g["at"], {})
 		var node := RoadSpots.ring(GIVER_COL, GIVER_R, String(g["name"]))
 		add_child(node)
-		node.global_position = Vector3(pos.x, 0, pos.y)
+		Terrain.place(node, pos)
 		var entry := [node, GIVER_COL, true]
 		_givers[gk] = {"pos": pos, "node": node, "entry": entry, "name": g["name"]}
 	_refresh_givers()
@@ -327,7 +327,7 @@ func _spawn_car(st: Dictionary) -> void:
 	var car := VehicleFactory.car(st.get("color", Color(0.5, 0.5, 0.5)), int(st.get("variant", 0)))
 	car.name = "MissionCar"
 	get_parent().add_child(car)
-	car.global_transform = Transform3D(Basis(Vector3.UP, atan2(-dir.x, -dir.y)), Vector3(p.x, 0, p.y))
+	car.global_transform = Transform3D(Basis(Vector3.UP, atan2(-dir.x, -dir.y)), Terrain.at2(p))
 	car.fuel = car.fuel_capacity * 0.6
 	car.auto_reverse = false
 	car.set_controls(0, 0, 0, true)
@@ -363,7 +363,7 @@ func _spawn_item(st: Dictionary) -> void:
 	var p: Vector2 = _spots[String(st["at"])]
 	var root := Node3D.new()
 	add_child(root)
-	root.global_position = Vector3(p.x, 0, p.y)
+	root.global_position = Terrain.at2(p)
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = Vector3(0.5, 0.2, 0.36)
@@ -396,7 +396,7 @@ func _spawn_item(st: Dictionary) -> void:
 func _goal(p: Vector2, r: float) -> void:
 	_goal_node = RoadSpots.ring(GOAL_COL, r, "")
 	add_child(_goal_node)
-	_goal_node.global_position = Vector3(p.x, 0, p.y)
+	Terrain.place(_goal_node, p)
 	_mark(_goal_node, true)
 
 

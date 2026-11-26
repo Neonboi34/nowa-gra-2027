@@ -186,13 +186,17 @@ func _update_aim(delta: float) -> void:
 		var ro := camera.project_ray_origin(mp)
 		var rn := camera.project_ray_normal(mp)
 		if absf(rn.y) > 0.001:
-			var t := (1.0 - ro.y) / rn.y
+			var t := (origin.y + 1.0 - ro.y) / rn.y
 			aim_point = ro + rn * t
 			var d := Vector2(aim_point.x - origin.x, aim_point.z - origin.z)
 			if d.length() > 0.2:
 				_aim_dir = d.normalized()
 	_aim_hold = maxf(0.0, _aim_hold - delta)
 	aiming = Input.is_action_pressed("aim") or Input.is_action_pressed("fire") or _aim_hold > 0.0
+
+
+func _snap_ground() -> void:
+	global_position.y = Terrain.height(global_position.x, global_position.z)
 
 
 func _move_on_foot(delta: float) -> void:
@@ -203,7 +207,7 @@ func _move_on_foot(delta: float) -> void:
 		_knock = _knock.move_toward(Vector3.ZERO, 9.0 * delta)
 		_sprite.rotation_degrees = Vector3(-90, 0, (1.0 - clampf(_tumble_t / 0.7, 0.0, 1.0)) * 720.0)
 		move_and_slide()
-		global_position.y = 0.0
+		_snap_ground()
 		if _tumble_t <= 0.0:
 			_sprite.rotation_degrees = Vector3(-90, 0, 0)
 			_knock = Vector3.ZERO
@@ -214,7 +218,7 @@ func _move_on_foot(delta: float) -> void:
 		velocity = Vector3(_roll_dir.x, 0, _roll_dir.y) * roll_speed
 		_sprite.rotation_degrees = Vector3(-90, 0, (1.0 - _roll_t / 0.35) * 360.0)
 		move_and_slide()
-		global_position.y = 0.0
+		_snap_ground()
 		if _roll_t <= 0.0:
 			_sprite.rotation_degrees = Vector3(-90, 0, 0)
 		return
@@ -240,7 +244,7 @@ func _move_on_foot(delta: float) -> void:
 	velocity = Vector3(dir.x, 0, dir.y) * spd + _knock
 	_knock = _knock.move_toward(Vector3.ZERO, 18.0 * delta)
 	move_and_slide()
-	global_position.y = 0.0
+	_snap_ground()
 	if aiming:
 		rotation.y = atan2(-_aim_dir.x, -_aim_dir.y)
 	elif dir.length() > 0.1:
@@ -366,7 +370,7 @@ func respawn(pos: Vector3, was_busted: bool) -> int:
 	_sprite.scale = Vector3.ONE
 	_sprite.position = Vector3(0, 1.75, 0)
 	_sprite.modulate = Color.WHITE
-	global_position = pos
+	global_position = Terrain.at(pos)
 	visible = true
 	_set_collisions(true)
 	_refresh_gun()
@@ -378,7 +382,7 @@ func place_at(pos: Vector3) -> void:
 	_roll_t = 0.0
 	_knock = Vector3.ZERO
 	velocity = Vector3.ZERO
-	global_position = pos
+	global_position = Terrain.at(pos)
 	visible = true
 	_set_collisions(true)
 
@@ -397,12 +401,12 @@ func _leave_vehicle_now() -> void:
 			_audio.queue_free()
 			_audio = null
 		var spot := v.exit_point(-1)
-		global_position = Vector3(spot.x, 0, spot.z)
+		global_position = Terrain.at(spot)
 		vehicle_changed.emit(null)
 	if riding:
 		var spot2 := riding.exit_point(1)
 		riding = null
-		global_position = Vector3(spot2.x, 0, spot2.z)
+		global_position = Terrain.at(spot2)
 		vehicle_changed.emit(null)
 
 
@@ -480,7 +484,7 @@ func _alight() -> void:
 		if _blocked(spot):
 			return
 	riding = null
-	global_position = Vector3(spot.x, 0, spot.z)
+	global_position = Terrain.at(spot)
 	visible = true
 	_busy = true
 	await get_tree().physics_frame
@@ -554,7 +558,7 @@ func _bail_out() -> void:
 	if _audio:
 		_audio.queue_free()
 		_audio = null
-	global_position = Vector3(spot.x, 0, spot.z)
+	global_position = Terrain.at(spot)
 	visible = true
 	vehicle_changed.emit(null)
 	var side := spot - v.global_position
@@ -591,7 +595,7 @@ func _exit_vehicle() -> void:
 		_audio.queue_free()
 		_audio = null
 	velocity = Vector3.ZERO
-	global_position = Vector3(spot.x, 0, spot.z)
+	global_position = Terrain.at(spot)
 	visible = true
 	vehicle_changed.emit(null)
 	await get_tree().physics_frame
@@ -607,7 +611,7 @@ func _blocked(p: Vector3) -> bool:
 	var sph := SphereShape3D.new()
 	sph.radius = 0.4
 	q.shape = sph
-	q.transform = Transform3D(Basis(), p + Vector3(0, 0.9, 0))
+	q.transform = Transform3D(Basis(), Terrain.at(p, 0.9))
 	q.collision_mask = 1 | 2
 	return not space.intersect_shape(q, 1).is_empty()
 

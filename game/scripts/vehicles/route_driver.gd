@@ -103,7 +103,7 @@ func start_position() -> Transform3D:
 	var p := point_at(0.0)
 	var q := point_at(4.0)
 	var d := (q - p).normalized()
-	return Transform3D(Basis(Vector3.UP, atan2(-d.x, -d.y)), Vector3(p.x, 0, p.y))
+	return Transform3D(Basis(Vector3.UP, atan2(-d.x, -d.y)), Terrain.at2(p))
 
 
 func _offset_path(pts: PackedVector2Array, offs: PackedFloat32Array) -> PackedVector2Array:
@@ -317,6 +317,7 @@ func _blocked_ahead(fwd3: Vector3, spd: float) -> Dictionary:
 	var space := vehicle.get_world_3d().direct_space_state
 	var from := vehicle.global_position + Vector3(0, 0.8, 0) + fwd3 * (vehicle.length * 0.5 + 0.3)
 	var to := from + fwd3 * (6.0 + maxf(spd, 0.0) * 1.2)
+	to.y = Terrain.height(to.x, to.z) + 0.8
 	var q := PhysicsRayQueryParameters3D.create(from, to, 2 | 4)
 	q.exclude = [vehicle.get_rid()]
 	if _bypass_rid.is_valid() and progress < _bypass_to:

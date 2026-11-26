@@ -41,7 +41,7 @@ func _focus_pos() -> Vector2:
 func _view_radius() -> float:
 	var h := 40.0
 	if camera:
-		h = camera.global_position.y
+		h = camera.global_position.y - Terrain.height(camera.global_position.x, camera.global_position.z)
 	return clampf(h * 1.2, 50.0, 125.0)
 
 
@@ -116,7 +116,7 @@ func _spawn(i: int, p: Vector2, dir: Vector2) -> void:
 	var car := VehicleFactory.car(col.darkened(floorf(h * 3.0) * 0.05), 1 if h > 0.7 else 0)
 	car.name = "Parked%d" % i
 	add_child(car)
-	car.global_transform = Transform3D(Basis(Vector3.UP, atan2(-dir.x, -dir.y)), Vector3(p.x, 0, p.y))
+	car.global_transform = Transform3D(Basis(Vector3.UP, atan2(-dir.x, -dir.y)), Terrain.at2(p))
 	car.auto_reverse = false
 	car.set_controls(0, 0, 0, true)
 	car.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC

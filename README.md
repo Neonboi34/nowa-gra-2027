@@ -22,6 +22,14 @@ tools/.venv/Scripts/python -I tools/osm/build_region.py --src tools/osm/cache/<p
 tools/.venv/Scripts/python -I tools/osm/preview.py game/data/worlds/normal/podlasie podglad.png
 ```
 
+Teren (po `build_region.py`, nadpisuje `height.bin` i sekcję `terrain` w `region.json`, ~3 min):
+
+```
+tools/.venv/Scripts/python -I tools/osm/build_terrain.py --src tools/osm/cache/<plik>.json --region-dir game/data/worlds/normal/podlasie --preview tools/osm/cache/terrain_preview.png
+```
+
+Wysokości: Terrain Tiles (AWS Open Data, format terrarium, zoom 12; SRTM + EU-DEM), cache w `tools/osm/cache/dem/`. Wygładzanie w skali rzeczywistej (180 m) i w grze (14 m), pionowo x0.3 względem rzeczywistości, spadek ograniczony do 7%, drogi mają własny profil (maks. 5%) wcięty w teren, woda w obniżeniach.
+
 Skala 1:25, odwzorowanie PUWG 1992, 1 jednostka = 1 m gry, chunki 256 m.
 
 ## Testy (headless, bez okna gry)
@@ -35,3 +43,4 @@ Godot_v4.7.2_double.console.exe --headless --path game --script res://tests/smok
 ## Licencje
 
 Dane mapy: (c) OpenStreetMap contributors, ODbL. Atrybucja musi być widoczna w grze i w napisach.
+Dane wysokości: Terrain Tiles (Tilezen, AWS Open Data) z SRTM (NASA, domena publiczna) i EU-DEM (Produced using Copernicus data and information funded by the European Union - EU-DEM layers). Przed premierą sprawdzić pełną listę atrybucji: https://github.com/tilezen/joerd/blob/master/docs/attribution.md

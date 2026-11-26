@@ -126,6 +126,7 @@ func _credits() -> void:
 	UiKit.title(box, "CREDITS")
 	UiKit.label(box, "Nowa Gra 2027", 24)
 	UiKit.label(box, "Map data (c) OpenStreetMap contributors, ODbL.\nhttps://www.openstreetmap.org/copyright", 18)
+	UiKit.label(box, "Elevation: Terrain Tiles (Tilezen / AWS Open Data) from SRTM (NASA) and EU-DEM.\nEU-DEM: produced using Copernicus data and information funded by the European Union.", 16)
 	UiKit.label(box, "Made with Godot Engine (MIT license).\nhttps://godotengine.org/license", 18)
 	UiKit.label(box, "Physics: Jolt Physics (MIT license).", 18)
 	UiKit.button(box, "Back", _main).grab_focus.call_deferred()

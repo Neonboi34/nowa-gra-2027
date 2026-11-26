@@ -1,4 +1,5 @@
 shader_type spatial;
+render_mode cull_disabled;
 
 uniform sampler2D splat : filter_linear, repeat_disable;
 uniform sampler2D detail : filter_linear_mipmap, repeat_enable;
@@ -17,6 +18,7 @@ uniform float contrast = 0.55;
 global uniform float wetness;
 
 varying vec3 wpos;
+varying vec3 wnrm;
 
 float hash(vec2 p) {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -24,6 +26,10 @@ float hash(vec2 p) {
 
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	wnrm = (MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz;
+	if (wnrm.y < 0.0) {
+		wnrm = -wnrm;
+	}
 }
 
 void fragment() {
@@ -61,4 +67,5 @@ void fragment() {
 	ALBEDO = col * (1.0 - 0.22 * clamp(wetness, 0.0, 1.0));
 	ROUGHNESS = 1.0 - 0.35 * clamp(wetness, 0.0, 1.0);
 	SPECULAR = 0.15;
+	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(wnrm), 0.0)).xyz);
 }

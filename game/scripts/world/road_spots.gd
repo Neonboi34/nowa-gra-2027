@@ -39,7 +39,7 @@ static func ring(color: Color, radius: float, label: String) -> Node3D:
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.albedo_color = Color(color, 0.32)
 	disc.material_override = m
-	disc.position = Vector3(0, 0.06, 0)
+	disc.position = Vector3(0, 0.12, 0)
 	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(disc)
 	var beam := MeshInstance3D.new()

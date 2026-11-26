@@ -178,7 +178,7 @@ func _fighter_step(delta: float) -> void:
 		velocity = _push
 		_push = _push.move_toward(Vector3.ZERO, 14.0 * delta)
 		move_and_slide()
-		global_position.y = 0.0
+		global_position.y = Terrain.height(global_position.x, global_position.z)
 		return
 	var c := Combat.inst
 	if c == null or c.player == null:
@@ -327,7 +327,7 @@ func _move(want: Vector3, delta: float) -> void:
 		want = _detour * maxf(want.length(), speed * 0.8)
 	velocity = want
 	move_and_slide()
-	global_position.y = 0.0
+	global_position.y = Terrain.height(global_position.x, global_position.z)
 	if want.length() > 1.0 and get_real_velocity().length() < want.length() * 0.3:
 		_blocked_t += delta
 		if _blocked_t > 0.5 and _detour_t <= 0.0:

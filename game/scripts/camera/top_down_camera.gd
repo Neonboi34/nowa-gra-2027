@@ -44,9 +44,13 @@ func add_shake(amount: float) -> void:
 	_shake = clampf(_shake + amount, 0.0, 1.5)
 
 
+var _ground := 0.0
+
+
 func snap() -> void:
 	if target:
-		global_position = Vector3(target.global_position.x, _height * _zoom_s, target.global_position.z)
+		_ground = target.global_position.y
+		global_position = Vector3(target.global_position.x, _ground + _height * _zoom_s, target.global_position.z)
 
 
 func _process(delta: float) -> void:
@@ -85,4 +89,5 @@ func _camera_step(delta: float) -> void:
 	if _shake > 0.01:
 		shake_off = Vector3(_rng.randf_range(-1, 1), 0, _rng.randf_range(-1, 1)) * _shake * 0.6
 		_shake = maxf(0.0, _shake - delta * 2.5)
-	global_position = Vector3(lerpf(cur.x, goal.x, k), _height * _zoom_s, lerpf(cur.z, goal.z, k)) + shake_off
+	_ground = lerpf(_ground, target.global_position.y, 1.0 - exp(-3.0 * delta))
+	global_position = Vector3(lerpf(cur.x, goal.x, k), _ground + _height * _zoom_s, lerpf(cur.z, goal.z, k)) + shake_off

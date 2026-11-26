@@ -125,6 +125,9 @@ var _shove := 0.0
 var _lod_k := 1
 var _skid_on := false
 var _tilt_key := Vector4.ZERO
+var _ground_key := Vector3(INF, 0.0, 0.0)
+var _ground_b := Basis()
+var _ground_dy := 0.0
 var _lod_tick := 0
 var _tick_vel := Vector3.ZERO
 static var focus := Vector3.ZERO
@@ -197,6 +200,50 @@ func _ready() -> void:
 	deform = CarDeform.new(self)
 	systems = CarSystems.new()
 	systems.setup(self)
+	_settle_ground.call_deferred()
+
+
+func _settle_ground() -> void:
+	if not is_inside_tree():
+		return
+	var p := global_position
+	var gy := Terrain.height(p.x, p.z)
+	if absf(p.y - gy) > 0.001:
+		global_position = Vector3(p.x, gy, p.z)
+	_update_tilt(true)
+
+
+func _ground_tilt() -> bool:
+	var p := global_position
+	var f := -global_transform.basis.z
+	f.y = 0.0
+	f = f.normalized()
+	var r := Vector3(-f.z, 0.0, f.x)
+	var hl := length * 0.4
+	var hw := width * 0.45
+	var h_f := Terrain.height(p.x + f.x * hl, p.z + f.z * hl)
+	var h_b := Terrain.height(p.x - f.x * hl, p.z - f.z * hl)
+	var h_r := Terrain.height(p.x + r.x * hw, p.z + r.z * hw)
+	var h_l := Terrain.height(p.x - r.x * hw, p.z - r.z * hw)
+	var key := Vector3(atan2(h_f - h_b, 2.0 * hl), atan2(h_r - h_l, 2.0 * hw), (h_f + h_b + h_r + h_l) * 0.25 - p.y)
+	if key.is_equal_approx(_ground_key):
+		return false
+	_ground_key = key
+	_ground_b = Basis.from_euler(Vector3(key.x, 0.0, key.y))
+	_ground_dy = key.z
+	return true
+
+
+func _update_tilt(force := false) -> void:
+	if _tilt == null or roll == null:
+		return
+	var moved := _ground_tilt()
+	var key := Vector4(roll.phi, roll.lean, roll.pitch, roll.cg_now)
+	if not force and not moved and key.is_equal_approx(_tilt_key):
+		return
+	_tilt_key = key
+	var b := roll.visual_basis()
+	_tilt.transform = Transform3D(_ground_b * b, _ground_b * roll.visual_origin(b) + Vector3(0.0, _ground_dy, 0.0))
 
 
 func lamp_heads() -> Array[MeshInstance3D]:
@@ -686,12 +733,7 @@ func _vehicle_visuals(delta: float) -> void:
 	_update_skids()
 	if not wrecked:
 		_update_lights()
-	if _tilt and roll:
-		var key := Vector4(roll.phi, roll.lean, roll.pitch, roll.cg_now)
-		if not key.is_equal_approx(_tilt_key):
-			_tilt_key = key
-			var b := roll.visual_basis()
-			_tilt.transform = Transform3D(b, roll.visual_origin(b))
+	_update_tilt()
 
 
 func _vehicle_step(delta: float) -> void:
@@ -732,6 +774,10 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 
 
 func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
+	var o := state.transform.origin
+	var gy := Terrain.height(o.x, o.z)
+	if absf(o.y - gy) > 0.0005:
+		state.transform = Transform3D(state.transform.basis, Vector3(o.x, gy, o.z))
 	var v := state.linear_velocity
 	var dvt := v - _tick_vel
 	_tick_vel = v
@@ -951,6 +997,9 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 	if human and roll.wheels_down < 2 and spd < 4.0 and absf(steer_input) > 0.2:
 		push = signf(steer_input) * (9.0 if roll.tipped else 5.0)
 	roll.step(dt, a_roll, _fwd_f, push)
+	if spd >= 0.25 or throttle_eff != 0.0:
+		var gs := Terrain.slope(o.x, o.z, 1.5)
+		state.apply_central_force(Vector3(-gs.x, 0.0, -gs.y) * vehicle_mass * g * fk)
 	if spd < 0.25 and throttle_eff == 0.0:
 		state.linear_velocity = v * 0.5
 		state.angular_velocity *= 0.5

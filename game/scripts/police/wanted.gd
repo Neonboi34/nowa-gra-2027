@@ -279,7 +279,7 @@ func deploy(v: Vehicle) -> void:
 func _view_half() -> float:
 	var h := 40.0
 	if camera:
-		h = camera.global_position.y
+		h = camera.global_position.y - Terrain.height(camera.global_position.x, camera.global_position.z)
 	return h * 0.75
 
 
@@ -298,10 +298,10 @@ func _find_spot(center: Vector3, r0: float, r1: float) -> Vector3:
 		var dir: Vector2 = rd["dir"]
 		var side := Vector2(-dir.y, dir.x) * (1.0 if _rng.randf() < 0.5 else -1.0)
 		var w: float = float(rd["edge"]["w"]) * 0.5 + 1.1
-		var cand := Vector3(q.x + side.x * w, 0, q.y + side.y * w)
+		var cand := Terrain.at2(Vector2(q.x + side.x * w, q.y + side.y * w))
 		if combat.free_spot(cand):
 			return cand
-		cand = Vector3(q.x, 0, q.y)
+		cand = Terrain.at2(q)
 		if combat.free_spot(cand):
 			return cand
 	return Vector3(INF, 0, INF)
@@ -335,7 +335,7 @@ func _roadblock() -> void:
 		traffic.spawn_parked_police(Vector3(c.x, 0, c.y), yaw + (0.25 if k % 2 == 0 else -0.25))
 	for k in 2:
 		var cp := q + rdir * toward * 3.2 + perp * (float(k) * 2.0 - 1.0) * (w * 0.5 + 1.2)
-		var spot := Vector3(cp.x, 0, cp.y)
+		var spot := Terrain.at2(cp)
 		if combat.free_spot(spot):
 			combat.spawn_fighter("police", spot, WeaponDefs.RIFLE, 100.0, 40.0)
 	if Hud.inst:

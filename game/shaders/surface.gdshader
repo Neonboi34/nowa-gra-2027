@@ -9,6 +9,7 @@ global uniform float wetness;
 global uniform float rain;
 
 varying vec3 wpos;
+varying vec3 wnrm;
 
 float hash(vec2 p) {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -32,6 +33,10 @@ float ripples(vec2 p, float tm) {
 
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	wnrm = (MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz;
+	if (wnrm.y < 0.0) {
+		wnrm = -wnrm;
+	}
 }
 
 void fragment() {
@@ -79,5 +84,5 @@ void fragment() {
 	ALBEDO = col;
 	ROUGHNESS = rough;
 	SPECULAR = mix(0.2, 0.6, wet);
-	NORMAL = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(wnrm), 0.0)).xyz);
 }

@@ -35,7 +35,7 @@ func track(key: String, pos: Vector3, intensity: float, width: float) -> void:
 	if intensity < 0.05:
 		_last.erase(key)
 		return
-	pos.y = 0.15
+	pos.y = Terrain.height(pos.x, pos.z) + 0.15
 	if not _last.has(key):
 		_last[key] = pos
 		return

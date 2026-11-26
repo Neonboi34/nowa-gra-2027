@@ -105,6 +105,16 @@ static func roofs() -> StandardMaterial3D:
 static var _ground_shader: Shader
 
 
+static func ground_terrain() -> ShaderMaterial:
+	if _mats.has("_terrain"):
+		return _mats["_terrain"]
+	var img := Image.create(4, 4, false, Image.FORMAT_RGB8)
+	img.fill(Color.BLACK)
+	var m := ground_splat(ImageTexture.create_from_image(img))
+	_mats["_terrain"] = m
+	return m
+
+
 static func ground_splat(splat: Texture2D) -> ShaderMaterial:
 	if _ground_shader == null:
 		_ground_shader = load("res://shaders/ground.gdshader")

@@ -56,7 +56,7 @@ func _focus_pos() -> Vector2:
 func _view_radius() -> float:
 	var h := 40.0
 	if camera:
-		h = camera.global_position.y
+		h = camera.global_position.y - Terrain.height(camera.global_position.x, camera.global_position.z)
 	return clampf(h * 1.25, 55.0, 130.0)
 
 
@@ -254,7 +254,7 @@ func spawn_loose(p: Vector2, threat: Vector2) -> Pedestrian:
 	var ped := Pedestrian.new()
 	ped.manager = self
 	add_child(ped)
-	ped.global_position = Vector3(p.x, 0, p.y)
+	ped.global_position = Terrain.at2(p)
 	ped.speed = _rng.randf_range(1.05, 1.6)
 	peds.append(ped)
 	ped.panic(threat, 6.0)
@@ -411,7 +411,7 @@ func _spawn_some() -> void:
 		var ped := Pedestrian.new()
 		ped.manager = self
 		add_child(ped)
-		ped.global_position = Vector3(p.x, 0, p.y)
+		ped.global_position = Terrain.at2(p)
 		ped.edge = ei
 		ped.forward_dir = fwd
 		ped.side = edge_side if fwd else -edge_side

@@ -638,7 +638,7 @@ func _evade_free(c: Vector2, dir: Vector2, other: Vehicle) -> bool:
 		_probe.shape = _probe_shape
 		_probe.collision_mask = 1 | 2
 	_probe_shape.size = Vector3(me.width + 0.3, 1.0, me.length + 0.6)
-	_probe.transform = Transform3D(Basis(Vector3.UP, atan2(-dir.x, -dir.y)), Vector3(c.x, 0.8, c.y))
+	_probe.transform = Transform3D(Basis(Vector3.UP, atan2(-dir.x, -dir.y)), Terrain.at2(c, 0.8))
 	_probe.exclude = [me.get_rid(), other.get_rid()]
 	if not me.get_world_3d().direct_space_state.intersect_shape(_probe, 1).is_empty():
 		return false

@@ -50,5 +50,5 @@ func _hop() -> void:
 	if d.dot(_dir) < 0.0:
 		d = -d
 	_dir = d.normalized()
-	player.place_at(Vector3(q.x, 0, q.y))
+	player.place_at(Terrain.at2(q))
 	streamer.update_focus(player.global_position)

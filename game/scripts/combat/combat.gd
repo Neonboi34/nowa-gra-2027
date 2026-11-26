@@ -116,6 +116,7 @@ func fire(shooter: Node3D, origin: Vector3, dir2: Vector2, w: int, accuracy: flo
 		var a := _rng.randfn(0.0, spread * 0.5)
 		var d2 := base.rotated(a)
 		var end := origin + Vector3(d2.x, 0, d2.y) * rng * _rng.randf_range(0.92, 1.0)
+		end.y = Terrain.height(end.x, end.z) + origin.y - Terrain.height(origin.x, origin.z)
 		var q := PhysicsRayQueryParameters3D.create(origin, end, 1 | 2 | 4 | 8)
 		q.exclude = ex
 		var hit := space.intersect_ray(q)
@@ -129,7 +130,7 @@ func fire(shooter: Node3D, origin: Vector3, dir2: Vector2, w: int, accuracy: flo
 		var ped := _ped_on_ray(origin, end, hit_t, shooter)
 		var info := {"source": shooter, "kind": "bullet", "from": origin, "push": Vector3(d2.x, 0, d2.y) * knock, "team": team}
 		if ped:
-			hit_pos = Vector3(ped.global_position.x, 1.1, ped.global_position.z)
+			hit_pos = ped.global_position + Vector3(0, 1.1, 0)
 			ped.take_damage(dmg, info)
 			_burst(hit_pos, Color(0.6, 0.05, 0.04), 10, 2.5)
 		elif collider and collider.has_method("take_damage"):
@@ -222,7 +223,7 @@ func throw_grenade(shooter: Node3D, from: Vector3, to: Vector3) -> void:
 	if d.length() > 18.0:
 		d = d.normalized() * 18.0
 	var target := from + d
-	target.y = 0.2
+	target.y = Terrain.height(target.x, target.z) + 0.2
 	var mi := MeshInstance3D.new()
 	mi.mesh = _grenade_mesh
 	mi.material_override = _grenade_mat
@@ -310,7 +311,7 @@ func _tick_grenades(delta: float) -> void:
 		node.rotation.x += delta * 12.0
 		if float(g["fuse"]) <= 0.0:
 			var src: Variant = g["source"]
-			explode(Vector3(p.x, 0.3, p.z), 7.0, 130.0, src as Node if is_instance_valid(src) else null)
+			explode(Terrain.at(p, 0.3), 7.0, 130.0, src as Node if is_instance_valid(src) else null)
 			node.queue_free()
 			_grenades.remove_at(i)
 			continue
@@ -353,7 +354,7 @@ func _run_over_checks() -> void:
 			act.call("take_damage", dmg, info)
 			if act is Player:
 				var out := vp + side * (v.width * 0.5 + 0.7) + Vector3(vel.x, 0, vel.z).normalized() * 0.5
-				act.global_position = Vector3(out.x, 0, out.z)
+				act.global_position = Terrain.at(out)
 			elif act is Fighter and (act as Fighter).alive:
 				(act as Fighter).knock(push)
 			v.apply_central_impulse(-vel.normalized() * minf(spd, 20.0) * 50.0)
@@ -422,7 +423,7 @@ func spawn_fighter(team: String, pos: Vector3, w: int, hp: float, armor: float) 
 		f.cap = Color(0, 0, 0, 0)
 		f.accuracy = 0.45
 	add_child(f)
-	f.global_position = Vector3(pos.x, 0, pos.z)
+	f.global_position = Terrain.at(pos)
 	return f
 
 
@@ -432,7 +433,7 @@ func free_spot(p: Vector3) -> bool:
 	var sph := SphereShape3D.new()
 	sph.radius = 0.45
 	q.shape = sph
-	q.transform = Transform3D(Basis(), p + Vector3(0, 0.9, 0))
+	q.transform = Transform3D(Basis(), Terrain.at(p, 0.9))
 	q.collision_mask = 1 | 2
 	return space.intersect_shape(q, 1).is_empty()
 
@@ -571,8 +572,7 @@ func _decal(p: Vector3, size: float, mat: Material) -> void:
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
-	mi.global_position = Vector3(p.x, 0.235, p.z)
-	mi.rotation.y = _rng.randf() * TAU
+	mi.global_transform = Transform3D(Terrain.align(Terrain.normal(p.x, p.z, 1.5), _rng.randf() * TAU), Terrain.at(p, 0.235))
 	_decals.append(mi)
 	while _decals.size() > MAX_DECALS:
 		var old: Node3D = _decals.pop_front()

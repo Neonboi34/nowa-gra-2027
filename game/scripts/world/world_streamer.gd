@@ -29,6 +29,7 @@ func load_region(dir: String) -> bool:
 		push_error("Region not found: " + dir)
 		return false
 	region = JSON.parse_string(txt)
+	Terrain.load_region(dir, region.get("terrain", {}))
 	chunk_size = region["chunk_size"]
 	var bb: Array = region["bounds"]
 	bounds = Rect2(bb[0], bb[1], bb[2] - bb[0], bb[3] - bb[1])
@@ -44,14 +45,49 @@ func load_region(dir: String) -> bool:
 
 
 func _make_base() -> void:
-	var pm := PlaneMesh.new()
-	pm.size = bounds.size + Vector2(400, 400)
 	var mi := MeshInstance3D.new()
-	mi.mesh = pm
-	mi.material_override = Mats.ground("base")
-	mi.position = Vector3(bounds.get_center().x, Mats.LAYER_HEIGHT["base"], bounds.get_center().y)
+	if Terrain.loaded():
+		mi.mesh = _base_grid(bounds.grow(200.0), 16.0)
+		mi.material_override = Mats.ground_terrain()
+		mi.position.y = -0.6
+	else:
+		var pm := PlaneMesh.new()
+		pm.size = bounds.size + Vector2(400, 400)
+		mi.mesh = pm
+		mi.material_override = Mats.ground("base")
+		mi.position = Vector3(bounds.get_center().x, Mats.LAYER_HEIGHT["base"], bounds.get_center().y)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
+
+
+func _base_grid(r: Rect2, step: float) -> ArrayMesh:
+	var nx := int(ceil(r.size.x / step))
+	var nz := int(ceil(r.size.y / step))
+	var row := nx + 1
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var uv := PackedVector2Array()
+	var idx := PackedInt32Array()
+	for j in nz + 1:
+		for i in row:
+			var x := r.position.x + float(i) * step
+			var z := r.position.y + float(j) * step
+			verts.append(Vector3(x, Terrain.height(x, z), z))
+			normals.append(Terrain.normal(x, z, step))
+			uv.append(Vector2.ZERO)
+	for j in nz:
+		for i in nx:
+			var a := j * row + i
+			idx.append_array(PackedInt32Array([a, a + 1, a + row, a + 1, a + row + 1, a + row]))
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_NORMAL] = normals
+	arr[Mesh.ARRAY_TEX_UV] = uv
+	arr[Mesh.ARRAY_INDEX] = idx
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return m
 
 
 func _make_borders() -> void:
@@ -70,9 +106,9 @@ func _make_borders() -> void:
 			continue
 		var cs := CollisionShape3D.new()
 		var shape := BoxShape3D.new()
-		shape.size = Vector3(ln + 1.0, 6.0, 1.0)
+		shape.size = Vector3(ln + 1.0, 200.0, 1.0)
 		cs.shape = shape
-		var mid := (a + c) * 0.5 + Vector3(0, 3.0, 0)
+		var mid := (a + c) * 0.5
 		cs.transform = Transform3D(Basis(Vector3.UP, -atan2(d.z, d.x)), mid)
 		body.add_child(cs)
 

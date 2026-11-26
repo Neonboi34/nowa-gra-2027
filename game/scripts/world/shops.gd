@@ -65,7 +65,7 @@ func _add(kind: String, c: Vector2, r0: float, r1: float) -> void:
 			return
 	var node := RoadSpots.ring(COLORS[kind], RADIUS, LABELS[kind])
 	add_child(node)
-	node.global_position = Vector3(pos.x, 0, pos.y)
+	Terrain.place(node, pos)
 	spots.append({"kind": kind, "pos": pos, "node": node})
 	minimap.markers.append([node, COLORS[kind], false])
 

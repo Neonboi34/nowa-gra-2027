@@ -99,7 +99,7 @@ func _focus_pos() -> Vector2:
 func _view_radius() -> float:
 	var h := 40.0
 	if camera:
-		h = camera.global_position.y
+		h = camera.global_position.y - Terrain.height(camera.global_position.x, camera.global_position.z)
 	return clampf(h * 1.25, 55.0, 130.0)
 
 
@@ -228,7 +228,7 @@ func _spawn_car(lane: int, d: float, p: Vector2, dir: Vector2) -> void:
 	var car := VehicleFactory.car(CAR_COLORS[_rng.randi() % CAR_COLORS.size()], 1 if _rng.randf() < 0.3 else 0)
 	car.name = "Traffic%d" % _seed
 	add_child(car)
-	car.global_transform = Transform3D(Basis(Vector3.UP, atan2(-dir.x, -dir.y)), Vector3(p.x, 0, p.y))
+	car.global_transform = Transform3D(Basis(Vector3.UP, atan2(-dir.x, -dir.y)), Terrain.at2(p))
 	car.surface_query = streamer.surface_at
 	var drv := TrafficDriver.new()
 	drv.name = "Driver"
@@ -272,7 +272,7 @@ func spawn_police(target: Player) -> Vehicle:
 		var car := VehicleFactory.police_car()
 		car.name = "Police%d" % _seed
 		add_child(car)
-		car.global_transform = Transform3D(Basis(Vector3.UP, atan2(-dir.x, -dir.y)), Vector3(p.x, 0, p.y))
+		car.global_transform = Transform3D(Basis(Vector3.UP, atan2(-dir.x, -dir.y)), Terrain.at2(p))
 		car.surface_query = streamer.surface_at
 		var drv := PoliceDriver.new()
 		drv.name = "Driver"
@@ -293,7 +293,7 @@ func spawn_parked_police(pos: Vector3, yaw: float) -> Vehicle:
 	var car := VehicleFactory.police_car()
 	car.name = "Roadblock%d" % _seed
 	add_child(car)
-	car.global_transform = Transform3D(Basis(Vector3.UP, yaw), pos)
+	car.global_transform = Transform3D(Basis(Vector3.UP, yaw), Terrain.at(pos))
 	car.surface_query = streamer.surface_at
 	car.handbrake = true
 	car.siren = true
@@ -422,7 +422,7 @@ func _build_light(si: int) -> Node3D:
 			continue
 		var pole := Node3D.new()
 		root.add_child(pole)
-		pole.position = Vector3(p.x, 0, p.y)
+		pole.position = Terrain.at2(p, -0.15)
 		pole.rotation.y = atan2(-dir.x, -dir.y)
 		var pm := MeshInstance3D.new()
 		pm.mesh = _pole_mesh

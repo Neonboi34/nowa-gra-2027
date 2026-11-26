@@ -55,8 +55,9 @@ func _debris_step(delta: float) -> void:
 	rotate_object_local(Vector3.RIGHT, spin.x * delta)
 	rotate_object_local(Vector3.UP, spin.y * delta)
 	rotate_object_local(Vector3.FORWARD, spin.z * delta)
-	if global_position.y < rest_y:
-		global_position.y = rest_y
+	var floor_y := rest_y + Terrain.height(global_position.x, global_position.z)
+	if global_position.y < floor_y:
+		global_position.y = floor_y
 		vel.y = -vel.y * 0.3
 		vel.x *= 0.55
 		vel.z *= 0.55

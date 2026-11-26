@@ -61,9 +61,9 @@ func _ready() -> void:
 		var side := Vector2(-dir.y, dir.x)
 		var off: float = road["edge"]["w"] * 0.5 + 2.0
 		var q: Vector2 = road["point"] + side * off
-		player.global_position = Vector3(q.x, 0, q.y)
+		player.global_position = Terrain.at2(q)
 	else:
-		player.global_position = spawn
+		player.global_position = Terrain.at(spawn)
 
 	var skids := SkidMarks.new()
 	skids.name = "SkidMarks"
@@ -76,7 +76,7 @@ func _ready() -> void:
 		var bd := (bq - bp).normalized()
 		var side := Vector2(-bd.y, bd.x)
 		var pp := bp + side * 4.5 - bd * 18.0
-		player.global_position = Vector3(pp.x, 0, pp.y)
+		player.global_position = Terrain.at2(pp)
 		spawn = player.global_position
 
 	cam = TopDownCamera.new()
