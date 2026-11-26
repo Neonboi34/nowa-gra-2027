@@ -529,7 +529,7 @@ func _predict_conflicts(spd: float) -> void:
 		mine.append([t, mc, (point_at(md + 1.0) - mc).normalized()])
 	var ml := me.length * 0.5 - me.width * 0.5
 	for o in manager.obstacles:
-		if not (o is Vehicle) or o == me or not is_instance_valid(o):
+		if not is_instance_valid(o) or not (o is Vehicle) or o == me:
 			continue
 		var ov := o as Vehicle
 		var op := Vector2(ov.global_position.x, ov.global_position.z)
@@ -623,7 +623,7 @@ func _evade_free(c: Vector2, dir: Vector2, other: Vehicle) -> bool:
 	if not me.get_world_3d().direct_space_state.intersect_shape(_probe, 1).is_empty():
 		return false
 	for o in manager.obstacles:
-		if o is Vehicle or not is_instance_valid(o):
+		if not is_instance_valid(o) or o is Vehicle:
 			continue
 		var p3: Vector3 = (o as Node3D).global_position
 		if Vector2(p3.x, p3.z).distance_to(c) < me.length * 0.5 + 1.2:
