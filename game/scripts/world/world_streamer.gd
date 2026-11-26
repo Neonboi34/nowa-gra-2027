@@ -134,13 +134,19 @@ func _chunk_dist(k: Vector2i, p: Vector2) -> float:
 
 
 func _request(k: Vector2i) -> void:
-	var path := region_dir.path_join("chunks/c_%d_%d.json" % [k.x, k.y])
+	var path := region_dir.path_join("chunks/c_%d_%d.json.gz" % [k.x, k.y])
+	if not FileAccess.file_exists(path):
+		path = path.trim_suffix(".gz")
 	_pending[k] = WorkerThreadPool.add_task(_build_task.bind(k, path), false, "chunk")
 
 
 func _build_task(k: Vector2i, path: String) -> void:
 	var t0 := Prof.t()
-	var txt := FileAccess.get_file_as_string(path)
+	var txt := ""
+	if path.ends_with(".gz"):
+		txt = FileAccess.get_file_as_bytes(path).decompress_dynamic(-1, FileAccess.COMPRESSION_GZIP).get_string_from_utf8()
+	else:
+		txt = FileAccess.get_file_as_string(path)
 	var data = JSON.parse_string(txt)
 	var built := {}
 	if data is Dictionary:

@@ -240,9 +240,22 @@ func heading() -> Vector2:
 	return Vector2(f.x, f.z).normalized()
 
 
+const THINK_EVERY := 3
+
+var _think_acc := 0.0
+var _think_i := -1
+
+
 func _physics_process(delta: float) -> void:
+	if _think_i < 0:
+		_think_i = int(get_instance_id() % THINK_EVERY)
+	_think_acc += delta
+	_think_i += 1
+	if _think_i % THINK_EVERY != 0 and _recover_t <= 0.0:
+		return
 	var t0 := Prof.t()
-	_traffic_ai_step(delta)
+	_traffic_ai_step(_think_acc)
+	_think_acc = 0.0
 	Prof.add(&"traffic_ai", t0)
 
 

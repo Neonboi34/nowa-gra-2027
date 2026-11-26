@@ -112,7 +112,7 @@ func _spawn(i: int, p: Vector2, dir: Vector2) -> void:
 	var h := sin(float(i) * 78.233 + 1.7) * 43758.5453
 	h -= floorf(h)
 	var col: Color = TrafficManager.CAR_COLORS[int(h * 997.0) % TrafficManager.CAR_COLORS.size()]
-	var car := VehicleFactory.car(col.darkened(h * 0.15), 1 if h > 0.7 else 0)
+	var car := VehicleFactory.car(col.darkened(floorf(h * 3.0) * 0.05), 1 if h > 0.7 else 0)
 	car.name = "Parked%d" % i
 	add_child(car)
 	car.global_transform = Transform3D(Basis(Vector3.UP, atan2(-dir.x, -dir.y)), Vector3(p.x, 0, p.y))

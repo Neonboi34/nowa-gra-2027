@@ -38,11 +38,16 @@ func cycle() -> String:
 func _resize() -> void:
 	var on := target_height > 0
 	_rect.visible = on
+	var vp := get_viewport()
 	if not on:
+		vp.msaa_3d = Viewport.MSAA_2X
+		vp.scaling_3d_scale = 1.0
 		return
-	var h := float(get_viewport().get_visible_rect().size.y)
+	var h := float(vp.get_visible_rect().size.y)
 	_block = float(maxi(1, roundi(h / float(target_height))))
 	_mat.set_shader_parameter("block", _block)
+	vp.msaa_3d = Viewport.MSAA_DISABLED
+	vp.scaling_3d_scale = clampf(2.0 / _block, 0.5, 1.0)
 
 
 func _process(_delta: float) -> void:

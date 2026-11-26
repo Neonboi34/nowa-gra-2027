@@ -81,6 +81,7 @@ func _ready() -> void:
 	_bubble.position = Vector3(0, 2.6, -1.2)
 	_bubble.no_depth_test = true
 	_bubble.visible = false
+	Hud.tag_label(_bubble)
 	add_child(_bubble)
 	mag = int(WeaponDefs.get_def(weapon)["mag"])
 	_strafe = 1.0 if _rng.randf() < 0.5 else -1.0

@@ -71,5 +71,6 @@ static func ring(color: Color, radius: float, label: String) -> Node3D:
 		lb.modulate = color.lightened(0.25)
 		lb.position = Vector3(0, 3.2, -0.8)
 		lb.no_depth_test = true
+		Hud.tag_label(lb)
 		root.add_child(lb)
 	return root

@@ -386,6 +386,7 @@ func _spawn_item(st: Dictionary) -> void:
 	lb.modulate = GOAL_COL.lightened(0.3)
 	lb.position = Vector3(0, 1.55, -0.6)
 	lb.no_depth_test = true
+	Hud.tag_label(lb)
 	root.add_child(lb)
 	_objs[String(st["key"])] = root
 	_nodes.append(root)

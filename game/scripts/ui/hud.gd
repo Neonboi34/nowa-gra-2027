@@ -1,6 +1,8 @@
 class_name Hud
 extends CanvasLayer
 
+const LABEL_LAYER := 1 << 19
+
 static var inst: Hud
 
 var player: Player
@@ -46,6 +48,11 @@ func _enter_tree() -> void:
 func _exit_tree() -> void:
 	if inst == self:
 		inst = null
+
+
+static func tag_label(lb: Label3D) -> void:
+	lb.layers = LABEL_LAYER
+	lb.add_to_group("world_labels")
 
 
 func toast(text: String) -> void:
@@ -292,6 +299,7 @@ func _draw_overlay() -> void:
 	if player.hurt_t > 0.0:
 		var a := player.hurt_t / 0.35 * 0.35
 		c.draw_rect(Rect2(Vector2.ZERO, vp), Color(0.7, 0.0, 0.0, a * 0.5))
+	_draw_world_labels(vp)
 	var x := 24.0
 	var y := vp.y - 150.0
 	c.draw_rect(Rect2(x - 10, y - 12, 300, 132), Color(0, 0, 0, 0.45))
@@ -333,6 +341,33 @@ func _draw_overlay() -> void:
 		c.draw_line(mp + Vector2(5, 0), mp + Vector2(15, 0), col2, 1.5)
 		c.draw_line(mp + Vector2(0, -15), mp + Vector2(0, -5), col2, 1.5)
 		c.draw_line(mp + Vector2(0, 5), mp + Vector2(0, 15), col2, 1.5)
+
+
+func _draw_world_labels(vp: Vector2) -> void:
+	if camera == null or not is_instance_valid(camera):
+		return
+	var cp := camera.global_position
+	var tan_h := tan(deg_to_rad(camera.fov) * 0.5)
+	var screen := Rect2(Vector2(-80, -40), vp + Vector2(160, 80))
+	for n in get_tree().get_nodes_in_group("world_labels"):
+		var lb := n as Label3D
+		if lb == null or lb.text.is_empty() or not lb.is_visible_in_tree():
+			continue
+		var wp := lb.global_position
+		var depth := cp.y - wp.y
+		if depth <= 0.5:
+			continue
+		var sp := camera.unproject_position(wp)
+		if not screen.has_point(sp):
+			continue
+		var m_per_px := 2.0 * depth * tan_h / vp.y
+		var size := clampi(roundi(lb.font_size * lb.pixel_size / m_per_px), 15, 40)
+		var col := lb.modulate
+		var lines := lb.text.split(char(10))
+		var y := sp.y - (lines.size() - 1) * size * 0.5 + size * 0.35
+		for l in lines:
+			_text_center(Vector2(sp.x, y), l, size, col)
+			y += size
 
 
 func _draw_vehicle_bars(vp: Vector2) -> void:

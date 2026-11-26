@@ -149,6 +149,7 @@ func _make_node(data: Dictionary) -> Node3D:
 	lb.modulate = col.lightened(0.3)
 	lb.position = Vector3(0, 1.55, -0.6)
 	lb.no_depth_test = true
+	Hud.tag_label(lb)
 	root.add_child(lb)
 	return root
 

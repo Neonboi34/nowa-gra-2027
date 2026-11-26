@@ -28,6 +28,7 @@ func _ready() -> void:
 	near = 0.5
 	far = 900.0
 	current = true
+	cull_mask &= ~Hud.LABEL_LAYER
 
 
 func _unhandled_input(event: InputEvent) -> void:

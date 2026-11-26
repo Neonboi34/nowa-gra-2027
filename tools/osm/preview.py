@@ -1,5 +1,6 @@
 import argparse
 import glob
+import gzip
 import json
 import os
 
@@ -37,8 +38,8 @@ def main():
             dr.polygon(pts, fill=col)
 
     chunks = []
-    for f in glob.glob(os.path.join(a.region_dir, "chunks", "*.json")):
-        c = json.load(open(f, encoding="utf-8"))
+    for f in glob.glob(os.path.join(a.region_dir, "chunks", "*.json.gz")):
+        c = json.loads(gzip.decompress(open(f, "rb").read()).decode("utf-8"))
         ox, oz = c["origin"]
         if ox + 256 < minx or ox > maxx or oz + 256 < minz or oz > maxz:
             continue

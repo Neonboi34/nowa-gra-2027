@@ -1,5 +1,6 @@
 import argparse
 import base64
+import gzip
 import hashlib
 import pickle
 import heapq
@@ -2076,7 +2077,7 @@ def main():
     chunk_dir = os.path.join(out_dir, "chunks")
     os.makedirs(chunk_dir, exist_ok=True)
     for fn in os.listdir(chunk_dir):
-        if fn.endswith(".json"):
+        if fn.endswith(".json") or fn.endswith(".json.gz"):
             os.remove(os.path.join(chunk_dir, fn))
 
     minx, minz, maxx, maxz = play.bounds
@@ -2119,8 +2120,9 @@ def main():
                     if full.contains(tpts[i]):
                         t = trees[i]
                         data["trees"].append([r2(t[0] - ox), r2(t[1] - oz)] + t[2:])
-            with open(os.path.join(chunk_dir, "c_%d_%d.json" % (cx, cz)), "w", encoding="utf-8") as f:
-                json.dump(data, f, separators=(",", ":"), ensure_ascii=False)
+            raw = json.dumps(data, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+            with open(os.path.join(chunk_dir, "c_%d_%d.json.gz" % (cx, cz)), "wb") as f:
+                f.write(gzip.compress(raw, 9, mtime=0))
             chunk_list.append([cx, cz])
     print("chunks", len(chunk_list), flush=True)
 

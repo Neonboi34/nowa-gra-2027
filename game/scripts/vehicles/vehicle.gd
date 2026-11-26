@@ -90,6 +90,7 @@ var _lamp_state := -1
 static var _cone_mat: ShaderMaterial
 var _cone: MeshInstance3D
 static var _lamp_shader: Shader
+static var _lamp_mat: ShaderMaterial
 var _beta := 0.0
 var hp := 700.0
 var wrecked := false
@@ -391,8 +392,10 @@ func _make_lights() -> void:
 	cone.visible = false
 	add_child(cone)
 	_cone = cone
-	var lamp_mat := ShaderMaterial.new()
-	lamp_mat.shader = _lamp_shader
+	if _lamp_mat == null:
+		_lamp_mat = ShaderMaterial.new()
+		_lamp_mat.shader = _lamp_shader
+	var lamp_mat := _lamp_mat
 	var lq := QuadMesh.new()
 	lq.size = Vector2(0.34, 0.14)
 	lq.orientation = PlaneMesh.FACE_Y
@@ -529,10 +532,42 @@ func _tire_curve(alpha: float) -> float:
 	return sin(tire_shape * atan(b * alpha))
 
 
+func _resting() -> bool:
+	return freeze and not wrecked and _burn_t <= 0.0 and not _explode_pending and _crash_dmg <= 0.0 and hp > max_hp * 0.4
+
+
 func _physics_process(delta: float) -> void:
+	if _resting():
+		return
 	var t0 := Prof.t()
 	_vehicle_step(delta)
 	Prof.add(&"vehicle_phys", t0)
+
+
+func _process(delta: float) -> void:
+	if _resting():
+		return
+	var t0 := Prof.t()
+	_vehicle_visuals(delta)
+	Prof.add(&"vehicle_vis", t0)
+
+
+func _vehicle_visuals(delta: float) -> void:
+	if parts:
+		parts.steer_wheels(steer)
+		parts.update_sparks(linear_velocity.length() if parts.axle_missing(true) + parts.axle_missing(false) > 0 else 0.0)
+	_update_lightbar(delta)
+	if freeze:
+		return
+	_update_skids()
+	if not wrecked:
+		_update_lights()
+	var a := Vector2(clampf(_accel_lat, -12.0, 12.0), clampf(_accel_long, -12.0, 12.0))
+	_lean = _lean.lerp(a, 1.0 - exp(-6.0 * delta))
+	if _sprite:
+		var k := 0.012 if kind != "bus" else 0.02
+		_sprite.position = Vector3(-_lean.x * k, roof_height, _lean.y * k)
+		_body.position = Vector3(-_lean.x * k, 0.0, _lean.y * k)
 
 
 func _vehicle_step(delta: float) -> void:
@@ -553,19 +588,7 @@ func _vehicle_step(delta: float) -> void:
 	if parts:
 		for h in _part_hits:
 			parts.hit(h[0], h[1])
-		parts.steer_wheels(steer)
-		parts.update_sparks(linear_velocity.length() if parts.axle_missing(true) + parts.axle_missing(false) > 0 else 0.0)
 	_part_hits.clear()
-	_update_lightbar(delta)
-	_update_skids()
-	if not wrecked:
-		_update_lights()
-	var a := Vector2(clampf(_accel_lat, -12.0, 12.0), clampf(_accel_long, -12.0, 12.0))
-	_lean = _lean.lerp(a, 1.0 - exp(-6.0 * delta))
-	if _sprite:
-		var k := 0.012 if kind != "bus" else 0.02
-		_sprite.position = Vector3(-_lean.x * k, roof_height, _lean.y * k)
-		_body.position = Vector3(-_lean.x * k, 0.0, _lean.y * k)
 
 
 func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
