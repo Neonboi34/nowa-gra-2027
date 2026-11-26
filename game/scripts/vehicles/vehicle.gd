@@ -1,38 +1,80 @@
 class_name Vehicle
 extends RigidBody3D
 
+signal impact(strength: float)
+
 @export var kind := "car"
 @export var body_color := Color(0.7, 0.1, 0.1)
 @export var variant := 0
 @export var length := 4.4
-@export var width := 1.9
-@export var body_height := 1.5
-@export var wheelbase := 2.7
-@export var vehicle_mass := 1200.0
-@export var engine_force := 7200.0
-@export var reverse_force := 4500.0
-@export var max_speed := 42.0
-@export var max_reverse := 9.0
-@export var brake_force := 14000.0
-@export var grip := 1.15
-@export var rear_grip_factor := 1.0
-@export var handbrake_grip := 0.42
-@export var cornering := 9.0
-@export var steer_max := 0.6
-@export var steer_speed := 3.2
+@export var width := 1.85
+@export var body_height := 1.45
+@export var track := 1.55
+@export var cg_to_front := 1.25
+@export var cg_to_rear := 1.35
+@export var cg_height := 0.55
+@export var vehicle_mass := 1350.0
+@export var tire_mu := 1.28
+@export var slip_peak := 0.14
+@export var tire_shape := 1.45
+@export var rear_grip_factor := 1.05
+@export var brake_torque_force := 15000.0
+@export var brake_front_bias := 0.64
+@export var handbrake_force := 7000.0
+@export var steer_max := 0.62
+@export var steer_rate := 3.2
+@export var steer_return := 5.0
+@export var cornering_drag := 0.07
+@export var slide_drag := 0.15
+@export var yaw_inertia_k := 1.05
+@export var traction_control := true
+@export var stability := 1.75
 @export var rear_drive := true
-@export var drag := 0.42
-@export var rolling := 0.012
+@export var drag_coef := 0.42
+@export var rolling_coef := 0.013
+@export var wheel_radius := 0.31
+@export var final_drive := 3.9
+@export var gears: PackedFloat32Array = PackedFloat32Array([3.3, 2.1, 1.45, 1.1, 0.88])
+@export var reverse_ratio := 3.2
+@export var idle_rpm := 900.0
+@export var peak_torque := 225.0
+@export var peak_rpm := 3800.0
+@export var redline := 6500.0
+@export var shift_time := 0.2
+@export var drivetrain_eff := 0.85
+@export var self_align := 0.55
+@export var drift_stability_cut := 0.65
 
 var throttle := 0.0
 var brake := 0.0
 var steer_input := 0.0
 var handbrake := false
+var auto_reverse := true
 var driver: Node = null
 var steer := 0.0
 var sliding := 0.0
+var rpm := 900.0
+var gear := 1
+var surface_grip := 1.0
+var surface_roll := 1.0
+var surface_name := "asphalt"
+var wheel_slip := PackedFloat32Array([0, 0, 0, 0])
 
 var _sprite: Sprite3D
+var _shift_timer := 0.0
+var _accel_long := 0.0
+var _accel_lat := 0.0
+var _prev_vel := Vector3.ZERO
+var _lean := Vector2.ZERO
+var _impact_cool := 0.0
+var surface_query: Callable
+var _surface_timer := 0.0
+var _skids: SkidMarks
+var _skid_keys: PackedStringArray = []
+var _tc := 1.0
+var _scrub_long := 0.0
+var _smoke: CPUParticles3D
+var _beta := 0.0
 
 
 func _ready() -> void:
@@ -42,15 +84,21 @@ func _ready() -> void:
 	axis_lock_linear_y = true
 	axis_lock_angular_x = true
 	axis_lock_angular_z = true
+	linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
+	angular_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
 	linear_damp = 0.0
-	angular_damp = 1.2
+	angular_damp = 0.4
 	continuous_cd = true
 	can_sleep = false
+	contact_monitor = true
+	max_contacts_reported = 4
 	collision_layer = 2
-	collision_mask = 1 | 2 | 4
+	collision_mask = 1 | 2
+	inertia = Vector3(0, vehicle_mass * (length * length + width * width) / 12.0 * yaw_inertia_k, 0)
 	var pm := PhysicsMaterial.new()
-	pm.friction = 0.35
-	pm.bounce = 0.15
+	pm.friction = 0.25
+	pm.bounce = 0.0
+	pm.absorbent = true
 	physics_material_override = pm
 	var cs := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
@@ -94,72 +142,288 @@ func exit_point(side: int = -1) -> Vector3:
 	return global_position + right * side * (width * 0.5 + 0.9)
 
 
+func set_surface(grip_mul: float, roll_mul: float, name_s: String) -> void:
+	surface_grip = grip_mul
+	surface_roll = roll_mul
+	surface_name = name_s
+
+
+func wheel_positions() -> Array[Vector3]:
+	var b := global_transform.basis
+	var f := -b.z
+	var r := b.x
+	var c := global_position + Vector3(0, 0.05, 0)
+	return [c + f * cg_to_front - r * track * 0.5, c + f * cg_to_front + r * track * 0.5,
+		c - f * cg_to_rear - r * track * 0.5, c - f * cg_to_rear + r * track * 0.5]
+
+
+func gear_label() -> String:
+	if gear < 0:
+		return "R"
+	return str(gear)
+
+
+func _torque_at(r: float) -> float:
+	var x := clampf(r, idle_rpm, redline)
+	var t: float
+	if x < peak_rpm:
+		t = lerpf(0.55, 1.0, (x - idle_rpm) / (peak_rpm - idle_rpm))
+	else:
+		t = lerpf(1.0, 0.72, (x - peak_rpm) / (redline - peak_rpm))
+	return peak_torque * t
+
+
+func _tire_curve(alpha: float) -> float:
+	var b := tan(PI / (2.0 * tire_shape)) / slip_peak
+	return sin(tire_shape * atan(b * alpha))
+
+
+func _physics_process(delta: float) -> void:
+	_impact_cool = maxf(0.0, _impact_cool - delta)
+	_surface_timer -= delta
+	if _surface_timer <= 0.0 and surface_query.is_valid():
+		_surface_timer = 0.12
+		var s: Dictionary = surface_query.call(global_position)
+		set_surface(s.get("grip", 1.0), s.get("roll", 1.0), s.get("name", "asphalt"))
+	_update_skids()
+	var a := Vector2(clampf(_accel_lat, -12.0, 12.0), clampf(_accel_long, -12.0, 12.0))
+	_lean = _lean.lerp(a, 1.0 - exp(-6.0 * delta))
+	if _sprite:
+		var k := 0.012 if kind != "bus" else 0.02
+		_sprite.position = Vector3(-_lean.x * k, body_height, _lean.y * k)
+
+
 func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	var dt := state.step
 	var fwd := -state.transform.basis.z
 	fwd.y = 0
 	fwd = fwd.normalized()
+	var right := fwd.cross(Vector3.UP)
 	var v := state.linear_velocity
 	var spd := v.length()
 	var vlong_body := v.dot(fwd)
 
-	var steer_limit := steer_max * lerpf(1.0, 0.32, clampf(absf(vlong_body) / 32.0, 0.0, 1.0))
-	steer = move_toward(steer, steer_input * steer_limit, steer_speed * dt)
+	var acc := (v - _prev_vel) / dt
+	_prev_vel = v
+	_accel_long = lerpf(_accel_long, acc.dot(fwd), 0.15)
+	_accel_lat = lerpf(_accel_lat, acc.dot(right), 0.15)
+
+	var wb := cg_to_front + cg_to_rear
+	var g := 9.81
+	var v2 := maxf(vlong_body * vlong_body, 1.0)
+	var steer_lim := minf(steer_max, atan(wb * tire_mu * surface_grip * g / v2) + slip_peak * 1.4)
+	if handbrake:
+		steer_lim = steer_max
+	var target_steer := steer_input * steer_lim
+	var human := driver is Player
+	var vel_n := v.normalized() if spd > 0.5 else fwd
+	_beta = atan2(vel_n.dot(right), maxf(vel_n.dot(fwd), 0.05)) if spd > 3.0 and vlong_body > 0.0 else 0.0
+	if human and absf(_beta) > 0.08:
+		var align := clampf(_beta, -steer_max, steer_max) * self_align
+		if absf(steer_input) < 0.1:
+			target_steer = align
+		elif signf(steer_input) == signf(align):
+			target_steer = clampf(target_steer + align * 0.5, -steer_max, steer_max)
+	var rate := steer_rate if absf(target_steer) > absf(steer) else steer_return
+	if human:
+		rate /= 1.0 + absf(vlong_body) / 30.0
+	steer = move_toward(steer, target_steer, rate * dt)
+
+	var want_reverse := auto_reverse and brake > 0.1 and vlong_body < 0.8 and throttle < 0.1
+	if want_reverse and gear > 0:
+		gear = -1
+	elif gear < 0 and throttle > 0.1 and vlong_body > -0.8:
+		gear = 1
+	var braking := 0.0
+	var throttle_eff := throttle
+	if gear < 0:
+		throttle_eff = brake
+		braking = throttle
+	else:
+		braking = brake
+
+	var ratio := (reverse_ratio if gear < 0 else gears[gear - 1]) * final_drive
+	var wheel_rpm := absf(vlong_body) / wheel_radius * 60.0 / TAU
+	var engine_rpm := wheel_rpm * ratio
+	if gear > 0 and _shift_timer <= 0.0:
+		if engine_rpm > redline * 0.93 and gear < gears.size():
+			gear += 1
+			_shift_timer = shift_time
+		elif gear > 1:
+			var lower := wheel_rpm * gears[gear - 2] * final_drive
+			if lower < redline * 0.62:
+				gear -= 1
+				_shift_timer = shift_time * 0.7
+	_shift_timer = maxf(0.0, _shift_timer - dt)
+	var clutch_rpm := lerpf(idle_rpm, minf(peak_rpm * 1.15, redline * 0.85), throttle_eff)
+	var target_rpm := maxf(engine_rpm, clutch_rpm if absi(gear) == 1 and engine_rpm < clutch_rpm else idle_rpm)
+	rpm = lerpf(rpm, minf(target_rpm, redline + 150.0), 1.0 - exp(-12.0 * dt))
 
 	var drive := 0.0
-	var braking := 0.0
-	if throttle > 0.0:
-		if vlong_body < -0.5:
-			braking = throttle
-		else:
-			var f := 1.0 - pow(clampf(vlong_body / max_speed, 0.0, 1.0), 2.0)
-			drive = throttle * engine_force * f
-	if brake > 0.0:
-		if vlong_body > 0.5:
-			braking = maxf(braking, brake)
-		else:
-			var fr := 1.0 - clampf(-vlong_body / max_reverse, 0.0, 1.0)
-			drive = -brake * reverse_force * fr
+	if _shift_timer <= 0.0:
+		if throttle_eff > 0.0 and not (gear < 0 and vlong_body < -9.0):
+			var limiter := clampf((redline - engine_rpm) / (redline * 0.05), 0.0, 1.0)
+			drive = _torque_at(rpm) * throttle_eff * ratio * drivetrain_eff / wheel_radius * limiter * _tc
+			if gear < 0:
+				drive = -drive
+		elif throttle_eff <= 0.0 and absf(vlong_body) > 1.0:
+			drive = -signf(vlong_body) * _torque_at(rpm) * 0.18 * (rpm / redline) * ratio / wheel_radius
 
-	var fz := vehicle_mass * 9.81 * 0.5
-	var c_lat := vehicle_mass * 0.5 * cornering
+	var transfer := vehicle_mass * clampf(_accel_long + _scrub_long, -10.0, 10.0) * cg_height / wb
+	var fz_front := maxf(vehicle_mass * g * cg_to_rear / wb - transfer, vehicle_mass * g * 0.1)
+	var fz_rear := maxf(vehicle_mass * g * cg_to_front / wb + transfer, vehicle_mass * g * 0.1)
+	var fz_static := vehicle_mass * g * 0.5
+
 	var total_slide := 0.0
+	var drive_slide := 0.0
 	for axle in 2:
 		var is_front := axle == 0
-		var r := fwd * (wheelbase * 0.5 if is_front else -wheelbase * 0.5)
+		var r := fwd * (cg_to_front if is_front else -cg_to_rear)
 		var pv := v + state.angular_velocity.cross(r)
 		pv.y = 0
 		var a_fwd := fwd.rotated(Vector3.UP, -steer) if is_front else fwd
 		var a_right := a_fwd.cross(Vector3.UP)
 		var vlat := pv.dot(a_right)
 		var vlong := pv.dot(a_fwd)
-		var mu := grip * (1.0 if is_front else rear_grip_factor)
+		var fz := fz_front if is_front else fz_rear
+		var load_k := 1.0 - 0.08 * (fz / fz_static - 1.0)
+		var mu := tire_mu * surface_grip * load_k * (1.0 if is_front else rear_grip_factor)
+		var max_f := mu * fz
+
+		var alpha := atan2(vlat, maxf(absf(vlong), 4.0))
+		var f_lat_peak := -max_f * _tire_curve(alpha)
+		var f_lat_low := clampf(-vlat * vehicle_mass * 0.5 * 9.0, -max_f, max_f)
+		var blend := clampf(pv.length() / 4.0, 0.0, 1.0)
+		var f_lat := lerpf(f_lat_low, f_lat_peak, blend)
+
 		var f_long := 0.0
 		var driven := (not is_front) if rear_drive else is_front
 		if driven:
 			f_long += drive
 		if braking > 0.0:
-			var bf := brake_force * 0.5 * braking
+			var bf := brake_torque_force * braking * (brake_front_bias if is_front else 1.0 - brake_front_bias)
 			f_long += clampf(-vlong * vehicle_mass * 0.5 / dt * 0.5, -bf, bf)
+		var locked := false
 		if handbrake and not is_front:
-			mu *= handbrake_grip
-			var hbf := brake_force * 0.35
-			f_long += clampf(-vlong * vehicle_mass * 0.5 / dt * 0.5, -hbf, hbf)
-		var max_f := mu * fz
-		var f_lat := -vlat * c_lat
-		var slide := 0.0
-		var total := Vector2(f_long, f_lat).length()
-		if total > max_f:
-			slide = clampf((total - max_f) / max_f, 0.0, 1.0)
-			var k := max_f / total * (1.0 - 0.15 * slide)
-			f_long *= k
-			f_lat *= k
-		total_slide = maxf(total_slide, slide)
-		var force := a_fwd * f_long + a_right * f_lat
-		state.apply_force(force, r)
-	sliding = total_slide
+			locked = absf(vlong) > 0.5
+			f_long += clampf(-vlong * vehicle_mass * 0.5 / dt * 0.5, -handbrake_force, handbrake_force)
+		f_long += -vlong * rolling_coef * surface_roll * fz / maxf(absf(vlong), 1.0)
 
-	var resist := -v * (rolling * vehicle_mass * 9.81 / maxf(spd, 1.0)) - v * spd * drag
-	if spd < 0.3 and throttle == 0.0 and brake == 0.0:
-		resist = -v * vehicle_mass / dt * 0.5
-	state.apply_central_force(resist)
+		var slide := 0.0
+		var combined := Vector2(f_long / max_f, f_lat / max_f).length()
+		if combined > 1.0 or locked:
+			var kin := 0.82 if not locked else 0.7
+			var s := (1.0 / maxf(combined, 1.0)) * (kin if locked else lerpf(1.0, kin, clampf(combined - 1.0, 0.0, 1.0)))
+			f_long *= s
+			f_lat *= s
+			slide = clampf(combined - 0.9, 0.0, 1.0) if not locked else 1.0
+		slide = maxf(slide, clampf((absf(alpha) - slip_peak) / (slip_peak * 2.0), 0.0, 1.0) * blend)
+		total_slide = maxf(total_slide, slide)
+		if driven:
+			drive_slide = slide
+		wheel_slip[axle * 2] = slide
+		wheel_slip[axle * 2 + 1] = slide
+		state.apply_force(a_fwd * f_long + a_right * f_lat, r)
+	sliding = total_slide
+	if traction_control and not handbrake and throttle_eff > 0.0 and drive_slide > 0.3:
+		_tc = move_toward(_tc, 0.6, 4.0 * dt)
+	else:
+		_tc = move_toward(_tc, 1.0, 2.0 * dt)
+
+	state.apply_central_force(-v * spd * drag_coef)
+	if stability > 0.0 and not handbrake and absf(vlong_body) > 4.0:
+		var yaw_cap := tire_mu * surface_grip * g / absf(vlong_body)
+		var yaw_ref := clampf(-vlong_body * tan(steer) / wb, -yaw_cap, yaw_cap)
+		var err := state.angular_velocity.y - yaw_ref
+		var stab := stability
+		if driver is Player and throttle_eff > 0.5:
+			stab *= 1.0 - drift_stability_cut * clampf(absf(_beta) / 0.35, 0.0, 1.0)
+		state.apply_torque(Vector3(0, -err * inertia.y * stab, 0))
+	var scrub_long := 0.0
+	if spd > 2.0:
+		var scrub := minf(absf(_accel_lat) * cornering_drag + total_slide * slide_drag * spd, 9.0)
+		state.apply_central_force(-v / spd * vehicle_mass * scrub)
+		scrub_long = scrub * v.dot(fwd) / spd
+	_scrub_long = lerpf(_scrub_long, scrub_long, 0.15)
+	if spd < 0.25 and throttle_eff == 0.0:
+		state.linear_velocity = v * 0.5
+		state.angular_velocity *= 0.5
+
+	if _impact_cool <= 0.0 and state.get_contact_count() > 0:
+		var imp := 0.0
+		for i in state.get_contact_count():
+			imp += state.get_contact_impulse(i).length()
+		var dv := imp / vehicle_mass
+		if dv > 1.5:
+			_impact_cool = 0.25
+			impact.emit(dv)
+
+
+func _update_skids() -> void:
+	if _skids == null:
+		_skids = get_tree().get_first_node_in_group("skid_marks") as SkidMarks
+		if _skids == null:
+			return
+		var id := str(get_instance_id())
+		_skid_keys = PackedStringArray([id + "a", id + "b", id + "c", id + "d"])
+	var wp := wheel_positions()
+	var paved := surface_name == "asphalt"
+	for i in 4:
+		var k := wheel_slip[i]
+		if i >= 2 and handbrake and absf(speed()) > 2.0:
+			k = 1.0
+		if i >= 2 and throttle > 0.8 and absf(speed()) < 8.0 and sliding > 0.2:
+			k = maxf(k, 0.8)
+		if not paved:
+			k *= 0.5
+		_skids.track(_skid_keys[i], wp[i], k, 0.24 if kind != "bus" else 0.32)
+	_update_smoke(paved)
+
+
+func _update_smoke(paved: bool) -> void:
+	var rear := maxf(wheel_slip[2], wheel_slip[3])
+	if handbrake and absf(speed()) > 2.0:
+		rear = 1.0
+	var on := rear > 0.45 and linear_velocity.length() > 3.0
+	if _smoke == null:
+		if not on or not (driver is Player):
+			return
+		_smoke = CPUParticles3D.new()
+		_smoke.amount = 48
+		_smoke.lifetime = 1.1
+		_smoke.local_coords = false
+		_smoke.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+		_smoke.emission_box_extents = Vector3(track * 0.5, 0.05, 0.2)
+		_smoke.direction = Vector3.UP
+		_smoke.spread = 60.0
+		_smoke.initial_velocity_min = 0.4
+		_smoke.initial_velocity_max = 1.4
+		_smoke.gravity = Vector3(0, 0.6, 0)
+		_smoke.damping_min = 0.8
+		_smoke.damping_max = 1.5
+		_smoke.scale_amount_min = 1.2
+		_smoke.scale_amount_max = 2.4
+		var curve := Curve.new()
+		curve.add_point(Vector2(0, 0.4))
+		curve.add_point(Vector2(1, 1.6))
+		_smoke.scale_amount_curve = curve
+		var grad := Gradient.new()
+		grad.set_color(0, Color(0.85, 0.85, 0.85, 0.45))
+		grad.set_color(1, Color(0.85, 0.85, 0.85, 0.0))
+		_smoke.color_ramp = grad
+		var q := QuadMesh.new()
+		q.size = Vector2(1.0, 1.0)
+		var m := StandardMaterial3D.new()
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.vertex_color_use_as_albedo = true
+		m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+		m.albedo_texture = ProcTex.puff()
+		q.material = m
+		_smoke.mesh = q
+		_smoke.position = Vector3(0, 0.3, cg_to_rear)
+		_smoke.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(_smoke)
+	var tint := Color(0.85, 0.85, 0.85) if paved else Color(0.55, 0.47, 0.35)
+	_smoke.color = tint
+	_smoke.emitting = on and (driver is Player)

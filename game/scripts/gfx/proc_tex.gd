@@ -115,31 +115,17 @@ static func person(jacket: Color) -> Texture2D:
 	return tex
 
 
-static func tree(base: Color, seed_v: int) -> Texture2D:
-	var key := "tree_%s_%d" % [base.to_html(), seed_v]
-	if _cache.has(key):
-		return _cache[key]
-	var n := FastNoiseLite.new()
-	n.seed = seed_v
-	n.frequency = 0.09
-	var edge := FastNoiseLite.new()
-	edge.seed = seed_v + 7
-	edge.frequency = 1.3
-	var img := _new_img(64, 64)
-	for y in 64:
-		for x in 64:
-			var p := Vector2(x + 0.5 - 32.0, y + 0.5 - 32.0)
-			var ang := p.angle()
-			var rad := 26.0 + edge.get_noise_2d(cos(ang) * 3.0, sin(ang) * 3.0) * 5.0
-			var d := p.length()
-			if d > rad:
-				continue
-			var v := n.get_noise_2d(x, y)
-			var light := clampf(0.5 - (p.x + p.y) / 90.0, 0.0, 1.0)
-			var c := base.lightened(v * 0.18 + light * 0.18).darkened(pow(d / rad, 3.0) * 0.4)
-			img.set_pixel(x, y, c)
+static func puff() -> Texture2D:
+	if _cache.has("puff"):
+		return _cache["puff"]
+	var img := _new_img(32, 32)
+	for y in 32:
+		for x in 32:
+			var d := Vector2(x + 0.5 - 16.0, y + 0.5 - 16.0).length() / 16.0
+			var a := clampf(1.0 - d, 0.0, 1.0)
+			img.set_pixel(x, y, Color(1, 1, 1, a * a))
 	var tex := _finish(img)
-	_cache[key] = tex
+	_cache["puff"] = tex
 	return tex
 
 

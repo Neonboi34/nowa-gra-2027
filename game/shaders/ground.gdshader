@@ -1,0 +1,59 @@
+shader_type spatial;
+
+uniform sampler2D splat : filter_linear, repeat_disable;
+uniform sampler2D detail : filter_linear_mipmap, repeat_enable;
+uniform sampler2D detail_fine : filter_linear_mipmap, repeat_enable;
+uniform vec3 grass_a = vec3(0.36, 0.5, 0.25);
+uniform vec3 grass_b = vec3(0.46, 0.56, 0.3);
+uniform vec3 field_a = vec3(0.66, 0.6, 0.36);
+uniform vec3 field_b = vec3(0.5, 0.56, 0.3);
+uniform vec3 field_c = vec3(0.46, 0.38, 0.28);
+uniform vec3 forest_col = vec3(0.17, 0.25, 0.13);
+uniform vec3 urban_a = vec3(0.46, 0.47, 0.42);
+uniform vec3 urban_b = vec3(0.4, 0.44, 0.34);
+
+varying vec3 wpos;
+
+float hash(vec2 p) {
+	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
+void fragment() {
+	float n1 = texture(detail, wpos.xz * 0.013).r;
+	float n2 = texture(detail_fine, wpos.xz * 0.09).r;
+	float n3 = texture(detail, wpos.xz * 0.045 + vec2(0.37, 0.71)).r;
+	vec2 jitter = (vec2(n3, texture(detail, wpos.xz * 0.045 + vec2(0.11, 0.53)).r) - 0.5) * 0.02;
+	vec3 sp = texture(splat, UV + jitter).rgb;
+	float e = (n2 - 0.5) * 0.5;
+	float w_field = smoothstep(0.38, 0.62, sp.r + e);
+	float w_forest = smoothstep(0.38, 0.62, sp.g + e);
+	float w_urban = smoothstep(0.4, 0.6, sp.b + e * 0.4);
+
+	vec3 grass = mix(grass_a, grass_b, n1) * (0.88 + 0.22 * n2);
+
+	vec2 cell = floor((wpos.xz + (n3 - 0.5) * 20.0) / 64.0);
+	float h = hash(cell);
+	float ang = h * 3.14159;
+	vec2 dir = vec2(cos(ang), sin(ang));
+	float along = dot(wpos.xz, dir);
+	float stripe = floor(along / (5.0 + h * 7.0));
+	float sh = hash(vec2(stripe, h * 91.0));
+	vec3 fcol = sh < 0.4 ? field_a : (sh < 0.75 ? field_b : field_c);
+	fcol *= 0.9 + 0.14 * n2;
+	fcol *= 0.95 + 0.05 * sin(dot(wpos.xz, vec2(-dir.y, dir.x)) * 5.0);
+
+	vec3 forest = forest_col * (0.75 + 0.45 * n2) * (0.9 + 0.2 * n1);
+	vec3 urban = mix(urban_a, urban_b, n1) * (0.88 + 0.16 * n2);
+
+	vec3 col = grass;
+	col = mix(col, fcol, w_field);
+	col = mix(col, forest, w_forest);
+	col = mix(col, urban, w_urban);
+	ALBEDO = col;
+	ROUGHNESS = 1.0;
+	SPECULAR = 0.15;
+}

@@ -15,7 +15,7 @@
 
 ## Map data pipeline
 - OSM via Overpass -> `tools/osm/cache/` (gitignored) -> `tools/osm/build_region.py` (venv `tools/.venv`, shapely) -> `game/data/worlds/<world>/<region>/` (`region.json`, `roads.json`, `chunks/c_X_Z.json`).
-- Projection PUWG 1992 (EPSG:2180), scale 1:25, 1 Godot unit = 1 game metre, +X east, -Z north, 256 m chunks.
+- Projection PUWG 1992 (EPSG:2180) then the variable-scale warp (`tools/osm/warp.py`), 1 Godot unit = 1 game metre, +X east, -Z north, 256 m chunks.
 - Credit "(c) OpenStreetMap contributors, ODbL" must stay visible in game/credits.
 
 ## Game
@@ -26,7 +26,7 @@ Top-down 2.5D open-world sandbox with missions and story, in the spirit of the f
   - Example 1: divided Poland, the Cold War never ended; capitalist free West vs socialist dictatorship, border on the Vistula.
   - Example 2: Poland defeated the Third Reich in 1939, now equal to Western powers, with their problems too.
   - Example 3: no war ever happened; Poland followed its pre-1939 trajectory, full of futurism.
-- Map scale about 1:25 of real Poland (whole country ~28 x 26 km), so world streaming and origin handling matter.
+- Variable map scale (decided 2026-11-25, like Euro Truck Simulator 2): countryside 1:25, cities ~1:5 and towns ~1:10 with real OSM street layout, joined by a smooth radial warp so roads stay connected. Uniform 1:25 made cities unplayable (Bialystok shrank to 480 m).
 - Pillars: exploring each Poland; fun vehicle driving with interesting physics; interaction with the environment; deep combat; dialogue and story systems.
 - Travel: private vehicles, public transport (buses), realistic rail connections.
 - Tone: immersive, magical and charming feel of Poland in the visuals; dark and depressing story.

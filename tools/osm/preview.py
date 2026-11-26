@@ -8,9 +8,9 @@ from PIL import Image, ImageDraw
 COLORS = {
     "farmland": (163, 153, 97), "grass": (107, 143, 77), "forest": (51, 79, 43), "wetland": (84, 105, 82),
     "residential": (133, 135, 120), "industrial": (128, 125, 120), "water": (51, 84, 115),
-    "rail": (92, 79, 71), "road": (64, 64, 69), "marks": (224, 224, 212),
+    "rail": (92, 79, 71), "road": (64, 64, 69), "sidewalk": (165, 162, 155), "curb": (205, 203, 196), "marks": (224, 224, 212),
 }
-BCOL = {"city": (215, 190, 160), "block": (220, 214, 190), "house": (200, 120, 90), "industrial": (165, 170, 180)}
+BCOL = {"kamienica": (215, 190, 160), "blok": (220, 214, 190), "house": (200, 120, 90), "hall": (165, 170, 180), "shop": (190, 200, 210), "farm": (170, 110, 80)}
 
 
 def main():
@@ -36,13 +36,26 @@ def main():
             pts = [((flat[i + k] + ox - minx) * S, (flat[i + k + 1] + oz - minz) * S) for k in (0, 2, 4)]
             dr.polygon(pts, fill=col)
 
-    chunks = [json.load(open(f, encoding="utf-8")) for f in glob.glob(os.path.join(a.region_dir, "chunks", "*.json"))]
-    for layer in ["farmland", "grass", "forest", "wetland", "residential", "industrial", "water"]:
+    chunks = []
+    for f in glob.glob(os.path.join(a.region_dir, "chunks", "*.json")):
+        c = json.load(open(f, encoding="utf-8"))
+        ox, oz = c["origin"]
+        if ox + 256 < minx or ox > maxx or oz + 256 < minz or oz > maxz:
+            continue
+        chunks.append(c)
+    import base64, io
+    for c in chunks:
+        if "splat" not in c:
+            continue
+        sp = Image.open(io.BytesIO(base64.b64decode(c["splat"])))
+        sz = int(256 * S)
+        base = Image.new("RGB", (sz, sz), (107, 143, 77))
+        for i, col in enumerate([(163, 153, 97), (51, 79, 43), (133, 135, 120)]):
+            base.paste(Image.new("RGB", (sz, sz), col), (0, 0), sp.getchannel(i).resize((sz, sz)))
+        img.paste(base, (int((c["origin"][0] - minx) * S), int((c["origin"][1] - minz) * S)))
+    for layer in ["water", "rail", "road", "sidewalk", "curb", "marks"]:
         for c in chunks:
-            tri_fill(c["layers"].get(layer, []), c["origin"][0], c["origin"][1], COLORS[layer])
-    for layer in ["rail", "road", "marks"]:
-        for c in chunks:
-            tri_fill(c.get(layer, []), c["origin"][0], c["origin"][1], COLORS[layer])
+            tri_fill(c["layers"].get(layer, c.get(layer, [])), c["origin"][0], c["origin"][1], COLORS[layer])
     for c in chunks:
         ox, oz = c["origin"]
         for t in c["trees"]:

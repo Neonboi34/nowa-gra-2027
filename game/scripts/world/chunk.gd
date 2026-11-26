@@ -2,9 +2,24 @@ class_name WorldChunk
 extends Node3D
 
 var key: Vector2i
+var splat_image: Image
+var size := 256.0
+var _tree_body := RID()
+static var _trunk_shapes: Dictionary = {}
 
 
 func apply(built: Dictionary) -> void:
+	if built.has("splat"):
+		splat_image = built["splat"]
+		var tex := ImageTexture.create_from_image(splat_image)
+		var pm := PlaneMesh.new()
+		pm.size = Vector2(size, size)
+		var gmi := MeshInstance3D.new()
+		gmi.mesh = pm
+		gmi.position = Vector3(size * 0.5, 0.0, size * 0.5)
+		gmi.material_override = Mats.ground_splat(tex)
+		gmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(gmi)
 	var ground: Dictionary = built["ground"]
 	for layer in ground:
 		var mesh := ArrayMesh.new()
@@ -38,21 +53,56 @@ func apply(built: Dictionary) -> void:
 		cs.shape = shape
 		body.add_child(cs)
 		add_child(body)
-	var trees: Array = built["trees"]
-	for v in 2:
-		var list: Array = trees[v]
-		if list.is_empty():
+	var trees: Dictionary = built["trees"]
+	if trees.has("cols"):
+		_add_trunk_collision(trees["cols"])
+	for kind in trees:
+		if kind is String:
 			continue
-		var quad := QuadMesh.new()
-		quad.size = Vector2.ONE
-		quad.orientation = PlaneMesh.FACE_Y
+		var buf: PackedFloat32Array = trees[kind]
+		if buf.is_empty():
+			continue
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = quad
-		mm.instance_count = list.size()
-		for i in list.size():
-			mm.set_instance_transform(i, list[i])
+		mm.use_colors = true
+		mm.mesh = TreeMeshes.mesh(kind)
+		mm.instance_count = buf.size() / 16
+		mm.buffer = buf
 		var mmi := MultiMeshInstance3D.new()
 		mmi.multimesh = mm
-		mmi.material_override = Mats.tree(v)
+		mmi.material_override = TreeMeshes.material(kind)
+		if kind == TreeMeshes.TRUNK:
+			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mmi)
+
+
+func _add_trunk_collision(cols: PackedVector3Array) -> void:
+	if cols.is_empty():
+		return
+	_tree_body = PhysicsServer3D.body_create()
+	PhysicsServer3D.body_set_mode(_tree_body, PhysicsServer3D.BODY_MODE_STATIC)
+	PhysicsServer3D.body_set_space(_tree_body, get_world_3d().space)
+	PhysicsServer3D.body_set_collision_layer(_tree_body, 1)
+	PhysicsServer3D.body_set_collision_mask(_tree_body, 0)
+	PhysicsServer3D.body_set_state(_tree_body, PhysicsServer3D.BODY_STATE_TRANSFORM, global_transform)
+	for c in cols:
+		var r := snappedf(clampf(c.z * 0.9, 0.15, 0.5), 0.05)
+		if not _trunk_shapes.has(r):
+			var sh := PhysicsServer3D.cylinder_shape_create()
+			PhysicsServer3D.shape_set_data(sh, {"radius": r, "height": 3.0})
+			_trunk_shapes[r] = sh
+		PhysicsServer3D.body_add_shape(_tree_body, _trunk_shapes[r], Transform3D(Basis(), Vector3(c.x, 1.5, c.y)))
+
+
+func _exit_tree() -> void:
+	if _tree_body.is_valid():
+		PhysicsServer3D.free_rid(_tree_body)
+		_tree_body = RID()
+
+
+func surface_at_local(x: float, z: float) -> Color:
+	if splat_image == null:
+		return Color(0, 0, 0)
+	var px := clampi(int(x), 0, splat_image.get_width() - 1)
+	var pz := clampi(int(z), 0, splat_image.get_height() - 1)
+	return splat_image.get_pixel(px, pz)

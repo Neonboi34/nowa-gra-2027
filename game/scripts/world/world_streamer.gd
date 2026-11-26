@@ -18,6 +18,7 @@ var _pending: Dictionary = {}
 var _ready_queue: Array = []
 var _mutex := Mutex.new()
 var _road_grid: Dictionary = {}
+var _edge_box: Array = []
 const ROAD_CELL := 64.0
 
 
@@ -58,22 +59,48 @@ func _make_borders() -> void:
 	body.collision_layer = 1
 	body.collision_mask = 0
 	add_child(body)
-	var c := bounds.get_center()
-	var sx := bounds.size.x
-	var sz := bounds.size.y
-	var walls := [
-		[Vector3(c.x, 2, bounds.position.y - 1), Vector3(sx + 4, 4, 2)],
-		[Vector3(c.x, 2, bounds.end.y + 1), Vector3(sx + 4, 4, 2)],
-		[Vector3(bounds.position.x - 1, 2, c.y), Vector3(2, 4, sz + 4)],
-		[Vector3(bounds.end.x + 1, 2, c.y), Vector3(2, 4, sz + 4)],
-	]
-	for w in walls:
+	var b: Array = region.get("boundary", [])
+	var n := b.size() / 2
+	for i in n - 1:
+		var a := Vector3(b[i * 2], 0, b[i * 2 + 1])
+		var c := Vector3(b[(i + 1) * 2], 0, b[(i + 1) * 2 + 1])
+		var d := c - a
+		var ln := d.length()
+		if ln < 0.5:
+			continue
 		var cs := CollisionShape3D.new()
 		var shape := BoxShape3D.new()
-		shape.size = w[1]
+		shape.size = Vector3(ln + 1.0, 6.0, 1.0)
 		cs.shape = shape
-		cs.position = w[0]
+		var mid := (a + c) * 0.5 + Vector3(0, 3.0, 0)
+		cs.transform = Transform3D(Basis(Vector3.UP, -atan2(d.z, d.x)), mid)
 		body.add_child(cs)
+
+
+func chunk_at(pos: Vector3) -> WorldChunk:
+	var k := Vector2i(int(floor(pos.x / chunk_size)), int(floor(pos.z / chunk_size)))
+	return _loaded.get(k, null)
+
+
+func surface_at(pos: Vector3) -> Dictionary:
+	var rd := nearest_road(pos, 14.0)
+	if not rd.is_empty():
+		var half: float = float(rd["edge"]["w"]) * 0.5
+		if rd["dist"] <= half + 0.3:
+			return {"name": "asphalt", "grip": 1.0, "roll": 1.0}
+		if rd["dist"] <= half + 2.6:
+			return {"name": "asphalt", "grip": 0.95, "roll": 1.3}
+	var ch := chunk_at(pos)
+	if ch == null:
+		return {"name": "grass", "grip": 0.7, "roll": 4.0}
+	var c := ch.surface_at_local(pos.x - ch.position.x, pos.z - ch.position.z)
+	if c.b > 0.5:
+		return {"name": "yard", "grip": 0.85, "roll": 2.0}
+	if c.g > 0.5:
+		return {"name": "forest", "grip": 0.62, "roll": 6.0}
+	if c.r > 0.5:
+		return {"name": "field", "grip": 0.58, "roll": 7.0}
+	return {"name": "grass", "grip": 0.68, "roll": 4.5}
 
 
 func update_focus(pos: Vector3) -> void:
@@ -147,6 +174,10 @@ func _index_roads() -> void:
 	var edges: Array = roads["edges"]
 	for i in edges.size():
 		var pts: Array = edges[i]["pts"]
+		var bb := Rect2(Vector2(pts[0][0], pts[0][1]), Vector2.ZERO)
+		for p in pts:
+			bb = bb.expand(Vector2(p[0], p[1]))
+		_edge_box.append(bb)
 		var seen := {}
 		for p in pts:
 			var ck := Vector2i(int(floor(p[0] / ROAD_CELL)), int(floor(p[1] / ROAD_CELL)))
@@ -159,17 +190,20 @@ func _index_roads() -> void:
 
 func nearest_road(pos: Vector3, max_dist := 40.0) -> Dictionary:
 	var p := Vector2(pos.x, pos.z)
-	var ck := Vector2i(int(floor(p.x / ROAD_CELL)), int(floor(p.y / ROAD_CELL)))
 	var best := {}
 	var best_d := max_dist
 	var edges: Array = roads["edges"]
 	var checked := {}
-	for dx in range(-1, 2):
-		for dz in range(-1, 2):
-			for i in _road_grid.get(ck + Vector2i(dx, dz), []):
+	var c0 := Vector2i(int(floor((p.x - max_dist) / ROAD_CELL)), int(floor((p.y - max_dist) / ROAD_CELL)))
+	var c1 := Vector2i(int(floor((p.x + max_dist) / ROAD_CELL)), int(floor((p.y + max_dist) / ROAD_CELL)))
+	for cx in range(c0.x, c1.x + 1):
+		for cz in range(c0.y, c1.y + 1):
+			for i in _road_grid.get(Vector2i(cx, cz), []):
 				if checked.has(i):
 					continue
 				checked[i] = true
+				if not (_edge_box[i] as Rect2).grow(best_d).has_point(p):
+					continue
 				var pts: Array = edges[i]["pts"]
 				for j in pts.size() - 1:
 					var a := Vector2(pts[j][0], pts[j][1])
@@ -180,6 +214,20 @@ func nearest_road(pos: Vector3, max_dist := 40.0) -> Dictionary:
 						best_d = d
 						best = {"edge": edges[i], "point": q, "dir": (b - a).normalized(), "dist": d}
 	return best
+
+
+func edges_near(p: Vector2, radius: float) -> Array:
+	var out := []
+	var seen := {}
+	var r := int(ceil(radius / ROAD_CELL))
+	var ck := Vector2i(int(floor(p.x / ROAD_CELL)), int(floor(p.y / ROAD_CELL)))
+	for dx in range(-r, r + 1):
+		for dz in range(-r, r + 1):
+			for i in _road_grid.get(ck + Vector2i(dx, dz), []):
+				if not seen.has(i):
+					seen[i] = true
+					out.append(i)
+	return out
 
 
 func nearest_place(pos: Vector3) -> Dictionary:

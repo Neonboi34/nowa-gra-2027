@@ -1,0 +1,393 @@
+class_name TrafficDriver
+extends Node
+
+var net: RoadNetwork
+var manager: TrafficManager
+var vehicle: Vehicle
+var enabled := true
+var path := PackedVector2Array()
+var cum := PackedFloat32Array()
+var progress := 0.0
+var events: Array = []
+var limits: Array = []
+var last_lane := -1
+var dead_end := false
+var wants_despawn := false
+var rng := RandomNumberGenerator.new()
+var aggression := 1.0
+var reason := ""
+var _seg := 0
+var _curve_t := 0.0
+var _curve_want := INF
+var _curve_at := 0.0
+
+var _scan_t := 0.0
+var _lead_gap := INF
+var _lead_speed := 0.0
+var _stuck_t := 0.0
+var _recover_t := 0.0
+var _recover_steer := 0.0
+var _no_progress_t := 0.0
+var _last_progress := 0.0
+var _lead_obj: Node3D = null
+var _lead_block_t := 0.0
+var _ignore: Dictionary = {}
+
+
+func setup(v: Vehicle, n: RoadNetwork, m: TrafficManager, lane: int, start_d: float, seed_v: int) -> void:
+	vehicle = v
+	net = n
+	manager = m
+	rng.seed = seed_v
+	aggression = rng.randf_range(0.85, 1.15)
+	v.auto_reverse = false
+	var pts := net.lane_points(lane)
+	var sub := RoadNetwork.sub_line(pts, start_d, RoadNetwork.line_length(pts))
+	_append(sub)
+	limits.append([0.0, net.speed_of(lane >> 1)])
+	last_lane = lane
+	_add_event_for(lane)
+	_extend()
+
+
+func release() -> void:
+	enabled = false
+	if manager:
+		manager.release_all(self)
+
+
+func _append(pts: PackedVector2Array) -> void:
+	for p in pts:
+		if path.size() > 0 and path[path.size() - 1].distance_to(p) < 0.2:
+			continue
+		var c := 0.0 if path.is_empty() else cum[cum.size() - 1] + path[path.size() - 1].distance_to(p)
+		path.append(p)
+		cum.append(c)
+
+
+func total_len() -> float:
+	return 0.0 if cum.is_empty() else cum[cum.size() - 1]
+
+
+func _add_event_for(lane: int) -> void:
+	var n := net.lane_to(lane)
+	if not net.is_junction(n):
+		return
+	var sig: int = net.approach_signal.get(lane, -1)
+	var minor := net.rank_of(lane >> 1) > net.node_rank[n]
+	events.append({"d": total_len() - net.stop_deficit(lane), "node": net.cluster_of[n] if net.cluster_of[n] >= 0 else n, "lane": lane, "sig": sig, "minor": minor,
+		"committed": false, "reserved": false, "wait": 0.0})
+
+
+func _extend() -> void:
+	var guard := 0
+	while not dead_end and total_len() - progress < 90.0 and guard < 8:
+		guard += 1
+		var nxt := net.pick_next(last_lane, rng)
+		if nxt < 0:
+			dead_end = true
+			break
+		if not events.is_empty() and int(events[events.size() - 1]["lane"]) == last_lane:
+			events[events.size() - 1]["turn"] = net.lane_end_dir(last_lane).angle_to(net.lane_start_dir(nxt))
+		var a := path[path.size() - 1]
+		var da := net.lane_end_dir(last_lane)
+		var npts := net.lane_points(nxt)
+		var conn := net.connector(a, da, npts[0], net.lane_start_dir(nxt))
+		var junction_speed := 7.0 + 4.0 * maxf(da.dot(net.lane_start_dir(nxt)), 0.0)
+		limits.append([total_len(), junction_speed])
+		_append(conn)
+		limits.append([total_len(), net.speed_of(nxt >> 1)])
+		_append(npts)
+		last_lane = nxt
+		_add_event_for(nxt)
+
+
+func _rebase() -> void:
+	if progress < 150.0:
+		return
+	var cut := 0
+	while cut < cum.size() - 2 and cum[cut + 1] < progress - 30.0:
+		cut += 1
+	if cut <= 0:
+		return
+	var off := cum[cut]
+	_seg = maxi(_seg - cut, 0)
+	path = path.slice(cut)
+	var nc := PackedFloat32Array()
+	for i in range(cut, cum.size()):
+		nc.append(cum[i] - off)
+	cum = nc
+	progress -= off
+	_last_progress -= off
+	for e in events:
+		e["d"] -= off
+	for l in limits:
+		l[0] -= off
+	while limits.size() > 1 and float(limits[1][0]) < progress - 10.0:
+		limits.remove_at(0)
+
+
+func point_at(dist: float) -> Vector2:
+	if path.size() < 2:
+		return path[0] if path.size() == 1 else Vector2.ZERO
+	dist = clampf(dist, 0.0, total_len())
+	var lo := 0
+	var hi := cum.size() - 1
+	while hi - lo > 1:
+		var mid := (lo + hi) / 2
+		if cum[mid] <= dist:
+			lo = mid
+		else:
+			hi = mid
+	var seg := cum[hi] - cum[lo]
+	var t := 0.0 if seg <= 0.0 else (dist - cum[lo]) / seg
+	return path[lo].lerp(path[hi], t)
+
+
+func _project(pos: Vector2, around: float) -> float:
+	var n := path.size()
+	var i0 := clampi(_seg - 2, 0, n - 2)
+	var best := around
+	var best_d := INF
+	var i := i0
+	while i < n - 1:
+		if cum[i] > around + 30.0:
+			break
+		var a := path[i]
+		var b := path[i + 1]
+		var q := Geometry2D.get_closest_point_to_segment(pos, a, b)
+		var dd := q.distance_squared_to(pos)
+		if dd < best_d:
+			best_d = dd
+			best = cum[i] + a.distance_to(q)
+			_seg = i
+		i += 1
+	return best
+
+
+func _limit_at(d: float) -> float:
+	var v := 10.0
+	for l in limits:
+		if l[0] <= d:
+			v = l[1]
+		else:
+			break
+	return v
+
+
+func heading() -> Vector2:
+	var f := vehicle.forward()
+	return Vector2(f.x, f.z).normalized()
+
+
+func _physics_process(delta: float) -> void:
+	if vehicle == null or not enabled or vehicle.driver != self or path.size() < 2:
+		return
+	var fwd := heading()
+	var wb := vehicle.cg_to_front + vehicle.cg_to_rear
+	var rear := Vector2(vehicle.global_position.x, vehicle.global_position.z) - fwd * vehicle.cg_to_rear
+	progress = _project(rear, progress)
+	_extend()
+	_rebase()
+	var spd := vehicle.speed()
+	var front_off := vehicle.cg_to_rear + vehicle.length * 0.5
+
+	var look := 3.5 + wb * 0.5 + absf(spd) * 0.5
+	var to_t := point_at(progress + look) - rear
+	var alpha := fwd.angle_to(to_t)
+	var steer_cmd := clampf(atan(2.0 * wb * sin(alpha) / maxf(to_t.length(), 1.0)) / vehicle.steer_max, -1.0, 1.0)
+
+	if _recover_t > 0.0:
+		_recover_t -= delta
+		vehicle.auto_reverse = true
+		vehicle.set_controls(0.0, 0.6, _recover_steer, false)
+		if _recover_t <= 0.0:
+			vehicle.auto_reverse = false
+		return
+
+	_curve_t -= delta
+	if _curve_t <= 0.0:
+		_curve_t = 0.1
+		_curve_at = progress
+		_curve_want = _limit_at(progress + front_off) * aggression
+		for k in [6.0, 14.0, 22.0, 30.0, 40.0]:
+			var a := point_at(progress + k - 5.0)
+			var b := point_at(progress + k)
+			var c := point_at(progress + k + 5.0)
+			var ang := absf((b - a).angle_to(c - b))
+			if ang > 0.02:
+				var r := 5.0 / ang
+				var vc := sqrt(3.2 * r)
+				_curve_want = minf(_curve_want, sqrt(vc * vc + 2.0 * 3.0 * maxf(k - front_off, 0.0)))
+			var lim := _limit_at(progress + k)
+			_curve_want = minf(_curve_want, sqrt(lim * lim + 2.0 * 3.0 * maxf(k - front_off, 0.0)))
+	var want := _curve_want
+
+	var ev := _event_limit(spd, front_off, delta)
+	reason = "free"
+	if ev < want:
+		reason = "event"
+	want = minf(want, ev)
+
+	_scan_t -= delta
+	if _scan_t <= 0.0:
+		_scan_t = 0.1 + rng.randf() * 0.04
+		_scan_lead(front_off)
+	if _lead_gap < INF and _lead_obj != null and absf(spd) < 0.4 and _lead_gap < 4.0:
+		_lead_block_t += delta
+		if _lead_block_t > 5.0 and is_instance_valid(_lead_obj):
+			var oh := Vector2.ZERO
+			if _lead_obj is Vehicle:
+				var of3 := (_lead_obj as Vehicle).forward()
+				oh = Vector2(of3.x, of3.z).normalized()
+			var crossing := oh.dot(fwd) < 0.6
+			if crossing and vehicle.get_instance_id() < _lead_obj.get_instance_id():
+				_ignore[_lead_obj.get_instance_id()] = manager.time + 4.0
+				_lead_block_t = 0.0
+	else:
+		_lead_block_t = 0.0
+	if _lead_gap < INF:
+		var free := _lead_gap - 2.2
+		var v_allow := sqrt(maxf(0.0, 2.0 * 4.0 * free) + maxf(_lead_speed, 0.0) * maxf(_lead_speed, 0.0)) if free > 0.0 else 0.0
+		if v_allow < want:
+			reason = "lead %.1f" % _lead_gap
+		want = minf(want, v_allow)
+
+	if dead_end and total_len() - progress - front_off < 6.0:
+		want = 0.0
+		wants_despawn = true
+		reason = "dead_end"
+
+	var t := 0.0
+	var b := 0.0
+	if spd < want - 0.3:
+		t = clampf((want - spd) * 0.35, 0.12, 1.0)
+	elif spd > want + 0.4:
+		b = clampf((spd - want) * 0.35, 0.1, 1.0)
+	if want < 0.3 and absf(spd) < 0.6:
+		t = 0.0
+		b = 0.4
+	vehicle.set_controls(t, b, steer_cmd, false)
+
+	if want > 1.5 and absf(spd) < 0.3 and _lead_gap == INF:
+		_stuck_t += delta
+		if _stuck_t > 3.0:
+			_stuck_t = 0.0
+			_recover_t = 1.6
+			_recover_steer = -steer_cmd
+	else:
+		_stuck_t = 0.0
+	if progress - _last_progress > 2.0:
+		_last_progress = progress
+		_no_progress_t = 0.0
+	else:
+		_no_progress_t += delta
+		if _no_progress_t > 25.0:
+			wants_despawn = true
+
+
+func _event_limit(spd: float, front_off: float, delta: float) -> float:
+	var limit := INF
+	var i := 0
+	while i < events.size():
+		var e: Dictionary = events[i]
+		var dist: float = float(e["d"]) - progress - front_off - 0.4
+		if dist < -25.0:
+			if e["reserved"]:
+				manager.release(int(e["node"]), self)
+			events.remove_at(i)
+			continue
+		if e["committed"] or dist < -1.0:
+			e["committed"] = true
+			i += 1
+			continue
+		if dist > 60.0:
+			break
+		var stop := false
+		var sig: int = e["sig"]
+		var box_full := _lead_gap < dist + 9.0 and _lead_speed < 1.5
+		if box_full and dist < 16.0:
+			stop = true
+		elif sig >= 0:
+			var st := net.signal_state(sig, int(e["lane"]), manager.time)
+			if st == 2:
+				stop = true
+			elif st == 1 and dist > spd * spd / 8.0 + 1.0:
+				stop = true
+			elif float(e.get("turn", 0.0)) < -0.5 and dist < 10.0:
+				if not manager.clear_to_cross(int(e["node"]), self, net.lane_end_dir(int(e["lane"]))):
+					stop = true
+		elif dist < 14.0:
+			var h := net.lane_end_dir(int(e["lane"]))
+			if not e["reserved"]:
+				e["reserved"] = manager.reserve(int(e["node"]), self, h, bool(e["minor"]))
+			if not e["reserved"]:
+				e["wait"] = float(e["wait"]) + delta
+				if float(e["wait"]) > 10.0:
+					e["reserved"] = true
+				else:
+					stop = true
+			if e["minor"] and dist > 1.5:
+				limit = minf(limit, sqrt(16.0 + 2.0 * 3.0 * dist))
+		if stop:
+			limit = minf(limit, sqrt(2.0 * 3.5 * maxf(dist, 0.0)) if dist > 0.3 else 0.0)
+			break
+		if dist < 0.5 and spd > 0.5:
+			e["committed"] = true
+			if sig >= 0 and net.signal_state(sig, int(e["lane"]), manager.time) == 2:
+				manager.red_runs += 1
+		i += 1
+	return limit
+
+
+func debug_text() -> String:
+	return "%s spd=%.1f ev=%s" % [reason, vehicle.speed(), _event_dbg()]
+
+
+func _event_dbg() -> String:
+	for e in events:
+		if not e["committed"]:
+			var st := -1
+			if int(e["sig"]) >= 0:
+				st = net.signal_state(int(e["sig"]), int(e["lane"]), manager.time)
+			return "d=%.1f sig=%d st=%d res=%s minor=%s wait=%.1f" % [float(e["d"]) - progress, int(e["sig"]), st, str(e["reserved"]), str(e["minor"]), float(e["wait"])]
+	return "-"
+
+
+func _scan_lead(front_off: float) -> void:
+	_lead_gap = INF
+	_lead_speed = 0.0
+	_lead_obj = null
+	var my_pos := vehicle.global_position
+	var fwd := heading()
+	for o in manager.obstacles:
+		if o == vehicle or not is_instance_valid(o):
+			continue
+		if float(_ignore.get(o.get_instance_id(), -1.0)) > manager.time:
+			continue
+		var op: Vector3 = o.global_position
+		var rel := Vector2(op.x - my_pos.x, op.z - my_pos.z)
+		var ahead := rel.dot(fwd)
+		if ahead < -2.0 or ahead > 46.0 or absf(rel.cross(fwd)) > 6.0 + ahead * 0.45:
+			continue
+		var half_w := 0.45
+		var half_l := 0.4
+		var ov := Vector2.ZERO
+		if o is Vehicle:
+			half_w = o.width * 0.5
+			half_l = o.length * 0.5
+			ov = Vector2(o.linear_velocity.x, o.linear_velocity.z)
+		var o2 := Vector2(op.x, op.z)
+		var o3 := o2 + ov * 0.8
+		var k := maxf(front_off, ahead - 8.0)
+		var k_end := minf(front_off + 42.0, ahead + 14.0)
+		while k < k_end:
+			var p := point_at(progress + k)
+			if p.distance_to(o2) < half_w + 1.25 or (ov.length() > 1.0 and p.distance_to(o3) < half_w + 1.0):
+				var gap := k - front_off - half_l
+				if gap < _lead_gap:
+					_lead_gap = maxf(gap, 0.0)
+					_lead_speed = ov.dot(fwd)
+					_lead_obj = o
+				break
+			k += 2.0

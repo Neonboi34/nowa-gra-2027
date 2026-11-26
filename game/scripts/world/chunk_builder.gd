@@ -1,7 +1,7 @@
 class_name ChunkBuilder
 extends RefCounted
 
-const GROUND_LAYERS := ["farmland", "grass", "forest", "wetland", "residential", "industrial", "water", "rail", "road", "marks"]
+const GROUND_LAYERS := ["water", "rail", "road", "sidewalk", "curb", "marks"]
 
 const RES_COLORS := [
 	Color(0.93, 0.89, 0.78), Color(0.86, 0.86, 0.84), Color(0.94, 0.86, 0.66),
@@ -27,6 +27,10 @@ static func build(data: Dictionary) -> Dictionary:
 			continue
 		ground[layer] = _ground_arrays(flat, Mats.LAYER_HEIGHT[layer], Mats.LAYER_UV[layer], data["origin"])
 	out["ground"] = ground
+	if data.has("splat"):
+		var img := Image.new()
+		if img.load_png_from_buffer(Marshalls.base64_to_raw(data["splat"])) == OK:
+			out["splat"] = img
 	var b := _building_arrays(data.get("buildings", []))
 	out["walls"] = b[0]
 	out["roofs"] = b[1]
@@ -84,10 +88,10 @@ static func _building_arrays(blds: Array) -> Array:
 		var wall_col: Color
 		var roof_col: Color
 		match kind:
-			"industrial":
+			"industrial", "hall", "shop":
 				wall_col = _pick(IND_COLORS, hs)
 				roof_col = _pick(ROOF_FLAT, hs >> 3)
-			"house":
+			"house", "farm":
 				wall_col = _pick(HOUSE_COLORS, hs)
 				roof_col = _pick(ROOF_HOUSE, hs >> 3)
 			_:
@@ -138,14 +142,56 @@ static func _building_arrays(blds: Array) -> Array:
 	return [walls if wv.size() > 0 else [], roofs if rv.size() > 0 else [], wv]
 
 
-static func _tree_transforms(trees: Array) -> Array:
-	var groups := [[], []]
+static func _h(x: float, z: float, k: float) -> float:
+	var v := sin(x * 12.9898 + z * 78.233 + k * 37.719) * 43758.5453
+	return v - floorf(v)
+
+
+static func _put(buf: PackedFloat32Array, yaw: float, sx: float, sy: float, pos: Vector3, col: Color) -> void:
+	var c := cos(yaw)
+	var s := sin(yaw)
+	buf.append_array(PackedFloat32Array([
+		c * sx, 0.0, s * sx, pos.x,
+		0.0, sy, 0.0, pos.y,
+		-s * sx, 0.0, c * sx, pos.z,
+		col.r, col.g, col.b, 1.0]))
+
+
+static func _tree_transforms(trees: Array) -> Dictionary:
+	var trunk := PackedFloat32Array()
+	var cols := PackedVector3Array()
+	var blob := PackedFloat32Array()
+	var conifer := PackedFloat32Array()
 	for t in trees:
 		var x: float = t[0]
 		var z: float = t[1]
 		var s: float = t[2]
 		var v: int = t[3]
-		var yaw := fmod(x * 12.9898 + z * 78.233, TAU)
-		var basis := Basis(Vector3.UP, yaw).scaled(Vector3(s * 2.0, 1.0, s * 2.0))
-		groups[v].append(Transform3D(basis, Vector3(x, 2.5 + s * 1.2, z)))
-	return groups
+		var h1 := _h(x, z, 1.0)
+		var h2 := _h(x, z, 2.0)
+		var h3 := _h(x, z, 3.0)
+		var yaw := h1 * TAU
+		var is_conifer := h2 < (0.72 if v == 0 else 0.06)
+		if is_conifer:
+			var r := s * 0.82
+			var height := 4.0 + s * 3.1 * (0.85 + 0.3 * h3)
+			var col := Color(0.11, 0.22, 0.13).lerp(Color(0.17, 0.3, 0.15), h3)
+			_put(conifer, yaw, r, height - 1.1, Vector3(x, 1.1, z), col)
+			_put(trunk, yaw, 0.09 + s * 0.04, 1.4, Vector3(x, 0, z), Color(0.27, 0.19, 0.13))
+			cols.append(Vector3(x, z, 0.09 + s * 0.04))
+		else:
+			var r := s * 0.95
+			var trunk_h := 1.7 + s * 0.55 + h3 * 0.8
+			var col: Color
+			if v == 0:
+				col = Color(0.15, 0.27, 0.12).lerp(Color(0.24, 0.36, 0.15), h3)
+			else:
+				col = Color(0.24, 0.39, 0.15).lerp(Color(0.36, 0.46, 0.18), h3)
+			if h2 > 0.93:
+				col = col.lerp(Color(0.55, 0.5, 0.18), 0.45)
+			var cy := trunk_h + r * 0.62
+			_put(blob, yaw, r, r * (0.8 + 0.15 * h2), Vector3(x, cy, z), col)
+			var bark := Color(0.3, 0.22, 0.15) if h1 > 0.2 else Color(0.82, 0.8, 0.75)
+			_put(trunk, yaw, 0.1 + s * 0.05, cy, Vector3(x, 0, z), bark)
+			cols.append(Vector3(x, z, 0.1 + s * 0.05))
+	return {TreeMeshes.TRUNK: trunk, TreeMeshes.BLOB: blob, TreeMeshes.CONIFER: conifer, "cols": cols}

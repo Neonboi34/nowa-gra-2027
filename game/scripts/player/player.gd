@@ -9,11 +9,14 @@ signal vehicle_changed(v: Vehicle)
 
 var vehicle: Vehicle = null
 var _sprite: Sprite3D
+var _audio: EngineAudio
+var _busy := false
 var _shape: CollisionShape3D
 var _facing := Vector2(0, -1)
 
 
 func _ready() -> void:
+	add_to_group("traffic_obstacles")
 	motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
 	collision_layer = 4
 	collision_mask = 1 | 2
@@ -35,7 +38,7 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("enter_vehicle"):
+	if event.is_action_pressed("enter_vehicle") and not _busy:
 		if vehicle:
 			_exit_vehicle()
 		else:
@@ -43,6 +46,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _physics_process(_delta: float) -> void:
+	if _busy:
+		return
 	if vehicle:
 		global_position = vehicle.global_position
 		var t := Input.get_action_strength("move_up")
@@ -71,13 +76,24 @@ func _try_enter() -> void:
 			best = veh
 	if best == null:
 		return
-	if best.driver is RouteDriver:
-		(best.driver as RouteDriver).enabled = false
+	if best.driver and best.driver.has_method("release"):
+		best.driver.release()
 	best.driver = self
 	vehicle = best
 	visible = false
-	_shape.disabled = true
+	_set_collisions(false)
+	_audio = EngineAudio.new()
+	_audio.vehicle = best
+	if best.kind == "bus":
+		_audio.cylinders = 6
+	best.add_child(_audio)
 	vehicle_changed.emit(vehicle)
+
+
+func _set_collisions(on: bool) -> void:
+	_shape.disabled = not on
+	collision_layer = 4 if on else 0
+	collision_mask = (1 | 2) if on else 0
 
 
 func _dist_to_vehicle(v: Vehicle) -> float:
@@ -90,17 +106,29 @@ func _dist_to_vehicle(v: Vehicle) -> float:
 func _exit_vehicle() -> void:
 	if absf(vehicle.speed()) > 6.0:
 		return
+	var spot := vehicle.exit_point(-1)
+	if _blocked(spot):
+		spot = vehicle.exit_point(1)
+		if _blocked(spot):
+			return
+	_busy = true
 	var v := vehicle
 	v.clear_controls()
+	v.handbrake = true
 	v.driver = null
 	vehicle = null
-	var spot := v.exit_point(-1)
-	if _blocked(spot):
-		spot = v.exit_point(1)
+	if _audio:
+		_audio.queue_free()
+		_audio = null
+	velocity = Vector3.ZERO
 	global_position = Vector3(spot.x, 0, spot.z)
 	visible = true
-	_shape.disabled = false
 	vehicle_changed.emit(null)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	_set_collisions(true)
+	v.handbrake = false
+	_busy = false
 
 
 func _blocked(p: Vector3) -> bool:

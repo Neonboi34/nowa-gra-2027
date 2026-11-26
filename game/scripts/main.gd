@@ -2,17 +2,14 @@ extends Node3D
 
 const REGION_DIR := "res://data/worlds/normal/podlasie"
 
-const CAR_COLORS := [
-	Color(0.62, 0.1, 0.1), Color(0.15, 0.25, 0.5), Color(0.85, 0.85, 0.82), Color(0.12, 0.12, 0.13),
-	Color(0.35, 0.45, 0.3), Color(0.75, 0.6, 0.2), Color(0.5, 0.52, 0.56), Color(0.4, 0.2, 0.35),
-]
-
 var streamer: WorldStreamer
 var player: Player
 var cam: TopDownCamera
 var hud: Hud
 var bus: Vehicle
 var bus_driver: RouteDriver
+var traffic: TrafficManager
+var pedestrians: PedestrianManager
 var _focus_timer := 0.0
 
 
@@ -40,21 +37,59 @@ func _ready() -> void:
 	else:
 		player.global_position = spawn
 
+	var skids := SkidMarks.new()
+	skids.name = "SkidMarks"
+	add_child(skids)
+
+	_spawn_bus()
+	if bus_driver:
+		var bp := bus_driver.point_at(0.0)
+		var bq := bus_driver.point_at(6.0)
+		var bd := (bq - bp).normalized()
+		var side := Vector2(-bd.y, bd.x)
+		var pp := bp + side * 4.5 - bd * 18.0
+		player.global_position = Vector3(pp.x, 0, pp.y)
+		spawn = player.global_position
+
 	cam = TopDownCamera.new()
 	cam.target = player
 	add_child(cam)
 	cam.snap()
 
-	_spawn_parked_cars(spawn)
-	_spawn_bus()
+	for v in get_tree().get_nodes_in_group("vehicles"):
+		_hook_vehicle(v as Vehicle)
+	traffic = TrafficManager.new()
+	traffic.name = "Traffic"
+	add_child(traffic)
+	traffic.car_spawned.connect(_hook_vehicle)
+	traffic.setup(streamer, player, cam)
+	if bus_driver:
+		bus_driver.attach_traffic(traffic)
+	pedestrians = PedestrianManager.new()
+	pedestrians.name = "Pedestrians"
+	add_child(pedestrians)
+	pedestrians.setup(streamer, traffic, player, cam)
 
 	hud = Hud.new()
 	hud.player = player
 	hud.streamer = streamer
 	hud.bus_driver = bus_driver
+	hud.traffic = traffic
+	hud.camera = cam
 	add_child(hud)
 	hud.set_credit(streamer.region.get("attribution", ""))
+	hud.minimap.setup(REGION_DIR, streamer.region)
+	hud.minimap.player = player
+	if bus:
+		hud.minimap.markers.append([bus, Color(1.0, 0.85, 0.1)])
 	streamer.update_focus(player.global_position)
+
+
+func _hook_vehicle(v: Vehicle) -> void:
+	v.surface_query = streamer.surface_at
+	v.impact.connect(func(strength: float) -> void:
+		if player and player.vehicle == v:
+			cam.add_shake(clampf(strength / 8.0, 0.1, 1.2)))
 
 
 func _setup_environment() -> void:
@@ -82,39 +117,6 @@ func _setup_environment() -> void:
 	sun.directional_shadow_max_distance = 160.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	add_child(sun)
-
-
-func _spawn_parked_cars(center: Vector3) -> void:
-	var edges: Array = streamer.roads["edges"]
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 2027
-	var placed := 0
-	var c2 := Vector2(center.x, center.z)
-	var order := range(edges.size())
-	order.sort_custom(func(a, b): return _edge_dist(edges[a], c2) < _edge_dist(edges[b], c2))
-	for i in order:
-		if placed >= 10:
-			break
-		var e: Dictionary = edges[i]
-		var pts: Array = e["pts"]
-		if pts.size() < 2:
-			continue
-		var a := Vector2(pts[0][0], pts[0][1])
-		var b := Vector2(pts[1][0], pts[1][1])
-		if a.distance_to(b) < 16.0:
-			continue
-		var d := (b - a).normalized()
-		var right := Vector2(-d.y, d.x)
-		var p := a.lerp(b, rng.randf_range(0.3, 0.7)) + right * (float(e["w"]) * 0.5 - 1.3)
-		var car := VehicleFactory.car(CAR_COLORS[placed % CAR_COLORS.size()], 1 if placed % 3 == 2 else 0)
-		add_child(car)
-		car.global_transform = Transform3D(Basis(Vector3.UP, atan2(-d.x, -d.y)), Vector3(p.x, 0, p.y))
-		placed += 1
-
-
-func _edge_dist(e: Dictionary, p: Vector2) -> float:
-	var pts: Array = e["pts"]
-	return Vector2(pts[0][0], pts[0][1]).distance_to(p)
 
 
 func _spawn_bus() -> void:

@@ -41,3 +41,8 @@ def puwg92(lat, lon):
 def to_game(lat, lon):
     e, n = puwg92(lat, lon)
     return (e - ORIGIN_E) / SCALE, -(n - ORIGIN_N) / SCALE
+
+
+def to_real(lat, lon):
+    e, n = puwg92(lat, lon)
+    return e - ORIGIN_E, -(n - ORIGIN_N)

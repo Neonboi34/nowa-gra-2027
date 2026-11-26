@@ -4,30 +4,47 @@ extends CanvasLayer
 var player: Player
 var streamer: WorldStreamer
 var bus_driver: RouteDriver
+var traffic: TrafficManager
+var camera: TopDownCamera
+var minimap: Minimap
 
 var _place: Label
 var _road: Label
 var _speed: Label
+var _gear: Label
+var _rpm_bar: ProgressBar
 var _info: Label
+var _debug: Label
 var _credit: Label
 var _help: Label
 var _timer := 0.0
+var _debug_on := false
 
 
 func _ready() -> void:
 	_place = _label(24, 20, 30)
 	_road = _label(24, 58, 20)
-	_speed = _label(0, 0, 34)
-	_speed.anchor_left = 1.0
-	_speed.anchor_right = 1.0
-	_speed.anchor_top = 1.0
-	_speed.anchor_bottom = 1.0
-	_speed.offset_left = -260
-	_speed.offset_top = -70
-	_speed.offset_right = -24
-	_speed.offset_bottom = -20
-	_speed.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_info = _label(24, 92, 16)
+	_debug = _label(24, 130, 14)
+	_debug.modulate = Color(0.8, 1.0, 0.8)
+	_debug.visible = false
+	_speed = _label(0, 0, 34)
+	_corner(_speed, -300, -96, -24, -50)
+	_speed.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_gear = _label(0, 0, 22)
+	_corner(_gear, -300, -54, -24, -24)
+	_gear.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_rpm_bar = ProgressBar.new()
+	_rpm_bar.show_percentage = false
+	_rpm_bar.max_value = 1.0
+	_corner(_rpm_bar, -300, -18, -24, -10)
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = Color(0.95, 0.75, 0.25)
+	_rpm_bar.add_theme_stylebox_override("fill", fill)
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color(0, 0, 0, 0.5)
+	_rpm_bar.add_theme_stylebox_override("background", bg)
+	add_child(_rpm_bar)
 	_credit = _label(0, 0, 13)
 	_credit.anchor_top = 1.0
 	_credit.anchor_bottom = 1.0
@@ -37,12 +54,32 @@ func _ready() -> void:
 	_help = _label(0, 0, 14)
 	_help.anchor_left = 1.0
 	_help.anchor_right = 1.0
-	_help.offset_left = -420
+	_help.offset_left = -560
 	_help.offset_top = 16
-	_help.offset_right = -20
+	_help.offset_right = -270
 	_help.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_help.modulate = Color(1, 1, 1, 0.75)
-	_help.text = "WASD move / drive   Shift run   F enter / exit\nSpace handbrake   Mouse wheel zoom   Hold F3 debug"
+	_help.text = "WASD move / drive   Shift run   F enter / exit\nSpace handbrake   Wheel or +/- zoom   M map   F3 debug"
+	minimap = Minimap.new()
+	minimap.anchor_left = 1.0
+	minimap.anchor_right = 1.0
+	minimap.offset_left = -250
+	minimap.offset_top = 16
+	minimap.offset_right = -16
+	minimap.offset_bottom = 250
+	minimap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(minimap)
+
+
+func _corner(c: Control, l: float, t: float, r: float, b: float) -> void:
+	c.anchor_left = 1.0
+	c.anchor_right = 1.0
+	c.anchor_top = 1.0
+	c.anchor_bottom = 1.0
+	c.offset_left = l
+	c.offset_top = t
+	c.offset_right = r
+	c.offset_bottom = b
 
 
 func _label(x: float, y: float, size: int) -> Label:
@@ -59,30 +96,82 @@ func set_credit(text: String) -> void:
 	_credit.text = text
 
 
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("toggle_debug"):
+		_debug_on = not _debug_on
+		_debug.visible = _debug_on
+	elif event.is_action_pressed("toggle_map"):
+		_set_big_map(not minimap.big)
+
+
+func _set_big_map(on: bool) -> void:
+	minimap.big = on
+	if on:
+		minimap.anchor_left = 0.0
+		minimap.anchor_right = 1.0
+		minimap.anchor_bottom = 1.0
+		minimap.offset_left = 0
+		minimap.offset_top = 0
+		minimap.offset_right = 0
+		minimap.offset_bottom = 0
+	else:
+		minimap.anchor_left = 1.0
+		minimap.anchor_right = 1.0
+		minimap.anchor_bottom = 0.0
+		minimap.offset_left = -250
+		minimap.offset_top = 16
+		minimap.offset_right = -16
+		minimap.offset_bottom = 250
+
+
 func _process(delta: float) -> void:
 	if player == null:
 		return
-	if player.vehicle:
-		_speed.text = "%d km/h" % int(round(absf(player.vehicle.speed()) * 3.6))
+	var v := player.vehicle
+	_rpm_bar.visible = v != null
+	if v:
+		_speed.text = "%d km/h" % int(round(absf(v.speed()) * 3.6))
+		_gear.text = "%s   %d rpm" % [v.gear_label(), int(v.rpm / 50.0) * 50]
+		_rpm_bar.value = clampf(v.rpm / v.redline, 0.0, 1.0)
 	else:
 		_speed.text = ""
+		_gear.text = ""
 	_timer -= delta
 	if _timer > 0.0:
 		return
-	_timer = 0.4
+	_timer = 0.3
 	if streamer:
 		var pl := streamer.nearest_place(player.global_position)
 		_place.text = pl.get("name", "")
 		var rd := streamer.nearest_road(player.global_position, 25.0)
-		var nm: String = rd.get("edge", {}).get("name", "") if not rd.is_empty() else ""
-		_road.text = nm
+		_road.text = rd.get("edge", {}).get("name", "") if not rd.is_empty() else ""
 	var lines := []
-	if OS.is_debug_build() and Input.is_key_pressed(KEY_F3):
-		var p := player.global_position
-		lines.append("pos %.1f, %.1f   fps %d" % [p.x, p.z, Engine.get_frames_per_second()])
-	if bus_driver:
-		var st := "Bus %s" % bus_driver.route_name
+	if bus_driver and is_instance_valid(bus_driver.vehicle):
+		var bp := bus_driver.vehicle.global_position
+		var d := Vector2(bp.x - player.global_position.x, bp.z - player.global_position.z)
+		var st := "Bus %s  %d m %s" % [bus_driver.route_name, int(d.length()), _compass(d)]
 		if bus_driver.waiting > 0.0:
-			st += " at stop: %s" % bus_driver.current_stop_name
+			st += "  (at %s)" % bus_driver.current_stop_name
 		lines.append(st)
 	_info.text = "\n".join(lines)
+	if _debug_on:
+		var p := player.global_position
+		var dl := ["pos %.1f, %.1f   fps %d" % [p.x, p.z, Engine.get_frames_per_second()]]
+		if camera:
+			dl.append("zoom %.2f" % camera.zoom)
+		if traffic:
+			dl.append("traffic %d  signals %d" % [traffic.cars.size(), traffic.net.signals.size()])
+		var peds := get_tree().get_nodes_in_group("pedestrians").size()
+		dl.append("pedestrians %d" % peds)
+		if v:
+			dl.append("surface %s  grip %.2f  slide %.2f  steer %.2f" % [v.surface_name, v.surface_grip, v.sliding, v.steer])
+			dl.append("gear %s  rpm %d  throttle %.2f  brake %.2f" % [v.gear_label(), int(v.rpm), v.throttle, v.brake])
+		_debug.text = "\n".join(dl)
+
+
+func _compass(d: Vector2) -> String:
+	if d.length() < 1.0:
+		return ""
+	var dirs := ["E", "SE", "S", "SW", "W", "NW", "N", "NE"]
+	var a := fposmod(atan2(d.y, d.x), TAU)
+	return dirs[int(round(a / (TAU / 8.0))) % 8]

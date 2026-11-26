@@ -3,7 +3,7 @@ extends Node
 
 @export var cruise_speed := 12.0
 @export var stop_wait := 5.0
-@export var lane_offset := 2.6
+@export var lane_offset := 2.2
 
 var vehicle: Vehicle
 var route_name := ""
@@ -16,15 +16,26 @@ var next_stop := 0
 var waiting := 0.0
 var current_stop_name := ""
 var enabled := true
+var traffic: TrafficManager
+var signal_stops: Array = []
+var _stuck_t := 0.0
+var _recover_t := 0.0
+var _recover_steer := 0.0
 
 
 func setup(v: Vehicle, route: Dictionary) -> void:
 	vehicle = v
+	v.auto_reverse = false
 	route_name = route.get("name", "")
 	var raw := PackedVector2Array()
 	for p in route["pts"]:
 		raw.append(Vector2(p[0], p[1]))
-	path = _offset_path(raw, lane_offset)
+	var offs := PackedFloat32Array()
+	var ws: Array = route.get("w", [])
+	for i in raw.size():
+		var w: float = float(ws[i]) if i < ws.size() else 8.0
+		offs.append(clampf(w * 0.5 - v.width * 0.5 - 0.3, -lane_offset, lane_offset))
+	path = _offset_path(raw, offs)
 	cum.resize(path.size())
 	cum[0] = 0.0
 	for i in range(1, path.size()):
@@ -39,6 +50,41 @@ func setup(v: Vehicle, route: Dictionary) -> void:
 	stops.sort_custom(func(a, b): return a["d"] < b["d"])
 
 
+func release() -> void:
+	enabled = false
+
+
+func attach_traffic(tm: TrafficManager) -> void:
+	traffic = tm
+	signal_stops.clear()
+	var net := tm.net
+	for si in net.signals.size():
+		var s: Dictionary = net.signals[si]
+		var center: Vector2 = s["pos"]
+		var radius := 0.0
+		for m in s["members"]:
+			radius = maxf(radius, net.nodes[m].distance_to(center) + net.jr[m])
+		radius += 4.0
+		var inside := false
+		for i in path.size():
+			var now_in := path[i].distance_to(center) < radius
+			if now_in and not inside and i > 0:
+				var heading := (path[i] - path[i - 1]).normalized()
+				var best_lane := -1
+				var best_score := INF
+				for lane in s["phase"]:
+					var lp := net.lane_points(lane)
+					var end := lp[lp.size() - 1]
+					var sc := end.distance_to(path[i]) - 10.0 * net.lane_end_dir(lane).dot(heading)
+					if sc < best_score:
+						best_score = sc
+						best_lane = lane
+				if best_lane >= 0 and net.lane_end_dir(best_lane).dot(heading) > 0.7:
+					signal_stops.append({"d": cum[i], "sig": si, "lane": best_lane})
+			inside = now_in
+	signal_stops.sort_custom(func(a, b): return a["d"] < b["d"])
+
+
 func start_position() -> Transform3D:
 	var p := point_at(0.0)
 	var q := point_at(4.0)
@@ -46,7 +92,7 @@ func start_position() -> Transform3D:
 	return Transform3D(Basis(Vector3.UP, atan2(-d.x, -d.y)), Vector3(p.x, 0, p.y))
 
 
-func _offset_path(pts: PackedVector2Array, off: float) -> PackedVector2Array:
+func _offset_path(pts: PackedVector2Array, offs: PackedFloat32Array) -> PackedVector2Array:
 	var out := PackedVector2Array()
 	var n := pts.size()
 	for i in n:
@@ -60,8 +106,30 @@ func _offset_path(pts: PackedVector2Array, off: float) -> PackedVector2Array:
 			continue
 		d = d.normalized()
 		var right := Vector2(-d.y, d.x)
-		out.append(pts[i] + right * off)
+		var k := 1.0
+		var turn := _turn_near(pts, i)
+		if turn.x > 0.0:
+			k = clampf((turn.y - 6.0) / 10.0, 0.2, 1.0)
+		out.append(pts[i] + right * offs[i] * k)
 	return out
+
+
+func _turn_near(pts: PackedVector2Array, i: int) -> Vector2:
+	var a := i
+	var acc := 0.0
+	while a > 0 and acc < 4.0:
+		acc += pts[a].distance_to(pts[a - 1])
+		a -= 1
+	var b := i
+	acc = 0.0
+	while b < pts.size() - 1 and acc < 4.0:
+		acc += pts[b].distance_to(pts[b + 1])
+		b += 1
+	if a == i or b == i:
+		return Vector2.ZERO
+	var ang := (pts[i] - pts[a]).angle_to(pts[b] - pts[i])
+	var arc := pts[i].distance_to(pts[a]) + pts[i].distance_to(pts[b])
+	return Vector2(ang, arc / maxf(absf(ang), 0.001))
 
 
 func point_at(dist: float) -> Vector2:
@@ -98,16 +166,25 @@ func _project(pos: Vector2, around: float) -> float:
 func _physics_process(delta: float) -> void:
 	if vehicle == null or not enabled or vehicle.driver != self:
 		return
-	var pos := Vector2(vehicle.global_position.x, vehicle.global_position.z)
-	progress = _project(pos, progress)
-	var spd := vehicle.speed()
-	var look := 7.0 + absf(spd) * 0.7
-	var target := point_at(progress + look)
 	var fwd3 := vehicle.forward()
 	var fwd := Vector2(fwd3.x, fwd3.z).normalized()
-	var to_t := (target - pos).normalized()
-	var ang := fwd.angle_to(to_t)
-	var steer_cmd := clampf(ang / 0.5, -1.0, 1.0)
+	var wb := vehicle.cg_to_front + vehicle.cg_to_rear
+	var rear := Vector2(vehicle.global_position.x, vehicle.global_position.z) - fwd * vehicle.cg_to_rear
+	progress = _project(rear, progress)
+	var spd := vehicle.speed()
+	var look := 4.0 + wb * 0.5 + absf(spd) * 0.55
+	var to_t := point_at(progress + look) - rear
+	var alpha := fwd.angle_to(to_t)
+	var delta_cmd := atan(2.0 * wb * sin(alpha) / maxf(to_t.length(), 1.0))
+	var steer_cmd := clampf(delta_cmd / vehicle.steer_max, -1.0, 1.0)
+
+	if _recover_t > 0.0:
+		_recover_t -= delta
+		vehicle.auto_reverse = true
+		vehicle.set_controls(0.0, 0.6, _recover_steer, false)
+		if _recover_t <= 0.0:
+			vehicle.auto_reverse = false
+		return
 
 	var curve := 0.0
 	for k in [12.0, 24.0, 36.0]:
@@ -119,7 +196,7 @@ func _physics_process(delta: float) -> void:
 
 	if next_stop < stops.size():
 		var sd: float = stops[next_stop]["d"]
-		var dist_to_stop := sd - progress
+		var dist_to_stop := sd - (progress + wb)
 		if dist_to_stop < -20.0:
 			next_stop += 1
 		elif dist_to_stop < 30.0:
@@ -141,8 +218,30 @@ func _physics_process(delta: float) -> void:
 	if waiting > 0.0:
 		want = 0.0
 
+	if traffic:
+		var front := progress + wb + vehicle.length * 0.5 - vehicle.cg_to_front
+		for st in signal_stops:
+			var dist := fposmod(float(st["d"]) - front, total_len)
+			if dist > 50.0:
+				continue
+			var light := traffic.net.signal_state(int(st["sig"]), int(st["lane"]), traffic.time)
+			if dist > 1.0 and (light == 2 or (light == 1 and dist > spd * spd / 6.0 + 1.0)):
+				want = minf(want, sqrt(2.0 * 2.5 * maxf(dist - 1.0, 0.0)))
+				if dist < 2.0:
+					want = 0.0
+			break
+
 	if _blocked_ahead(fwd3, spd):
 		want = 0.0
+		_stuck_t = 0.0
+	elif want > 1.0 and absf(spd) < 0.4:
+		_stuck_t += delta
+		if _stuck_t > 2.5:
+			_stuck_t = 0.0
+			_recover_t = 2.0
+			_recover_steer = -steer_cmd
+	else:
+		_stuck_t = 0.0
 
 	var t := 0.0
 	var b := 0.0

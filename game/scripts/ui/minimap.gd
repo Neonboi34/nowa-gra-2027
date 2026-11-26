@@ -1,0 +1,92 @@
+class_name Minimap
+extends Control
+
+var tex: Texture2D
+var origin := Vector2.ZERO
+var mpp := 2.0
+var player: Player
+var markers: Array = []
+var labels: Array = []
+var big := false
+var view_m := 420.0
+var font: Font
+
+
+func setup(region_dir: String, region: Dictionary) -> void:
+	var mm: Dictionary = region.get("minimap", {})
+	if mm.is_empty():
+		return
+	var path := region_dir.path_join("minimap.png")
+	if ResourceLoader.exists(path):
+		tex = load(path)
+	else:
+		var img := Image.load_from_file(ProjectSettings.globalize_path(path))
+		if img:
+			tex = ImageTexture.create_from_image(img)
+	origin = Vector2(mm["origin"][0], mm["origin"][1])
+	mpp = mm["mpp"]
+	for c in region.get("centers", []):
+		if c["kind"] != "village":
+			labels.append([c["name"], Vector2(c["pos"][0], c["pos"][1]), c["kind"]])
+	font = ThemeDB.fallback_font
+
+
+func _process(_delta: float) -> void:
+	queue_redraw()
+
+
+func _world_to_tex(p: Vector2) -> Vector2:
+	return (p - origin) / mpp
+
+
+func _draw() -> void:
+	if tex == null or player == null:
+		return
+	var pp := Vector2(player.global_position.x, player.global_position.z)
+	var area: Rect2
+	var src: Rect2
+	if big:
+		var vp := get_viewport_rect().size
+		var ts := tex.get_size()
+		var k := minf((vp.x - 80) / ts.x, (vp.y - 80) / ts.y)
+		area = Rect2((vp - ts * k) * 0.5, ts * k)
+		src = Rect2(Vector2.ZERO, ts)
+		draw_rect(Rect2(Vector2.ZERO, vp), Color(0, 0, 0, 0.75))
+	else:
+		area = Rect2(Vector2.ZERO, size)
+		var half := view_m / mpp * 0.5
+		var c := _world_to_tex(pp)
+		src = Rect2(c - Vector2(half, half), Vector2(half, half) * 2.0)
+		draw_rect(area.grow(3), Color(0.05, 0.05, 0.06, 0.85))
+	draw_texture_rect_region(tex, area, src, Color(1, 1, 1, 0.95))
+	var to_screen := func(world: Vector2) -> Vector2:
+		var t := _world_to_tex(world)
+		return area.position + (t - src.position) / src.size * area.size
+	if big:
+		for l in labels:
+			var sp: Vector2 = to_screen.call(l[1])
+			var fs := 22 if l[2] == "city" else 15
+			var tw := font.get_string_size(l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+			draw_string_outline(font, sp - Vector2(tw * 0.5, 0), l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 5, Color(0, 0, 0, 0.8))
+			draw_string(font, sp - Vector2(tw * 0.5, 0), l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 0.92))
+	for m in markers:
+		var node: Node3D = m[0]
+		if not is_instance_valid(node):
+			continue
+		var sp: Vector2 = to_screen.call(Vector2(node.global_position.x, node.global_position.z))
+		if not big and not area.has_point(sp):
+			sp = area.get_center() + (sp - area.get_center()).limit_length(area.size.x * 0.5 - 6)
+		draw_circle(sp, 6.0 if big else 5.0, Color(0, 0, 0, 0.8))
+		draw_circle(sp, 4.5 if big else 3.5, m[1])
+	var me: Vector2 = to_screen.call(pp)
+	var heading := Vector2(0, -1)
+	var src_node: Node3D = player.vehicle if player.vehicle else player
+	var f := -src_node.global_transform.basis.z
+	heading = Vector2(f.x, f.z).normalized()
+	var side := Vector2(-heading.y, heading.x)
+	var s := 9.0 if big else 7.0
+	var tri := PackedVector2Array([me + heading * s, me - heading * s * 0.6 + side * s * 0.6, me - heading * s * 0.6 - side * s * 0.6])
+	draw_colored_polygon(tri, Color(1, 0.25, 0.2))
+	draw_polyline(PackedVector2Array([tri[0], tri[1], tri[2], tri[0]]), Color(0, 0, 0), 1.5)
+	if not big:
+		draw_string(font, Vector2(size.x * 0.5 - 4, 14), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 1, 1, 0.8))
