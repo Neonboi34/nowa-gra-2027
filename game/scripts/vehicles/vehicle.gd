@@ -11,6 +11,7 @@ signal exploded
 @export var length := 4.4
 @export var width := 1.85
 @export var body_height := 1.45
+@export var roof_height := 1.1
 @export var track := 1.55
 @export var cg_to_front := 1.25
 @export var cg_to_rear := 1.35
@@ -144,13 +145,13 @@ func _ready() -> void:
 	_sprite.texture = tex
 	_sprite.pixel_size = length / float(tex.get_height() - 4)
 	_sprite.rotation_degrees = Vector3(-90, 0, 0)
-	_sprite.position = Vector3(0, body_height, 0)
+	_sprite.position = Vector3(0, roof_height, 0)
 	_sprite.shaded = true
 	_sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
 	_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	add_child(_sprite)
 	_body = MeshInstance3D.new()
-	_body.mesh = VehicleBody.mesh(kind, body_color, variant, length, body_height, wheel_radius * 0.6)
+	_body.mesh = VehicleBody.mesh(kind, body_color, variant, length, roof_height, wheel_radius * (0.6 if kind == "bus" else 0.85))
 	_body.material_override = VehicleBody.material(false)
 	add_child(_body)
 	_make_lights()
@@ -187,7 +188,7 @@ func _make_lightbar() -> void:
 		var mi := MeshInstance3D.new()
 		mi.mesh = bq
 		mi.material_override = m
-		mi.position = Vector3(sx * 0.32, body_height + 0.09, 0.15)
+		mi.position = Vector3(sx * 0.32, roof_height + 0.09, 0.15)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
 		_bar_mats.append(m)
@@ -335,7 +336,7 @@ func _make_fx(fire: bool) -> CPUParticles3D:
 	q.material = m
 	fx.mesh = q
 	fx.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	fx.position = Vector3(0, body_height + 0.1, -length * 0.32)
+	fx.position = Vector3(0, roof_height + 0.1, -length * 0.32)
 	add_child(fx)
 	return fx
 
@@ -366,14 +367,14 @@ func _make_lights() -> void:
 		var t := MeshInstance3D.new()
 		t.mesh = lq
 		t.material_override = lamp_mat
-		t.position = Vector3(sx * (width * 0.5 - 0.28), body_height + 0.03, length * 0.5 - 0.1)
+		t.position = Vector3(sx * (width * 0.5 - 0.28), roof_height + 0.03, length * 0.5 - 0.1)
 		t.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(t)
 		_tails.append(t)
 		var h := MeshInstance3D.new()
 		h.mesh = lq
 		h.material_override = lamp_mat
-		h.position = Vector3(sx * (width * 0.5 - 0.3), body_height + 0.03, -length * 0.5 + 0.12)
+		h.position = Vector3(sx * (width * 0.5 - 0.3), roof_height + 0.03, -length * 0.5 + 0.12)
 		h.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		h.set_instance_shader_parameter("lamp_col", Vector3(1.0, 0.95, 0.8))
 		add_child(h)
@@ -529,7 +530,7 @@ func _vehicle_step(delta: float) -> void:
 	_lean = _lean.lerp(a, 1.0 - exp(-6.0 * delta))
 	if _sprite:
 		var k := 0.012 if kind != "bus" else 0.02
-		_sprite.position = Vector3(-_lean.x * k, body_height, _lean.y * k)
+		_sprite.position = Vector3(-_lean.x * k, roof_height, _lean.y * k)
 		_body.position = Vector3(-_lean.x * k, 0.0, _lean.y * k)
 
 

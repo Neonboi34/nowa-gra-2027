@@ -56,7 +56,7 @@ func setup(v: Vehicle) -> void:
 		_cache[bk] = bm
 	var bumper: Mesh = _cache[bk]
 	for s in [-1.0, 1.0]:
-		var mi := _mesh(bumper, _trim, Vector3(0, v.body_height * 0.42, s * (v.length * 0.5 - 0.02)))
+		var mi := _mesh(bumper, _trim, Vector3(0, v.roof_height * 0.42, s * (v.length * 0.5 - 0.02)))
 		parts.append({"kind": BUMPER, "node": mi, "pos": mi.position, "hp": PART_HP[BUMPER] * (1.8 if bus else 1.0), "lie": 0.1})
 	if not bus:
 		if not _cache.has("mirror"):
@@ -65,7 +65,7 @@ func setup(v: Vehicle) -> void:
 			_cache["mirror"] = mm
 		var mirror: Mesh = _cache["mirror"]
 		for s in [-1.0, 1.0]:
-			var mi := _mesh(mirror, _paint, Vector3(s * (v.width * 0.5 + 0.06), v.body_height * 0.72, -v.length * 0.18))
+			var mi := _mesh(mirror, _paint, Vector3(s * (v.width * 0.5 + 0.06), v.roof_height * 0.72, -v.length * 0.18))
 			parts.append({"kind": MIRROR, "node": mi, "pos": mi.position, "hp": PART_HP[MIRROR], "lie": 0.05})
 	for h in v.lamp_heads():
 		parts.append({"kind": HEAD, "node": h, "pos": h.position, "hp": PART_HP[HEAD], "lie": 0.03})

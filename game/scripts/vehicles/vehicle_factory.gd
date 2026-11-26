@@ -28,6 +28,7 @@ static func city_bus(color: Color) -> Vehicle:
 	v.length = 12.0
 	v.width = 2.55
 	v.body_height = 3.0
+	v.roof_height = 3.0
 	v.track = 2.1
 	v.cg_to_front = 3.2
 	v.cg_to_rear = 2.8
