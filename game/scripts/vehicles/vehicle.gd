@@ -110,6 +110,8 @@ var _siren_t := 0.0
 var parts: CarParts
 var _broken_lamps: Dictionary = {}
 var _part_hits: Array = []
+var deform: CarDeform
+var _dent_hit: Array = []
 
 
 func _ready() -> void:
@@ -168,6 +170,7 @@ func _ready() -> void:
 	parts.name = "Parts"
 	add_child(parts)
 	parts.setup(self)
+	deform = CarDeform.new(self)
 
 
 func lamp_heads() -> Array[MeshInstance3D]:
@@ -218,8 +221,9 @@ func _update_lightbar(delta: float) -> void:
 func take_damage(amount: float, info: Dictionary) -> void:
 	if wrecked:
 		return
-	hp -= amount
-	if parts and info.has("from") and info.get("kind", "") != "crash":
+	var crash: bool = info.get("kind", "") == "crash"
+	hp = maxf(hp - amount, 1.0) if crash else hp - amount
+	if parts and info.has("from") and not crash:
 		parts.hit_from(info["from"], amount / 12.0)
 	var src: Variant = info.get("source")
 	if src is Player:
@@ -247,10 +251,14 @@ func repair() -> void:
 	hp = max_hp
 	_burn_t = 0.0
 	_explode_pending = false
+	if deform:
+		deform.reset()
 
 
 func repaint(col: Color) -> void:
 	body_color = col
+	if deform:
+		deform.reset()
 	var tex: Texture2D = ProcTex.bus(col) if kind == "bus" else ProcTex.car(col, variant)
 	_sprite.texture = tex
 	_body.mesh = VehicleBody.mesh(kind, col, variant, length, roof_height, wheel_radius * (0.6 if kind == "bus" else 0.85))
@@ -312,8 +320,8 @@ func _update_damage(delta: float) -> void:
 	_crash_other = null
 	if _burn_t > 0.0 and not wrecked:
 		_burn_t += delta
-		hp -= max_hp * 0.03 * delta
-		if _burn_t > 6.0 or hp <= 0.0:
+		hp -= max_hp * 0.015 * delta
+		if _burn_t > 8.0 or hp <= 0.0:
 			_explode_pending = true
 	if _explode_pending and not wrecked:
 		explode()
@@ -524,7 +532,8 @@ func _engine_k() -> float:
 	if wrecked or fuel <= 0.0:
 		return 0.0
 	var r := health_ratio()
-	return 1.0 if r > 0.4 else lerpf(0.5, 1.0, r / 0.4)
+	var k := 1.0 if r > 0.4 else lerpf(0.5, 1.0, r / 0.4)
+	return k * (1.0 - 0.45 * deform.engine_hit()) if deform else k
 
 
 func _tire_curve(alpha: float) -> float:
@@ -589,6 +598,9 @@ func _vehicle_step(delta: float) -> void:
 		for h in _part_hits:
 			parts.hit(h[0], h[1])
 	_part_hits.clear()
+	if deform and not _dent_hit.is_empty():
+		deform.dent(_dent_hit[0], _dent_hit[1], _body, _sprite)
+	_dent_hit.clear()
 
 
 func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
@@ -774,11 +786,17 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 			_impact_cool = 0.25
 			impact.emit(dv)
 			var inv := state.transform.affine_inverse()
+			var best := -1.0
 			for i in state.get_contact_count():
 				var dvi := state.get_contact_impulse(i).length() / vehicle_mass
-				_part_hits.append([inv * state.get_contact_local_position(i), maxf(dvi, dv * 0.6)])
-			if dv > 3.0:
-				_crash_dmg += (dv - 3.0) * (dv - 3.0) * 4.0 * (0.45 if kind == "bus" else 1.0)
+				var lp := inv * state.get_contact_local_position(i)
+				_part_hits.append([lp, maxf(dvi, dv * 0.6)])
+				if dvi > best:
+					best = dvi
+					_dent_hit = [lp, dv]
+			if dv > 3.5:
+				var c := dv - 3.5
+				_crash_dmg += minf(c * c * 1.4 * (0.45 if kind == "bus" else 1.0), max_hp * 0.2)
 			for i in state.get_contact_count():
 				var o := state.get_contact_collider_object(i)
 				if o is Vehicle:
