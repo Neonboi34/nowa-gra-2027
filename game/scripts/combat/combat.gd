@@ -439,7 +439,8 @@ func free_spot(p: Vector3) -> bool:
 
 func clear_police() -> void:
 	for n in get_tree().get_nodes_in_group("fighters"):
-		n.queue_free()
+		if not n.is_in_group("mission"):
+			n.queue_free()
 	for g in _grenades:
 		(g["node"] as Node).queue_free()
 	_grenades.clear()

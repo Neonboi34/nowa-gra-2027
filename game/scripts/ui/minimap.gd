@@ -80,10 +80,14 @@ func _minimap_draw() -> void:
 		if not is_instance_valid(node):
 			continue
 		var sp: Vector2 = to_screen.call(Vector2(node.global_position.x, node.global_position.z))
+		var edge: bool = m.size() < 3 or bool(m[2])
 		if not big and not area.has_point(sp):
+			if not edge:
+				continue
 			sp = area.get_center() + (sp - area.get_center()).limit_length(area.size.x * 0.5 - 6)
-		draw_circle(sp, 6.0 if big else 5.0, Color(0, 0, 0, 0.8))
-		draw_circle(sp, 4.5 if big else 3.5, m[1])
+		var r := 1.0 if edge else 0.8
+		draw_circle(sp, (6.0 if big else 5.0) * r, Color(0, 0, 0, 0.8))
+		draw_circle(sp, (4.5 if big else 3.5) * r, m[1])
 	var blink := fmod(Time.get_ticks_msec() / 1000.0, 0.5) < 0.25
 	for n in get_tree().get_nodes_in_group("police_cars"):
 		var pv := n as Vehicle

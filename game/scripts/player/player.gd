@@ -38,6 +38,9 @@ var _roll_cd := 0.0
 var _roll_dir := Vector2.ZERO
 var _exhausted := false
 var _knock := Vector3.ZERO
+var _tumble_t := 0.0
+var _horn: AudioStreamPlayer
+var _horn_tick := 0.0
 
 
 func _ready() -> void:
@@ -163,8 +166,10 @@ func _player_step(delta: float) -> void:
 		var b := Input.get_action_strength("move_down")
 		var s := Input.get_action_strength("move_right") - Input.get_action_strength("move_left")
 		vehicle.set_controls(t, b, s, Input.is_action_pressed("handbrake"))
+		_update_horn(delta, Input.is_action_pressed("horn"))
 		_vehicle_fire()
 		return
+	_update_horn(delta, false)
 	_move_on_foot(delta)
 	_attack_on_foot()
 
@@ -192,6 +197,17 @@ func _update_aim(delta: float) -> void:
 
 func _move_on_foot(delta: float) -> void:
 	_roll_cd = maxf(0.0, _roll_cd - delta)
+	if _tumble_t > 0.0:
+		_tumble_t -= delta
+		velocity = _knock
+		_knock = _knock.move_toward(Vector3.ZERO, 9.0 * delta)
+		_sprite.rotation_degrees = Vector3(-90, 0, (1.0 - clampf(_tumble_t / 0.7, 0.0, 1.0)) * 720.0)
+		move_and_slide()
+		global_position.y = 0.0
+		if _tumble_t <= 0.0:
+			_sprite.rotation_degrees = Vector3(-90, 0, 0)
+			_knock = Vector3.ZERO
+		return
 	var dir := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	if _roll_t > 0.0:
 		_roll_t -= delta
@@ -368,8 +384,11 @@ func place_at(pos: Vector3) -> void:
 
 
 func _leave_vehicle_now() -> void:
+	_tumble_t = 0.0
 	if vehicle:
 		var v := vehicle
+		v.horn = false
+		_update_horn(0.0, false)
 		v.clear_controls()
 		v.handbrake = true
 		v.driver = null
@@ -479,8 +498,78 @@ func _dist_to_vehicle(v: Vehicle) -> float:
 	return Vector2(dx, dz).length()
 
 
+func _update_horn(delta: float, on: bool) -> void:
+	if vehicle:
+		vehicle.horn = on
+	if on and _horn == null:
+		_horn = AudioStreamPlayer.new()
+		_horn.stream = Sfx.stream("horn")
+		_horn.volume_db = -10.0
+		add_child(_horn)
+	if _horn == null:
+		return
+	if on and not _horn.playing:
+		_horn.play()
+	elif not on and _horn.playing:
+		_horn.stop()
+	if not on or vehicle == null:
+		return
+	_horn_tick -= delta
+	if _horn_tick > 0.0:
+		return
+	_horn_tick = 0.3
+	var vp := Vector2(vehicle.global_position.x, vehicle.global_position.z)
+	var f3 := vehicle.forward()
+	var fwd := Vector2(f3.x, f3.z).normalized()
+	for n in get_tree().get_nodes_in_group("pedestrians"):
+		var ped := n as Pedestrian
+		if ped == null:
+			continue
+		var rel := ped.pos2() - vp
+		var ahead := rel.dot(fwd)
+		if ahead < -2.0 or ahead > 18.0 or absf(rel.cross(fwd)) > 5.0:
+			continue
+		var away := Vector2(-fwd.y, fwd.x) * (1.0 if rel.cross(fwd) < 0.0 else -1.0)
+		ped.dodge(away, 1.2)
+
+
+func _bail_out() -> void:
+	var v := vehicle
+	var spot := v.exit_point(-1)
+	if _blocked(spot):
+		spot = v.exit_point(1)
+		if _blocked(spot):
+			return
+	_busy = true
+	var vel := v.linear_velocity
+	v.clear_controls()
+	v.handbrake = false
+	v.horn = false
+	v.driver = null
+	vehicle = null
+	_update_horn(0.0, false)
+	if _audio:
+		_audio.queue_free()
+		_audio = null
+	global_position = Vector3(spot.x, 0, spot.z)
+	visible = true
+	vehicle_changed.emit(null)
+	var side := spot - v.global_position
+	side.y = 0.0
+	var push := Vector3(vel.x, 0, vel.z) * 0.45 + side.normalized() * 3.0
+	_knock = push
+	_tumble_t = 0.7
+	Sfx.play_at("punch", global_position, -2.0, 0.7)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	_set_collisions(true)
+	_busy = false
+	take_damage(clampf((vel.length() - 6.0) * 1.6, 2.0, 35.0), {"kind": "fall", "push": push})
+
+
 func _exit_vehicle() -> void:
 	if absf(vehicle.speed()) > 6.0:
+		_bail_out()
 		return
 	var spot := vehicle.exit_point(-1)
 	if _blocked(spot):
@@ -491,8 +580,10 @@ func _exit_vehicle() -> void:
 	var v := vehicle
 	v.clear_controls()
 	v.handbrake = true
+	v.horn = false
 	v.driver = null
 	vehicle = null
+	_update_horn(0.0, false)
 	if _audio:
 		_audio.queue_free()
 		_audio = null

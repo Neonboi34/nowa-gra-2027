@@ -49,6 +49,7 @@ signal exploded
 @export var drift_stability_cut := 0.65
 @export var max_hp := 700.0
 @export var police := false
+@export var fuel_capacity := 50.0
 
 var throttle := 0.0
 var brake := 0.0
@@ -64,6 +65,8 @@ var surface_grip := 1.0
 var surface_roll := 1.0
 var surface_name := "asphalt"
 var wheel_slip := PackedFloat32Array([0, 0, 0, 0])
+var fuel := 50.0
+var horn := false
 
 var _sprite: Sprite3D
 var _body: MeshInstance3D
@@ -113,6 +116,9 @@ func _ready() -> void:
 	if police:
 		add_to_group("police_cars")
 	hp = max_hp
+	if kind == "bus":
+		fuel_capacity = maxf(fuel_capacity, 200.0)
+	fuel = fuel_capacity * randf_range(0.35, 0.95)
 	mass = vehicle_mass
 	gravity_scale = 0.0
 	axis_lock_linear_y = true
@@ -228,6 +234,33 @@ func take_damage(amount: float, info: Dictionary) -> void:
 
 func health_ratio() -> float:
 	return clampf(hp / max_hp, 0.0, 1.0)
+
+
+func fuel_ratio() -> float:
+	return clampf(fuel / fuel_capacity, 0.0, 1.0)
+
+
+func repair() -> void:
+	if wrecked:
+		return
+	hp = max_hp
+	_burn_t = 0.0
+	_explode_pending = false
+
+
+func repaint(col: Color) -> void:
+	body_color = col
+	var tex: Texture2D = ProcTex.bus(col) if kind == "bus" else ProcTex.car(col, variant)
+	_sprite.texture = tex
+	_body.mesh = VehicleBody.mesh(kind, col, variant, length, roof_height, wheel_radius * (0.6 if kind == "bus" else 0.85))
+
+
+func _burn_fuel(delta: float) -> void:
+	if wrecked or fuel <= 0.0 or not (driver is Player):
+		return
+	var load_k := maxf(throttle, brake if gear < 0 else 0.0) * (0.35 + 0.65 * rpm / redline)
+	var rate := (0.004 + 0.05 * load_k) * (2.5 if kind == "bus" else 1.0)
+	fuel = maxf(0.0, fuel - rate * delta)
 
 
 func explode() -> void:
@@ -485,7 +518,7 @@ func _torque_at(r: float) -> float:
 
 
 func _engine_k() -> float:
-	if wrecked:
+	if wrecked or fuel <= 0.0:
 		return 0.0
 	var r := health_ratio()
 	return 1.0 if r > 0.4 else lerpf(0.5, 1.0, r / 0.4)
@@ -516,6 +549,7 @@ func _vehicle_step(delta: float) -> void:
 		var s: Dictionary = surface_query.call(global_position)
 		set_surface(s.get("grip", 1.0), s.get("roll", 1.0), s.get("name", "asphalt"))
 	_update_damage(delta)
+	_burn_fuel(delta)
 	if parts:
 		for h in _part_hits:
 			parts.hit(h[0], h[1])

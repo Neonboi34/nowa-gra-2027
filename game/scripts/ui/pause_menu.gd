@@ -1,0 +1,131 @@
+class_name PauseMenu
+extends CanvasLayer
+
+signal pixel_changed(h: int)
+
+const CONTROLS := "WASD / arrows: move, drive (S brakes and reverses)\nShift: run   Space: dodge / handbrake\nF / Enter: enter or exit a vehicle (jump out while moving)\nH: horn   G: board or leave the bus\nMouse: aim   LMB / Ctrl: fire   RMB: aim   R: reload\nQ / E or 1-7: switch weapons\nWheel or +/-: zoom   M: map\nF5: quick save   F9: quick load   F8: pixel filter\nT: +1 hour   Y: toggle rain   F3: debug\nEsc: this menu"
+
+var open := false
+var _root: Control
+
+
+func _ready() -> void:
+	layer = 20
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_root = Control.new()
+	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root.visible = false
+	add_child(_root)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.55)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root.add_child(dim)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("pause"):
+		get_viewport().set_input_as_handled()
+		if open:
+			close()
+		elif not get_tree().paused:
+			show_menu()
+
+
+func show_menu() -> void:
+	open = true
+	get_tree().paused = true
+	_root.visible = true
+	_main()
+
+
+func close() -> void:
+	open = false
+	_root.visible = false
+	get_tree().paused = false
+	_clear_page()
+
+
+func _clear_page() -> void:
+	for c in _root.get_children():
+		if c is CenterContainer:
+			_root.remove_child(c)
+			c.queue_free()
+
+
+func _main() -> void:
+	_clear_page()
+	var box := UiKit.panel(_root, 420)
+	UiKit.title(box, "PAUSED", 40)
+	var first := UiKit.button(box, "Resume", close)
+	UiKit.button(box, "Settings", _settings)
+	UiKit.button(box, "Controls", _controls)
+	UiKit.button(box, "Credits", _credits)
+	UiKit.button(box, "Quit to desktop", func() -> void: get_tree().quit())
+	first.grab_focus.call_deferred()
+
+
+func _settings() -> void:
+	_clear_page()
+	var box := UiKit.panel(_root, 560)
+	UiKit.title(box, "SETTINGS")
+	var px := OptionButton.new()
+	for h in Settings.PIXEL_PRESETS:
+		px.add_item(Settings.pixel_label(h))
+	px.selected = maxi(0, Settings.PIXEL_PRESETS.find(Settings.pixel))
+	px.item_selected.connect(func(i: int) -> void:
+		Settings.pixel = Settings.PIXEL_PRESETS[i]
+		Settings.save_all()
+		pixel_changed.emit(Settings.pixel))
+	UiKit.row(box, "Pixel filter", px)
+	var vol := HSlider.new()
+	vol.min_value = 0.0
+	vol.max_value = 1.0
+	vol.step = 0.05
+	vol.value = Settings.volume
+	vol.value_changed.connect(func(v: float) -> void:
+		Settings.volume = v
+		Settings.apply()
+		Settings.save_all())
+	UiKit.row(box, "Master volume", vol)
+	var fs := CheckButton.new()
+	fs.button_pressed = Settings.fullscreen
+	fs.toggled.connect(func(on: bool) -> void:
+		Settings.fullscreen = on
+		Settings.apply()
+		Settings.save_all())
+	UiKit.row(box, "Fullscreen", fs)
+	var vs := CheckButton.new()
+	vs.button_pressed = Settings.vsync
+	vs.toggled.connect(func(on: bool) -> void:
+		Settings.vsync = on
+		Settings.apply()
+		Settings.save_all())
+	UiKit.row(box, "VSync", vs)
+	var hp := CheckButton.new()
+	hp.button_pressed = Settings.show_help
+	hp.toggled.connect(func(on: bool) -> void:
+		Settings.show_help = on
+		Settings.save_all()
+		if Hud.inst:
+			Hud.inst.refresh_help())
+	UiKit.row(box, "Show control hints", hp)
+	UiKit.button(box, "Back", _main).grab_focus.call_deferred()
+
+
+func _controls() -> void:
+	_clear_page()
+	var box := UiKit.panel(_root, 640)
+	UiKit.title(box, "CONTROLS")
+	UiKit.label(box, CONTROLS, 18)
+	UiKit.button(box, "Back", _main).grab_focus.call_deferred()
+
+
+func _credits() -> void:
+	_clear_page()
+	var box := UiKit.panel(_root, 640)
+	UiKit.title(box, "CREDITS")
+	UiKit.label(box, "Nowa Gra 2027", 24)
+	UiKit.label(box, "Map data (c) OpenStreetMap contributors, ODbL.\nhttps://www.openstreetmap.org/copyright", 18)
+	UiKit.label(box, "Made with Godot Engine (MIT license).\nhttps://godotengine.org/license", 18)
+	UiKit.label(box, "Physics: Jolt Physics (MIT license).", 18)
+	UiKit.button(box, "Back", _main).grab_focus.call_deferred()

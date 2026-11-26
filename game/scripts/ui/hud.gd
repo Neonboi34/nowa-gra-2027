@@ -31,6 +31,12 @@ var _big := ""
 var _big_sub := ""
 var _big_t := 0.0
 var _star_blink := 0.0
+var _big_col := Color(0.85, 0.12, 0.1)
+var _lines: Array = []
+var _line_t := 0.0
+var objective := ""
+var mission_time := -1.0
+var hint := ""
 
 
 func _enter_tree() -> void:
@@ -50,10 +56,29 @@ func toast(text: String) -> void:
 		_toasts.pop_front()
 
 
-func show_big(title: String, sub: String, t: float) -> void:
+func show_big(title: String, sub: String, t: float, col := Color(0.85, 0.12, 0.1)) -> void:
 	_big = title
 	_big_sub = sub
 	_big_t = t
+	_big_col = col
+
+
+func say(speaker: String, text: String, t := -1.0) -> void:
+	var dur := t if t > 0.0 else clampf(1.4 + text.length() * 0.055, 2.5, 7.0)
+	_lines.append([speaker, text, dur])
+
+
+func talking() -> bool:
+	return not _lines.is_empty()
+
+
+func clear_lines() -> void:
+	_lines.clear()
+	_line_t = 0.0
+
+
+func refresh_help() -> void:
+	_help.visible = Settings.show_help
 
 
 func _ready() -> void:
@@ -95,9 +120,10 @@ func _ready() -> void:
 	_help.offset_right = -270
 	_help.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_help.modulate = Color(1, 1, 1, 0.75)
-	_help.text = "WASD move / drive   S brake / reverse   Shift run   F enter / exit\nMouse aim   LMB fire   RMB aim   R reload   Q/E or 1-7 weapons\nSpace dodge / handbrake   G board bus   Wheel or +/- zoom   M map\nF5 save   F9 load   T +1 hour   Y toggle rain   F3 debug"
+	_help.text = "WASD move / drive   S brake / reverse   Shift run   F enter / exit\nMouse aim   LMB fire   RMB aim   R reload   Q/E or 1-7 weapons\nSpace dodge / handbrake   H horn   G board bus   Wheel or +/- zoom   M map\nEsc menu   F5 save   F9 load   F8 pixels   T +1 hour   Y rain   F3 debug"
 	if OS.is_debug_build():
 		_help.text += "   F4 perf mark"
+	refresh_help()
 	_font = ThemeDB.fallback_font
 	_overlay = Control.new()
 	_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -183,6 +209,13 @@ func _hud_step(delta: float) -> void:
 		t[1] = float(t[1]) - delta
 	while not _toasts.is_empty() and float(_toasts[0][1]) <= 0.0:
 		_toasts.pop_front()
+	if not _lines.is_empty():
+		_line_t += delta
+		if _line_t >= float(_lines[0][2]):
+			_lines.pop_front()
+			_line_t = 0.0
+	if mission_time > 0.0:
+		mission_time = maxf(0.0, mission_time - delta)
 	_overlay.queue_redraw()
 	var v := player.vehicle
 	_rpm_bar.visible = v != null
@@ -279,6 +312,8 @@ func _draw_overlay() -> void:
 		_text(Vector2(x + 170, y + 80), "Reloading", 13, Color(1.0, 0.8, 0.4))
 	_text(Vector2(x, y + 108), "%s zł" % _thousands(player.money), 24, Color(0.55, 1.0, 0.55))
 	_draw_stars(vp)
+	_draw_vehicle_bars(vp)
+	_draw_mission(vp)
 	var ty := vp.y * 0.72
 	for t in _toasts:
 		var a2 := clampf(float(t[1]) / 0.5, 0.0, 1.0)
@@ -287,7 +322,7 @@ func _draw_overlay() -> void:
 	if _big_t > 0.0:
 		var a3 := clampf(_big_t / 0.6, 0.0, 1.0)
 		c.draw_rect(Rect2(0, vp.y * 0.38, vp.x, 140), Color(0, 0, 0, 0.55 * a3))
-		var col := Color(0.85, 0.12, 0.1, a3) if _big == "WASTED" else Color(0.35, 0.55, 1.0, a3)
+		var col := Color(_big_col, a3)
 		_text_center(Vector2(vp.x * 0.5, vp.y * 0.38 + 78), _big, 72, col)
 		_text_center(Vector2(vp.x * 0.5, vp.y * 0.38 + 118), _big_sub, 20, Color(1, 1, 1, a3))
 	if not player.dead and _crosshair_on():
@@ -298,6 +333,68 @@ func _draw_overlay() -> void:
 		c.draw_line(mp + Vector2(5, 0), mp + Vector2(15, 0), col2, 1.5)
 		c.draw_line(mp + Vector2(0, -15), mp + Vector2(0, -5), col2, 1.5)
 		c.draw_line(mp + Vector2(0, 5), mp + Vector2(0, 15), col2, 1.5)
+
+
+func _draw_vehicle_bars(vp: Vector2) -> void:
+	var v := player.vehicle
+	if v == null:
+		return
+	var x := vp.x - 300.0
+	var y := vp.y - 132.0
+	_text(Vector2(x, y + 9), "FUEL", 12, Color(1, 1, 1, 0.8))
+	var fr := v.fuel_ratio()
+	var fcol := Color(0.95, 0.6, 0.15) if fr > 0.15 else (Color(1.0, 0.2, 0.15) if fmod(_star_blink, 0.6) < 0.3 else Color(0.5, 0.1, 0.1))
+	_bar(Vector2(x + 44, y), 232.0, 9.0, fr, fcol)
+	_text(Vector2(x, y + 25), "CAR", 12, Color(1, 1, 1, 0.8))
+	var hr := v.health_ratio()
+	_bar(Vector2(x + 44, y + 16), 232.0, 9.0, hr, Color(0.35, 0.8, 0.35).lerp(Color(0.9, 0.2, 0.1), 1.0 - hr))
+	if v.fuel <= 0.0:
+		_text_center(Vector2(vp.x * 0.5, vp.y * 0.64), "Out of fuel", 22, Color(1.0, 0.5, 0.3))
+
+
+func _draw_mission(vp: Vector2) -> void:
+	var y := 78.0
+	if not objective.is_empty():
+		_text_center(Vector2(vp.x * 0.5, y), objective, 20, Color(1.0, 0.92, 0.6))
+		y += 28.0
+	if mission_time >= 0.0:
+		var s := int(ceil(mission_time))
+		var col := Color(1, 1, 1) if mission_time > 15.0 else Color(1.0, 0.35, 0.3)
+		_text_center(Vector2(vp.x * 0.5, y), "%d:%02d" % [s / 60, s % 60], 26, col)
+	if not hint.is_empty():
+		_text_center(Vector2(vp.x * 0.5, vp.y * 0.6), hint, 20, Color(0.8, 1.0, 1.0))
+	if _lines.is_empty():
+		return
+	var ln: Array = _lines[0]
+	var a := clampf(minf(_line_t / 0.2, (float(ln[2]) - _line_t) / 0.3), 0.0, 1.0)
+	var spk := String(ln[0])
+	var txt := String(ln[1])
+	var w := minf(vp.x * 0.7, 900.0)
+	var rows := _wrap(txt, 22, w - 40.0)
+	var h := 44.0 + rows.size() * 28.0
+	var top := vp.y - 190.0 - h
+	_overlay.draw_rect(Rect2(vp.x * 0.5 - w * 0.5, top, w, h), Color(0, 0, 0, 0.6 * a))
+	if not spk.is_empty():
+		_text(Vector2(vp.x * 0.5 - w * 0.5 + 20, top + 28), spk, 18, Color(1.0, 0.8, 0.35, a))
+	var ly := top + 56.0
+	for l in rows:
+		_text(Vector2(vp.x * 0.5 - w * 0.5 + 20, ly), l, 22, Color(1, 1, 1, a))
+		ly += 28.0
+
+
+func _wrap(t: String, size: int, width: float) -> PackedStringArray:
+	var out := PackedStringArray()
+	var cur := ""
+	for word in t.split(" "):
+		var test := word if cur.is_empty() else cur + " " + word
+		if not cur.is_empty() and _font.get_string_size(test, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > width:
+			out.append(cur)
+			cur = word
+		else:
+			cur = test
+	if not cur.is_empty():
+		out.append(cur)
+	return out
 
 
 func _crosshair_on() -> bool:

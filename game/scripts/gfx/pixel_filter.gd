@@ -1,13 +1,10 @@
 class_name PixelFilter
 extends CanvasLayer
 
-const PRESETS: Array[int] = [360, 270, 0, 480]
-
 var camera: Camera3D
 var target_height := 360
 var _rect: ColorRect
 var _mat: ShaderMaterial
-var _preset := 0
 var _block := 3.0
 
 
@@ -21,14 +18,21 @@ func _ready() -> void:
 	_rect.material = _mat
 	add_child(_rect)
 	get_viewport().size_changed.connect(_resize)
+	set_height(Settings.pixel)
+
+
+func set_height(h: int) -> void:
+	target_height = h
 	_resize()
 
 
 func cycle() -> String:
-	_preset = (_preset + 1) % PRESETS.size()
-	target_height = PRESETS[_preset]
-	_resize()
-	return "Pixel filter: off" if target_height <= 0 else "Pixel filter: %dp" % target_height
+	var presets := Settings.PIXEL_PRESETS
+	var i := (presets.find(target_height) + 1) % presets.size()
+	Settings.pixel = presets[i]
+	Settings.save_all()
+	set_height(Settings.pixel)
+	return "Pixel filter: %s" % Settings.pixel_label(Settings.pixel)
 
 
 func _resize() -> void:

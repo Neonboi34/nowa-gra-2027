@@ -18,6 +18,10 @@ var pickups: Pickups
 var sfx: Sfx
 var perf: PerfTracker
 var pixel: PixelFilter
+var pause_menu: PauseMenu
+var shop_menu: ShopMenu
+var shops: Shops
+var missions: MissionManager
 var spawn_point := Vector3.ZERO
 var _focus_timer := 0.0
 var _respawn_t := -1.0
@@ -26,6 +30,7 @@ var _respawn_busted := false
 
 func _ready() -> void:
 	InputSetup.ensure()
+	Settings.load_all()
 	if OS.is_debug_build():
 		perf = PerfTracker.new()
 		perf.name = "PerfTracker"
@@ -82,6 +87,10 @@ func _ready() -> void:
 	pixel.name = "PixelFilter"
 	pixel.camera = cam
 	add_child(pixel)
+	pause_menu = PauseMenu.new()
+	pause_menu.name = "PauseMenu"
+	add_child(pause_menu)
+	pause_menu.pixel_changed.connect(pixel.set_height)
 	atmosphere.camera = cam
 	player.camera = cam
 	sfx.listener = player
@@ -130,6 +139,18 @@ func _ready() -> void:
 	hud.minimap.player = player
 	if bus:
 		hud.minimap.markers.append([bus, Color(1.0, 0.85, 0.1)])
+	shop_menu = ShopMenu.new()
+	shop_menu.name = "ShopMenu"
+	shop_menu.player = player
+	add_child(shop_menu)
+	shops = Shops.new()
+	shops.name = "Shops"
+	add_child(shops)
+	shops.setup(player, streamer, hud, shop_menu, spawn_point)
+	missions = MissionManager.new()
+	missions.name = "Missions"
+	add_child(missions)
+	missions.setup(player, streamer, combat, hud, spawn_point, _hook_vehicle)
 	streamer.update_focus(player.global_position)
 	_setup_perf()
 
@@ -180,6 +201,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _on_player_downed(was_busted: bool) -> void:
+	if missions:
+		missions.on_player_downed()
 	_respawn_busted = was_busted
 	_respawn_t = 4.0
 	if was_busted:
@@ -206,8 +229,11 @@ func _quick_save() -> void:
 	if wanted.level > 0.0:
 		hud.toast("You can't save while the police are after you.")
 		return
+	if missions.active():
+		hud.toast("You can't save during a mission.")
+		return
 	var data := {"player": player.to_dict(), "hour": Atmosphere.hour, "raining": atmosphere.raining,
-		"kills": combat.kills, "wrecks": combat.wrecks}
+		"kills": combat.kills, "wrecks": combat.wrecks, "missions": missions.to_dict()}
 	if SaveGame.write(1, data):
 		hud.toast("Game saved.")
 		Prof.event("quick save")
@@ -232,6 +258,7 @@ func _quick_load() -> void:
 	atmosphere.raining = bool(data.get("raining", false))
 	combat.kills = int(data.get("kills", 0))
 	combat.wrecks = int(data.get("wrecks", 0))
+	missions.from_dict(data.get("missions", {}))
 	cam.snap()
 	streamer.update_focus(player.global_position)
 	hud.toast("Game loaded.")

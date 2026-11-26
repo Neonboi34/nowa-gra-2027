@@ -189,6 +189,8 @@ func _cleanup_fighters() -> void:
 	var vh := _view_half() + 6.0
 	for n in get_tree().get_nodes_in_group("fighters"):
 		var f := n as Fighter
+		if f.is_in_group("mission"):
+			continue
 		var d := f.global_position.distance_to(pp)
 		var gone := d > 150.0
 		if not gone and d > vh:

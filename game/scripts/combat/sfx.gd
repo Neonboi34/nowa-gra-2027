@@ -35,6 +35,12 @@ func _ready() -> void:
 	add_child(_siren)
 
 
+static func stream(name_s: String) -> AudioStream:
+	if inst and inst._streams.has(name_s):
+		return inst._streams[name_s]
+	return null
+
+
 static func play_at(name_s: String, pos: Vector3, volume_db := 0.0, pitch := 1.0) -> void:
 	if inst:
 		inst._play(name_s, pos, volume_db, pitch)
@@ -120,6 +126,23 @@ func _build() -> void:
 		var k := sin(t * TAU * 0.5) * 0.5 + 0.5
 		st["ph"] += (650.0 + k * 500.0) / RATE
 		return (_tri(st["ph"]) * 0.6 + _sq(st["ph"]) * 0.1) * 0.35
+	var honk := func(t: float, st: Dictionary) -> float:
+		st["ph"] += 392.0 / RATE
+		st["ph2"] += 494.0 / RATE
+		return (_sq(st["ph"]) + _sq(st["ph2"])) * 0.16
+	var horn := _make(0.5, honk, false)
+	horn.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	horn.loop_begin = 0
+	horn.loop_end = int(0.5 * RATE)
+	_streams["horn"] = horn
+	_streams["cash"] = _make(0.4, func(t: float, st: Dictionary) -> float:
+		var notes := [84.0, 88.0, 91.0]
+		st["ph"] += _midi(notes[mini(int(t / 0.08), 2)]) / RATE
+		return sin(st["ph"] * TAU) * 0.35 * (1.0 - t / 0.4))
+	_streams["pass"] = _make(1.6, func(t: float, st: Dictionary) -> float:
+		var notes := [60.0, 64.0, 67.0, 72.0, 72.0, 76.0]
+		st["ph"] += _midi(notes[mini(int(t / 0.22), 5)]) / RATE
+		return (_sq(st["ph"]) * 0.18 + _tri(st["ph"] * 0.5) * 0.15) * (1.0 - t / 1.6))
 	var siren := _make(2.0, wail, false)
 	siren.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	siren.loop_begin = 0
@@ -131,7 +154,7 @@ func _make(length: float, f: Callable, fade := true) -> AudioStreamWAV:
 	_seed += 7
 	seed(_seed)
 	var n := int(length * RATE)
-	var st := {"ph": 0.0, "lp": 0.0, "lp2": 0.0}
+	var st := {"ph": 0.0, "ph2": 0.0, "lp": 0.0, "lp2": 0.0}
 	var data := PackedByteArray()
 	data.resize(n * 2)
 	var fade_n := int(0.004 * RATE)
