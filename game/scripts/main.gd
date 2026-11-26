@@ -153,6 +153,11 @@ func _ready() -> void:
 	missions.setup(player, streamer, combat, hud, spawn_point, _hook_vehicle)
 	streamer.update_focus(player.global_position)
 	_setup_perf()
+	if Bench.wanted():
+		var b := Bench.new()
+		b.name = "Bench"
+		add_child(b)
+		b.setup(player, streamer)
 
 
 func _setup_perf() -> void:
@@ -282,6 +287,7 @@ func _spawn_bus() -> void:
 func _process(delta: float) -> void:
 	if player == null:
 		return
+	Vehicle.focus = player.global_position
 	if _respawn_t > 0.0:
 		_respawn_t -= delta
 		if _respawn_t <= 0.0:

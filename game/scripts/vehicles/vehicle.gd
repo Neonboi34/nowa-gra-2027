@@ -122,6 +122,10 @@ var _under: MeshInstance3D
 var _side_f := 0.0
 var _fwd_f := 0.0
 var _shove := 0.0
+var _lod_k := 1
+var _lod_tick := 0
+var _tick_vel := Vector3.ZERO
+static var focus := Vector3.ZERO
 
 
 func _ready() -> void:
@@ -678,9 +682,16 @@ func _vehicle_visuals(delta: float) -> void:
 
 
 func _vehicle_step(delta: float) -> void:
-	var want_ccd := driver is Player
-	if continuous_cd != want_ccd:
-		continuous_cd = want_ccd
+	var human := driver is Player
+	if continuous_cd != human:
+		continuous_cd = human
+	var lk := 1
+	if not human:
+		var d2 := Vector2(global_position.x - focus.x, global_position.z - focus.z).length_squared()
+		lk = 1 if d2 < 2025.0 else (2 if d2 < 12100.0 else 3)
+	if lk != _lod_k:
+		_lod_k = lk
+		_lod_tick = get_instance_id() % lk
 	if freeze:
 		_update_damage(delta)
 		return
@@ -708,12 +719,20 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 
 
 func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
-	var dt := state.step
+	var v := state.linear_velocity
+	var dvt := v - _tick_vel
+	_tick_vel = v
 	var fwd := -state.transform.basis.z
 	fwd.y = 0
 	fwd = fwd.normalized()
 	var right := fwd.cross(Vector3.UP)
-	var v := state.linear_velocity
+	_lod_tick += 1
+	if _lod_tick < _lod_k:
+		_impacts(state, dvt, right)
+		return
+	_lod_tick = 0
+	var fk := float(_lod_k)
+	var dt := state.step * fk
 	var spd := v.length()
 	var vlong_body := v.dot(fwd)
 
@@ -863,26 +882,26 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 		var tf := a_fwd * f_long + a_right * f_lat
 		f_side += tf.dot(right)
 		f_fwd += tf.dot(fwd)
-		state.apply_force(tf, r)
+		state.apply_force(tf * fk, r)
 	sliding = total_slide
 	if tipped and spd > 0.2:
 		var fr := -v / spd * vehicle_mass * g * (0.48 if surface_name == "asphalt" else 0.62)
-		state.apply_central_force(fr)
+		state.apply_central_force(fr * fk)
 		f_side += fr.dot(right)
 		f_fwd += fr.dot(fwd)
 	if tipped:
-		state.apply_torque(Vector3(0, -state.angular_velocity.y * inertia.y * 2.2, 0))
+		state.apply_torque((Vector3(0, -state.angular_velocity.y * inertia.y * 2.2, 0)) * fk)
 	if traction_control and not handbrake and throttle_eff > 0.0 and drive_slide > 0.3:
 		_tc = move_toward(_tc, 0.6, 4.0 * dt)
 	else:
 		_tc = move_toward(_tc, 1.0, 2.0 * dt)
 
-	state.apply_central_force(-v * spd * drag_coef)
+	state.apply_central_force((-v * spd * drag_coef) * fk)
 	if parts and spd > 2.0:
 		var wob := parts.axle_bend(true) + parts.axle_bend(false)
 		if wob > 0.02:
 			_wob = fmod(_wob + spd * 0.55 * dt, TAU)
-			state.apply_torque(Vector3(0, inertia.y * minf(wob, 0.6) * 4.0 * sin(_wob) * minf(spd / 10.0, 1.0), 0))
+			state.apply_torque((Vector3(0, inertia.y * minf(wob, 0.6) * 4.0 * sin(_wob) * minf(spd / 10.0, 1.0), 0)) * fk)
 	if parts and spd > 0.5 and not tipped:
 		for wi in 4:
 			if parts.missing_wheels[wi] == 0:
@@ -891,7 +910,7 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 			var cv := v + state.angular_velocity.cross(corner)
 			cv.y = 0.0
 			if cv.length() > 0.3:
-				state.apply_force(-cv.normalized() * vehicle_mass * 9.81 * 0.22, corner)
+				state.apply_force((-cv.normalized() * vehicle_mass * 9.81 * 0.22) * fk, corner)
 	if stability > 0.0 and not handbrake and absf(vlong_body) > 4.0 and not tipped:
 		var yaw_cap := tire_mu * grip * g / absf(vlong_body)
 		var yaw_ref := clampf(-vlong_body * tan(steer) / wb, -yaw_cap, yaw_cap)
@@ -899,11 +918,11 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 		var stab := stability
 		if driver is Player and throttle_eff > 0.5:
 			stab *= 1.0 - drift_stability_cut * clampf(absf(_beta) / 0.35, 0.0, 1.0)
-		state.apply_torque(Vector3(0, -err * inertia.y * stab, 0))
+		state.apply_torque((Vector3(0, -err * inertia.y * stab, 0)) * fk)
 	var scrub_long := 0.0
 	if spd > 2.0 and not tipped:
 		var scrub := minf(absf(_accel_lat) * cornering_drag + total_slide * slide_drag * spd, 9.0)
-		state.apply_central_force(-v / spd * vehicle_mass * scrub)
+		state.apply_central_force((-v / spd * vehicle_mass * scrub) * fk)
 		scrub_long = scrub * v.dot(fwd) / spd
 		f_side -= scrub * v.dot(right) / spd * vehicle_mass
 		f_fwd -= scrub_long * vehicle_mass
@@ -923,6 +942,10 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 		state.linear_velocity = v * 0.5
 		state.angular_velocity *= 0.5
 
+	_impacts(state, dvt, right)
+
+
+func _impacts(state: PhysicsDirectBodyState3D, dvt: Vector3, right: Vector3) -> void:
 	if _impact_cool <= 0.0 and state.get_contact_count() > 0:
 		var imp := 0.0
 		for i in state.get_contact_count():
@@ -938,7 +961,7 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 					hc = (oc as Vehicle).roof_height * 0.45
 					break
 			hc = clampf(hc, 0.3, roof_height * 0.9)
-			var dvl := acc.dot(right) * dt - _side_f * dt
+			var dvl := dvt.dot(right) - _side_f * state.step
 			roll.crash(dvl, hc)
 			if absf(dvl) > 2.5:
 				_shove = maxf(_shove, minf(absf(dvl) * 0.09, 1.0))
