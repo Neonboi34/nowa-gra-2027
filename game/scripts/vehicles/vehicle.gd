@@ -111,6 +111,8 @@ var parts: CarParts
 var _broken_lamps: Dictionary = {}
 var _part_hits: Array = []
 var deform: CarDeform
+var _col: CollisionShape3D
+var _col_box: BoxShape3D
 var systems: CarSystems
 var _wob := 0.0
 var _lamp_home: Dictionary = {}
@@ -146,12 +148,14 @@ func _ready() -> void:
 	pm.bounce = 0.0
 	pm.absorbent = true
 	physics_material_override = pm
-	var cs := CollisionShape3D.new()
-	var shape := BoxShape3D.new()
-	shape.size = Vector3(width, body_height, length)
-	cs.shape = shape
-	cs.position = Vector3(0, body_height * 0.5, 0)
-	add_child(cs)
+	_col = CollisionShape3D.new()
+	_col_box = BoxShape3D.new()
+	_col_box.size = Vector3(width, body_height, length)
+	_col.shape = _col_box
+	_col.position = Vector3(0, body_height * 0.5, 0)
+	add_child(_col)
+	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
+	center_of_mass = Vector3(0, body_height * 0.5, 0)
 	_sprite = Sprite3D.new()
 	var tex: Texture2D = ProcTex.bus(body_color) if kind == "bus" else ProcTex.car(body_color, variant)
 	_sprite.texture = tex
@@ -184,6 +188,15 @@ func lamp_heads() -> Array[MeshInstance3D]:
 
 func lamp_tails() -> Array[MeshInstance3D]:
 	return _tails
+
+
+func set_collision_hull(shape: Shape3D) -> void:
+	_col.shape = shape
+
+
+func restore_collision() -> void:
+	if _col and _col.shape != _col_box:
+		_col.shape = _col_box
 
 
 func lamp_is_broken(lamp: MeshInstance3D) -> bool:

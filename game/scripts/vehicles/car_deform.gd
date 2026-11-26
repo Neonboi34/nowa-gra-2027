@@ -4,7 +4,9 @@ extends RefCounted
 enum { FRONT, REAR, LEFT, RIGHT }
 
 var vehicle: Vehicle
-var crush := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
+var _bins: Array[PackedFloat32Array] = [PackedFloat32Array([0, 0, 0, 0, 0]), PackedFloat32Array([0, 0, 0, 0, 0]),
+	PackedFloat32Array([0, 0, 0, 0, 0, 0, 0]), PackedFloat32Array([0, 0, 0, 0, 0, 0, 0])]
+var _col_pts := PackedVector2Array()
 var _orig := PackedVector3Array()
 var _orig_n := PackedVector3Array()
 var _verts := PackedVector3Array()
@@ -20,54 +22,125 @@ func _init(v: Vehicle) -> void:
 
 
 func reset() -> void:
-	crush.fill(0.0)
+	for b in _bins:
+		b.fill(0.0)
 	_orig = PackedVector3Array()
 	_orig_n = PackedVector3Array()
 	_verts = PackedVector3Array()
 	_cols = PackedColorArray()
 	_img = null
 	_tex = null
+	_col_pts = PackedVector2Array()
+	vehicle.restore_collision()
 	if vehicle.parts:
 		for p in vehicle.parts.parts:
 			if p.has("node") and p["kind"] != CarParts.WHEEL:
 				(p["node"] as Node3D).position = p["pos"]
 
 
+func _bin(zone: int, c: float) -> int:
+	var n := _bins[zone].size()
+	var half := vehicle.length * 0.5 if zone >= LEFT else vehicle.width * 0.5
+	return clampi(int((c / half * 0.5 + 0.5) * n), 0, n - 1)
+
+
+func _stiff(zone: int, d: float, along: float) -> float:
+	var l := vehicle.length
+	var k: float
+	match zone:
+		FRONT:
+			k = 1.0 if d < l * 0.08 else (6.0 if d < l * 0.25 else 25.0)
+		REAR:
+			k = 1.0 if d < l * 0.08 else (3.5 if d < l * 0.2 else 18.0)
+		_:
+			k = 1.5 if d < 0.12 else (6.0 if d < 0.35 else 20.0)
+			var ax := minf(absf(along + vehicle.cg_to_front), absf(along - vehicle.cg_to_rear))
+			if ax < 0.45:
+				k *= 1.6
+	return k * (2.0 if vehicle.kind == "bus" else 1.0)
+
+
 func dent(local: Vector3, dv: float, body: MeshInstance3D, sprite: Sprite3D) -> void:
-	var bus := vehicle.kind == "bus"
-	var depth := (dv - 3.0) * (0.025 if bus else 0.05)
-	if depth < 0.03:
+	var energy := (dv - 3.0) * (dv - 3.0) * 0.008
+	if energy < 0.02:
 		return
+	var bus := vehicle.kind == "bus"
 	var hw := vehicle.width * 0.5
 	var hl := vehicle.length * 0.5
 	var side := absf(local.x) / hw > absf(local.z) / hl
 	var dir: Vector2
 	var p: Vector2
 	var zone: int
-	var radius: float
 	var limit: float
+	var along: float
 	if side:
 		dir = Vector2(-signf(local.x), 0.0)
 		p = Vector2(signf(local.x) * hw, clampf(local.z, -hl, hl))
 		zone = LEFT if local.x < 0.0 else RIGHT
-		radius = 0.8 + minf(depth, 1.0) * 0.9
 		limit = vehicle.width * 0.32
+		along = p.y
 	else:
 		dir = Vector2(0.0, -signf(local.z))
 		p = Vector2(clampf(local.x, -hw, hw), signf(local.z) * hl)
 		zone = FRONT if local.z < 0.0 else REAR
-		radius = hw * 1.1 + minf(depth, 1.0) * 0.6
 		limit = vehicle.length * (0.12 if bus else 0.3)
-	if crush[zone] >= limit:
+		along = p.x
+	var bi := _bin(zone, along)
+	var prev := _bins[zone][bi]
+	var d := prev
+	var e := energy
+	while e > 0.0 and d < limit:
+		var k := _stiff(zone, d, along)
+		var step := minf(0.04, e / k)
+		d += step
+		e -= step * k
+	var target := minf(d, limit)
+	if target - prev < 0.015:
 		return
-	var prev := crush[zone]
-	var target := minf(prev + depth, limit)
-	crush[zone] = target
+	var radius := (0.8 + minf(target, 1.0) * 0.9) if side else (hw * 1.1 + minf(target, 1.0) * 0.6)
+	var bins := _bins[zone]
+	var half := hl if side else hw
+	for b in bins.size():
+		var c := (float(b) + 0.5) / bins.size() * 2.0 * half - half
+		bins[b] = maxf(bins[b], target * falloff(absf(c - along), radius))
+	_bins[zone] = bins
 	_dent_mesh(p, dir, target, radius, body)
 	_dent_sprite(p, dir, target, radius, sprite)
 	_dent_parts(p, dir, prev, target, radius, dv, side)
+	_dent_collision(p, dir, target, radius)
 	if vehicle.systems:
 		vehicle.systems.crush(p, dir, prev, target, radius)
+
+
+func _dent_collision(p: Vector2, dir: Vector2, target: float, radius: float) -> void:
+	var hw := vehicle.width * 0.5
+	var hl := vehicle.length * 0.5
+	if _col_pts.is_empty():
+		for i in 5:
+			var x := lerpf(-hw, hw, float(i) / 4.0)
+			_col_pts.append(Vector2(x, -hl))
+			_col_pts.append(Vector2(x, hl))
+		for i in range(1, 8):
+			var z := lerpf(-hl, hl, float(i) / 8.0)
+			_col_pts.append(Vector2(-hw, z))
+			_col_pts.append(Vector2(hw, z))
+	var perp := Vector2(-dir.y, dir.x)
+	for i in _col_pts.size():
+		var q := _col_pts[i]
+		var rel := q - p
+		var push := target * falloff(absf(rel.dot(perp)), radius) - rel.dot(dir)
+		if push <= 0.0:
+			continue
+		q += dir * push
+		_col_pts[i] = Vector2(clampf(q.x, -hw, hw), clampf(q.y, -hl, hl))
+	var bh := vehicle.body_height * 0.5
+	var pts := PackedVector3Array()
+	for q in _col_pts:
+		pts.append(Vector3(q.x, -bh, q.y))
+		pts.append(Vector3(q.x, bh, q.y))
+	var shape := ConvexPolygonShape3D.new()
+	shape.points = pts
+	vehicle.set_collision_hull(shape)
 
 
 static func falloff(lat: float, radius: float) -> float:
@@ -231,21 +304,21 @@ func _dent_parts(p: Vector2, dir: Vector2, prev: float, target: float, radius: f
 		var push := plane - s
 		match int(part["kind"]):
 			CarParts.WHEEL:
-				var wr := vehicle.wheel_radius
-				var pen := push + wr * 0.8
+				var base := 0.0 if side else vehicle.wheel_radius * 0.8
+				var pen := push + base
 				if pen <= 0.0:
 					continue
-				if pen > (0.42 if side else wr * 2.4):
+				if pen > (0.42 if side else vehicle.wheel_radius * 2.4):
 					lost.append(part)
 					continue
-				var inc := pen - maxf(prev * w - s + wr * 0.8, 0.0)
+				var inc := pen - maxf(prev * w - s + base, 0.0)
 				if inc > 0.0:
 					var sgn: float
 					if side:
 						sgn = -dir.x if p.y < q.y else dir.x
 					else:
 						sgn = signf(p.x - q.x + 0.001) * dir.y
-					cp.bend_wheel(int(part["index"]), sgn * inc * (1.1 if side else 0.5))
+					cp.bend_wheel(int(part["index"]), sgn * inc * (0.6 if side else 0.5))
 				if push > 0.0 and not side:
 					node.position += Vector3(dir.x, 0.0, dir.y) * push
 			CarParts.MIRROR:
