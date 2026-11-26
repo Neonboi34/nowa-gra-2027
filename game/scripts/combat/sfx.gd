@@ -135,6 +135,19 @@ func _build() -> void:
 	horn.loop_begin = 0
 	horn.loop_end = int(0.5 * RATE)
 	_streams["horn"] = horn
+	var whoop := func(t: float, st: Dictionary) -> float:
+		var f := 0.0
+		if t < 1.2:
+			f = 700.0 + fposmod(t, 0.3) / 0.3 * 900.0
+		else:
+			f = 1180.0 if fposmod(t, 0.24) < 0.12 else 880.0
+		st["ph"] += f / RATE
+		return (_sq(st["ph"]) * 0.55 + _tri(st["ph"]) * 0.45) * 0.3
+	var alarm := _make(2.4, whoop, false)
+	alarm.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	alarm.loop_begin = 0
+	alarm.loop_end = int(2.4 * RATE)
+	_streams["alarm"] = alarm
 	_streams["cash"] = _make(0.4, func(t: float, st: Dictionary) -> float:
 		var notes := [84.0, 88.0, 91.0]
 		st["ph"] += _midi(notes[mini(int(t / 0.08), 2)]) / RATE

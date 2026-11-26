@@ -120,6 +120,7 @@ func _spawn(i: int, p: Vector2, dir: Vector2) -> void:
 	car.set_controls(0, 0, 0, true)
 	car.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
 	car.freeze = true
+	CarAlarm.new().setup(car)
 	cars[i] = car
 	car_spawned.emit(car)
 

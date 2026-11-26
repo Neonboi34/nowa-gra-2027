@@ -74,7 +74,6 @@ var _shift_timer := 0.0
 var _accel_long := 0.0
 var _accel_lat := 0.0
 var _prev_vel := Vector3.ZERO
-var _lean := Vector2.ZERO
 var _impact_cool := 0.0
 var surface_query: Callable
 var _surface_timer := 0.0
@@ -117,6 +116,11 @@ var systems: CarSystems
 var _wob := 0.0
 var _lamp_home: Dictionary = {}
 var _dent_hit: Array = []
+var roll: CarRoll
+var _tilt: Node3D
+var _under: MeshInstance3D
+var _side_f := 0.0
+var _fwd_f := 0.0
 
 
 func _ready() -> void:
@@ -156,6 +160,11 @@ func _ready() -> void:
 	add_child(_col)
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 	center_of_mass = Vector3(0, body_height * 0.5, 0)
+	_tilt = Node3D.new()
+	_tilt.name = "Tilt"
+	add_child(_tilt)
+	roll = CarRoll.new()
+	roll.setup(self)
 	_sprite = Sprite3D.new()
 	var tex: Texture2D = ProcTex.bus(body_color) if kind == "bus" else ProcTex.car(body_color, variant)
 	_sprite.texture = tex
@@ -165,17 +174,18 @@ func _ready() -> void:
 	_sprite.shaded = true
 	_sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
 	_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	add_child(_sprite)
+	_tilt.add_child(_sprite)
 	_body = MeshInstance3D.new()
 	_body.mesh = VehicleBody.mesh(kind, body_color, variant, length, roof_height, wheel_radius * (0.6 if kind == "bus" else 0.85))
 	_body.material_override = VehicleBody.material(false)
-	add_child(_body)
+	_tilt.add_child(_body)
+	_make_underbody()
 	_make_lights()
 	if police:
 		_make_lightbar()
 	parts = CarParts.new()
 	parts.name = "Parts"
-	add_child(parts)
+	_tilt.add_child(parts)
 	parts.setup(self)
 	deform = CarDeform.new(self)
 	systems = CarSystems.new()
@@ -197,6 +207,10 @@ func set_collision_hull(shape: Shape3D) -> void:
 func restore_collision() -> void:
 	if _col and _col.shape != _col_box:
 		_col.shape = _col_box
+
+
+func refresh_lamps() -> void:
+	_lamp_state = -1
 
 
 func lamp_is_broken(lamp: MeshInstance3D) -> bool:
@@ -240,7 +254,7 @@ func _make_lightbar() -> void:
 		mi.material_override = m
 		mi.position = Vector3(sx * 0.32, roof_height + 0.09, 0.15)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(mi)
+		_tilt.add_child(mi)
 		_bar_mats.append(m)
 
 
@@ -302,6 +316,8 @@ func repair() -> void:
 	_restore_lamps()
 	if parts:
 		parts.rebuild()
+	if roll:
+		roll.reset()
 
 
 func repaint(col: Color) -> void:
@@ -442,6 +458,29 @@ func _make_fx(fire: bool) -> CPUParticles3D:
 	return fx
 
 
+static var _under_mat: StandardMaterial3D
+
+
+func _make_underbody() -> void:
+	if _under_mat == null:
+		_under_mat = StandardMaterial3D.new()
+		_under_mat.albedo_color = Color(0.09, 0.09, 0.1)
+		_under_mat.roughness = 0.95
+	var bm := BoxMesh.new()
+	var bus := kind == "bus"
+	bm.size = Vector3(width * 0.94, 0.05, length * 0.95)
+	_under = MeshInstance3D.new()
+	_under.mesh = bm
+	_under.material_override = _under_mat
+	_under.position = Vector3(0, wheel_radius * (0.6 if bus else 0.85) + 0.03, 0)
+	_under.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_tilt.add_child(_under)
+
+
+func is_tipped() -> bool:
+	return roll != null and roll.tipped
+
+
 func _make_lights() -> void:
 	if _cone_mat == null:
 		_cone_mat = ShaderMaterial.new()
@@ -472,7 +511,7 @@ func _make_lights() -> void:
 		t.material_override = lamp_mat
 		t.position = Vector3(sx * (width * 0.5 - 0.28), roof_height + 0.03, length * 0.5 - 0.1)
 		t.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(t)
+		_tilt.add_child(t)
 		_tails.append(t)
 		_lamp_home[t] = t.position
 		var h := MeshInstance3D.new()
@@ -481,7 +520,7 @@ func _make_lights() -> void:
 		h.position = Vector3(sx * (width * 0.5 - 0.3), roof_height + 0.03, -length * 0.5 + 0.12)
 		h.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		h.set_instance_shader_parameter("lamp_col", Vector3(1.0, 0.95, 0.8))
-		add_child(h)
+		_tilt.add_child(h)
 		_heads.append(h)
 		_lamp_home[h] = h.position
 
@@ -503,7 +542,7 @@ func _update_lights() -> void:
 				t.set_instance_shader_parameter("power", 1.0 if braking else 0.0)
 	var dark := maxf(Atmosphere.night, Atmosphere.rain * 0.5)
 	var heads_ok := 2 if parts == null else parts.heads_left
-	var beams := dark > 0.2 and driver != null and heads_ok > 0
+	var beams := dark > 0.2 and driver != null and heads_ok > 0 and roll.wheels_down > 0
 	if _cone.visible != beams:
 		_cone.visible = beams
 	if beams and heads_ok == 1 and _cone.scale.x > 0.9:
@@ -513,7 +552,7 @@ func _update_lights() -> void:
 				side = signf(h.position.x)
 		_cone.scale = Vector3(0.55, 1.0, 0.85)
 		_cone.position.x = side * width * 0.3
-	var want_spot := driver is Player and Atmosphere.night > 0.25 and heads_ok > 0
+	var want_spot := driver is Player and Atmosphere.night > 0.25 and heads_ok > 0 and roll.wheels_down > 0
 	if want_spot and _spot == null:
 		_spot = SpotLight3D.new()
 		_spot.light_color = Color(1.0, 0.94, 0.8)
@@ -632,12 +671,9 @@ func _vehicle_visuals(delta: float) -> void:
 	_update_skids()
 	if not wrecked:
 		_update_lights()
-	var a := Vector2(clampf(_accel_lat, -12.0, 12.0), clampf(_accel_long, -12.0, 12.0))
-	_lean = _lean.lerp(a, 1.0 - exp(-6.0 * delta))
-	if _sprite:
-		var k := 0.012 if kind != "bus" else 0.02
-		_sprite.position = Vector3(-_lean.x * k, roof_height, _lean.y * k)
-		_body.position = Vector3(-_lean.x * k, 0.0, _lean.y * k)
+	if _tilt and roll:
+		var b := roll.visual_basis()
+		_tilt.transform = Transform3D(b, roll.visual_origin(b))
 
 
 func _vehicle_step(delta: float) -> void:
@@ -761,7 +797,14 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 
 	var total_slide := 0.0
 	var drive_slide := 0.0
+	var tipped := roll.tipped
+	var f_side := 0.0
+	var f_fwd := 0.0
 	for axle in 2:
+		if tipped:
+			wheel_slip[axle * 2] = 0.0
+			wheel_slip[axle * 2 + 1] = 0.0
+			continue
 		var is_front := axle == 0
 		var r := fwd * (cg_to_front if is_front else -cg_to_rear)
 		var pv := v + state.angular_velocity.cross(r)
@@ -779,7 +822,7 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 		var load_k := 1.0 - 0.08 * (fz / fz_static - 1.0)
 		var miss := 0 if parts == null else parts.axle_missing(is_front)
 		var mu := tire_mu * grip * load_k * (1.0 if is_front else rear_grip_factor) * (1.0 - 0.3 * miss) * (1.0 - 0.3 * bent)
-		var max_f := mu * fz
+		var max_f := mu * fz * roll.grip_k
 
 		var alpha := atan2(vlat, maxf(absf(vlong), 4.0))
 		var f_lat_peak := -max_f * _tire_curve(alpha)
@@ -816,8 +859,18 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 			drive_slide = slide
 		wheel_slip[axle * 2] = slide
 		wheel_slip[axle * 2 + 1] = slide
-		state.apply_force(a_fwd * f_long + a_right * f_lat, r)
+		var tf := a_fwd * f_long + a_right * f_lat
+		f_side += tf.dot(right)
+		f_fwd += tf.dot(fwd)
+		state.apply_force(tf, r)
 	sliding = total_slide
+	if tipped and spd > 0.2:
+		var fr := -v / spd * vehicle_mass * g * (0.48 if surface_name == "asphalt" else 0.62)
+		state.apply_central_force(fr)
+		f_side += fr.dot(right)
+		f_fwd += fr.dot(fwd)
+	if tipped:
+		state.apply_torque(Vector3(0, -state.angular_velocity.y * inertia.y * 2.2, 0))
 	if traction_control and not handbrake and throttle_eff > 0.0 and drive_slide > 0.3:
 		_tc = move_toward(_tc, 0.6, 4.0 * dt)
 	else:
@@ -829,7 +882,7 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 		if wob > 0.02:
 			_wob = fmod(_wob + spd * 0.55 * dt, TAU)
 			state.apply_torque(Vector3(0, inertia.y * minf(wob, 0.6) * 4.0 * sin(_wob) * minf(spd / 10.0, 1.0), 0))
-	if parts and spd > 0.5:
+	if parts and spd > 0.5 and not tipped:
 		for wi in 4:
 			if parts.missing_wheels[wi] == 0:
 				continue
@@ -838,7 +891,7 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 			cv.y = 0.0
 			if cv.length() > 0.3:
 				state.apply_force(-cv.normalized() * vehicle_mass * 9.81 * 0.22, corner)
-	if stability > 0.0 and not handbrake and absf(vlong_body) > 4.0:
+	if stability > 0.0 and not handbrake and absf(vlong_body) > 4.0 and not tipped:
 		var yaw_cap := tire_mu * grip * g / absf(vlong_body)
 		var yaw_ref := clampf(-vlong_body * tan(steer) / wb, -yaw_cap, yaw_cap)
 		var err := state.angular_velocity.y - yaw_ref
@@ -847,11 +900,23 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 			stab *= 1.0 - drift_stability_cut * clampf(absf(_beta) / 0.35, 0.0, 1.0)
 		state.apply_torque(Vector3(0, -err * inertia.y * stab, 0))
 	var scrub_long := 0.0
-	if spd > 2.0:
+	if spd > 2.0 and not tipped:
 		var scrub := minf(absf(_accel_lat) * cornering_drag + total_slide * slide_drag * spd, 9.0)
 		state.apply_central_force(-v / spd * vehicle_mass * scrub)
 		scrub_long = scrub * v.dot(fwd) / spd
+		f_side -= scrub * v.dot(right) / spd * vehicle_mass
+		f_fwd -= scrub_long * vehicle_mass
 	_scrub_long = lerpf(_scrub_long, scrub_long, 0.15)
+	_side_f = lerpf(_side_f, f_side / vehicle_mass, 0.35)
+	_fwd_f = lerpf(_fwd_f, f_fwd / vehicle_mass, 0.2)
+	var a_roll := _side_f
+	var vlat_b := v.dot(right)
+	if roll.wheels_down == 2 and surface_roll > 3.0 and absf(vlat_b) > 7.0:
+		a_roll -= signf(vlat_b) * (absf(vlat_b) - 7.0) * 1.4
+	var push := 0.0
+	if human and roll.wheels_down < 2 and spd < 4.0 and absf(steer_input) > 0.2:
+		push = signf(steer_input) * (9.0 if roll.tipped else 5.0)
+	roll.step(dt, a_roll, _fwd_f, push)
 	if spd < 0.25 and throttle_eff == 0.0:
 		state.linear_velocity = v * 0.5
 		state.angular_velocity *= 0.5
@@ -864,6 +929,14 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 		if dv > 1.5:
 			_impact_cool = 0.25
 			impact.emit(dv)
+			var hc := 0.5
+			for i in state.get_contact_count():
+				var oc := state.get_contact_collider_object(i)
+				if oc is Vehicle:
+					hc = (oc as Vehicle).roof_height * 0.45
+					break
+			hc = clampf(hc, 0.3, roof_height * 0.9)
+			roll.crash(acc.dot(right) * dt - _side_f * dt, hc)
 			var inv := state.transform.affine_inverse()
 			var best := -1.0
 			for i in state.get_contact_count():
@@ -903,6 +976,8 @@ func _update_skids() -> void:
 			k = 0.9
 		if not paved:
 			k *= 0.5
+		if roll.wheels_down == 0:
+			k = 0.0
 		_skids.track(_skid_keys[i], wp[i], k, 0.24 if kind != "bus" else 0.32)
 	_update_smoke(paved)
 
@@ -911,7 +986,7 @@ func _update_smoke(paved: bool) -> void:
 	var rear := maxf(wheel_slip[2], wheel_slip[3])
 	if handbrake and absf(speed()) > 2.0:
 		rear = 1.0
-	var on := rear > 0.45 and linear_velocity.length() > 3.0
+	var on := rear > 0.45 and linear_velocity.length() > 3.0 and roll.wheels_down > 0
 	if _smoke == null:
 		if not on or not (driver is Player):
 			return

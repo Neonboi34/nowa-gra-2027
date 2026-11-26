@@ -422,6 +422,9 @@ func _try_enter() -> void:
 	if best.police:
 		best.siren = false
 		Wanted.crime_at(0.6, best.global_position)
+	var alarm := best.get_node_or_null("Alarm") as CarAlarm
+	if alarm and best.driver == null:
+		alarm.on_entry()
 	if best.driver and not (best.driver is Player):
 		if best.kind == "bus" and best.driver is RouteDriver:
 			best.driver.call("release")

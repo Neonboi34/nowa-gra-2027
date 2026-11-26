@@ -32,7 +32,7 @@ static func city_bus(color: Color) -> Vehicle:
 	v.track = 2.1
 	v.cg_to_front = 3.2
 	v.cg_to_rear = 2.8
-	v.cg_height = 1.1
+	v.cg_height = 1.25
 	v.vehicle_mass = 11000.0
 	v.tire_mu = 1.05
 	v.yaw_inertia_k = 1.0

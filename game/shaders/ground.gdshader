@@ -11,6 +11,8 @@ uniform vec3 field_c = vec3(0.46, 0.38, 0.28);
 uniform vec3 forest_col = vec3(0.17, 0.25, 0.13);
 uniform vec3 urban_a = vec3(0.46, 0.47, 0.42);
 uniform vec3 urban_b = vec3(0.4, 0.44, 0.34);
+uniform vec3 tone_ref = vec3(0.43, 0.51, 0.29);
+uniform float contrast = 0.55;
 
 global uniform float wetness;
 
@@ -55,6 +57,7 @@ void fragment() {
 	col = mix(col, fcol, w_field);
 	col = mix(col, forest, w_forest);
 	col = mix(col, urban, w_urban);
+	col = tone_ref + (col - tone_ref) * contrast;
 	ALBEDO = col * (1.0 - 0.22 * clamp(wetness, 0.0, 1.0));
 	ROUGHNESS = 1.0 - 0.35 * clamp(wetness, 0.0, 1.0);
 	SPECULAR = 0.15;

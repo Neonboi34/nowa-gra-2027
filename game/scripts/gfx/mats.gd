@@ -2,7 +2,7 @@ class_name Mats
 extends RefCounted
 
 const LAYER_COLORS := {
-	"base": Color(0.47, 0.54, 0.32),
+	"base": Color(0.45, 0.52, 0.3),
 	"farmland": Color(0.64, 0.6, 0.38),
 	"grass": Color(0.42, 0.56, 0.3),
 	"forest": Color(0.2, 0.31, 0.17),
