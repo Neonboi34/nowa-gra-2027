@@ -65,6 +65,7 @@ var surface_name := "asphalt"
 var wheel_slip := PackedFloat32Array([0, 0, 0, 0])
 
 var _sprite: Sprite3D
+var _body: MeshInstance3D
 var _shift_timer := 0.0
 var _accel_long := 0.0
 var _accel_lat := 0.0
@@ -148,6 +149,10 @@ func _ready() -> void:
 	_sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
 	_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	add_child(_sprite)
+	_body = MeshInstance3D.new()
+	_body.mesh = VehicleBody.mesh(kind, body_color, variant, length, body_height, wheel_radius * 0.6)
+	_body.material_override = VehicleBody.material(false)
+	add_child(_body)
 	_make_lights()
 	if police:
 		_make_lightbar()
@@ -234,6 +239,7 @@ func explode() -> void:
 	_burn_t = 0.0
 	_wreck_t = 12.0
 	_sprite.modulate = Color(0.22, 0.2, 0.19)
+	_body.material_override = VehicleBody.material(true)
 	var drv := driver
 	if drv is Player:
 		(drv as Player).kill_in_vehicle()
@@ -524,6 +530,7 @@ func _vehicle_step(delta: float) -> void:
 	if _sprite:
 		var k := 0.012 if kind != "bus" else 0.02
 		_sprite.position = Vector3(-_lean.x * k, body_height, _lean.y * k)
+		_body.position = Vector3(-_lean.x * k, 0.0, _lean.y * k)
 
 
 func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
