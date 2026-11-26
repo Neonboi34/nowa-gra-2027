@@ -9,5 +9,5 @@ void fragment() {
 	float r = length(d);
 	float fall = pow(clamp(1.0 - r, 0.0, 1.0), 1.6);
 	float on = smoothstep(0.25, 0.6, night);
-	ALBEDO = vec3(1.0, 0.74, 0.42) * fall * on * (0.42 + 0.25 * wetness);
+	ALBEDO = vec3(1.0, 0.74, 0.42) * fall * on * (0.3 + 0.2 * wetness);
 }

@@ -7,5 +7,5 @@ instance uniform float power = 0.0;
 
 void fragment() {
 	float base = 0.35 + 0.65 * smoothstep(0.2, 0.55, night);
-	ALBEDO = lamp_col * max(base, power) * (1.0 + 2.0 * power);
+	ALBEDO = lamp_col * max(base, power) * (1.0 + 0.6 * power);
 }

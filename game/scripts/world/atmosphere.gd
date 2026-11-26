@@ -5,6 +5,7 @@ static var night := 0.0
 static var wetness := 0.0
 static var rain := 0.0
 static var hour := 9.0
+static var lights_on := false
 
 @export var day_minutes := 24.0
 @export var start_hour := 9.0
@@ -43,8 +44,9 @@ func _ready() -> void:
 	env.ssao_radius = 2.0
 	env.ssao_intensity = 1.6
 	env.glow_enabled = true
-	env.glow_intensity = 0.6
-	env.glow_hdr_threshold = 1.1
+	env.glow_intensity = 0.35
+	env.glow_bloom = 0.0
+	env.glow_hdr_threshold = 1.5
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -122,6 +124,11 @@ func _apply(_delta: float) -> void:
 	var sky := SKY_DAY.lerp(SKY_NIGHT, night).lerp(Color(0.35, 0.37, 0.38), overcast * (1.0 - night))
 	env.background_color = sky
 	env.adjustment_saturation = lerpf(0.92, 0.7, maxf(night * 0.6, overcast))
+	var want_lights := night > 0.2
+	if want_lights != lights_on:
+		lights_on = want_lights
+		for n in get_tree().get_nodes_in_group("light_pools"):
+			(n as Node3D).visible = lights_on
 	RenderingServer.global_shader_parameter_set("night", night)
 	RenderingServer.global_shader_parameter_set("wetness", wetness)
 	RenderingServer.global_shader_parameter_set("rain", rain)

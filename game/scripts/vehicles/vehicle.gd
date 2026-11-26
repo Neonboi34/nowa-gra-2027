@@ -79,6 +79,7 @@ var _heads: Array[MeshInstance3D] = []
 var _spot: SpotLight3D
 var _lamp_state := -1
 static var _cone_mat: ShaderMaterial
+var _cone: MeshInstance3D
 static var _lamp_shader: Shader
 var _beta := 0.0
 
@@ -139,7 +140,9 @@ func _make_lights() -> void:
 	cone.material_override = _cone_mat
 	cone.position = Vector3(0, 0.3, -(length * 0.5 + reach * 0.5 - 0.3))
 	cone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	cone.visible = false
 	add_child(cone)
+	_cone = cone
 	var lamp_mat := ShaderMaterial.new()
 	lamp_mat.shader = _lamp_shader
 	var lq := QuadMesh.new()
@@ -176,6 +179,10 @@ func _update_lights() -> void:
 			else:
 				t.set_instance_shader_parameter("lamp_col", Vector3(0.65, 0.04, 0.03))
 				t.set_instance_shader_parameter("power", 1.0 if braking else 0.0)
+	var dark := maxf(Atmosphere.night, Atmosphere.rain * 0.5)
+	var beams := dark > 0.2 and driver != null
+	if _cone.visible != beams:
+		_cone.visible = beams
 	var want_spot := driver is Player and Atmosphere.night > 0.25
 	if want_spot and _spot == null:
 		_spot = SpotLight3D.new()

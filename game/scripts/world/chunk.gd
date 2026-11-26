@@ -67,6 +67,9 @@ func apply(built: Dictionary) -> void:
 		var mmi := _multi(props[kind], PropMeshes.mesh(kind), PropMeshes.material(kind))
 		if mmi and kind in [PropMeshes.POOL, PropMeshes.LAMP_HEAD, PropMeshes.PARK_HEAD]:
 			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if mmi and kind == PropMeshes.POOL:
+			mmi.add_to_group("light_pools")
+			mmi.visible = Atmosphere.lights_on
 
 
 func _multi(buf: PackedFloat32Array, mesh: Mesh, mat: Material) -> MultiMeshInstance3D:
