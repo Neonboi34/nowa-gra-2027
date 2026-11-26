@@ -8,7 +8,7 @@ var streamer: WorldStreamer
 var traffic: TrafficManager
 var focus: Node3D
 var camera: Camera3D
-var max_peds := 45
+var max_peds := 60
 var spawn_max := 140.0
 var despawn_dist := 185.0
 var enabled := true
@@ -265,7 +265,8 @@ func _refresh_near(fp: Vector2) -> void:
 			continue
 		_near.append(ei)
 		metres += RoadNetwork.line_length(pts)
-	_target = clampi(int(metres / 30.0), 0, max_peds)
+	var k := traffic.density_at(fp) * (1.0 - 0.6 * Atmosphere.night) * (1.0 - 0.5 * Atmosphere.rain)
+	_target = clampi(int(metres / 30.0 * k), 0, max_peds)
 
 
 func _spawn_some() -> void:

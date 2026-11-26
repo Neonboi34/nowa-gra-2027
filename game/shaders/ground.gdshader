@@ -12,6 +12,8 @@ uniform vec3 forest_col = vec3(0.17, 0.25, 0.13);
 uniform vec3 urban_a = vec3(0.46, 0.47, 0.42);
 uniform vec3 urban_b = vec3(0.4, 0.44, 0.34);
 
+global uniform float wetness;
+
 varying vec3 wpos;
 
 float hash(vec2 p) {
@@ -53,7 +55,7 @@ void fragment() {
 	col = mix(col, fcol, w_field);
 	col = mix(col, forest, w_forest);
 	col = mix(col, urban, w_urban);
-	ALBEDO = col;
-	ROUGHNESS = 1.0;
+	ALBEDO = col * (1.0 - 0.22 * clamp(wetness, 0.0, 1.0));
+	ROUGHNESS = 1.0 - 0.35 * clamp(wetness, 0.0, 1.0);
 	SPECULAR = 0.15;
 }

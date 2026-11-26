@@ -10,12 +10,16 @@ var bus: Vehicle
 var bus_driver: RouteDriver
 var traffic: TrafficManager
 var pedestrians: PedestrianManager
+var parking: ParkingManager
+var atmosphere: Atmosphere
 var _focus_timer := 0.0
 
 
 func _ready() -> void:
 	InputSetup.ensure()
-	_setup_environment()
+	atmosphere = Atmosphere.new()
+	atmosphere.name = "Atmosphere"
+	add_child(atmosphere)
 	streamer = WorldStreamer.new()
 	streamer.name = "World"
 	add_child(streamer)
@@ -55,6 +59,7 @@ func _ready() -> void:
 	cam.target = player
 	add_child(cam)
 	cam.snap()
+	atmosphere.camera = cam
 
 	for v in get_tree().get_nodes_in_group("vehicles"):
 		_hook_vehicle(v as Vehicle)
@@ -69,6 +74,11 @@ func _ready() -> void:
 	pedestrians.name = "Pedestrians"
 	add_child(pedestrians)
 	pedestrians.setup(streamer, traffic, player, cam)
+	parking = ParkingManager.new()
+	parking.name = "Parking"
+	add_child(parking)
+	parking.car_spawned.connect(_hook_vehicle)
+	parking.setup(streamer, player, cam)
 
 	hud = Hud.new()
 	hud.player = player
@@ -76,6 +86,7 @@ func _ready() -> void:
 	hud.bus_driver = bus_driver
 	hud.traffic = traffic
 	hud.camera = cam
+	hud.atmosphere = atmosphere
 	add_child(hud)
 	hud.set_credit(streamer.region.get("attribution", ""))
 	hud.minimap.setup(REGION_DIR, streamer.region)
@@ -88,35 +99,15 @@ func _ready() -> void:
 func _hook_vehicle(v: Vehicle) -> void:
 	v.surface_query = streamer.surface_at
 	v.impact.connect(func(strength: float) -> void:
-		if player and player.vehicle == v:
+		if player and (player.vehicle == v or player.riding == v):
 			cam.add_shake(clampf(strength / 8.0, 0.1, 1.2)))
 
 
-func _setup_environment() -> void:
-	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.45, 0.52, 0.4)
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.72, 0.76, 0.84)
-	env.ambient_light_energy = 0.55
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.adjustment_enabled = true
-	env.adjustment_saturation = 0.92
-	env.adjustment_contrast = 1.05
-	env.ssao_enabled = true
-	env.ssao_radius = 2.0
-	env.ssao_intensity = 1.6
-	var we := WorldEnvironment.new()
-	we.environment = env
-	add_child(we)
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-58, -32, 0)
-	sun.light_energy = 1.15
-	sun.light_color = Color(1.0, 0.95, 0.86)
-	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 160.0
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	add_child(sun)
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("time_skip"):
+		atmosphere.skip_hours(1.0)
+	elif event.is_action_pressed("toggle_rain"):
+		atmosphere.toggle_rain()
 
 
 func _spawn_bus() -> void:
@@ -142,4 +133,6 @@ func _process(delta: float) -> void:
 		var fp := player.global_position
 		if player.vehicle:
 			fp += player.vehicle.linear_velocity * 1.5
+		elif player.riding:
+			fp += player.riding.linear_velocity * 1.5
 		streamer.update_focus(fp)

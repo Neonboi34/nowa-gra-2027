@@ -18,7 +18,7 @@ var time := 0.0
 var cars: Array = []
 var obstacles: Array = []
 var reservations: Dictionary = {}
-var max_cars := 32
+var max_cars := 48
 var spawn_max := 175.0
 var despawn_dist := 240.0
 var enabled := true
@@ -97,6 +97,37 @@ func _view_radius() -> float:
 	return clampf(h * 1.25, 55.0, 130.0)
 
 
+func density_at(p: Vector2) -> float:
+	var best := 0.7
+	for c in streamer.region.get("centers", []):
+		var cp := Vector2(c["pos"][0], c["pos"][1])
+		var core: float = c["core"]
+		var reach := core * 1.6
+		var d := cp.distance_to(p)
+		if d >= reach:
+			continue
+		var t := 1.0 - d / reach
+		var k := 1.0
+		match String(c["kind"]):
+			"city":
+				k = 1.0 + 1.7 * t
+			"town":
+				k = 0.9 + 0.8 * t
+			_:
+				k = 0.8 + 0.4 * t
+		best = maxf(best, k)
+	return best
+
+
+func _off_road(p: Vector2, push: Vector2) -> Vector2:
+	for i in 10:
+		var rd := streamer.nearest_road(Vector3(p.x, 0, p.y), 16.0)
+		if rd.is_empty() or float(rd["dist"]) > float(rd["edge"]["w"]) * 0.5 + 0.45:
+			return p
+		p += push * 0.5
+	return Vector2(INF, INF)
+
+
 func _cleanup() -> void:
 	var fp := _focus_pos()
 	var keep := []
@@ -135,7 +166,8 @@ func _refresh_near(fp: Vector2) -> void:
 			for i in range(pts.size() - 1):
 				if pts[i].distance_to(fp) < 150.0:
 					road_m += pts[i].distance_to(pts[i + 1])
-	_target = clampi(int(road_m / 45.0), 4, max_cars)
+	var k := density_at(fp) * (1.0 - 0.45 * Atmosphere.night) * (1.0 - 0.15 * Atmosphere.rain)
+	_target = clampi(int(road_m / 45.0 * k), 3, max_cars)
 
 
 func _spawn_some() -> void:
@@ -154,7 +186,7 @@ func _spawn_some() -> void:
 	var vr := _view_radius()
 	var spawned := 0
 	for attempt in 24:
-		if spawned >= 2 or active + spawned >= target:
+		if spawned >= 3 or active + spawned >= target:
 			break
 		var ei: int = near[_rng.randi() % near.size()]
 		var lane := ei * 2 + (_rng.randi() & 1)
@@ -289,7 +321,9 @@ func _build_light(si: int) -> Node3D:
 		var right := Vector2(-dir.y, dir.x)
 		var e: Dictionary = net.edges[lane >> 1]
 		var side := float(e["w"]) * 0.5 - net.lane_offset(lane) + 0.9
-		var p := end + right * side + dir * 0.6
+		var p := _off_road(end + right * side + dir * 0.6, right)
+		if p.x == INF:
+			continue
 		var pole := Node3D.new()
 		root.add_child(pole)
 		pole.position = Vector3(p.x, 0, p.y)

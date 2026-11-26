@@ -21,6 +21,10 @@ var signal_stops: Array = []
 var _stuck_t := 0.0
 var _recover_t := 0.0
 var _recover_steer := 0.0
+var _block_t := 0.0
+var _bypass_from := -1.0
+var _bypass_to := -1.0
+var _bypass_rid := RID()
 
 
 func setup(v: Vehicle, route: Dictionary) -> void:
@@ -48,6 +52,16 @@ func setup(v: Vehicle, route: Dictionary) -> void:
 	for s in route.get("stops", []):
 		stops.append({"d": float(s["d"]) * ratio, "name": s["name"]})
 	stops.sort_custom(func(a, b): return a["d"] < b["d"])
+
+
+func next_stop_name() -> String:
+	if stops.is_empty():
+		return ""
+	return stops[next_stop % stops.size()]["name"]
+
+
+func at_stop() -> bool:
+	return waiting > 0.0 and absf(vehicle.speed()) < 0.5
 
 
 func release() -> void:
@@ -173,7 +187,12 @@ func _physics_process(delta: float) -> void:
 	progress = _project(rear, progress)
 	var spd := vehicle.speed()
 	var look := 4.0 + wb * 0.5 + absf(spd) * 0.55
-	var to_t := point_at(progress + look) - rear
+	var aim := point_at(progress + look)
+	var boff := _bypass_offset(progress + look)
+	if boff > 0.0:
+		var dd := (point_at(progress + look + 1.0) - aim).normalized()
+		aim += Vector2(dd.y, -dd.x) * boff
+	var to_t := aim - rear
 	var alpha := fwd.angle_to(to_t)
 	var delta_cmd := atan(2.0 * wb * sin(alpha) / maxf(to_t.length(), 1.0))
 	var steer_cmd := clampf(delta_cmd / vehicle.steer_max, -1.0, 1.0)
@@ -231,9 +250,26 @@ func _physics_process(delta: float) -> void:
 					want = 0.0
 			break
 
-	if _blocked_ahead(fwd3, spd):
+	if _bypass_offset(progress + wb) > 0.0:
+		want = minf(want, 5.0)
+	var hit := _blocked_ahead(fwd3, spd)
+	if not hit.is_empty():
 		want = 0.0
 		_stuck_t = 0.0
+		var col: Object = hit.get("collider")
+		var ai := col is Vehicle and ((col as Vehicle).driver is TrafficDriver or (col as Vehicle).driver is RouteDriver)
+		if absf(spd) < 0.4 and not ai and waiting <= 0.0:
+			_block_t += delta
+			if _block_t > 6.0:
+				_block_t = 0.0
+				_bypass_rid = hit.get("rid", RID())
+				var dist := float((hit["position"] as Vector3).distance_to(vehicle.global_position))
+				_bypass_from = progress + 1.0
+				_bypass_to = progress + wb + dist + 22.0
+				_recover_t = 1.2
+				_recover_steer = 0.0
+		else:
+			_block_t = 0.0
 	elif want > 1.0 and absf(spd) < 0.4:
 		_stuck_t += delta
 		if _stuck_t > 2.5:
@@ -255,11 +291,19 @@ func _physics_process(delta: float) -> void:
 	vehicle.set_controls(t, b, steer_cmd, false)
 
 
-func _blocked_ahead(fwd3: Vector3, spd: float) -> bool:
+func _bypass_offset(d: float) -> float:
+	if d < _bypass_from or d > _bypass_to:
+		return 0.0
+	var k := smoothstep(_bypass_from, _bypass_from + 10.0, d) * (1.0 - smoothstep(_bypass_to - 10.0, _bypass_to, d))
+	return 3.2 * k
+
+
+func _blocked_ahead(fwd3: Vector3, spd: float) -> Dictionary:
 	var space := vehicle.get_world_3d().direct_space_state
 	var from := vehicle.global_position + Vector3(0, 0.8, 0) + fwd3 * (vehicle.length * 0.5 + 0.3)
 	var to := from + fwd3 * (6.0 + maxf(spd, 0.0) * 1.2)
 	var q := PhysicsRayQueryParameters3D.create(from, to, 2 | 4)
 	q.exclude = [vehicle.get_rid()]
-	var hit := space.intersect_ray(q)
-	return not hit.is_empty()
+	if _bypass_rid.is_valid() and progress < _bypass_to:
+		q.exclude = [vehicle.get_rid(), _bypass_rid]
+	return space.intersect_ray(q)

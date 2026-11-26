@@ -29,3 +29,18 @@ common/max_physics_steps_per_frame=12
 
 lights_and_shadows/directional_shadow/size=8192
 anti_aliasing/quality/msaa_3d=2
+
+[shader_globals]
+
+night={
+"type": "float",
+"value": 0.0
+}
+wetness={
+"type": "float",
+"value": 0.0
+}
+rain={
+"type": "float",
+"value": 0.0
+}

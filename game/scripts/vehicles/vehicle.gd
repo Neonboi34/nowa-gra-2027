@@ -74,6 +74,12 @@ var _skid_keys: PackedStringArray = []
 var _tc := 1.0
 var _scrub_long := 0.0
 var _smoke: CPUParticles3D
+var _tails: Array[MeshInstance3D] = []
+var _heads: Array[MeshInstance3D] = []
+var _spot: SpotLight3D
+var _lamp_state := -1
+static var _cone_mat: ShaderMaterial
+static var _lamp_shader: Shader
 var _beta := 0.0
 
 
@@ -116,6 +122,74 @@ func _ready() -> void:
 	_sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
 	_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	add_child(_sprite)
+	_make_lights()
+
+
+func _make_lights() -> void:
+	if _cone_mat == null:
+		_cone_mat = ShaderMaterial.new()
+		_cone_mat.shader = load("res://shaders/headlight.gdshader")
+		_lamp_shader = load("res://shaders/car_lamp.gdshader")
+	var reach := 18.0 if kind != "bus" else 22.0
+	var cone := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(9.0, reach)
+	q.orientation = PlaneMesh.FACE_Y
+	cone.mesh = q
+	cone.material_override = _cone_mat
+	cone.position = Vector3(0, 0.3, -(length * 0.5 + reach * 0.5 - 0.3))
+	cone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(cone)
+	var lamp_mat := ShaderMaterial.new()
+	lamp_mat.shader = _lamp_shader
+	var lq := QuadMesh.new()
+	lq.size = Vector2(0.34, 0.14)
+	lq.orientation = PlaneMesh.FACE_Y
+	for sx in [-1.0, 1.0]:
+		var t := MeshInstance3D.new()
+		t.mesh = lq
+		t.material_override = lamp_mat
+		t.position = Vector3(sx * (width * 0.5 - 0.28), body_height + 0.03, length * 0.5 - 0.1)
+		t.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(t)
+		_tails.append(t)
+		var h := MeshInstance3D.new()
+		h.mesh = lq
+		h.material_override = lamp_mat
+		h.position = Vector3(sx * (width * 0.5 - 0.3), body_height + 0.03, -length * 0.5 + 0.12)
+		h.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		h.set_instance_shader_parameter("lamp_col", Vector3(1.0, 0.95, 0.8))
+		add_child(h)
+		_heads.append(h)
+
+
+func _update_lights() -> void:
+	var braking := brake > 0.1 and gear > 0 and speed() > 0.3
+	var reversing := gear < 0 and speed() < -0.2
+	var st := 2 if reversing else (1 if braking else 0)
+	if st != _lamp_state:
+		_lamp_state = st
+		for t in _tails:
+			if reversing:
+				t.set_instance_shader_parameter("lamp_col", Vector3(1.0, 1.0, 0.95))
+				t.set_instance_shader_parameter("power", 0.6)
+			else:
+				t.set_instance_shader_parameter("lamp_col", Vector3(0.65, 0.04, 0.03))
+				t.set_instance_shader_parameter("power", 1.0 if braking else 0.0)
+	var want_spot := driver is Player and Atmosphere.night > 0.25
+	if want_spot and _spot == null:
+		_spot = SpotLight3D.new()
+		_spot.light_color = Color(1.0, 0.94, 0.8)
+		_spot.light_energy = 6.0
+		_spot.spot_range = 30.0
+		_spot.spot_angle = 38.0
+		_spot.spot_attenuation = 0.8
+		_spot.shadow_enabled = false
+		_spot.position = Vector3(0, 1.4, -length * 0.5)
+		_spot.rotation_degrees = Vector3(-14, 0, 0)
+		add_child(_spot)
+	if _spot:
+		_spot.visible = want_spot
 
 
 func forward() -> Vector3:
@@ -186,6 +260,7 @@ func _physics_process(delta: float) -> void:
 		var s: Dictionary = surface_query.call(global_position)
 		set_surface(s.get("grip", 1.0), s.get("roll", 1.0), s.get("name", "asphalt"))
 	_update_skids()
+	_update_lights()
 	var a := Vector2(clampf(_accel_lat, -12.0, 12.0), clampf(_accel_long, -12.0, 12.0))
 	_lean = _lean.lerp(a, 1.0 - exp(-6.0 * delta))
 	if _sprite:
@@ -210,8 +285,10 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 
 	var wb := cg_to_front + cg_to_rear
 	var g := 9.81
+	var wet_grip := 1.0 - Atmosphere.wetness * (0.17 if surface_name == "asphalt" else 0.22)
+	var grip := surface_grip * wet_grip
 	var v2 := maxf(vlong_body * vlong_body, 1.0)
-	var steer_lim := minf(steer_max, atan(wb * tire_mu * surface_grip * g / v2) + slip_peak * 1.4)
+	var steer_lim := minf(steer_max, atan(wb * tire_mu * grip * g / v2) + slip_peak * 1.4)
 	if handbrake:
 		steer_lim = steer_max
 	var target_steer := steer_input * steer_lim
@@ -287,7 +364,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		var vlong := pv.dot(a_fwd)
 		var fz := fz_front if is_front else fz_rear
 		var load_k := 1.0 - 0.08 * (fz / fz_static - 1.0)
-		var mu := tire_mu * surface_grip * load_k * (1.0 if is_front else rear_grip_factor)
+		var mu := tire_mu * grip * load_k * (1.0 if is_front else rear_grip_factor)
 		var max_f := mu * fz
 
 		var alpha := atan2(vlat, maxf(absf(vlong), 4.0))
@@ -332,7 +409,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 
 	state.apply_central_force(-v * spd * drag_coef)
 	if stability > 0.0 and not handbrake and absf(vlong_body) > 4.0:
-		var yaw_cap := tire_mu * surface_grip * g / absf(vlong_body)
+		var yaw_cap := tire_mu * grip * g / absf(vlong_body)
 		var yaw_ref := clampf(-vlong_body * tan(steer) / wb, -yaw_cap, yaw_cap)
 		var err := state.angular_velocity.y - yaw_ref
 		var stab := stability

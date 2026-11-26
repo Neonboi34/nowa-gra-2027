@@ -36,6 +36,12 @@ static func build(data: Dictionary) -> Dictionary:
 	out["roofs"] = b[1]
 	out["faces"] = b[2]
 	out["trees"] = _tree_transforms(data.get("trees", []))
+	var props := _prop_buffers(data.get("props", []))
+	var tc: PackedVector3Array = out["trees"]["cols"]
+	tc.append_array(props["cols"])
+	out["trees"]["cols"] = tc
+	props.erase("cols")
+	out["props"] = props
 	return out
 
 
@@ -112,6 +118,7 @@ static func _building_arrays(blds: Array) -> Array:
 			var u1 := u0 + ln / 3.0
 			var shade := 0.9 + 0.1 * nrm.dot(Vector3(0.6, 0, -0.8))
 			var col := wall_col * Color(shade, shade, shade, 1.0)
+			col.a = fposmod(float(hs) * 0.61803, 1.0)
 			var tp0 := p0 + Vector3(0, h, 0)
 			var tp1 := p1 + Vector3(0, h, 0)
 			var quad := [[p0, Vector2(u0, v1)], [p1, Vector2(u1, v1)], [tp1, Vector2(u1, 0)], [p0, Vector2(u0, v1)], [tp1, Vector2(u1, 0)], [tp0, Vector2(u0, 0)]]
@@ -147,14 +154,14 @@ static func _h(x: float, z: float, k: float) -> float:
 	return v - floorf(v)
 
 
-static func _put(buf: PackedFloat32Array, yaw: float, sx: float, sy: float, pos: Vector3, col: Color) -> void:
+static func _xf(yaw: float, sx: float, sy: float, pos: Vector3, col: Color) -> PackedFloat32Array:
 	var c := cos(yaw)
 	var s := sin(yaw)
-	buf.append_array(PackedFloat32Array([
+	return PackedFloat32Array([
 		c * sx, 0.0, s * sx, pos.x,
 		0.0, sy, 0.0, pos.y,
 		-s * sx, 0.0, c * sx, pos.z,
-		col.r, col.g, col.b, 1.0]))
+		col.r, col.g, col.b, 1.0])
 
 
 static func _tree_transforms(trees: Array) -> Dictionary:
@@ -176,8 +183,8 @@ static func _tree_transforms(trees: Array) -> Dictionary:
 			var r := s * 0.82
 			var height := 4.0 + s * 3.1 * (0.85 + 0.3 * h3)
 			var col := Color(0.11, 0.22, 0.13).lerp(Color(0.17, 0.3, 0.15), h3)
-			_put(conifer, yaw, r, height - 1.1, Vector3(x, 1.1, z), col)
-			_put(trunk, yaw, 0.09 + s * 0.04, 1.4, Vector3(x, 0, z), Color(0.27, 0.19, 0.13))
+			conifer.append_array(_xf(yaw, r, height - 1.1, Vector3(x, 1.1, z), col))
+			trunk.append_array(_xf(yaw, 0.09 + s * 0.04, 1.4, Vector3(x, 0, z), Color(0.27, 0.19, 0.13)))
 			cols.append(Vector3(x, z, 0.09 + s * 0.04))
 		else:
 			var r := s * 0.95
@@ -190,8 +197,41 @@ static func _tree_transforms(trees: Array) -> Dictionary:
 			if h2 > 0.93:
 				col = col.lerp(Color(0.55, 0.5, 0.18), 0.45)
 			var cy := trunk_h + r * 0.62
-			_put(blob, yaw, r, r * (0.8 + 0.15 * h2), Vector3(x, cy, z), col)
+			blob.append_array(_xf(yaw, r, r * (0.8 + 0.15 * h2), Vector3(x, cy, z), col))
 			var bark := Color(0.3, 0.22, 0.15) if h1 > 0.2 else Color(0.82, 0.8, 0.75)
-			_put(trunk, yaw, 0.1 + s * 0.05, cy, Vector3(x, 0, z), bark)
+			trunk.append_array(_xf(yaw, 0.1 + s * 0.05, cy, Vector3(x, 0, z), bark))
 			cols.append(Vector3(x, z, 0.1 + s * 0.05))
 	return {TreeMeshes.TRUNK: trunk, TreeMeshes.BLOB: blob, TreeMeshes.CONIFER: conifer, "cols": cols}
+
+
+static func _prop_buffers(props: Array) -> Dictionary:
+	var cols := PackedVector3Array()
+	var bench := PackedFloat32Array()
+	var street_lamp := PackedFloat32Array()
+	var park_lamp := PackedFloat32Array()
+	var lamp_head := PackedFloat32Array()
+	var park_head := PackedFloat32Array()
+	var pool := PackedFloat32Array()
+	var white := Color.WHITE
+	for pr in props:
+		var x: float = pr[0]
+		var z: float = pr[1]
+		var yaw: float = pr[2]
+		var kind: int = pr[3]
+		var pos := Vector3(x, 0, z)
+		match kind:
+			0:
+				bench.append_array(_xf(yaw, 1.0, 1.0, pos, white))
+			1:
+				street_lamp.append_array(_xf(yaw, 1.0, 1.0, pos, white))
+				lamp_head.append_array(_xf(yaw, 1.0, 1.0, pos, white))
+				var head := pos + Vector3(-sin(yaw), 0, -cos(yaw)) * 1.6
+				pool.append_array(_xf(yaw, 6.5, 1.0, head + Vector3(0, 0.24, 0), white))
+				cols.append(Vector3(x, z, 0.12))
+			_:
+				park_lamp.append_array(_xf(yaw, 1.0, 1.0, pos, white))
+				park_head.append_array(_xf(yaw, 1.0, 1.0, pos, white))
+				pool.append_array(_xf(yaw, 4.5, 1.0, pos + Vector3(0, 0.24, 0), white))
+				cols.append(Vector3(x, z, 0.1))
+	return {PropMeshes.BENCH: bench, PropMeshes.STREET_LAMP: street_lamp, PropMeshes.PARK_LAMP: park_lamp,
+		PropMeshes.LAMP_HEAD: lamp_head, PropMeshes.PARK_HEAD: park_head, PropMeshes.POOL: pool, "cols": cols}

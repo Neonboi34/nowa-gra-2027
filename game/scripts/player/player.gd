@@ -8,6 +8,7 @@ signal vehicle_changed(v: Vehicle)
 @export var enter_range := 4.0
 
 var vehicle: Vehicle = null
+var riding: Vehicle = null
 var _sprite: Sprite3D
 var _audio: EngineAudio
 var _busy := false
@@ -38,7 +39,13 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("enter_vehicle") and not _busy:
+	if event.is_action_pressed("board_bus") and not _busy and vehicle == null:
+		if riding:
+			_alight()
+		else:
+			_try_board()
+		return
+	if event.is_action_pressed("enter_vehicle") and not _busy and riding == null:
 		if vehicle:
 			_exit_vehicle()
 		else:
@@ -47,6 +54,14 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _physics_process(_delta: float) -> void:
 	if _busy:
+		return
+	if riding:
+		if not is_instance_valid(riding):
+			riding = null
+			visible = true
+			_set_collisions(true)
+			return
+		global_position = riding.global_position
 		return
 	if vehicle:
 		global_position = vehicle.global_position
@@ -79,6 +94,9 @@ func _try_enter() -> void:
 	if best.driver and best.driver.has_method("release"):
 		best.driver.release()
 	best.driver = self
+	best.auto_reverse = true
+	best.freeze = false
+	best.handbrake = false
 	vehicle = best
 	visible = false
 	_set_collisions(false)
@@ -88,6 +106,47 @@ func _try_enter() -> void:
 		_audio.cylinders = 6
 	best.add_child(_audio)
 	vehicle_changed.emit(vehicle)
+
+
+func boardable_bus() -> Vehicle:
+	for v in get_tree().get_nodes_in_group("vehicles"):
+		var veh := v as Vehicle
+		if veh.kind != "bus" or not (veh.driver is RouteDriver):
+			continue
+		if absf(veh.speed()) < 1.2 and _dist_to_vehicle(veh) < 5.0:
+			return veh
+	return null
+
+
+func _try_board() -> void:
+	var bus := boardable_bus()
+	if bus == null:
+		return
+	riding = bus
+	visible = false
+	_set_collisions(false)
+	vehicle_changed.emit(null)
+
+
+func can_alight() -> bool:
+	return riding != null and absf(riding.speed()) < 1.0
+
+
+func _alight() -> void:
+	if not can_alight():
+		return
+	var spot := riding.exit_point(1)
+	if _blocked(spot):
+		spot = riding.exit_point(-1)
+		if _blocked(spot):
+			return
+	riding = null
+	global_position = Vector3(spot.x, 0, spot.z)
+	visible = true
+	_busy = true
+	await get_tree().physics_frame
+	_set_collisions(true)
+	_busy = false
 
 
 func _set_collisions(on: bool) -> void:
@@ -145,4 +204,6 @@ func _blocked(p: Vector3) -> bool:
 func current_speed() -> float:
 	if vehicle:
 		return vehicle.speed()
+	if riding:
+		return riding.speed()
 	return velocity.length()

@@ -59,21 +59,30 @@ func apply(built: Dictionary) -> void:
 	for kind in trees:
 		if kind is String:
 			continue
-		var buf: PackedFloat32Array = trees[kind]
-		if buf.is_empty():
-			continue
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.use_colors = true
-		mm.mesh = TreeMeshes.mesh(kind)
-		mm.instance_count = buf.size() / 16
-		mm.buffer = buf
-		var mmi := MultiMeshInstance3D.new()
-		mmi.multimesh = mm
-		mmi.material_override = TreeMeshes.material(kind)
-		if kind == TreeMeshes.TRUNK:
+		var mmi := _multi(trees[kind], TreeMeshes.mesh(kind), TreeMeshes.material(kind))
+		if mmi and kind == TreeMeshes.TRUNK:
 			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(mmi)
+	var props: Dictionary = built.get("props", {})
+	for kind in props:
+		var mmi := _multi(props[kind], PropMeshes.mesh(kind), PropMeshes.material(kind))
+		if mmi and kind in [PropMeshes.POOL, PropMeshes.LAMP_HEAD, PropMeshes.PARK_HEAD]:
+			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+func _multi(buf: PackedFloat32Array, mesh: Mesh, mat: Material) -> MultiMeshInstance3D:
+	if buf.is_empty():
+		return null
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = mesh
+	mm.instance_count = buf.size() / 16
+	mm.buffer = buf
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.material_override = mat
+	add_child(mmi)
+	return mmi
 
 
 func _add_trunk_collision(cols: PackedVector3Array) -> void:

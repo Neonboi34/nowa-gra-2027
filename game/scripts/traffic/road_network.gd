@@ -103,6 +103,8 @@ func _build_clusters() -> void:
 	for ei in edges.size():
 		var a: int = edges[ei]["a"]
 		var b: int = edges[ei]["b"]
+		if is_roundabout(ei):
+			continue
 		if is_junction(a) and is_junction(b) and line_length(edge_pts[ei]) < 18.0:
 			var ra := _root(parent, a)
 			var rb := _root(parent, b)
@@ -235,7 +237,13 @@ func _lanes_into(nid: int) -> Array:
 
 
 func rank_of(ei: int) -> int:
+	if is_roundabout(ei):
+		return -1
 	return CLASS_RANK.get(edges[ei]["cls"], 6)
+
+
+func is_roundabout(ei: int) -> bool:
+	return int(edges[ei].get("rb", 0)) == 1
 
 
 func speed_of(ei: int) -> float:
@@ -363,7 +371,11 @@ func pick_next(lane: int, rng: RandomNumberGenerator) -> int:
 	for nxt in cands:
 		var ang := absf(dir_in.angle_to(lane_start_dir(nxt)))
 		var w := 0.6 + 2.0 * maxf(cos(ang), 0.0)
-		if rank_of(nxt >> 1) <= rank_of(lane >> 1):
+		if is_roundabout(lane >> 1):
+			w = 1.0 if is_roundabout(nxt >> 1) else 1.6
+		elif is_roundabout(nxt >> 1):
+			w = 1.5
+		elif rank_of(nxt >> 1) <= rank_of(lane >> 1):
 			w *= 1.6
 		opts.append(nxt)
 		weights.append(w)

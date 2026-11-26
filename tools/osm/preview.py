@@ -61,6 +61,10 @@ def main():
         for t in c["trees"]:
             x, z, s = (t[0] + ox - minx) * S, (t[1] + oz - minz) * S, t[2] * S
             dr.ellipse([x - s, z - s, x + s, z + s], fill=(40, 70, 35) if t[3] == 0 else (70, 105, 45))
+        for pr in c.get("props", []):
+            x, z = (pr[0] + ox - minx) * S, (pr[1] + oz - minz) * S
+            col = (120, 80, 40) if pr[3] == 0 else (250, 230, 120)
+            dr.rectangle([x - 1.5, z - 1.5, x + 1.5, z + 1.5], fill=col)
         for b in c["buildings"]:
             r = b["r"]
             pts = [((r[i] + ox - minx) * S, (r[i + 1] + oz - minz) * S) for i in range(0, len(r), 2)]

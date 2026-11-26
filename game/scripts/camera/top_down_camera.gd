@@ -61,6 +61,8 @@ func _process(delta: float) -> void:
 	var v: Vehicle = null
 	if target is Player and (target as Player).vehicle:
 		v = (target as Player).vehicle
+	elif target is Player and (target as Player).riding:
+		v = (target as Player).riding
 	elif target is Vehicle:
 		v = target as Vehicle
 	if v:

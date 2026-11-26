@@ -7,6 +7,7 @@ var bus_driver: RouteDriver
 var traffic: TrafficManager
 var camera: TopDownCamera
 var minimap: Minimap
+var atmosphere: Atmosphere
 
 var _place: Label
 var _road: Label
@@ -59,7 +60,7 @@ func _ready() -> void:
 	_help.offset_right = -270
 	_help.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_help.modulate = Color(1, 1, 1, 0.75)
-	_help.text = "WASD move / drive   Shift run   F enter / exit\nSpace handbrake   Wheel or +/- zoom   M map   F3 debug"
+	_help.text = "WASD move / drive   S brake / reverse   Shift run   F enter / exit\nG board bus   Space handbrake   Wheel or +/- zoom   M map\nT +1 hour   Y toggle rain   F3 debug"
 	minimap = Minimap.new()
 	minimap.anchor_left = 1.0
 	minimap.anchor_right = 1.0
@@ -146,7 +147,16 @@ func _process(delta: float) -> void:
 		var rd := streamer.nearest_road(player.global_position, 25.0)
 		_road.text = rd.get("edge", {}).get("name", "") if not rd.is_empty() else ""
 	var lines := []
-	if bus_driver and is_instance_valid(bus_driver.vehicle):
+	if atmosphere:
+		lines.append("%s   %s" % [atmosphere.clock_text(), atmosphere.weather_text()])
+	if player.riding and bus_driver and player.riding == bus_driver.vehicle:
+		var rs := "Riding bus %s   Next stop: %s" % [bus_driver.route_name, bus_driver.next_stop_name()]
+		if player.can_alight():
+			rs += "   [G] get off"
+		lines.append(rs)
+	elif player.vehicle == null and player.boardable_bus() != null:
+		lines.append("[G] board the bus")
+	if bus_driver and is_instance_valid(bus_driver.vehicle) and player.riding == null:
 		var bp := bus_driver.vehicle.global_position
 		var d := Vector2(bp.x - player.global_position.x, bp.z - player.global_position.z)
 		var st := "Bus %s  %d m %s" % [bus_driver.route_name, int(d.length()), _compass(d)]

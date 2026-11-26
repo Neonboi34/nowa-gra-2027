@@ -32,6 +32,8 @@ var _last_progress := 0.0
 var _lead_obj: Node3D = null
 var _lead_block_t := 0.0
 var _ignore: Dictionary = {}
+var _bypass_from := -1.0
+var _bypass_to := -1.0
 
 
 func setup(v: Vehicle, n: RoadNetwork, m: TrafficManager, lane: int, start_d: float, seed_v: int) -> void:
@@ -193,7 +195,12 @@ func _physics_process(delta: float) -> void:
 	var front_off := vehicle.cg_to_rear + vehicle.length * 0.5
 
 	var look := 3.5 + wb * 0.5 + absf(spd) * 0.5
-	var to_t := point_at(progress + look) - rear
+	var aim := point_at(progress + look)
+	var boff := bypass_offset(progress + look)
+	if boff > 0.0:
+		var dd := (point_at(progress + look + 1.0) - aim).normalized()
+		aim += Vector2(dd.y, -dd.x) * boff
+	var to_t := aim - rear
 	var alpha := fwd.angle_to(to_t)
 	var steer_cmd := clampf(atan(2.0 * wb * sin(alpha) / maxf(to_t.length(), 1.0)) / vehicle.steer_max, -1.0, 1.0)
 
@@ -244,6 +251,8 @@ func _physics_process(delta: float) -> void:
 			if crossing and vehicle.get_instance_id() < _lead_obj.get_instance_id():
 				_ignore[_lead_obj.get_instance_id()] = manager.time + 4.0
 				_lead_block_t = 0.0
+			elif not crossing and _lead_block_t > 6.0 and _is_parked_obstacle(_lead_obj):
+				_start_bypass(front_off)
 	else:
 		_lead_block_t = 0.0
 	if _lead_gap < INF:
@@ -253,6 +262,8 @@ func _physics_process(delta: float) -> void:
 			reason = "lead %.1f" % _lead_gap
 		want = minf(want, v_allow)
 
+	if bypass_offset(progress + front_off) > 0.0:
+		want = minf(want, 6.0)
 	if dead_end and total_len() - progress - front_off < 6.0:
 		want = 0.0
 		wants_despawn = true
@@ -284,6 +295,32 @@ func _physics_process(delta: float) -> void:
 		_no_progress_t += delta
 		if _no_progress_t > 25.0:
 			wants_despawn = true
+
+
+func bypass_offset(d: float) -> float:
+	if d < _bypass_from or d > _bypass_to:
+		return 0.0
+	var k := smoothstep(_bypass_from, _bypass_from + 8.0, d) * (1.0 - smoothstep(_bypass_to - 8.0, _bypass_to, d))
+	return 3.0 * k
+
+
+func _is_parked_obstacle(o: Node3D) -> bool:
+	if o is Vehicle:
+		var drv: Node = (o as Vehicle).driver
+		return drv == null or drv is Player
+	return true
+
+
+func _start_bypass(front_off: float) -> void:
+	var len_o := 4.5
+	if _lead_obj is Vehicle:
+		len_o = (_lead_obj as Vehicle).length
+	_ignore[_lead_obj.get_instance_id()] = manager.time + 14.0
+	_bypass_from = progress + 1.0
+	_bypass_to = progress + front_off + _lead_gap + len_o + 16.0
+	_recover_t = 0.9
+	_recover_steer = 0.0
+	_lead_block_t = 0.0
 
 
 func _event_limit(spd: float, front_off: float, delta: float) -> float:

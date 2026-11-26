@@ -52,7 +52,7 @@ const LAYER_UV := {
 static var _mats: Dictionary = {}
 
 
-const SURFACE_PATTERN := {"road": 0, "sidewalk": 1, "curb": 2, "marks": 3}
+const SURFACE_PATTERN := {"road": 0, "sidewalk": 1, "curb": 2, "marks": 3, "rail": 4, "water": 5}
 static var _surface_shader: Shader
 
 
@@ -75,27 +75,17 @@ static func ground(layer: String) -> Material:
 	m.roughness = 1.0
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	if layer == "water":
-		m.albedo_texture = ProcTex.noise_gray(11, 0.9, 1.05, 0.04)
-		m.roughness = 0.15
-		m.metallic_specular = 0.8
-	elif layer == "marks":
-		m.albedo_texture = null
-	else:
-		m.albedo_texture = ProcTex.noise_gray(layer.hash() & 0xffff, 0.8, 1.05, 0.05)
+	m.albedo_texture = ProcTex.noise_gray(layer.hash() & 0xffff, 0.8, 1.05, 0.05)
 	_mats[layer] = m
 	return m
 
 
-static func walls() -> StandardMaterial3D:
+static func walls() -> Material:
 	if _mats.has("_walls"):
 		return _mats["_walls"]
-	var m := StandardMaterial3D.new()
-	m.vertex_color_use_as_albedo = true
-	m.albedo_texture = ProcTex.wall()
-	m.roughness = 0.9
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/walls.gdshader")
+	m.set_shader_parameter("tex", ProcTex.wall())
 	_mats["_walls"] = m
 	return m
 

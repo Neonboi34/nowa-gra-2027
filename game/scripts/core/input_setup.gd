@@ -16,12 +16,16 @@ static func ensure() -> void:
 	_key("zoom_out", [KEY_MINUS, KEY_KP_SUBTRACT, KEY_PAGEDOWN])
 	_key("toggle_debug", [KEY_F3])
 	_key("toggle_map", [KEY_M])
+	_key("board_bus", [KEY_G])
+	_key("time_skip", [KEY_T])
+	_key("toggle_rain", [KEY_Y])
 	_pad_axis("move_left", JOY_AXIS_LEFT_X, -1.0)
 	_pad_axis("move_right", JOY_AXIS_LEFT_X, 1.0)
 	_pad_axis("move_up", JOY_AXIS_LEFT_Y, -1.0)
 	_pad_axis("move_down", JOY_AXIS_LEFT_Y, 1.0)
 	_pad_button("handbrake", JOY_BUTTON_A)
 	_pad_button("enter_vehicle", JOY_BUTTON_Y)
+	_pad_button("board_bus", JOY_BUTTON_X)
 
 
 static func _add(action: String) -> void:
