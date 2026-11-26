@@ -101,6 +101,9 @@ var _dmg_smoke: CPUParticles3D
 var _dmg_fire: CPUParticles3D
 var _bar_mats: Array[StandardMaterial3D] = []
 var _siren_t := 0.0
+var parts: CarParts
+var _broken_lamps: Dictionary = {}
+var _part_hits: Array = []
 
 
 func _ready() -> void:
@@ -148,6 +151,25 @@ func _ready() -> void:
 	_make_lights()
 	if police:
 		_make_lightbar()
+	parts = CarParts.new()
+	parts.name = "Parts"
+	add_child(parts)
+	parts.setup(self)
+
+
+func lamp_heads() -> Array[MeshInstance3D]:
+	return _heads
+
+
+func lamp_tails() -> Array[MeshInstance3D]:
+	return _tails
+
+
+func lamp_broken(lamp: MeshInstance3D, _head: bool) -> void:
+	_broken_lamps[lamp] = true
+	lamp.set_instance_shader_parameter("lamp_col", Vector3(0.03, 0.03, 0.03))
+	lamp.set_instance_shader_parameter("power", 0.0)
+	_lamp_state = -1
 
 
 func _make_lightbar() -> void:
@@ -184,6 +206,8 @@ func take_damage(amount: float, info: Dictionary) -> void:
 	if wrecked:
 		return
 	hp -= amount
+	if parts and info.has("from") and info.get("kind", "") != "crash":
+		parts.hit_from(info["from"], amount / 12.0)
 	var src: Variant = info.get("source")
 	if src is Player:
 		last_attacker = src as Player
@@ -227,6 +251,8 @@ func explode() -> void:
 		h.visible = false
 	if _spot:
 		_spot.visible = false
+	if parts:
+		parts.blow_off()
 	if Combat.inst:
 		Combat.inst.wrecks += 1
 		Combat.inst.explode(global_position + Vector3(0, 0.6, 0), 6.5, 110.0, last_attacker)
@@ -355,6 +381,8 @@ func _update_lights() -> void:
 	if st != _lamp_state:
 		_lamp_state = st
 		for t in _tails:
+			if _broken_lamps.has(t):
+				continue
 			if reversing:
 				t.set_instance_shader_parameter("lamp_col", Vector3(1.0, 1.0, 0.95))
 				t.set_instance_shader_parameter("power", 0.6)
@@ -362,10 +390,18 @@ func _update_lights() -> void:
 				t.set_instance_shader_parameter("lamp_col", Vector3(0.65, 0.04, 0.03))
 				t.set_instance_shader_parameter("power", 1.0 if braking else 0.0)
 	var dark := maxf(Atmosphere.night, Atmosphere.rain * 0.5)
-	var beams := dark > 0.2 and driver != null
+	var heads_ok := 2 if parts == null else parts.heads_left
+	var beams := dark > 0.2 and driver != null and heads_ok > 0
 	if _cone.visible != beams:
 		_cone.visible = beams
-	var want_spot := driver is Player and Atmosphere.night > 0.25
+	if beams and heads_ok == 1 and _cone.scale.x > 0.9:
+		var side := 1.0
+		for h in _heads:
+			if not _broken_lamps.has(h):
+				side = signf(h.position.x)
+		_cone.scale = Vector3(0.55, 1.0, 0.85)
+		_cone.position.x = side * width * 0.3
+	var want_spot := driver is Player and Atmosphere.night > 0.25 and heads_ok > 0
 	if want_spot and _spot == null:
 		_spot = SpotLight3D.new()
 		_spot.light_color = Color(1.0, 0.94, 0.8)
@@ -379,6 +415,7 @@ func _update_lights() -> void:
 		add_child(_spot)
 	if _spot:
 		_spot.visible = want_spot
+		_spot.light_energy = 6.0 if heads_ok >= 2 else 3.2
 
 
 func forward() -> Vector3:
@@ -466,6 +503,12 @@ func _physics_process(delta: float) -> void:
 		var s: Dictionary = surface_query.call(global_position)
 		set_surface(s.get("grip", 1.0), s.get("roll", 1.0), s.get("name", "asphalt"))
 	_update_damage(delta)
+	if parts:
+		for h in _part_hits:
+			parts.hit(h[0], h[1])
+		parts.steer_wheels(steer)
+		parts.update_sparks(linear_velocity.length() if parts.axle_missing(true) + parts.axle_missing(false) > 0 else 0.0)
+	_part_hits.clear()
 	_update_lightbar(delta)
 	_update_skids()
 	if not wrecked:
@@ -573,7 +616,8 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		var vlong := pv.dot(a_fwd)
 		var fz := fz_front if is_front else fz_rear
 		var load_k := 1.0 - 0.08 * (fz / fz_static - 1.0)
-		var mu := tire_mu * grip * load_k * (1.0 if is_front else rear_grip_factor)
+		var miss := 0 if parts == null else parts.axle_missing(is_front)
+		var mu := tire_mu * grip * load_k * (1.0 if is_front else rear_grip_factor) * (1.0 - 0.3 * miss)
 		var max_f := mu * fz
 
 		var alpha := atan2(vlat, maxf(absf(vlong), 4.0))
@@ -585,7 +629,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		var f_long := 0.0
 		var driven := (not is_front) if rear_drive else is_front
 		if driven:
-			f_long += drive
+			f_long += drive * (1.0 - 0.35 * miss)
 		if braking > 0.0:
 			var bf := brake_torque_force * braking * (brake_front_bias if is_front else 1.0 - brake_front_bias)
 			f_long += clampf(-vlong * vehicle_mass * 0.5 / dt * 0.5, -bf, bf)
@@ -617,6 +661,15 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		_tc = move_toward(_tc, 1.0, 2.0 * dt)
 
 	state.apply_central_force(-v * spd * drag_coef)
+	if parts and spd > 0.5:
+		for wi in 4:
+			if parts.missing_wheels[wi] == 0:
+				continue
+			var corner := fwd * (cg_to_front if wi < 2 else -cg_to_rear) + right * track * 0.5 * (-1.0 if wi % 2 == 0 else 1.0)
+			var cv := v + state.angular_velocity.cross(corner)
+			cv.y = 0.0
+			if cv.length() > 0.3:
+				state.apply_force(-cv.normalized() * vehicle_mass * 9.81 * 0.22, corner)
 	if stability > 0.0 and not handbrake and absf(vlong_body) > 4.0:
 		var yaw_cap := tire_mu * grip * g / absf(vlong_body)
 		var yaw_ref := clampf(-vlong_body * tan(steer) / wb, -yaw_cap, yaw_cap)
@@ -643,6 +696,10 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 		if dv > 1.5:
 			_impact_cool = 0.25
 			impact.emit(dv)
+			var inv := state.transform.affine_inverse()
+			for i in state.get_contact_count():
+				var dvi := state.get_contact_impulse(i).length() / vehicle_mass
+				_part_hits.append([inv * state.get_contact_local_position(i), maxf(dvi, dv * 0.6)])
 			if dv > 3.0:
 				_crash_dmg += (dv - 3.0) * (dv - 3.0) * 4.0 * (0.45 if kind == "bus" else 1.0)
 			for i in state.get_contact_count():
@@ -668,6 +725,8 @@ func _update_skids() -> void:
 			k = 1.0
 		if i >= 2 and throttle > 0.8 and absf(speed()) < 8.0 and sliding > 0.2:
 			k = maxf(k, 0.8)
+		if parts and parts.missing_wheels[i] == 1 and absf(speed()) > 1.0:
+			k = 0.9
 		if not paved:
 			k *= 0.5
 		_skids.track(_skid_keys[i], wp[i], k, 0.24 if kind != "bus" else 0.32)

@@ -34,6 +34,13 @@ var _lead_block_t := 0.0
 var _ignore: Dictionary = {}
 var _bypass_from := -1.0
 var _bypass_to := -1.0
+var _evade_off := 0.0
+var _evade_target := 0.0
+var _evade_t := 0.0
+var _yield_v := INF
+var _yield_t := 0.0
+static var _probe_shape: BoxShape3D
+static var _probe: PhysicsShapeQueryParameters3D
 
 
 func setup(v: Vehicle, n: RoadNetwork, m: TrafficManager, lane: int, start_d: float, seed_v: int) -> void:
@@ -251,6 +258,13 @@ func _physics_process(delta: float) -> void:
 	if boff > 0.0:
 		var dd := (point_at(progress + look + 1.0) - aim).normalized()
 		aim += Vector2(dd.y, -dd.x) * boff
+	_evade_t -= delta
+	if _evade_t <= 0.0:
+		_evade_target = 0.0
+	_evade_off = move_toward(_evade_off, _evade_target, 2.8 * delta)
+	if _evade_off != 0.0:
+		var de := (point_at(progress + look + 1.0) - aim).normalized()
+		aim += Vector2(-de.y, de.x) * _evade_off
 	var to_t := aim - rear
 	var alpha := fwd.angle_to(to_t)
 	var steer_cmd := clampf(atan(2.0 * wb * sin(alpha) / maxf(to_t.length(), 1.0)) / vehicle.steer_max, -1.0, 1.0)
@@ -291,6 +305,7 @@ func _physics_process(delta: float) -> void:
 	if _scan_t <= 0.0:
 		_scan_t = 0.1 + rng.randf() * 0.04
 		_scan_lead(front_off)
+		_predict_conflicts(spd)
 	if _lead_gap < INF and _lead_obj != null and absf(spd) < 0.4 and _lead_gap < 4.0:
 		_lead_block_t += delta
 		if _lead_block_t > 5.0 and is_instance_valid(_lead_obj):
@@ -313,6 +328,10 @@ func _physics_process(delta: float) -> void:
 			reason = "lead %.1f" % _lead_gap
 		want = minf(want, v_allow)
 
+	_yield_t -= delta
+	if _yield_t > 0.0 and _yield_v < want:
+		want = _yield_v
+		reason = "yield"
 	if bypass_offset(progress + front_off) > 0.0:
 		want = minf(want, 6.0)
 	if dead_end and total_len() - progress - front_off < 6.0:
@@ -408,7 +427,7 @@ func _event_limit(spd: float, front_off: float, delta: float) -> float:
 		elif dist < 14.0:
 			var h := net.lane_end_dir(int(e["lane"]))
 			if not e["reserved"]:
-				e["reserved"] = manager.reserve(int(e["node"]), self, h, bool(e["minor"]))
+				e["reserved"] = manager.reserve(int(e["node"]), self, h, bool(e["minor"]), float(e["wait"]))
 			if not e["reserved"]:
 				e["wait"] = float(e["wait"]) + delta
 				if float(e["wait"]) > 10.0:
@@ -479,3 +498,134 @@ func _scan_lead(front_off: float) -> void:
 					_lead_obj = o
 				break
 			k += 2.0
+
+
+func approach_to(node: int) -> Array:
+	for e in events:
+		if int(e["node"]) == node and not e["committed"]:
+			return [float(e["d"]) - progress, bool(e["minor"]), bool(e["reserved"])]
+	return []
+
+
+func on_minor_approach() -> bool:
+	for e in events:
+		if not e["committed"]:
+			return bool(e["minor"]) and float(e["d"]) - progress < 30.0
+	return false
+
+
+func _predict_conflicts(spd: float) -> void:
+	var me := vehicle
+	var mp := Vector2(me.global_position.x, me.global_position.z)
+	var mv := maxf(spd, 0.0)
+	var mvel := Vector2(me.linear_velocity.x, me.linear_velocity.z)
+	var f3 := me.forward()
+	var mf := Vector2(f3.x, f3.z).normalized()
+	var mine := []
+	for k in 6:
+		var t := 0.3 * float(k + 1)
+		var md := progress + me.cg_to_rear + mv * t
+		var mc := point_at(md)
+		mine.append([t, mc, (point_at(md + 1.0) - mc).normalized()])
+	var ml := me.length * 0.5 - me.width * 0.5
+	for o in manager.obstacles:
+		if not (o is Vehicle) or o == me or not is_instance_valid(o):
+			continue
+		var ov := o as Vehicle
+		var op := Vector2(ov.global_position.x, ov.global_position.z)
+		var rel := op - mp
+		if rel.length_squared() > 1225.0:
+			continue
+		var ovel := Vector2(ov.linear_velocity.x, ov.linear_velocity.z)
+		var lim := (me.width + ov.width) * 0.5 + 0.35
+		if rel.dot(ovel - mvel) >= 0.0 and rel.length() > lim + 3.0:
+			continue
+		var of3 := ov.forward()
+		var ofw := Vector2(of3.x, of3.z).normalized()
+		if ofw.dot(mf) > 0.8 and absf(rel.cross(mf)) < 2.5:
+			continue
+		var odrv := ov.driver as TrafficDriver
+		var on_path := odrv != null and odrv.enabled and odrv.path.size() >= 2
+		if on_path and odrv is PoliceDriver and (odrv as PoliceDriver).active():
+			on_path = false
+		var ol := ov.length * 0.5 - ov.width * 0.5
+		var ospd := maxf(ov.speed(), 0.0)
+		for smp in mine:
+			var t: float = smp[0]
+			var mc: Vector2 = smp[1]
+			var mdir: Vector2 = smp[2]
+			var oc: Vector2
+			var odir: Vector2
+			if on_path:
+				var od := odrv.progress + ov.cg_to_rear + ospd * t
+				oc = odrv.point_at(od)
+				odir = (odrv.point_at(od + 1.0) - oc).normalized()
+			else:
+				oc = op + ovel * t
+				odir = ofw
+			var cp := Geometry2D.get_closest_points_between_segments(mc - mdir * ml, mc + mdir * ml, oc - odir * ol, oc + odir * ol)
+			var d := cp[0].distance_to(cp[1])
+			if d < lim:
+				_on_conflict(ov, odrv if on_path else null, mc, mdir, cp[0], cp[1], lim - d, mv)
+				return
+
+
+func _on_conflict(ov: Vehicle, odrv: TrafficDriver, mc: Vector2, mdir: Vector2, mine: Vector2, theirs: Vector2, need: float, mv: float) -> void:
+	var me := vehicle
+	var mp := Vector2(me.global_position.x, me.global_position.z)
+	var op := Vector2(ov.global_position.x, ov.global_position.z)
+	var of3 := ov.forward()
+	var head_on := mdir.dot(Vector2(of3.x, of3.z).normalized()) < -0.3
+	var i_yield := true
+	if odrv != null:
+		var my_minor := on_minor_approach()
+		var their_minor := odrv.on_minor_approach()
+		if my_minor != their_minor:
+			i_yield = my_minor
+		else:
+			var my_eta := mp.distance_to(mine) / maxf(mv, 1.0)
+			var their_eta := op.distance_to(theirs) / maxf(ov.speed(), 1.0)
+			if absf(my_eta - their_eta) > 0.3:
+				i_yield = my_eta > their_eta
+			else:
+				i_yield = me.get_instance_id() > ov.get_instance_id()
+	if i_yield:
+		var gap := maxf(mp.distance_to(mine) - me.length * 0.5 - 2.5, 0.0)
+		_yield_v = sqrt(2.0 * 4.5 * gap)
+		_yield_t = 0.45
+	if not head_on and odrv != null and not i_yield:
+		return
+	var right := Vector2(-mdir.y, mdir.x)
+	var side := right.dot(theirs - mine)
+	var away := -signf(side)
+	if away == 0.0 or (head_on and side < 0.5):
+		away = 1.0
+	var amount := clampf(need + 0.5, 0.8, 2.8)
+	for k in [1.0, 0.6]:
+		var off: float = away * amount * k
+		if _evade_free(mc + right * off, mdir, ov):
+			if absf(off) > absf(_evade_target) or signf(off) != signf(_evade_target):
+				_evade_target = off
+			_evade_t = 1.3
+			return
+
+
+func _evade_free(c: Vector2, dir: Vector2, other: Vehicle) -> bool:
+	var me := vehicle
+	if _probe == null:
+		_probe_shape = BoxShape3D.new()
+		_probe = PhysicsShapeQueryParameters3D.new()
+		_probe.shape = _probe_shape
+		_probe.collision_mask = 1 | 2
+	_probe_shape.size = Vector3(me.width + 0.3, 1.0, me.length + 0.6)
+	_probe.transform = Transform3D(Basis(Vector3.UP, atan2(-dir.x, -dir.y)), Vector3(c.x, 0.8, c.y))
+	_probe.exclude = [me.get_rid(), other.get_rid()]
+	if not me.get_world_3d().direct_space_state.intersect_shape(_probe, 1).is_empty():
+		return false
+	for o in manager.obstacles:
+		if o is Vehicle or not is_instance_valid(o):
+			continue
+		var p3: Vector3 = (o as Node3D).global_position
+		if Vector2(p3.x, p3.z).distance_to(c) < me.length * 0.5 + 1.2:
+			return false
+	return true

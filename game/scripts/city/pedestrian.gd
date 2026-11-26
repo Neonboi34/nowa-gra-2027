@@ -24,6 +24,8 @@ var down_time := 0.0
 var hp := 40.0
 var called := false
 var call_sev := 0.0
+var lat := 0.0
+var lat_target := 0.0
 
 var _sprite: Sprite3D
 var _puddle: MeshInstance3D
@@ -50,7 +52,22 @@ func pos2() -> Vector2:
 	return Vector2(global_position.x, global_position.z)
 
 
+func path_point(d: float) -> Array:
+	var acc := 0.0
+	for i in path.size() - 1:
+		var a := path[i]
+		var b := path[i + 1]
+		var ln := a.distance_to(b)
+		if acc + ln >= d or i == path.size() - 2:
+			var t := clampf((d - acc) / maxf(ln, 0.001), 0.0, 1.0)
+			return [a.lerp(b, t), (b - a) / maxf(ln, 0.001)]
+		acc += ln
+	return [pos2(), Vector2.ZERO]
+
+
 func set_path(p: PackedVector2Array, d: float) -> void:
+	lat = 0.0
+	lat_target = 0.0
 	path = p
 	path_len = RoadNetwork.line_length(p)
 	path_d = d
@@ -157,6 +174,9 @@ func _tick_walk(delta: float) -> void:
 	var sub := RoadNetwork.sub_line(path, path_d, path_d + 0.6)
 	var p := sub[0]
 	var dir := (sub[sub.size() - 1] - p).normalized()
+	lat = move_toward(lat, lat_target, 1.6 * delta)
+	if lat != 0.0:
+		p += Vector2(-dir.y, dir.x) * lat
 	global_position = Vector3(p.x, 0, p.y)
 	if dir.length() > 0.1:
 		rotation.y = atan2(-dir.x, -dir.y)

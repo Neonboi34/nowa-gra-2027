@@ -25,6 +25,8 @@ var _time := 0.0
 var _avoid_tick := 0.0
 var _skip := false
 var _skipped := 0.0
+var _skirt_t := 0.0
+const SKIRT_OFFS := [0.0, 0.8, 1.6, 2.4, 3.2, -0.8, -1.6]
 
 
 func setup(s: WorldStreamer, t: TrafficManager, focus_node: Node3D, cam: Camera3D) -> void:
@@ -85,6 +87,10 @@ func _physics_process(delta: float) -> void:
 	delta += _skipped
 	_skipped = 0.0
 	var cars := _moving_cars()
+	_skirt_t -= delta
+	if _skirt_t <= 0.0:
+		_skirt_t = 0.15
+		_update_skirts()
 	_avoid_tick -= delta
 	var check_avoid := _avoid_tick <= 0.0
 	if check_avoid:
@@ -106,6 +112,66 @@ func _process(delta: float) -> void:
 		_tick = 0.4
 		_cleanup()
 		_spawn_some()
+
+
+func _update_skirts() -> void:
+	var still := []
+	for v in get_tree().get_nodes_in_group("vehicles"):
+		var veh := v as Vehicle
+		if veh.linear_velocity.length() < 1.5:
+			still.append([veh.global_transform.affine_inverse(), Vector2(veh.global_position.x, veh.global_position.z),
+				veh.width * 0.5 + 0.45, veh.length * 0.5 + 0.45])
+	for o in peds:
+		var ped := o as Pedestrian
+		if not is_instance_valid(ped) or ped.state != Pedestrian.State.WALK or ped.path.size() < 2:
+			continue
+		var pp := ped.pos2()
+		var near := []
+		for c in still:
+			if (c[1] as Vector2).distance_squared_to(pp) < 64.0:
+				near.append(c)
+		if near.is_empty():
+			ped.lat_target = 0.0
+			continue
+		var samples := []
+		for k in [0.0, 1.0, 2.0, 3.2]:
+			samples.append(ped.path_point(ped.path_d + k))
+		var outward := _outward_sign(ped, samples[0][0], samples[0][1])
+		var best := ped.lat_target
+		if not _skirt_free(samples, best, near) or (best != 0.0 and _skirt_free(samples, 0.0, near)):
+			best = 0.0
+			for off in SKIRT_OFFS:
+				if _skirt_free(samples, off * outward, near):
+					best = off * outward
+					break
+		ped.lat_target = best
+
+
+func _outward_sign(ped: Pedestrian, p: Vector2, dir: Vector2) -> float:
+	if ped.edge < 0:
+		return 1.0
+	var pts: PackedVector2Array = traffic.net.edge_pts[ped.edge]
+	var best_q := p
+	var best_d := INF
+	for j in pts.size() - 1:
+		var q := Geometry2D.get_closest_point_to_segment(p, pts[j], pts[j + 1])
+		var d := q.distance_squared_to(p)
+		if d < best_d:
+			best_d = d
+			best_q = q
+	return 1.0 if Vector2(-dir.y, dir.x).dot(p - best_q) >= 0.0 else -1.0
+
+
+func _skirt_free(samples: Array, off: float, near: Array) -> bool:
+	for smp in samples:
+		var sp: Vector2 = smp[0]
+		var sd: Vector2 = smp[1]
+		var q := sp + Vector2(-sd.y, sd.x) * off
+		for c in near:
+			var local: Vector3 = (c[0] as Transform3D) * Vector3(q.x, 0.0, q.y)
+			if absf(local.x) < c[2] and absf(local.z) < c[3]:
+				return false
+	return true
 
 
 func _moving_cars() -> Array:

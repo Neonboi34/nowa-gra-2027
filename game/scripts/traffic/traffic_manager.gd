@@ -297,7 +297,7 @@ func spawn_parked_police(pos: Vector3, yaw: float) -> Vehicle:
 	return car
 
 
-func reserve(node: int, drv: TrafficDriver, h: Vector2, minor: bool) -> bool:
+func reserve(node: int, drv: TrafficDriver, h: Vector2, minor: bool, patience := 0.0) -> bool:
 	var np := net.nodes[node]
 	var holders: Array = reservations.get(node, [])
 	var alive := []
@@ -318,9 +318,34 @@ func reserve(node: int, drv: TrafficDriver, h: Vector2, minor: bool) -> bool:
 			return false
 	if minor and not clear_to_cross(node, drv, h):
 		return false
+	if not minor and patience < 4.0 and _car_on_right(node, drv, h):
+		return false
 	alive.append([drv, h])
 	reservations[node] = alive
 	return true
+
+
+func _car_on_right(node: int, drv: TrafficDriver, h: Vector2) -> bool:
+	var np := net.nodes[node]
+	var right := Vector2(-h.y, h.x)
+	for c in cars:
+		if not is_instance_valid(c):
+			continue
+		var od := (c as Vehicle).driver as TrafficDriver
+		if od == null or od == drv or not od.enabled:
+			continue
+		var a := od.approach_to(node)
+		if a.is_empty() or bool(a[1]) or bool(a[2]):
+			continue
+		var dist: float = a[0]
+		if dist < -1.0 or dist > 20.0:
+			continue
+		var op := Vector2(od.vehicle.global_position.x, od.vehicle.global_position.z)
+		if (op - np).dot(right) <= 0.0:
+			continue
+		if od.heading().dot(-right) > 0.6:
+			return true
+	return false
 
 
 func clear_to_cross(node: int, drv: TrafficDriver, h: Vector2) -> bool:

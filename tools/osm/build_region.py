@@ -1290,6 +1290,151 @@ def gen_props(edges, jr, sidewalks, parks, walk_union, rng):
     return props
 
 
+BUSH, FLOWERS, BIN, LITTER, ROCK, TUFT, WILDFLOWER = 3, 4, 5, 6, 7, 8, 9
+
+
+def _scatter(geom, per_m2, nrng, avoid=None):
+    import numpy as np
+    if geom is None or geom.is_empty:
+        return []
+    minx, minz, maxx, maxz = geom.bounds
+    n = int((maxx - minx) * (maxz - minz) * per_m2)
+    if n <= 0:
+        return []
+    xs = nrng.uniform(minx, maxx, n)
+    zs = nrng.uniform(minz, maxz, n)
+    prepare(geom)
+    keep = shapely.contains_xy(geom, xs, zs)
+    if avoid is not None and not avoid.is_empty:
+        prepare(avoid)
+        sel = np.nonzero(keep)[0]
+        bad = shapely.contains_xy(avoid, xs[sel], zs[sel])
+        keep[sel[bad]] = False
+    return list(zip(xs[keep].tolist(), zs[keep].tolist()))
+
+
+def _ring_walk(ring, step, jitter, rng):
+    L = ring.length
+    t = rng.uniform(0, step)
+    while t < L:
+        p = ring.interpolate(t)
+        yield p.x, p.y
+        t += step * rng.uniform(1.0 - jitter, 1.0 + jitter)
+
+
+def gen_decor(edges, jr, sidewalks, land, parks, walk_union, bfoot, buildings, props, rng):
+    import numpy as np
+    nrng = np.random.default_rng(rng.randrange(1 << 30))
+    out = []
+
+    def add(x, z, kind):
+        out.append([r2(x), r2(z), r2(rng.uniform(-math.pi, math.pi)), kind])
+
+    prepare(sidewalks)
+    for e in edges:
+        if e["w"] < 6.0 or e.get("rb"):
+            continue
+        g = LineString(e["pts"])
+        L = g.length
+        t = jr[e["a"]] + 13.0 + rng.uniform(0, 6)
+        side = -1.0
+        while t < L - jr[e["b"]] - 4.0:
+            if rng.random() < 0.55:
+                p0 = g.interpolate(t)
+                p1 = g.interpolate(min(L, t + 0.5))
+                dx, dz = p1.x - p0.x, p1.y - p0.y
+                dl = math.hypot(dx, dz) or 1.0
+                rx, rz = -dz / dl * side, dx / dl * side
+                for off in (e["w"] * 0.5 + 0.6, e["w"] * 0.5 + BAY_DEPTH + 0.6):
+                    q = Point(p0.x + rx * off, p0.y + rz * off)
+                    if sidewalks.contains(q.buffer(0.35)):
+                        out.append([r2(q.x), r2(q.y), r2(math.atan2(rx, rz)), BIN])
+                        break
+            side = -side
+            t += 52.0
+    for p_ in props:
+        if p_[3] == 0 and rng.random() < 0.5:
+            a = p_[2]
+            out.append([r2(p_[0] + math.cos(a) * 1.25), r2(p_[1] - math.sin(a) * 1.25), r2(a), BIN])
+
+    yards = land.get("yards")
+    if yards is not None and not yards.is_empty:
+        prepare(yards)
+        for b in buildings:
+            if b["k"] in ("industrial", "hall"):
+                continue
+            ring = Polygon(b["ring"]).buffer(1.5, join_style="mitre").exterior
+            chance = 0.5 if b["k"] in ("house", "farm") else 0.3
+            for x, z in _ring_walk(ring, 2.6, 0.3, rng):
+                if rng.random() < chance and yards.contains(Point(x, z)):
+                    add(x, z, BUSH)
+            if b["k"] in ("house", "farm") and rng.random() < 0.45:
+                ring2 = Polygon(b["ring"]).buffer(3.2, join_style="mitre").exterior
+                for x, z in _ring_walk(ring2, 7.0, 0.4, rng):
+                    if rng.random() < 0.35 and yards.contains(Point(x, z)):
+                        add(x, z, FLOWERS)
+        for x, z in _scatter(yards, 1.0 / 260.0, nrng, bfoot.buffer(1.0)):
+            add(x, z, LITTER)
+        for x, z in _scatter(yards, 1.0 / 380.0, nrng, bfoot.buffer(2.5)):
+            add(x, z, TUFT)
+    for x, z in _scatter(sidewalks, 1.0 / 70.0, nrng):
+        add(x, z, LITTER)
+
+    if parks is not None and not parks.is_empty:
+        inner = parks.difference(walk_union.buffer(1.0)).difference(bfoot.buffer(1.5))
+        for poly in as_polys(parks):
+            if poly.area < 300.0:
+                continue
+            for r_ in as_polys(poly.buffer(-1.4)):
+                for x, z in _ring_walk(r_.exterior, 2.1, 0.15, rng):
+                    if rng.random() < 0.6 and inner.contains(Point(x, z)):
+                        add(x, z, BUSH)
+        for x, z in _scatter(inner, 1.0 / 330.0, nrng):
+            add(x, z, FLOWERS)
+        for x, z in _scatter(inner, 1.0 / 160.0, nrng):
+            add(x, z, BUSH)
+        for x, z in _scatter(inner, 1.0 / 60.0, nrng):
+            add(x, z, TUFT)
+        for x, z in _scatter(inner, 1.0 / 120.0, nrng):
+            add(x, z, WILDFLOWER)
+
+    grass = land.get("grass")
+    wet = land.get("wetland")
+    rural = unary_union([g_ for g_ in (grass, wet) if g_ is not None and not g_.is_empty])
+    if not rural.is_empty:
+        rural = rural.difference(parks.buffer(0.5)) if parks is not None and not parks.is_empty else rural
+        for x, z in _scatter(rural, 1.0 / 65.0, nrng):
+            add(x, z, TUFT)
+        for x, z in _scatter(rural, 1.0 / 140.0, nrng):
+            add(x, z, WILDFLOWER)
+        for x, z in _scatter(rural, 1.0 / 500.0, nrng):
+            add(x, z, BUSH)
+        for x, z in _scatter(rural, 1.0 / 1400.0, nrng):
+            add(x, z, ROCK)
+    forest = land.get("forest")
+    if forest is not None and not forest.is_empty:
+        for poly in as_polys(forest):
+            if poly.area < 400.0:
+                continue
+            for x, z in _ring_walk(LineString(poly.exterior.coords), 4.5, 0.4, rng):
+                if rng.random() < 0.55:
+                    add(x + rng.uniform(-1.5, 1.5), z + rng.uniform(-1.5, 1.5), BUSH)
+        for x, z in _scatter(forest, 1.0 / 220.0, nrng):
+            add(x, z, BUSH)
+        for x, z in _scatter(forest, 1.0 / 90.0, nrng):
+            add(x, z, TUFT)
+    field = land.get("field")
+    if field is not None and not field.is_empty:
+        for x, z in _scatter(field, 1.0 / 2600.0, nrng):
+            add(x, z, ROCK)
+        for poly in as_polys(field):
+            for x, z in _ring_walk(LineString(poly.exterior.coords), 3.0, 0.4, rng):
+                if rng.random() < 0.5:
+                    add(x, z, TUFT if rng.random() < 0.7 else WILDFLOWER)
+    print("decor", len(out), flush=True)
+    return out
+
+
 def clean_items(items, zone, label):
     prepare(zone)
     out = [it for it in items if not zone.contains(Point(it[0], it[1]))]
@@ -1892,6 +2037,12 @@ def main():
     if props:
         ptree = STRtree([Point(p_[0], p_[1]).buffer(1.3) for p_ in props])
         trees = [t_ for t_ in trees if len(ptree.query(Point(t_[0], t_[1]), predicate="intersects")) == 0]
+    decor = gen_decor(edges, jr, sidewalks, land, all_parks, walk_union, bfoot, buildings, props, random.Random(args.seed + 7))
+    flat = [d_ for d_ in decor if d_[3] in (LITTER, BIN)]
+    soft = [d_ for d_ in decor if d_[3] not in (LITTER, BIN)]
+    flat = clean_items(flat, unary_union([roads_union.buffer(0.3, quad_segs=2), water, bfoot.buffer(0.3)]), "decor")
+    soft = clean_items(soft, unary_union([no_go, sidewalks.buffer(0.4, quad_segs=2), bfoot.buffer(0.6)]), "plants")
+    props = props + flat + soft
     print("trees", len(trees), "props", len(props), flush=True)
 
     places, stops, stations = [], [], []

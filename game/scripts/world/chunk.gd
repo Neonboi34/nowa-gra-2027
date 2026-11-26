@@ -97,7 +97,8 @@ func apply(built: Dictionary) -> void:
 	var props: Dictionary = built.get("props", {})
 	for kind in props:
 		var mmi := _multi(props[kind], PropMeshes.mesh(kind), PropMeshes.material(kind))
-		if kind in [PropMeshes.POOL, PropMeshes.LAMP_HEAD, PropMeshes.PARK_HEAD]:
+		if kind in [PropMeshes.POOL, PropMeshes.LAMP_HEAD, PropMeshes.PARK_HEAD, PropMeshes.LITTER, PropMeshes.TUFT,
+				PropMeshes.WILD_HEADS, PropMeshes.FLOWER_HEADS, PropMeshes.FLOWER_BED]:
 			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		if kind == PropMeshes.POOL:
 			mmi.add_to_group("light_pools")

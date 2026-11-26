@@ -51,8 +51,6 @@ static func car(col: Color, variant: int = 0) -> Texture2D:
 	var img := _new_img(48, 100)
 	var glass := Color(0.1, 0.13, 0.18)
 	_rrect(img, 3, 2, 45, 98, 10, col)
-	_rrect(img, 1, 31, 4, 35, 1, col.darkened(0.3))
-	_rrect(img, 44, 31, 47, 35, 1, col.darkened(0.3))
 	var roof_end := 86 if variant == 1 else 72
 	_rrect(img, 7, 30, 41, 44, 4, glass)
 	_rrect(img, 8, 44, 40, roof_end, 3, col.lightened(0.12))
@@ -60,10 +58,10 @@ static func car(col: Color, variant: int = 0) -> Texture2D:
 		_rrect(img, 8, 72, 40, 82, 3, glass)
 	else:
 		_rrect(img, 8, 86, 40, 94, 2, glass)
-	_rrect(img, 6, 3, 14, 7, 2, Color(1.0, 0.97, 0.8))
-	_rrect(img, 34, 3, 42, 7, 2, Color(1.0, 0.97, 0.8))
-	_rrect(img, 6, 94, 13, 97, 1, Color(0.75, 0.08, 0.06))
-	_rrect(img, 35, 94, 42, 97, 1, Color(0.75, 0.08, 0.06))
+	_rrect(img, 6, 3, 14, 7, 2, Color(0.22, 0.22, 0.23))
+	_rrect(img, 34, 3, 42, 7, 2, Color(0.22, 0.22, 0.23))
+	_rrect(img, 6, 94, 13, 97, 1, Color(0.3, 0.06, 0.05))
+	_rrect(img, 35, 94, 42, 97, 1, Color(0.3, 0.06, 0.05))
 	for y in range(10, 28):
 		var c := img.get_pixel(24, y)
 		img.set_pixel(24, y, c.darkened(0.08))

@@ -14,6 +14,9 @@ const IND_COLORS := [
 	Color(0.7, 0.72, 0.74), Color(0.6, 0.64, 0.7), Color(0.66, 0.55, 0.46), Color(0.78, 0.78, 0.74),
 ]
 const ROOF_FLAT := [Color(0.42, 0.42, 0.44), Color(0.5, 0.49, 0.47), Color(0.36, 0.37, 0.4)]
+const BUSH_COLS := [Color(0.2, 0.34, 0.14), Color(0.25, 0.4, 0.16), Color(0.17, 0.3, 0.15), Color(0.3, 0.42, 0.18)]
+const FLOWER_COLS := [Color(0.9, 0.2, 0.22), Color(0.95, 0.8, 0.2), Color(0.85, 0.45, 0.75), Color(0.95, 0.95, 0.92), Color(0.55, 0.4, 0.9), Color(1.0, 0.55, 0.2)]
+const WILD_COLS := [Color(0.95, 0.95, 0.9), Color(0.95, 0.85, 0.2), Color(0.45, 0.55, 0.95), Color(0.9, 0.3, 0.3), Color(0.8, 0.55, 0.9)]
 const ROOF_HOUSE := [Color(0.55, 0.26, 0.2), Color(0.38, 0.32, 0.3), Color(0.32, 0.34, 0.38)]
 
 
@@ -212,6 +215,14 @@ static func _prop_buffers(props: Array) -> Dictionary:
 	var lamp_head := PackedFloat32Array()
 	var park_head := PackedFloat32Array()
 	var pool := PackedFloat32Array()
+	var bin := PackedFloat32Array()
+	var litter := PackedFloat32Array()
+	var bed := PackedFloat32Array()
+	var heads := PackedFloat32Array()
+	var tuft := PackedFloat32Array()
+	var wild := PackedFloat32Array()
+	var rock := PackedFloat32Array()
+	var bush := PackedFloat32Array()
 	var white := Color.WHITE
 	for pr in props:
 		var x: float = pr[0]
@@ -219,7 +230,33 @@ static func _prop_buffers(props: Array) -> Dictionary:
 		var yaw: float = pr[2]
 		var kind: int = pr[3]
 		var pos := Vector3(x, 0, z)
+		var h1 := _h(x, z, 11.0)
+		var h2 := _h(x, z, 12.0)
 		match kind:
+			3:
+				var r := 0.55 + 0.6 * h1
+				var col: Color = BUSH_COLS[int(h2 * BUSH_COLS.size()) % BUSH_COLS.size()]
+				bush.append_array(_xf(yaw, r, r * (0.7 + 0.2 * h2), pos + Vector3(0, r * 0.45, 0), col))
+			4:
+				var s := 0.8 + 0.5 * h1
+				bed.append_array(_xf(yaw, s, 1.0, pos, white))
+				heads.append_array(_xf(yaw, s, 1.0, pos, FLOWER_COLS[int(h2 * FLOWER_COLS.size()) % FLOWER_COLS.size()]))
+			5:
+				bin.append_array(_xf(yaw, 1.0, 1.0, pos, white))
+				cols.append(Vector3(x, z, 0.3))
+			6:
+				litter.append_array(_xf(yaw, 0.8 + 0.5 * h1, 1.0, pos + Vector3(0, -0.04, 0), white.darkened(0.25 * h2)))
+			7:
+				var r := 0.35 + 0.7 * h1 * h1
+				var g := 0.45 + 0.2 * h2
+				rock.append_array(_xf(yaw, r, r * 0.55, pos + Vector3(0, r * 0.15, 0), Color(g, g * 0.98, g * 0.93)))
+			8:
+				var s := 0.8 + 0.9 * h1
+				tuft.append_array(_xf(yaw, s, s * (0.8 + 0.5 * h2), pos, Color(0.42, 0.56, 0.26).lerp(Color(0.62, 0.62, 0.32), h2)))
+			9:
+				var s := 0.8 + 0.6 * h1
+				tuft.append_array(_xf(yaw, s * 0.8, s, pos, Color(0.4, 0.55, 0.26)))
+				wild.append_array(_xf(yaw, s, s, pos, WILD_COLS[int(h2 * WILD_COLS.size()) % WILD_COLS.size()]))
 			0:
 				bench.append_array(_xf(yaw, 1.0, 1.0, pos, white))
 			1:
@@ -234,4 +271,6 @@ static func _prop_buffers(props: Array) -> Dictionary:
 				pool.append_array(_xf(yaw, 4.5, 1.0, pos + Vector3(0, 0.24, 0), white))
 				cols.append(Vector3(x, z, 0.1))
 	return {PropMeshes.BENCH: bench, PropMeshes.STREET_LAMP: street_lamp, PropMeshes.PARK_LAMP: park_lamp,
-		PropMeshes.LAMP_HEAD: lamp_head, PropMeshes.PARK_HEAD: park_head, PropMeshes.POOL: pool, "cols": cols}
+		PropMeshes.LAMP_HEAD: lamp_head, PropMeshes.PARK_HEAD: park_head, PropMeshes.POOL: pool,
+		PropMeshes.BIN: bin, PropMeshes.LITTER: litter, PropMeshes.FLOWER_BED: bed, PropMeshes.FLOWER_HEADS: heads,
+		PropMeshes.TUFT: tuft, PropMeshes.WILD_HEADS: wild, PropMeshes.ROCK: rock, PropMeshes.BUSH: bush, "cols": cols}
