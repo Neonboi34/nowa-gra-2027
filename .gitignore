@@ -4,3 +4,4 @@ game/.godot/
 *.tmp
 export/
 __pycache__/
+perf_logs/

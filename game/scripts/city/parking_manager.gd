@@ -50,6 +50,12 @@ func _spot_used(i: int) -> bool:
 
 
 func _process(delta: float) -> void:
+	var t0 := Prof.t()
+	_parking_step(delta)
+	Prof.add(&"parking", t0)
+
+
+func _parking_step(delta: float) -> void:
 	if focus == null or _spots.is_empty():
 		return
 	_wake_tick -= delta

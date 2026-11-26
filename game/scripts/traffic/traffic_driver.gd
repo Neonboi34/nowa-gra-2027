@@ -241,6 +241,12 @@ func heading() -> Vector2:
 
 
 func _physics_process(delta: float) -> void:
+	var t0 := Prof.t()
+	_traffic_ai_step(delta)
+	Prof.add(&"traffic_ai", t0)
+
+
+func _traffic_ai_step(delta: float) -> void:
 	if vehicle == null or not enabled or vehicle.driver != self or path.size() < 2:
 		return
 	var fwd := heading()

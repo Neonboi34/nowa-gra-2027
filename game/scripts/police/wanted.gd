@@ -116,6 +116,12 @@ func clear() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	var t0 := Prof.t()
+	_wanted_step(delta)
+	Prof.add(&"wanted", t0)
+
+
+func _wanted_step(delta: float) -> void:
 	if player == null:
 		return
 	if player.dead:

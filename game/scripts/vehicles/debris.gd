@@ -38,6 +38,12 @@ func _exit_tree() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	var t0 := Prof.t()
+	_debris_step(delta)
+	Prof.add(&"debris", t0)
+
+
+func _debris_step(delta: float) -> void:
 	_age += delta
 	if _age > LIFETIME:
 		queue_free()

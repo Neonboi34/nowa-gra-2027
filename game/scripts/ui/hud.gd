@@ -95,6 +95,8 @@ func _ready() -> void:
 	_help.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_help.modulate = Color(1, 1, 1, 0.75)
 	_help.text = "WASD move / drive   S brake / reverse   Shift run   F enter / exit\nMouse aim   LMB fire   RMB aim   R reload   Q/E or 1-7 weapons\nSpace dodge / handbrake   G board bus   Wheel or +/- zoom   M map\nF5 save   F9 load   T +1 hour   Y toggle rain   F3 debug"
+	if OS.is_debug_build():
+		_help.text += "   F4 perf mark"
 	_font = ThemeDB.fallback_font
 	_overlay = Control.new()
 	_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -166,6 +168,12 @@ func _set_big_map(on: bool) -> void:
 
 
 func _process(delta: float) -> void:
+	var t0 := Prof.t()
+	_hud_step(delta)
+	Prof.add(&"hud", t0)
+
+
+func _hud_step(delta: float) -> void:
 	if player == null:
 		return
 	_big_t = maxf(0.0, _big_t - delta)
@@ -228,6 +236,8 @@ func _process(delta: float) -> void:
 			dl.append("traffic %d  signals %d" % [traffic.cars.size(), traffic.net.signals.size()])
 		var peds := get_tree().get_nodes_in_group("pedestrians").size()
 		dl.append("pedestrians %d" % peds)
+		if PerfTracker.inst:
+			dl.append("perf log %s   F4 marker (%d)" % [PerfTracker.inst.dir, PerfTracker.inst.marks])
 		if v:
 			dl.append("surface %s  grip %.2f  slide %.2f  steer %.2f" % [v.surface_name, v.surface_grip, v.sliding, v.steer])
 			dl.append("gear %s  rpm %d  throttle %.2f  brake %.2f" % [v.gear_label(), int(v.rpm), v.throttle, v.brake])

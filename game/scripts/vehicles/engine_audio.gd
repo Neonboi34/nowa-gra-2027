@@ -28,6 +28,12 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	var t0 := Prof.t()
+	_engine_audio_step(delta)
+	Prof.add(&"engine_audio", t0)
+
+
+func _engine_audio_step(delta: float) -> void:
 	if vehicle == null or _playback == null:
 		return
 	var k := 1.0 - exp(-14.0 * delta)

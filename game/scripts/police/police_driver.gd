@@ -65,6 +65,12 @@ func _is_parked_obstacle(o: Node3D) -> bool:
 
 
 func _physics_process(delta: float) -> void:
+	var t0 := Prof.t()
+	_police_ai_step(delta)
+	Prof.add(&"police_ai", t0)
+
+
+func _police_ai_step(delta: float) -> void:
 	if vehicle == null or not enabled or vehicle.driver != self or vehicle.wrecked:
 		return
 	var act := active()
@@ -76,7 +82,7 @@ func _physics_process(delta: float) -> void:
 			aggression = rng.randf_range(0.9, 1.1)
 			vehicle.auto_reverse = false
 			resync()
-		super(delta)
+		_traffic_ai_step(delta)
 		return
 	if not _was_active:
 		_was_active = true
@@ -110,7 +116,7 @@ func _physics_process(delta: float) -> void:
 		_route_t = 2.5
 		if _target2().distance_to(_route_goal) > 35.0:
 			_route.clear()
-	super(delta)
+	_traffic_ai_step(delta)
 
 
 func _drive_direct(delta: float, tp: Vector3, dist: float) -> void:

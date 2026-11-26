@@ -159,6 +159,12 @@ func _die(push: Vector3) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	var t0 := Prof.t()
+	_fighter_step(delta)
+	Prof.add(&"fighters", t0)
+
+
+func _fighter_step(delta: float) -> void:
 	if _bubble_t > 0.0:
 		_bubble_t -= delta
 		if _bubble_t <= 0.0:

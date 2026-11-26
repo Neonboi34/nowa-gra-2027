@@ -40,6 +40,12 @@ func _world_to_tex(p: Vector2) -> Vector2:
 
 
 func _draw() -> void:
+	var t0 := Prof.t()
+	_minimap_draw()
+	Prof.add(&"minimap", t0)
+
+
+func _minimap_draw() -> void:
 	if tex == null or player == null:
 		return
 	var pp := Vector2(player.global_position.x, player.global_position.z)

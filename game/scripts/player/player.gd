@@ -126,6 +126,12 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	var t0 := Prof.t()
+	_player_step(delta)
+	Prof.add(&"player", t0)
+
+
+func _player_step(delta: float) -> void:
 	if dead:
 		return
 	invuln = maxf(0.0, invuln - delta)

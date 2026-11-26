@@ -49,6 +49,12 @@ func snap() -> void:
 
 
 func _process(delta: float) -> void:
+	var t0 := Prof.t()
+	_camera_step(delta)
+	Prof.add(&"camera", t0)
+
+
+func _camera_step(delta: float) -> void:
 	if target == null:
 		return
 	if Input.is_action_pressed("zoom_in") and not Input.is_mouse_button_pressed(MOUSE_BUTTON_WHEEL_UP):

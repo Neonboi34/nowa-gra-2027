@@ -178,6 +178,12 @@ func _project(pos: Vector2, around: float) -> float:
 
 
 func _physics_process(delta: float) -> void:
+	var t0 := Prof.t()
+	_bus_ai_step(delta)
+	Prof.add(&"bus_ai", t0)
+
+
+func _bus_ai_step(delta: float) -> void:
 	if vehicle == null or not enabled or vehicle.driver != self:
 		return
 	var fwd3 := vehicle.forward()

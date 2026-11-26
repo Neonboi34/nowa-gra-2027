@@ -16,6 +16,7 @@ var combat: Combat
 var wanted: Wanted
 var pickups: Pickups
 var sfx: Sfx
+var perf: PerfTracker
 var spawn_point := Vector3.ZERO
 var _focus_timer := 0.0
 var _respawn_t := -1.0
@@ -24,6 +25,10 @@ var _respawn_busted := false
 
 func _ready() -> void:
 	InputSetup.ensure()
+	if OS.is_debug_build():
+		perf = PerfTracker.new()
+		perf.name = "PerfTracker"
+		add_child(perf)
 	sfx = Sfx.new()
 	sfx.name = "Sfx"
 	add_child(sfx)
@@ -121,6 +126,27 @@ func _ready() -> void:
 	if bus:
 		hud.minimap.markers.append([bus, Color(1.0, 0.85, 0.1)])
 	streamer.update_focus(player.global_position)
+	_setup_perf()
+
+
+func _setup_perf() -> void:
+	if perf == null or not is_instance_valid(perf):
+		return
+	var tree := get_tree()
+	perf.gauge("chunks", streamer.loaded_count)
+	perf.gauge("chunks_pending", streamer.pending_count)
+	perf.gauge("chunks_ready", streamer.ready_count)
+	perf.gauge("vehicles", func() -> int: return tree.get_node_count_in_group("vehicles"))
+	perf.gauge("traffic", func() -> int: return traffic.cars.size())
+	perf.gauge("parked", func() -> int: return parking.cars.size())
+	perf.gauge("peds", func() -> int: return pedestrians.peds.size())
+	perf.gauge("fighters", func() -> int: return tree.get_node_count_in_group("fighters"))
+	perf.gauge("police_cars", func() -> int: return tree.get_node_count_in_group("police_cars"))
+	perf.gauge("wanted", func() -> float: return wanted.level)
+	perf.gauge("x", func() -> float: return roundf(player.global_position.x))
+	perf.gauge("z", func() -> float: return roundf(player.global_position.z))
+	perf.gauge("kmh", func() -> float: return roundf(absf(player.vehicle.speed()) * 3.6) if player.vehicle else 0.0)
+	perf.gauge("zoom", func() -> float: return snappedf(cam.zoom, 0.01))
 
 
 func _hook_vehicle(v: Vehicle) -> void:
@@ -175,6 +201,7 @@ func _quick_save() -> void:
 		"kills": combat.kills, "wrecks": combat.wrecks}
 	if SaveGame.write(1, data):
 		hud.toast("Game saved.")
+		Prof.event("quick save")
 	else:
 		hud.toast("Saving failed.")
 
@@ -199,6 +226,7 @@ func _quick_load() -> void:
 	cam.snap()
 	streamer.update_focus(player.global_position)
 	hud.toast("Game loaded.")
+	Prof.event("quick load")
 
 
 func _spawn_bus() -> void:

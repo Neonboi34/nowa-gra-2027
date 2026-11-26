@@ -490,6 +490,12 @@ func _tire_curve(alpha: float) -> float:
 
 
 func _physics_process(delta: float) -> void:
+	var t0 := Prof.t()
+	_vehicle_step(delta)
+	Prof.add(&"vehicle_phys", t0)
+
+
+func _vehicle_step(delta: float) -> void:
 	var want_ccd := driver is Player
 	if continuous_cd != want_ccd:
 		continuous_cd = want_ccd
@@ -521,6 +527,12 @@ func _physics_process(delta: float) -> void:
 
 
 func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
+	var t0 := Prof.t()
+	_vehicle_forces_step(state)
+	Prof.add(&"vehicle_forces", t0)
+
+
+func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 	var dt := state.step
 	var fwd := -state.transform.basis.z
 	fwd.y = 0

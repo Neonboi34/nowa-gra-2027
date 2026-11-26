@@ -15,6 +15,7 @@ static func ensure() -> void:
 	_key("zoom_in", [KEY_EQUAL, KEY_KP_ADD, KEY_PAGEUP])
 	_key("zoom_out", [KEY_MINUS, KEY_KP_SUBTRACT, KEY_PAGEDOWN])
 	_key("toggle_debug", [KEY_F3])
+	_key("perf_mark", [KEY_F4])
 	_key("toggle_map", [KEY_M])
 	_key("board_bus", [KEY_G])
 	_key("time_skip", [KEY_T])

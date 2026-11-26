@@ -85,6 +85,12 @@ func weather_text() -> String:
 
 
 func _process(delta: float) -> void:
+	var t0 := Prof.t()
+	_atmosphere_step(delta)
+	Prof.add(&"atmosphere", t0)
+
+
+func _atmosphere_step(delta: float) -> void:
 	hour = fposmod(hour + delta * 24.0 / (day_minutes * 60.0), 24.0)
 	_weather_t -= delta
 	if _weather_t <= 0.0:

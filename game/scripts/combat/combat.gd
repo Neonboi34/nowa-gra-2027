@@ -283,6 +283,12 @@ func explode(pos: Vector3, radius: float, dmg: float, source: Node) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	var t0 := Prof.t()
+	_combat_step(delta)
+	Prof.add(&"combat", t0)
+
+
+func _combat_step(delta: float) -> void:
 	_time += delta
 	_tick_grenades(delta)
 	_run_over_checks()

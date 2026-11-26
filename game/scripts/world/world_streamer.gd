@@ -104,6 +104,12 @@ func surface_at(pos: Vector3) -> Dictionary:
 
 
 func update_focus(pos: Vector3) -> void:
+	var t0 := Prof.t()
+	_update_focus_step(pos)
+	Prof.add(&"stream_focus", t0)
+
+
+func _update_focus_step(pos: Vector3) -> void:
 	var p := Vector2(pos.x, pos.z)
 	var r := int(ceil(load_radius / chunk_size)) + 1
 	var cc := Vector2i(int(floor(p.x / chunk_size)), int(floor(p.y / chunk_size)))
@@ -118,6 +124,7 @@ func update_focus(pos: Vector3) -> void:
 		if _chunk_dist(k, p) > unload_radius:
 			_loaded[k].queue_free()
 			_loaded.erase(k)
+			Prof.event("unload chunk %d,%d" % [k.x, k.y])
 
 
 func _chunk_dist(k: Vector2i, p: Vector2) -> float:
@@ -132,6 +139,7 @@ func _request(k: Vector2i) -> void:
 
 
 func _build_task(k: Vector2i, path: String) -> void:
+	var t0 := Prof.t()
 	var txt := FileAccess.get_file_as_string(path)
 	var data = JSON.parse_string(txt)
 	var built := {}
@@ -139,12 +147,19 @@ func _build_task(k: Vector2i, path: String) -> void:
 		built = ChunkBuilder.build(data)
 		built["origin"] = data["origin"]
 		WorldChunk.prepare(built)
+	Prof.add_async(&"chunk_build", t0)
 	_mutex.lock()
 	_ready_queue.append([k, built])
 	_mutex.unlock()
 
 
 func _process(_delta: float) -> void:
+	var t0 := Prof.t()
+	_apply_step(_delta)
+	Prof.add(&"chunk_apply", t0)
+
+
+func _apply_step(_delta: float) -> void:
 	_mutex.lock()
 	var item: Array = _ready_queue.pop_front() if not _ready_queue.is_empty() else []
 	_mutex.unlock()
@@ -161,9 +176,27 @@ func _process(_delta: float) -> void:
 	chunk.key = k
 	chunk.name = "Chunk_%d_%d" % [k.x, k.y]
 	chunk.position = Vector3(built["origin"][0], 0, built["origin"][1])
+	var ta := Prof.t()
 	add_child(chunk)
 	chunk.apply(built)
 	_loaded[k] = chunk
+	if Prof.on:
+		Prof.event("apply chunk %d,%d %.1f ms" % [k.x, k.y, float(Time.get_ticks_usec() - ta) / 1000.0])
+
+
+func loaded_count() -> int:
+	return _loaded.size()
+
+
+func pending_count() -> int:
+	return _pending.size()
+
+
+func ready_count() -> int:
+	_mutex.lock()
+	var n := _ready_queue.size()
+	_mutex.unlock()
+	return n
 
 
 func is_area_loaded(pos: Vector3) -> bool:

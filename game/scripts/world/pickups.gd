@@ -154,6 +154,12 @@ func _make_node(data: Dictionary) -> Node3D:
 
 
 func _process(delta: float) -> void:
+	var t0 := Prof.t()
+	_pickups_step(delta)
+	Prof.add(&"pickups", t0)
+
+
+func _pickups_step(delta: float) -> void:
 	_time += delta
 	if player == null:
 		return

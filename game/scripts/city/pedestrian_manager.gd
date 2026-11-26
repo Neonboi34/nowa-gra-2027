@@ -77,6 +77,12 @@ func sidewalk(ei: int, edge_side: float, fwd: bool) -> PackedVector2Array:
 
 
 func _physics_process(delta: float) -> void:
+	var t0 := Prof.t()
+	_peds_step(delta)
+	Prof.add(&"peds_phys", t0)
+
+
+func _peds_step(delta: float) -> void:
 	if not enabled or focus == null:
 		return
 	_time += delta
@@ -105,6 +111,12 @@ func _physics_process(delta: float) -> void:
 
 
 func _process(delta: float) -> void:
+	var t0 := Prof.t()
+	_peds_spawn_step(delta)
+	Prof.add(&"peds_spawn", t0)
+
+
+func _peds_spawn_step(delta: float) -> void:
 	if not enabled or focus == null:
 		return
 	_tick -= delta

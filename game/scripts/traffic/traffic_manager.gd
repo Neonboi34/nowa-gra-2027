@@ -65,6 +65,12 @@ func _physics_process(delta: float) -> void:
 
 
 func _process(delta: float) -> void:
+	var t0 := Prof.t()
+	_traffic_step(delta)
+	Prof.add(&"traffic", t0)
+
+
+func _traffic_step(delta: float) -> void:
 	if focus == null or not enabled:
 		return
 	_obs_tick -= delta
