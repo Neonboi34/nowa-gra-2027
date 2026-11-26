@@ -24,24 +24,34 @@ static func _in_rrect(x: float, y: float, x0: float, y0: float, x1: float, y1: f
 
 
 static func _rrect(img: Image, x0: float, y0: float, x1: float, y1: float, r: float, col: Color) -> void:
-	for y in range(int(y0), int(ceil(y1)) + 1):
-		for x in range(int(x0), int(ceil(x1)) + 1):
-			if x < 0 or y < 0 or x >= img.get_width() or y >= img.get_height():
-				continue
-			if _in_rrect(x + 0.5, y + 0.5, x0, y0, x1, y1, r):
-				img.set_pixel(x, y, col)
+	var w := img.get_width()
+	for y in range(maxi(int(y0), 0), mini(int(ceil(y1)), img.get_height() - 1) + 1):
+		var py := y + 0.5
+		if py < y0 or py > y1:
+			continue
+		var dy := maxf(maxf(y0 + r - py, py - (y1 - r)), 0.0)
+		if dy > r:
+			continue
+		var hc := sqrt(r * r - dy * dy)
+		var xa := maxi(int(ceil(maxf(x0, x0 + r - hc) - 0.5)), maxi(int(x0), 0))
+		var xb := mini(int(floor(minf(x1, x1 - r + hc) - 0.5)), mini(int(ceil(x1)), w - 1))
+		if xb >= xa:
+			img.fill_rect(Rect2i(xa, y, xb - xa + 1, 1), col)
 
 
 static func _shade_edges(img: Image, amount: float) -> void:
 	var w := img.get_width()
+	var cols: Array[int] = []
+	for x in w:
+		if absf((x + 0.5) / w - 0.5) * 2.0 > 0.8:
+			cols.append(x)
 	for y in img.get_height():
-		for x in w:
+		for x in cols:
 			var c := img.get_pixel(x, y)
 			if c.a <= 0.0:
 				continue
 			var e := absf((x + 0.5) / w - 0.5) * 2.0
-			if e > 0.8:
-				img.set_pixel(x, y, c.darkened(amount * (e - 0.8) / 0.2))
+			img.set_pixel(x, y, c.darkened(amount * (e - 0.8) / 0.2))
 
 
 static func car(col: Color, variant: int = 0) -> Texture2D:

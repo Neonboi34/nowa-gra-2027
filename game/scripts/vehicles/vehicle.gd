@@ -652,6 +652,10 @@ func _tire_curve(alpha: float) -> float:
 	return sin(tire_shape * atan(b * alpha))
 
 
+func can_rest() -> bool:
+	return driver == null and _burn_t <= 0.0 and not _explode_pending and _crash_dmg <= 0.0 and linear_velocity.length_squared() < 0.04 and angular_velocity.length_squared() < 0.01 and roll != null and not roll.tipped and roll.resting_upright()
+
+
 func _resting() -> bool:
 	return freeze and not wrecked and _burn_t <= 0.0 and not _explode_pending and _crash_dmg <= 0.0 and hp > max_hp * 0.4
 

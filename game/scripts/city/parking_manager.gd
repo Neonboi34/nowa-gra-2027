@@ -17,6 +17,7 @@ var _spots: Array = []
 var _grid: Dictionary = {}
 var _tick := 0.0
 var _wake_tick := 0.0
+var _calm: Dictionary = {}
 
 
 func setup(s: WorldStreamer, focus_node: Node3D, cam: Camera3D) -> void:
@@ -127,21 +128,38 @@ func _spawn(i: int, p: Vector2, dir: Vector2) -> void:
 
 func _wake_near() -> void:
 	var movers := []
+	var idle: Array[Vehicle] = []
 	for v in get_tree().get_nodes_in_group("vehicles"):
 		var veh := v as Vehicle
 		if veh.linear_velocity.length() > 1.0:
 			movers.append(Vector2(veh.global_position.x, veh.global_position.z))
+		if veh.driver == null and veh != focus:
+			idle.append(veh)
 	var fp := _focus_pos()
-	for i in cars:
-		var car: Vehicle = cars[i]
-		if not is_instance_valid(car) or not car.freeze:
-			continue
+	var seen := {}
+	for car in idle:
+		var id := car.get_instance_id()
+		seen[id] = true
 		var cp := Vector2(car.global_position.x, car.global_position.z)
-		var wake := car.driver != null or (focus.visible and cp.distance_to(fp) < 2.5)
-		if not wake:
+		var near := focus.visible and cp.distance_to(fp) < 2.5
+		if not near:
 			for m in movers:
 				if cp.distance_to(m) < 8.0:
-					wake = true
+					near = true
 					break
-		if wake:
-			car.freeze = false
+		if car.freeze:
+			_calm.erase(id)
+			if near:
+				car.freeze = false
+			continue
+		if near or not car.can_rest():
+			_calm.erase(id)
+			continue
+		_calm[id] = float(_calm.get(id, 0.0)) + 0.2
+		if _calm[id] >= 1.5:
+			_calm.erase(id)
+			car.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
+			car.freeze = true
+	for id in _calm.keys():
+		if not seen.has(id):
+			_calm.erase(id)
