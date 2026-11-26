@@ -31,6 +31,7 @@ static func ensure() -> void:
 	_key("dodge", [KEY_SPACE])
 	_key("quick_save", [KEY_F5])
 	_key("quick_load", [KEY_F9])
+	_key("pixel_filter", [KEY_F8])
 	_pad_axis("aim_left", JOY_AXIS_RIGHT_X, -1.0)
 	_pad_axis("aim_right", JOY_AXIS_RIGHT_X, 1.0)
 	_pad_axis("aim_up", JOY_AXIS_RIGHT_Y, -1.0)

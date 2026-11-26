@@ -17,6 +17,7 @@ var wanted: Wanted
 var pickups: Pickups
 var sfx: Sfx
 var perf: PerfTracker
+var pixel: PixelFilter
 var spawn_point := Vector3.ZERO
 var _focus_timer := 0.0
 var _respawn_t := -1.0
@@ -77,6 +78,10 @@ func _ready() -> void:
 	cam.target = player
 	add_child(cam)
 	cam.snap()
+	pixel = PixelFilter.new()
+	pixel.name = "PixelFilter"
+	pixel.camera = cam
+	add_child(pixel)
 	atmosphere.camera = cam
 	player.camera = cam
 	sfx.listener = player
@@ -164,6 +169,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		atmosphere.skip_hours(1.0)
 	elif event.is_action_pressed("toggle_rain"):
 		atmosphere.toggle_rain()
+	elif event.is_action_pressed("pixel_filter") and pixel:
+		var msg := pixel.cycle()
+		if hud:
+			hud.toast(msg)
 	elif event.is_action_pressed("quick_save"):
 		_quick_save()
 	elif event.is_action_pressed("quick_load"):

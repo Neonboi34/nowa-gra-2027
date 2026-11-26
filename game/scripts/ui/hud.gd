@@ -57,6 +57,7 @@ func show_big(title: String, sub: String, t: float) -> void:
 
 
 func _ready() -> void:
+	layer = 1
 	_place = _label(24, 20, 30)
 	_road = _label(24, 58, 20)
 	_info = _label(24, 92, 16)
