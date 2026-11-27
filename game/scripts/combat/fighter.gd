@@ -74,14 +74,15 @@ func _ready() -> void:
 		m.albedo_color = Color(0.08, 0.08, 0.09)
 		_gun.material_override = m
 		_gun.rotation_degrees = Vector3(90, 0, 0)
-		_gun.position = Vector3(0, -bm.size.z * 0.32, -0.02)
+		_gun.position = Vector3(0, -bm.size.z * 0.32, -0.02) * CharLook.VIS
+		_gun.scale = Vector3.ONE * CharLook.VIS
 		body.hand_r().add_child(_gun)
 	_bubble = Label3D.new()
 	_bubble.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_bubble.pixel_size = 0.012
 	_bubble.font_size = 44
 	_bubble.outline_size = 12
-	_bubble.position = Vector3(0, 2.6, -1.2)
+	_bubble.position = Vector3(0, 3.4, -1.2)
 	_bubble.no_depth_test = true
 	_bubble.visible = false
 	Hud.tag_label(_bubble)
@@ -299,7 +300,10 @@ func _shoot(dir: Vector3, in_car: bool, pl: Player) -> void:
 		acc *= 0.3
 	var muzzle := global_position + Vector3(0, 1.3, 0) + dir * 0.6
 	body.recoil(0.15 + float(def["knock"]) * 0.06)
-	Combat.inst.fire(self, muzzle, Vector2(dir.x, dir.z), weapon, acc, team)
+	var vis := muzzle
+	if _gun:
+		vis = body.hand_r().global_position + dir * (_gun.mesh as BoxMesh).size.z * 0.6 * CharLook.VIS
+	Combat.inst.fire(self, muzzle, Vector2(dir.x, dir.z), weapon, acc, team, vis)
 	mag -= 1
 	_cd = float(def["rate"]) * _rng.randf_range(1.4, 2.2)
 	if def["auto"]:

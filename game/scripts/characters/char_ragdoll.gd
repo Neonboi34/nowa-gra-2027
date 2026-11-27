@@ -110,7 +110,7 @@ func _build(body: CharBody, vel: Vector3, push: Vector3, hit_y: float, lift: flo
 	var sk := body.skel
 	t0 = sk.global_transform
 	var l := body.look
-	var s := l.height / 1.75
+	var s := l.body_scale()
 	var jp := CharMesh.joints(l)
 	_g.resize(CharMesh.COUNT)
 	var cur: Array[Transform3D] = []
@@ -160,7 +160,7 @@ func _build(body: CharBody, vel: Vector3, push: Vector3, hit_y: float, lift: flo
 		var rb := parts[p]
 		rb.global_transform = cur[bone]
 		var h := cur[bone].origin.y - foot_y
-		var w := clampf(1.0 - absf(h - hit_y) / 0.9, 0.3, 1.0)
+		var w := clampf(1.0 - absf(h / CharLook.VIS - hit_y) / 0.9, 0.3, 1.0)
 		var up := lift * clampf(1.15 - h / (1.8 * s), 0.2, 1.0)
 		rb.linear_velocity = vel + push * w + Vector3.UP * up
 		rb.angular_velocity = Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)) * 1.5
@@ -218,7 +218,7 @@ func kick(push: Vector3, hit_y: float) -> void:
 	var foot_y := t0.origin.y
 	for rb in parts:
 		var h := rb.global_position.y - foot_y
-		var w := clampf(1.0 - absf(h - hit_y) / 0.9, 0.3, 1.0)
+		var w := clampf(1.0 - absf(h / CharLook.VIS - hit_y) / 0.9, 0.3, 1.0)
 		rb.linear_velocity += push * w
 		rb.sleeping = false
 	_calm = 0.0

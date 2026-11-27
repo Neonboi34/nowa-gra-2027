@@ -140,7 +140,7 @@ func start_call(sev: float) -> void:
 	_phone.font_size = 38
 	_phone.outline_size = 10
 	_phone.modulate = Color(0.85, 0.9, 1.0)
-	_phone.position = Vector3(0, 2.4, -1.0)
+	_phone.position = Vector3(0, 3.2, -1.0)
 	_phone.no_depth_test = true
 	Hud.tag_label(_phone)
 	add_child(_phone)

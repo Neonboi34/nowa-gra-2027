@@ -68,6 +68,7 @@ func _ready() -> void:
 	gm.albedo_color = Color(0.08, 0.08, 0.09)
 	_gun.material_override = gm
 	_gun.rotation_degrees = Vector3(90, 0, 0)
+	_gun.scale = Vector3.ONE * CharLook.VIS
 	body.hand_r().add_child(_gun)
 	inventory.changed.connect(_refresh_gun)
 	_refresh_gun()
@@ -84,7 +85,7 @@ func _refresh_gun() -> void:
 			bm.size = Vector3(0.1, 0.1, 0.95)
 		_:
 			bm.size = Vector3(0.1, 0.1, 0.85)
-	_gun.position = Vector3(0, -bm.size.z * 0.32, -0.02)
+	_gun.position = Vector3(0, -bm.size.z * 0.32, -0.02) * CharLook.VIS
 
 
 func _update_body() -> void:
@@ -93,6 +94,11 @@ func _update_body() -> void:
 	body.set_aim(aiming and gun and on_foot and _tumble_t <= 0.0, inventory.current != WeaponDefs.PISTOL)
 	if aiming and on_foot:
 		body.look_at_point(aim_point, 0.25)
+
+
+func _muzzle_vis() -> Vector3:
+	var bm := _gun.mesh as BoxMesh
+	return body.hand_r().global_position + Vector3(_aim_dir.x, 0, _aim_dir.y) * bm.size.z * 0.6 * CharLook.VIS
 
 
 func _on_body_settled() -> void:
@@ -296,7 +302,7 @@ func _attack_on_foot() -> void:
 		Combat.inst.throw_grenade(self, muzzle + Vector3(0, 0.3, 0), aim_point)
 	else:
 		body.recoil(0.15 + float(def["knock"]) * 0.06)
-		Combat.inst.fire(self, muzzle, _aim_dir, w, 1.0, "player")
+		Combat.inst.fire(self, muzzle, _aim_dir, w, 1.0, "player", _muzzle_vis())
 
 
 func _vehicle_fire() -> void:

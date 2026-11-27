@@ -101,7 +101,9 @@ func _excludes(shooter: Node) -> Array[RID]:
 	return out
 
 
-func fire(shooter: Node3D, origin: Vector3, dir2: Vector2, w: int, accuracy: float, team: String) -> void:
+func fire(shooter: Node3D, origin: Vector3, dir2: Vector2, w: int, accuracy: float, team: String, vis := Vector3.INF) -> void:
+	if not vis.is_finite():
+		vis = origin
 	var def := WeaponDefs.get_def(w)
 	var pellets: int = def["pellets"]
 	var spread: float = float(def["spread"]) * (2.0 - accuracy) + (1.0 - accuracy) * 0.12
@@ -130,7 +132,7 @@ func fire(shooter: Node3D, origin: Vector3, dir2: Vector2, w: int, accuracy: flo
 		var ped := _ped_on_ray(origin, end, hit_t, shooter)
 		var info := {"source": shooter, "kind": "bullet", "from": origin, "push": Vector3(d2.x, 0, d2.y) * knock, "team": team}
 		if ped:
-			hit_pos = ped.global_position + Vector3(0, 1.1, 0)
+			hit_pos = ped.global_position + Vector3(0, 1.1 * CharLook.VIS, 0)
 			ped.take_damage(dmg, info)
 			_burst(hit_pos, Color(0.6, 0.05, 0.04), 10, 2.5)
 		elif collider and collider.has_method("take_damage"):
@@ -140,13 +142,14 @@ func fire(shooter: Node3D, origin: Vector3, dir2: Vector2, w: int, accuracy: flo
 			elif collider is Fighter or collider is Player:
 				if not (team == "police" and collider is Fighter and (collider as Fighter).team == "police"):
 					collider.take_damage(dmg, info)
+					hit_pos.y = maxf(hit_pos.y, (collider as Node3D).global_position.y + 1.1 * CharLook.VIS)
 					_burst(hit_pos, Color(0.6, 0.05, 0.04), 10, 2.5)
 		elif collider:
 			_burst(hit_pos, Color(0.85, 0.8, 0.7), 5, 3.0)
 			if _rng.randf() < 0.25:
 				Sfx.play_at("ricochet", hit_pos, -8.0)
-		_tracer(origin, hit_pos)
-	_flash(origin)
+		_tracer(vis, hit_pos)
+	_flash(vis)
 	Sfx.play_at(String(def["sound"]), origin, 0.0 if by_player else -3.0)
 	noise(origin, float(def["noise"]))
 	if by_player:
@@ -203,7 +206,7 @@ func melee(attacker: Node3D, w: int, team: String) -> void:
 			continue
 		t.call("take_damage", dmg, info)
 		hit_any = true
-		_burst(t.global_position + Vector3(0, 1.1, 0), Color(0.6, 0.05, 0.04), 5, 1.5)
+		_burst(t.global_position + Vector3(0, 1.1 * CharLook.VIS, 0), Color(0.6, 0.05, 0.04), 5, 1.5)
 		CharEvents.emit(t.global_position, 14.0, CharEvents.Kind.FIGHT, 1.0)
 	if not hit_any and player and not (attacker is Player) and (player.vehicle or player.riding):
 		var car: Vehicle = player.vehicle if player.vehicle else player.riding

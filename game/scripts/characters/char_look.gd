@@ -24,6 +24,9 @@ const TROUSERS := [
 	Color(0.22, 0.28, 0.4), Color(0.45, 0.42, 0.38), Color(0.28, 0.22, 0.18),
 ]
 const SHOES := [Color(0.08, 0.07, 0.07), Color(0.3, 0.2, 0.12), Color(0.85, 0.85, 0.82), Color(0.2, 0.2, 0.24)]
+const VIS := 1.6
+const GAIT_CAD := 0.5
+const GAIT_AMP := 0.75
 
 var height := 1.75
 var fem := false
@@ -179,6 +182,10 @@ static func hero() -> CharLook:
 	l.nervous = 0.2
 	l.friendly = 0.5
 	return l
+
+
+func body_scale() -> float:
+	return height / 1.75 * VIS
 
 
 func key() -> String:

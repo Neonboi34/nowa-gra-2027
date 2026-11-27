@@ -8,6 +8,14 @@ const NAMES := ["Hips", "Spine", "Chest", "Neck", "Head", "Shoulder.L", "UpperAr
 	"Shoulder.R", "UpperArm.R", "LowerArm.R", "Hand.R", "UpperLeg.L", "LowerLeg.L", "Foot.L", "UpperLeg.R", "LowerLeg.R", "Foot.R"]
 const PARENT := [-1, 0, 1, 2, 3, 2, 5, 6, 7, 2, 9, 10, 11, 0, 13, 14, 0, 16, 17]
 const CACHE_MAX := 160
+const BLEND := [
+	[-1, 0.0, SPINE, 0.08], [HIPS, 0.07, CHEST, 0.07], [SPINE, 0.07, NECK, 0.04], [CHEST, 0.04, HEAD, 0.04], [-1, 0.0, -1, 0.0],
+	[CHEST, 0.05, UARM_L, 0.05], [CLAV_L, 0.06, LARM_L, 0.07], [UARM_L, 0.07, HAND_L, 0.04], [LARM_L, 0.03, -1, 0.0],
+	[CHEST, 0.05, UARM_R, 0.05], [CLAV_R, 0.06, LARM_R, 0.07], [UARM_R, 0.07, HAND_R, 0.04], [LARM_R, 0.03, -1, 0.0],
+	[HIPS, 0.09, LLEG_L, 0.08], [ULEG_L, 0.08, FOOT_L, 0.04], [-1, 0.0, -1, 0.0],
+	[HIPS, 0.09, LLEG_R, 0.08], [ULEG_R, 0.08, FOOT_R, 0.04], [-1, 0.0, -1, 0.0],
+]
+const END := [SPINE, CHEST, NECK, HEAD, -1, UARM_L, LARM_L, HAND_L, -1, UARM_R, LARM_R, HAND_R, -1, LLEG_L, FOOT_L, -1, LLEG_R, FOOT_R, -1]
 
 static var _cache: Dictionary = {}
 static var _mat: StandardMaterial3D
@@ -17,6 +25,9 @@ var _n := PackedVector3Array()
 var _c := PackedColorArray()
 var _b := PackedInt32Array()
 var _w := PackedFloat32Array()
+var _bone := PackedInt32Array()
+var _flex := PackedByteArray()
+var _flex_on := false
 var _hs := 1.0
 
 
@@ -39,7 +50,7 @@ static func hip_x(l: CharLook) -> float:
 
 
 static func joints(l: CharLook) -> PackedVector3Array:
-	var s := l.height / 1.75
+	var s := l.body_scale()
 	var sw := shoulder_x(l)
 	var hw := hip_x(l)
 	var p := PackedVector3Array()
@@ -97,7 +108,7 @@ static func mesh(l: CharLook) -> ArrayMesh:
 
 
 func _build(l: CharLook) -> ArrayMesh:
-	var s := l.height / 1.75
+	var s := l.body_scale()
 	var hs := l.head_size
 	var b := l.belly
 	var sh := l.shoulders
@@ -107,6 +118,7 @@ func _build(l: CharLook) -> ArrayMesh:
 	var top_col := l.jacket
 	var arm_col := l.skin if l.short_sleeves else l.jacket
 	var pelvis_col := l.jacket if l.lower == CharLook.Lower.COAT else l.trousers
+	_flex_on = true
 	_tube(HIPS, 0.0, [[0.84, 0.125 * hp, 0.09, 0.01], [0.92, 0.158 * hp, 0.1 + f * 0.005, 0.005],
 		[1.0, 0.148 * hp + b * 0.02, 0.098 + b * 0.03, -b * 0.01], [1.07, 0.135 + b * 0.03, 0.094 + b * 0.04, -b * 0.015]], 8, pelvis_col, s)
 	if l.lower == CharLook.Lower.SKIRT:
@@ -122,8 +134,9 @@ func _build(l: CharLook) -> ArrayMesh:
 		_box(CHEST, Vector3(0, 1.28, 0.15 + b * 0.05) * s, Vector3(0.27, 0.34, 0.12) * s, l.pack_color)
 	for side in [-1.0, 1.0]:
 		var cl := CLAV_L if side < 0.0 else CLAV_R
-		_box(cl, Vector3(side * 0.115 * sh, 1.435, 0.0) * s, Vector3(0.13 * sh, 0.06, 0.11) * s, top_col)
-	_tube(NECK, 0.0, [[1.43, 0.052 - f * 0.006, 0.055 - f * 0.005, 0.015], [1.56, 0.047 - f * 0.005, 0.05, 0.01]], 6, l.skin, s)
+		_box(cl, Vector3(side * 0.115 * sh, 1.435, 0.0) * s, Vector3(0.13 * sh, 0.065, 0.115) * s, top_col)
+	_tube(NECK, 0.0, [[1.43, 0.054 - f * 0.006, 0.057 - f * 0.005, 0.015], [1.56, 0.049 - f * 0.005, 0.052, 0.01]], 8, l.skin, s)
+	_flex_on = false
 	_hs = hs
 	_tube(HEAD, 0.0, [[_hy(1.52), 0.05 * hs, 0.06 * hs, -0.02], [_hy(1.57), 0.071 * hs, 0.09 * hs, -0.005],
 		[_hy(1.64), 0.078 * hs, 0.1 * hs, 0.0], [_hy(1.705), 0.075 * hs, 0.097 * hs, 0.005], [_hy(1.75), 0.048 * hs, 0.062 * hs, 0.01]], 8, l.skin, s)
@@ -151,24 +164,30 @@ func _build(l: CharLook) -> ArrayMesh:
 		var cl := CLAV_L if side < 0.0 else CLAV_R
 		var ua := cl + 1
 		var x: float = jp[ua].x / s
-		_tube(ua, x, [[1.12, 0.039 * lt, 0.042 * lt, 0.0], [1.27, 0.045 * lt * (1.0 - f * 0.1), 0.049 * lt, 0.0],
-			[1.39, 0.054 * lt * sh, 0.057 * lt, 0.0], [1.45, 0.042 * lt, 0.048 * lt, 0.0]], 6, top_col, s)
+		_flex_on = true
+		_tube(ua, x, [[1.1, 0.034 * lt, 0.037 * lt, 0.0], [1.125, 0.046 * lt, 0.05 * lt, 0.0], [1.27, 0.053 * lt * (1.0 - f * 0.1), 0.057 * lt, 0.0],
+			[1.39, 0.062 * lt * sh, 0.064 * lt, 0.0], [1.45, 0.05 * lt, 0.055 * lt, 0.0], [1.475, 0.03 * lt, 0.033 * lt, 0.0]], 8, top_col, s)
 		var x2: float = jp[ua + 1].x / s
-		_tube(ua + 1, x2, [[0.865, 0.027 * lt, 0.033 * lt, 0.0], [1.0, 0.035 * lt, 0.041 * lt, 0.0], [1.125, 0.037 * lt, 0.041 * lt, 0.0]], 6, arm_col, s)
+		_tube(ua + 1, x2, [[0.85, 0.026 * lt, 0.031 * lt, 0.0], [0.87, 0.032 * lt, 0.038 * lt, 0.0], [1.0, 0.042 * lt, 0.048 * lt, 0.0],
+			[1.125, 0.044 * lt, 0.048 * lt, 0.0], [1.15, 0.031 * lt, 0.034 * lt, 0.0]], 8, arm_col, s)
 		var x3: float = jp[ua + 2].x / s
-		_box(ua + 2, Vector3(x3, 0.79, -0.005) * s, Vector3(0.032, 0.15, 0.07) * s, l.skin)
-		_box(ua + 2, Vector3(x3 - side * 0.012, 0.825, -0.04) * s, Vector3(0.022, 0.06, 0.025) * s, l.skin.darkened(0.05))
+		_box(ua + 2, Vector3(x3, 0.79, -0.005) * s, Vector3(0.038, 0.15, 0.076) * s, l.skin)
+		_flex_on = false
+		_box(ua + 2, Vector3(x3 - side * 0.014, 0.825, -0.044) * s, Vector3(0.026, 0.06, 0.028) * s, l.skin.darkened(0.05))
 		if l.bag and side < 0.0:
 			_box(ua + 2, Vector3(x3, 0.735, 0.0) * s, Vector3(0.006, 0.07, 0.12) * s, l.bag_color.darkened(0.3))
 			_box(ua + 2, Vector3(x3, 0.58, 0.0) * s, Vector3(0.08, 0.24, 0.28) * s, l.bag_color)
 		var ul := ULEG_L if side < 0.0 else ULEG_R
 		var lx: float = jp[ul].x / s
-		_tube(ul, lx, [[0.5, 0.048 * lt, 0.05 * lt, 0.0], [0.7, 0.064 * lt * (1.0 + f * 0.08), 0.068 * lt, 0.0],
-			[0.88, 0.074 * lt * hp, 0.078 * lt, 0.0], [0.97, 0.068 * lt, 0.074 * lt, 0.0]], 6, l.trousers, s)
-		_tube(ul + 1, lx, [[0.085, 0.032 * lt, 0.035 * lt, 0.0], [0.27, 0.043 * lt, 0.048 * lt, 0.008], [0.4, 0.046 * lt, 0.05 * lt, 0.006],
-			[0.52, 0.048 * lt, 0.05 * lt, 0.0]], 6, l.skin if l.lower == CharLook.Lower.SKIRT else l.trousers, s)
-		_box(ul + 2, Vector3(lx, 0.033, -0.05) * s, Vector3(0.085, 0.066, 0.25) * s, l.shoes)
-		_box(ul + 2, Vector3(lx, 0.07, 0.0) * s, Vector3(0.07, 0.05, 0.09) * s, l.shoes.lightened(0.05))
+		_flex_on = true
+		_tube(ul, lx, [[0.475, 0.04 * lt, 0.042 * lt, 0.0], [0.5, 0.055 * lt, 0.058 * lt, 0.0], [0.7, 0.071 * lt * (1.0 + f * 0.08), 0.075 * lt, 0.0],
+			[0.88, 0.08 * lt * hp, 0.084 * lt, 0.0], [0.97, 0.074 * lt, 0.08 * lt, 0.0]], 8, l.trousers, s)
+		_tube(ul + 1, lx, [[0.085, 0.037 * lt, 0.04 * lt, 0.0], [0.27, 0.05 * lt, 0.056 * lt, 0.008], [0.4, 0.053 * lt, 0.058 * lt, 0.006],
+			[0.52, 0.054 * lt, 0.056 * lt, 0.0], [0.545, 0.037 * lt, 0.039 * lt, 0.0]], 8, l.skin if l.lower == CharLook.Lower.SKIRT else l.trousers, s)
+		_flex_on = false
+		_box(ul + 2, Vector3(lx, 0.035, -0.055) * s, Vector3(0.095, 0.07, 0.27) * s, l.shoes)
+		_box(ul + 2, Vector3(lx, 0.075, 0.0) * s, Vector3(0.08, 0.055, 0.1) * s, l.shoes.lightened(0.05))
+	_skin(jp, s, l)
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = _v
@@ -189,8 +208,65 @@ func _vert(p: Vector3, n: Vector3, c: Color, bone: int) -> void:
 	_v.append(p)
 	_n.append(n)
 	_c.append(c)
-	_b.append_array(PackedInt32Array([bone, 0, 0, 0]))
-	_w.append_array(PackedFloat32Array([1.0, 0.0, 0.0, 0.0]))
+	_bone.append(bone)
+	_flex.append(1 if _flex_on else 0)
+
+
+func _skin(jp: PackedVector3Array, s: float, l: CharLook) -> void:
+	var nv := _v.size()
+	_b.resize(nv * 4)
+	_w.resize(nv * 4)
+	var drape := 0.42 if l.lower != CharLook.Lower.NONE else 0.22
+	for i in nv:
+		var bone := _bone[i]
+		var ids := PackedInt32Array([bone, 0, 0, 0])
+		var ws := PackedFloat32Array([1.0, 0.0, 0.0, 0.0])
+		if _flex[i] == 1:
+			var p := _v[i]
+			var rule: Array = BLEND[bone]
+			var a := jp[bone]
+			var e: int = END[bone]
+			var ax := Vector3.DOWN if e < 0 else (jp[e] - a)
+			var ln := ax.length()
+			ax /= maxf(ln, 0.0001)
+			var d := (p - a).dot(ax)
+			var n := 1
+			var own := 1.0
+			if int(rule[0]) >= 0 and float(rule[1]) > 0.0:
+				var wp := clampf(0.5 - d / (2.0 * float(rule[1]) * s), 0.0, 1.0)
+				if wp > 0.001:
+					ids[n] = int(rule[0])
+					ws[n] = wp
+					own -= wp
+					n += 1
+			if int(rule[2]) >= 0 and float(rule[3]) > 0.0:
+				var wc := clampf(0.5 - (ln - d) / (2.0 * float(rule[3]) * s), 0.0, own)
+				if wc > 0.001:
+					ids[n] = int(rule[2])
+					ws[n] = wc
+					own -= wc
+					n += 1
+			if bone == HIPS and n < 4:
+				var side_k := clampf(absf(p.x) / (0.07 * s), 0.0, 1.0)
+				var wl := clampf((0.9 * s - p.y) / (0.28 * s), 0.0, 1.0) * drape * side_k * own
+				if wl > 0.001:
+					ids[n] = ULEG_L if p.x < 0.0 else ULEG_R
+					ws[n] = wl
+					own -= wl
+					n += 1
+			ws[0] = own
+		for k in 4:
+			for j in 3 - k:
+				if ws[j + 1] > ws[j]:
+					var tw := ws[j]
+					ws[j] = ws[j + 1]
+					ws[j + 1] = tw
+					var ti := ids[j]
+					ids[j] = ids[j + 1]
+					ids[j + 1] = ti
+		for k in 4:
+			_b[i * 4 + k] = ids[k]
+			_w[i * 4 + k] = ws[k]
 
 
 func _tri(a: Vector3, b: Vector3, c: Vector3, ca: Color, cb: Color, cc: Color, bone: int, outward: Vector3) -> void:
