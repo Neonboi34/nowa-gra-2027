@@ -1,0 +1,273 @@
+class_name CharRagdoll
+extends Node3D
+
+signal settled
+
+const LAYER := 16
+const GROUND_LAYER := 32
+const MAX_ACTIVE := 10
+const GRID := 17
+const BEND_SIGN := 1.0
+
+enum { P_PELVIS, P_CHEST, P_HEAD, P_UARM_L, P_LARM_L, P_UARM_R, P_LARM_R, P_ULEG_L, P_LLEG_L, P_ULEG_R, P_LLEG_R, P_COUNT }
+
+const PART_BONE := [CharMesh.HIPS, CharMesh.CHEST, CharMesh.HEAD, CharMesh.UARM_L, CharMesh.LARM_L, CharMesh.UARM_R, CharMesh.LARM_R,
+	CharMesh.ULEG_L, CharMesh.LLEG_L, CharMesh.ULEG_R, CharMesh.LLEG_R]
+const BONE_PART := [P_PELVIS, P_PELVIS, P_CHEST, P_HEAD, P_HEAD, P_UARM_L, P_LARM_L, P_LARM_L, P_UARM_R, P_LARM_R, P_LARM_R,
+	P_ULEG_L, P_LLEG_L, P_LLEG_L, P_ULEG_R, P_LLEG_R, P_LLEG_R]
+const MASS := [14.0, 18.0, 5.0, 2.5, 2.0, 2.5, 2.0, 8.0, 5.0, 8.0, 5.0]
+const JOINTS := [
+	[P_PELVIS, P_CHEST, CharMesh.CHEST, -0.9, 0.3, -0.5, 0.5, -0.4, 0.4],
+	[P_CHEST, P_HEAD, CharMesh.NECK, -0.8, 0.6, -1.1, 1.1, -0.5, 0.5],
+	[P_CHEST, P_UARM_L, CharMesh.UARM_L, -0.9, 2.8, -0.9, 0.9, -2.6, 0.3],
+	[P_UARM_L, P_LARM_L, CharMesh.LARM_L, 0.0, 2.5, -0.05, 0.05, -0.05, 0.05],
+	[P_CHEST, P_UARM_R, CharMesh.UARM_R, -0.9, 2.8, -0.9, 0.9, -0.3, 2.6],
+	[P_UARM_R, P_LARM_R, CharMesh.LARM_R, 0.0, 2.5, -0.05, 0.05, -0.05, 0.05],
+	[P_PELVIS, P_ULEG_L, CharMesh.ULEG_L, -0.5, 1.8, -0.5, 0.5, -0.9, 0.2],
+	[P_ULEG_L, P_LLEG_L, CharMesh.LLEG_L, -2.4, 0.0, -0.05, 0.05, -0.05, 0.05],
+	[P_PELVIS, P_ULEG_R, CharMesh.ULEG_R, -0.5, 1.8, -0.5, 0.5, -0.2, 0.9],
+	[P_ULEG_R, P_LLEG_R, CharMesh.LLEG_R, -2.4, 0.0, -0.05, 0.05, -0.05, 0.05],
+]
+
+static var active: Array = []
+static var _pmat: PhysicsMaterial
+
+var parts: Array[RigidBody3D] = []
+var t0 := Transform3D.IDENTITY
+var age := 0.0
+var done := false
+
+var _off: Array[Transform3D] = []
+var _g: Array[Transform3D] = []
+var _calm := 0.0
+var _ground: StaticBody3D
+var _hmap: HeightMapShape3D
+var _ground_c := Vector2(INF, INF)
+var _ignore: PhysicsBody3D
+var _ignore_t := 0.0
+
+
+static func create(body: CharBody, vel: Vector3, push: Vector3, hit_y: float, lift: float, ignore: PhysicsBody3D) -> CharRagdoll:
+	while active.size() >= MAX_ACTIVE:
+		var old: Variant = active.pop_front()
+		if is_instance_valid(old):
+			(old as CharRagdoll).finish()
+	var r := CharRagdoll.new()
+	r.top_level = true
+	body.add_child(r)
+	r.global_transform = Transform3D.IDENTITY
+	r._build(body, vel, push, hit_y, lift, ignore)
+	active.append(r)
+	return r
+
+
+static func _mat() -> PhysicsMaterial:
+	if _pmat == null:
+		_pmat = PhysicsMaterial.new()
+		_pmat.friction = 0.9
+		_pmat.bounce = 0.05
+	return _pmat
+
+
+func _exit_tree() -> void:
+	active.erase(self)
+
+
+func _shape_for(p: int, l: CharLook, s: float) -> Array:
+	var hs := l.head_size * 1.12
+	match p:
+		P_PELVIS:
+			var b := BoxShape3D.new()
+			b.size = Vector3(0.3 * l.hips + 0.04, 0.2, 0.2 + l.belly * 0.05) * s
+			return [b, Vector3(0, 0.02, 0) * s]
+		P_CHEST:
+			var b2 := BoxShape3D.new()
+			b2.size = Vector3(0.36 * l.shoulders, 0.26, 0.21 + l.belly * 0.07) * s
+			return [b2, Vector3(0, 0.12, 0) * s]
+		P_HEAD:
+			var sp := SphereShape3D.new()
+			sp.radius = 0.11 * hs * s
+			return [sp, Vector3(0, 0.1 * hs, 0) * s]
+	var c := CapsuleShape3D.new()
+	var ln := 0.28
+	var rad := 0.055
+	match p:
+		P_LARM_L, P_LARM_R:
+			ln = 0.33
+			rad = 0.045
+		P_ULEG_L, P_ULEG_R:
+			ln = 0.43
+			rad = 0.075
+		P_LLEG_L, P_LLEG_R:
+			ln = 0.42
+			rad = 0.056
+	c.radius = rad * s * l.limbs
+	c.height = maxf(ln * s, c.radius * 2.0 + 0.01)
+	return [c, Vector3(0, -ln * 0.5, 0) * s]
+
+
+func _build(body: CharBody, vel: Vector3, push: Vector3, hit_y: float, lift: float, ignore: PhysicsBody3D) -> void:
+	var sk := body.skel
+	t0 = sk.global_transform
+	var l := body.look
+	var s := l.height / 1.75
+	var jp := CharMesh.joints(l)
+	_g.resize(CharMesh.COUNT)
+	var cur: Array[Transform3D] = []
+	cur.resize(CharMesh.COUNT)
+	for b in CharMesh.COUNT:
+		cur[b] = t0 * sk.get_bone_global_pose(b)
+	for p in P_COUNT:
+		var bone: int = PART_BONE[p]
+		var rb := RigidBody3D.new()
+		rb.mass = MASS[p] * s * s
+		rb.collision_layer = LAYER
+		rb.collision_mask = 1 | 2 | GROUND_LAYER
+		rb.physics_material_override = _mat()
+		rb.linear_damp = 0.15
+		rb.angular_damp = 1.2
+		var sh := _shape_for(p, l, s)
+		var cs := CollisionShape3D.new()
+		cs.shape = sh[0]
+		cs.position = sh[1]
+		rb.add_child(cs)
+		add_child(rb)
+		rb.global_transform = Transform3D(t0.basis, t0 * jp[bone])
+		parts.append(rb)
+	for j in JOINTS:
+		var jt := Generic6DOFJoint3D.new()
+		add_child(jt)
+		jt.global_transform = Transform3D(t0.basis, t0 * jp[int(j[2])])
+		var bend := BEND_SIGN if int(j[1]) in [P_LARM_L, P_LARM_R, P_LLEG_L, P_LLEG_R] else 1.0
+		var lo_x := float(j[3]) * bend
+		var hi_x := float(j[4]) * bend
+		jt.set_flag_x(Generic6DOFJoint3D.FLAG_ENABLE_ANGULAR_LIMIT, true)
+		jt.set_flag_y(Generic6DOFJoint3D.FLAG_ENABLE_ANGULAR_LIMIT, true)
+		jt.set_flag_z(Generic6DOFJoint3D.FLAG_ENABLE_ANGULAR_LIMIT, true)
+		jt.set_param_x(Generic6DOFJoint3D.PARAM_ANGULAR_LOWER_LIMIT, minf(lo_x, hi_x))
+		jt.set_param_x(Generic6DOFJoint3D.PARAM_ANGULAR_UPPER_LIMIT, maxf(lo_x, hi_x))
+		jt.set_param_y(Generic6DOFJoint3D.PARAM_ANGULAR_LOWER_LIMIT, float(j[5]))
+		jt.set_param_y(Generic6DOFJoint3D.PARAM_ANGULAR_UPPER_LIMIT, float(j[6]))
+		jt.set_param_z(Generic6DOFJoint3D.PARAM_ANGULAR_LOWER_LIMIT, float(j[7]))
+		jt.set_param_z(Generic6DOFJoint3D.PARAM_ANGULAR_UPPER_LIMIT, float(j[8]))
+		jt.node_a = jt.get_path_to(parts[int(j[0])])
+		jt.node_b = jt.get_path_to(parts[int(j[1])])
+	var foot_y := t0.origin.y
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	for p in P_COUNT:
+		var bone: int = PART_BONE[p]
+		var rb := parts[p]
+		rb.global_transform = cur[bone]
+		var h := cur[bone].origin.y - foot_y
+		var w := clampf(1.0 - absf(h - hit_y) / 0.9, 0.3, 1.0)
+		var up := lift * clampf(1.15 - h / (1.8 * s), 0.2, 1.0)
+		rb.linear_velocity = vel + push * w + Vector3.UP * up
+		rb.angular_velocity = Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)) * 1.5
+	_off.resize(CharMesh.COUNT)
+	for b in CharMesh.COUNT:
+		var p: int = BONE_PART[b]
+		_off[b] = cur[PART_BONE[p]].affine_inverse() * cur[b]
+	if ignore and is_instance_valid(ignore):
+		_ignore = ignore
+		_ignore_t = 0.25
+		for rb in parts:
+			rb.add_collision_exception_with(ignore)
+	_ground = StaticBody3D.new()
+	_ground.collision_layer = GROUND_LAYER
+	_ground.collision_mask = 0
+	_hmap = HeightMapShape3D.new()
+	_hmap.map_width = GRID
+	_hmap.map_depth = GRID
+	var gcs := CollisionShape3D.new()
+	gcs.shape = _hmap
+	_ground.add_child(gcs)
+	add_child(_ground)
+	_update_ground()
+
+
+func _update_ground() -> void:
+	var pp := pelvis_pos()
+	var c := Vector2(roundf(pp.x), roundf(pp.z))
+	if c.distance_to(_ground_c) < 4.0:
+		return
+	_ground_c = c
+	var half := (GRID - 1) / 2
+	var data := _hmap.map_data
+	data.resize(GRID * GRID)
+	for j in GRID:
+		for i in GRID:
+			data[j * GRID + i] = Terrain.height(c.x + float(i - half), c.y + float(j - half)) + 0.04
+	_hmap.map_data = data
+	_ground.global_position = Vector3(c.x, 0, c.y)
+
+
+func pelvis_pos() -> Vector3:
+	if parts.is_empty():
+		return global_position
+	return parts[P_PELVIS].global_position
+
+
+func pelvis_xform() -> Transform3D:
+	return parts[P_PELVIS].global_transform
+
+
+func kick(push: Vector3, hit_y: float) -> void:
+	if done:
+		return
+	var foot_y := t0.origin.y
+	for rb in parts:
+		var h := rb.global_position.y - foot_y
+		var w := clampf(1.0 - absf(h - hit_y) / 0.9, 0.3, 1.0)
+		rb.linear_velocity += push * w
+		rb.sleeping = false
+	_calm = 0.0
+	age = minf(age, 5.0)
+
+
+func apply_pose(sk: Skeleton3D) -> void:
+	if done or parts.is_empty():
+		return
+	var inv := t0.affine_inverse()
+	for b in CharMesh.COUNT:
+		var p: int = BONE_PART[b]
+		var g := inv * (parts[p].global_transform * _off[b])
+		_g[b] = g
+		var par: int = CharMesh.PARENT[b]
+		var local := g if par < 0 else _g[par].affine_inverse() * g
+		sk.set_bone_pose_position(b, local.origin)
+		sk.set_bone_pose_rotation(b, local.basis.orthonormalized().get_rotation_quaternion())
+
+
+func _physics_process(delta: float) -> void:
+	if done:
+		return
+	age += delta
+	if _ignore_t > 0.0:
+		_ignore_t -= delta
+		if _ignore_t <= 0.0 and is_instance_valid(_ignore):
+			for rb in parts:
+				rb.remove_collision_exception_with(_ignore)
+	var vmax := 0.0
+	for rb in parts:
+		vmax = maxf(vmax, rb.linear_velocity.length())
+	_calm = _calm + delta if vmax < 0.3 else 0.0
+	var pp := pelvis_pos()
+	if pp.y < Terrain.height(pp.x, pp.z) - 1.5:
+		finish()
+		return
+	_update_ground()
+	if (_calm > 0.6 and age > 0.8) or age > 8.0:
+		finish()
+
+
+func finish() -> void:
+	if done:
+		return
+	var sk := (get_parent() as CharBody).skel if get_parent() is CharBody else null
+	if sk:
+		apply_pose(sk)
+	done = true
+	active.erase(self)
+	settled.emit()
+	queue_free()

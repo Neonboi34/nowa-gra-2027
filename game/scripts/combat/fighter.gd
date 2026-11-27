@@ -33,7 +33,7 @@ var _detour_t := 0.0
 var _detour := Vector3.ZERO
 var _stagger_t := 0.0
 var _push := Vector3.ZERO
-var _sprite: Sprite3D
+var body: CharBody
 var _gun: MeshInstance3D
 var _bubble: Label3D
 var _bubble_t := 0.0
@@ -55,14 +55,16 @@ func _ready() -> void:
 	cs.shape = cap_shape
 	cs.position = Vector3(0, 0.9, 0)
 	add_child(cs)
-	_sprite = Sprite3D.new()
-	_sprite.texture = ProcTex.person(jacket, cap)
-	_sprite.pixel_size = 0.028
-	_sprite.rotation_degrees = Vector3(-90, 0, 0)
-	_sprite.position = Vector3(0, 1.72, 0)
-	_sprite.shaded = true
-	_sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
-	add_child(_sprite)
+	var look: CharLook
+	if team == "police":
+		look = CharLook.uniform(jacket, cap, _rng)
+	else:
+		look = CharLook.random(_rng)
+		look.jacket = jacket
+	body = CharBody.new()
+	body.setup(look)
+	add_child(body)
+	body.settled.connect(_on_body_settled)
 	if WeaponDefs.kind_of(weapon) != WeaponDefs.Kind.MELEE:
 		_gun = MeshInstance3D.new()
 		var bm := BoxMesh.new()
@@ -71,8 +73,9 @@ func _ready() -> void:
 		var m := StandardMaterial3D.new()
 		m.albedo_color = Color(0.08, 0.08, 0.09)
 		_gun.material_override = m
-		_gun.position = Vector3(0.22, 1.6, -0.45)
-		add_child(_gun)
+		_gun.rotation_degrees = Vector3(90, 0, 0)
+		_gun.position = Vector3(0, -bm.size.z * 0.32, -0.02)
+		body.hand_r().add_child(_gun)
 	_bubble = Label3D.new()
 	_bubble.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_bubble.pixel_size = 0.012
@@ -92,6 +95,11 @@ func pos2() -> Vector2:
 
 
 func say(text: String, t := 1.8) -> void:
+	if alive and not body.is_down():
+		if text in RAGE_LINES or text.ends_with("?!"):
+			body.play(CharBody.Gesture.FIST)
+		elif text == "Flank them!" or text == "Requesting backup!":
+			body.play(CharBody.Gesture.POINT)
 	_bubble.text = text
 	_bubble.modulate = Color(0.75, 0.85, 1.0) if team == "police" else Color(1.0, 0.8, 0.7)
 	_bubble.visible = true
@@ -123,32 +131,39 @@ func take_damage(amount: float, info: Dictionary) -> void:
 		elif team == "rage":
 			give_up = maxf(give_up, 20.0)
 	var push: Vector3 = info.get("push", Vector3.ZERO)
+	var kind := String(info.get("kind", ""))
 	_push = push
 	if hp <= 0.0:
-		_die(push)
-	elif info.get("kind", "") == "vehicle":
+		_die(push, kind)
+		return
+	body.flinch(info.get("from", global_position), clampf(d / 30.0, 0.2, 1.0))
+	if (kind == "vehicle" or kind == "explosion") and push.length() > 6.0:
+		_push = Vector3.ZERO
+		body.ragdoll(push, 0.6, 4.0 if kind == "explosion" else 1.6, false, _rng.randf_range(1.0, 2.2), info.get("vehicle") as PhysicsBody3D)
+	elif kind == "vehicle":
 		_stagger_t = 0.8
 
 
 func knock(push: Vector3) -> void:
+	if body.is_down():
+		return
 	_push = push
 	_stagger_t = 0.9
 
 
-func _die(push: Vector3) -> void:
+func _die(push: Vector3, kind := "") -> void:
 	alive = false
 	remove_from_group("traffic_obstacles")
 	collision_layer = 0
 	collision_mask = 0
-	_push = push * 1.4
+	_push = Vector3.ZERO
 	down_t = 0.0
 	_bubble.visible = false
 	if _gun:
 		_gun.visible = false
-	_sprite.rotation_degrees = Vector3(-90, _rng.randf_range(-70.0, 70.0), 0)
-	_sprite.scale = Vector3(1.0, 1.55, 1.0)
-	_sprite.position = Vector3(0, 0.3, 0)
-	_sprite.modulate = Color(0.75, 0.75, 0.75)
+	var lift := 4.5 if kind == "explosion" else (1.6 if kind == "vehicle" else 0.3)
+	body.ragdoll(push * 1.4, 1.1 if kind == "bullet" else 0.8, lift, true)
+	CharEvents.emit(global_position, 24.0, CharEvents.Kind.SCREAM, 1.0)
 	Sfx.play_at("splat", global_position, -4.0)
 	if Pickups.inst:
 		if WeaponDefs.kind_of(weapon) == WeaponDefs.Kind.GUN and _rng.randf() < 0.7:
@@ -173,6 +188,11 @@ func _fighter_step(delta: float) -> void:
 	if not alive:
 		_tick_down(delta)
 		return
+	if body.is_down():
+		body.set_aim(false)
+		if body.is_ragdoll():
+			global_position = Terrain.at(body.ground_pos())
+		return
 	if _push.length() > 0.05 or _stagger_t > 0.0:
 		_stagger_t -= delta
 		velocity = _push
@@ -187,8 +207,12 @@ func _fighter_step(delta: float) -> void:
 	if give_up > 0.0 and team != "police":
 		give_up -= delta
 	if not hostile() or pl.dead:
+		body.set_aim(false)
+		body.set_mood(0.0, 0.5 if team == "rage" and give_up > 0.0 else 0.05, 0.0)
 		_idle(delta, pl)
 		return
+	body.set_mood(0.0, 0.85 if team == "rage" else 0.35, 0.0)
+	body.look_at_node(pl, 0.4)
 	_reload_t = maxf(0.0, _reload_t - delta)
 	_cd -= delta
 	_think_t -= delta
@@ -204,6 +228,7 @@ func _fighter_step(delta: float) -> void:
 	var in_car := pl.vehicle != null or pl.riding != null
 	var calm := team == "police" and Wanted.inst.level < 2.0
 	if calm and not in_car:
+		body.set_aim(team == "police" and WeaponDefs.kind_of(weapon) != WeaponDefs.Kind.MELEE and _los, false)
 		_arrest(delta, d, dist)
 		return
 	var melee := WeaponDefs.kind_of(weapon) == WeaponDefs.Kind.MELEE
@@ -245,10 +270,12 @@ func _fighter_step(delta: float) -> void:
 	want.y = 0.0
 	_face(dir, delta)
 	_move(want, delta)
+	body.set_aim(not melee and (_los or calm) and dist < float(WeaponDefs.get_def(weapon)["range"]) * 1.3, weapon != WeaponDefs.PISTOL)
 	if melee:
 		var reach := 1.25 if not in_car else 2.6
 		if dist < reach and _cd <= 0.0:
 			_cd = 0.8 if weapon == WeaponDefs.FISTS else 0.9
+			body.play(CharBody.Gesture.PUNCH if weapon == WeaponDefs.FISTS else CharBody.Gesture.SWING)
 			c.melee(self, weapon, team)
 	elif not calm and _los and dist < float(WeaponDefs.get_def(weapon)["range"]) * 1.05 and _cd <= 0.0 and _reload_t <= 0.0 and _facing_ok(dir):
 		_shoot(dir, in_car, pl)
@@ -271,6 +298,7 @@ func _shoot(dir: Vector3, in_car: bool, pl: Player) -> void:
 	if pl.rolling():
 		acc *= 0.3
 	var muzzle := global_position + Vector3(0, 1.3, 0) + dir * 0.6
+	body.recoil(0.15 + float(def["knock"]) * 0.06)
 	Combat.inst.fire(self, muzzle, Vector2(dir.x, dir.z), weapon, acc, team)
 	mag -= 1
 	_cd = float(def["rate"]) * _rng.randf_range(1.4, 2.2)
@@ -340,13 +368,17 @@ func _move(want: Vector3, delta: float) -> void:
 		_blocked_t = 0.0
 
 
-func _tick_down(delta: float) -> void:
-	down_t += delta
-	if _push.length() > 0.05:
-		global_position += _push * delta
-		_push = _push.move_toward(Vector3.ZERO, 7.5 * delta)
-	if down_t > 0.6 and _puddle == null:
+func _on_body_settled() -> void:
+	global_position = Terrain.at(body.ground_pos())
+	if not alive and _puddle == null:
+		down_t = 0.0
 		_puddle = Combat.make_puddle()
 		add_child(_puddle)
+
+
+func _tick_down(delta: float) -> void:
+	down_t += delta
+	if body.is_ragdoll():
+		global_position = Terrain.at(body.ground_pos())
 	if _puddle:
-		_puddle.scale = Vector3.ONE * minf(0.2 + (down_t - 0.6) * 0.35, 1.8)
+		_puddle.scale = Vector3.ONE * minf(0.2 + down_t * 0.3, 1.8)

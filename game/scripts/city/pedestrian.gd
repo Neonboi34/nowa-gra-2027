@@ -1,7 +1,7 @@
 class_name Pedestrian
 extends Node3D
 
-enum State { WALK, DODGE, FLEE, DOWN, CALL }
+enum State { WALK, DODGE, FLEE, DOWN, CALL, KNOCKED }
 
 const JACKETS := [
 	Color(0.22, 0.26, 0.32), Color(0.45, 0.16, 0.14), Color(0.2, 0.34, 0.24), Color(0.52, 0.46, 0.36),
@@ -27,25 +27,23 @@ var call_sev := 0.0
 var lat := 0.0
 var lat_target := 0.0
 
-var _sprite: Sprite3D
+var body: CharBody
 var _puddle: MeshInstance3D
-var _phase := 0.0
 var _away := Vector2.ZERO
 var _phone: Label3D
+var _threat := Vector2.ZERO
+var _rng := RandomNumberGenerator.new()
 
 
 func _ready() -> void:
 	add_to_group("traffic_obstacles")
 	add_to_group("pedestrians")
-	_sprite = Sprite3D.new()
-	_sprite.texture = ProcTex.person(JACKETS[randi() % JACKETS.size()])
-	_sprite.pixel_size = 0.026
-	_sprite.rotation_degrees = Vector3(-90, 0, 0)
-	_sprite.position = Vector3(0, 1.7, 0)
-	_sprite.shaded = true
-	_sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
-	add_child(_sprite)
-	_phase = randf() * TAU
+	_rng.randomize()
+	body = CharBody.new()
+	body.setup(CharLook.random(_rng))
+	add_child(body)
+	body.settled.connect(_on_settled)
+	body.got_up.connect(_on_got_up)
 
 
 func pos2() -> Vector2:
@@ -74,12 +72,23 @@ func set_path(p: PackedVector2Array, d: float) -> void:
 
 
 func knock(by: Vehicle, impact_v: Vector2) -> void:
-	if state == State.DOWN:
+	if state == State.DOWN or state == State.KNOCKED:
 		return
-	var away := pos2() - Vector2(by.global_position.x, by.global_position.z)
-	_go_down(impact_v * 1.05 + away.normalized() * 1.5)
+	var away := (pos2() - Vector2(by.global_position.x, by.global_position.z)).normalized()
+	var spd := impact_v.length()
+	var push := Vector3(impact_v.x, 0, impact_v.y) * 1.05 + Vector3(away.x, 0, away.y) * 1.5
+	var lift := 1.2 + spd * 0.22
 	if by.driver is Player:
 		Wanted.crime_at(0.6, global_position)
+	_threat = Vector2(by.global_position.x, by.global_position.z)
+	hp -= spd * 3.5
+	if spd < 7.0 and hp > 0.0:
+		_close_phone()
+		state = State.KNOCKED
+		body.ragdoll(push * 0.85, 0.5, lift, false, _rng.randf_range(1.4, 3.0), by)
+		CharEvents.emit(global_position, 20.0, CharEvents.Kind.SCREAM, 0.8)
+		return
+	_go_down(push, 0.5, lift, by)
 
 
 func take_damage(amount: float, info: Dictionary) -> void:
@@ -89,9 +98,11 @@ func take_damage(amount: float, info: Dictionary) -> void:
 	var src: Variant = info.get("source")
 	var by_player := src is Player
 	var from: Vector3 = info.get("from", global_position)
+	var kind := String(info.get("kind", ""))
 	if hp <= 0.0:
 		var push: Vector3 = info.get("push", Vector3.ZERO)
-		_go_down(Vector2(push.x, push.z) * 1.2)
+		var lift := 4.5 if kind == "explosion" else (0.6 if kind == "melee" else 0.2)
+		_go_down(push * 1.2, 1.2 if kind == "bullet" else 1.0, lift)
 		Sfx.play_at("splat", global_position, -6.0)
 		if Combat.inst and by_player:
 			Combat.inst.kills += 1
@@ -100,11 +111,14 @@ func take_damage(amount: float, info: Dictionary) -> void:
 		return
 	if by_player:
 		Wanted.crime_at(0.4, global_position)
+	if state == State.KNOCKED:
+		return
+	body.flinch(from, clampf(amount / 25.0, 0.3, 1.0))
 	panic(Vector2(from.x, from.z), 7.0)
 
 
 func start_call(sev: float) -> void:
-	if state == State.DOWN or called:
+	if state == State.DOWN or state == State.KNOCKED or called:
 		return
 	called = true
 	call_sev = sev
@@ -121,28 +135,53 @@ func start_call(sev: float) -> void:
 	_phone.no_depth_test = true
 	Hud.tag_label(_phone)
 	add_child(_phone)
+	body.hold(CharBody.Gesture.PHONE)
 
 
-func _go_down(v: Vector2) -> void:
-	state = State.DOWN
+func _close_phone() -> void:
 	if _phone:
 		_phone.queue_free()
 		_phone = null
+	body.stop_gesture(CharBody.Gesture.PHONE)
+
+
+func _go_down(push: Vector3, hit_y := 1.0, lift := 0.0, ignore: PhysicsBody3D = null) -> void:
+	state = State.DOWN
+	_close_phone()
 	remove_from_group("traffic_obstacles")
-	vel = v
+	vel = Vector2.ZERO
 	down_time = 0.0
 	if Pickups.inst and randf() < 0.35:
 		Pickups.inst.drop_cash(global_position, randi_range(5, 40))
-	var ang := randf_range(-1.2, 1.2)
-	_sprite.rotation_degrees = Vector3(-90, rad_to_deg(ang), 0)
-	_sprite.scale = Vector3(1.0, 1.55, 1.0)
-	_sprite.position = Vector3(0, 0.3, 0)
-	_sprite.modulate = Color(0.75, 0.75, 0.75)
+	body.ragdoll(push, hit_y, lift, true, 0.0, ignore)
+	CharEvents.emit(global_position, 24.0, CharEvents.Kind.SCREAM, 1.0)
+
+
+func _on_settled() -> void:
+	global_position = Terrain.at(body.ground_pos())
+	if state == State.DOWN and _puddle == null:
+		down_time = 0.0
+		_puddle = Combat.make_puddle()
+		add_child(_puddle)
+
+
+func _on_got_up() -> void:
+	if state != State.KNOCKED:
+		return
+	state = State.WALK
+	if body.look.nervous < 0.35 and _rng.randf() < 0.6:
+		body.play(CharBody.Gesture.FIST)
+		body.look_at_point(Vector3(_threat.x, global_position.y + 1.0, _threat.y), 1.6)
+	panic(_threat, 6.0)
 
 
 func panic(from: Vector2, duration: float) -> void:
-	if state == State.DOWN or state == State.CALL:
+	if state == State.DOWN or state == State.CALL or state == State.KNOCKED:
 		return
+	if state != State.FLEE:
+		body.look_at_point(Vector3(from.x, global_position.y + 1.2, from.y), 0.7)
+		if _rng.randf() < 0.25 + body.look.nervous * 0.45:
+			body.play(CharBody.Gesture.COVER_HEAD, _rng.randf_range(0.8, 1.8))
 	state = State.FLEE
 	timer = duration
 	_away = (pos2() - from).normalized()
@@ -155,14 +194,22 @@ func tick(delta: float) -> void:
 		State.DOWN:
 			_tick_down(delta)
 			return
-		State.FLEE, State.DODGE:
+		State.KNOCKED:
+			if body.is_ragdoll():
+				global_position = Terrain.at(body.ground_pos())
+			return
+		State.FLEE:
+			body.set_mood(1.0, 0.0, 0.0)
+			_tick_escape(delta)
+		State.DODGE:
+			body.set_mood(0.55, 0.1, 0.0)
 			_tick_escape(delta)
 		State.CALL:
+			body.set_mood(0.35, 0.2, 0.0)
 			_tick_call(delta)
 		_:
+			body.set_mood(0.0, 0.0, body.look.friendly * 0.4 - 0.1)
 			_tick_walk(delta)
-	_phase += delta * (speed * 5.5 if state == State.WALK else 11.0)
-	_sprite.rotation_degrees = Vector3(-90, sin(_phase) * 7.0, 0)
 
 
 func _tick_walk(delta: float) -> void:
@@ -201,10 +248,9 @@ func _tick_call(delta: float) -> void:
 		var d := Vector2(pp.x - global_position.x, pp.z - global_position.z)
 		if d.length() > 0.1:
 			rotation.y = atan2(-d.x, -d.y)
+		body.look_at_node(Combat.inst.player, 0.5)
 	if timer <= 0.0:
-		if _phone:
-			_phone.queue_free()
-			_phone = null
+		_close_phone()
 		if Wanted.inst:
 			Wanted.inst.report(call_sev, global_position)
 		state = State.WALK
@@ -212,8 +258,10 @@ func _tick_call(delta: float) -> void:
 
 
 func dodge(away: Vector2, t: float) -> void:
-	if state == State.DOWN or state == State.FLEE or state == State.CALL:
+	if state == State.DOWN or state == State.FLEE or state == State.CALL or state == State.KNOCKED:
 		return
+	if state != State.DODGE:
+		body.flinch(global_position - Vector3(away.x, 0, away.y), 0.35)
 	state = State.DODGE
 	_away = away
 	timer = t
@@ -221,27 +269,7 @@ func dodge(away: Vector2, t: float) -> void:
 
 func _tick_down(delta: float) -> void:
 	down_time += delta
-	var spd := vel.length()
-	if spd > 0.0:
-		var dec := minf(spd, 7.5 * delta)
-		vel -= vel / spd * dec
-		global_position += Vector3(vel.x, 0, vel.y) * delta
-		global_position.y = Terrain.height(global_position.x, global_position.z)
-	if down_time > 0.6 and _puddle == null:
-		_puddle = MeshInstance3D.new()
-		var q := QuadMesh.new()
-		q.size = Vector2.ONE
-		q.orientation = PlaneMesh.FACE_Y
-		_puddle.mesh = q
-		var m := StandardMaterial3D.new()
-		m.albedo_color = Color(0.28, 0.03, 0.03, 0.85)
-		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		m.albedo_texture = ProcTex.puff()
-		m.roughness = 0.25
-		_puddle.material_override = m
-		_puddle.position = Vector3(0, 0.22, 0)
-		_puddle.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_puddle.scale = Vector3.ONE * 0.2
-		add_child(_puddle)
+	if body.is_ragdoll():
+		global_position = Terrain.at(body.ground_pos())
 	if _puddle:
-		_puddle.scale = Vector3.ONE * minf(0.2 + (down_time - 0.6) * 0.35, 1.8)
+		_puddle.scale = Vector3.ONE * minf(0.2 + down_time * 0.3, 1.8)

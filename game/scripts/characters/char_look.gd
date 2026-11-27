@@ -1,0 +1,155 @@
+class_name CharLook
+extends RefCounted
+
+enum Hair { BALD, SHORT, LONG, BUN, CAP, HAT }
+
+const SKINS := [
+	Color(0.96, 0.8, 0.68), Color(0.9, 0.72, 0.58), Color(0.84, 0.64, 0.5), Color(0.72, 0.52, 0.38),
+	Color(0.55, 0.38, 0.27), Color(0.4, 0.27, 0.19),
+]
+const HAIRS := [
+	Color(0.12, 0.09, 0.07), Color(0.25, 0.16, 0.09), Color(0.42, 0.28, 0.15), Color(0.7, 0.55, 0.3),
+	Color(0.85, 0.75, 0.5), Color(0.5, 0.22, 0.1), Color(0.55, 0.55, 0.55), Color(0.85, 0.85, 0.83),
+]
+const JACKETS := [
+	Color(0.22, 0.26, 0.32), Color(0.45, 0.16, 0.14), Color(0.2, 0.34, 0.24), Color(0.52, 0.46, 0.36),
+	Color(0.15, 0.15, 0.17), Color(0.6, 0.58, 0.55), Color(0.3, 0.22, 0.38), Color(0.62, 0.46, 0.16),
+	Color(0.18, 0.3, 0.48), Color(0.55, 0.3, 0.32), Color(0.75, 0.72, 0.62), Color(0.36, 0.4, 0.22),
+	Color(0.68, 0.2, 0.3), Color(0.2, 0.45, 0.5),
+]
+const TROUSERS := [
+	Color(0.16, 0.18, 0.24), Color(0.12, 0.12, 0.13), Color(0.3, 0.32, 0.36), Color(0.4, 0.34, 0.24),
+	Color(0.22, 0.28, 0.4), Color(0.45, 0.42, 0.38), Color(0.28, 0.22, 0.18),
+]
+const SHOES := [Color(0.08, 0.07, 0.07), Color(0.3, 0.2, 0.12), Color(0.85, 0.85, 0.82), Color(0.2, 0.2, 0.24)]
+
+var height := 1.75
+var shoulders := 1.0
+var hips := 1.0
+var limbs := 1.0
+var belly := 0.0
+var head_size := 1.0
+var age := 0.4
+var skin := Color(0.9, 0.72, 0.58)
+var hair := Color(0.25, 0.16, 0.09)
+var hair_style := Hair.SHORT
+var jacket := Color(0.22, 0.26, 0.32)
+var trousers := Color(0.16, 0.18, 0.24)
+var shoes := Color(0.08, 0.07, 0.07)
+var hat := Color(0.1, 0.1, 0.12)
+var short_sleeves := false
+var backpack := false
+var pack_color := Color(0.3, 0.3, 0.32)
+
+var stride := 1.0
+var bounce := 1.0
+var arm_swing := 1.0
+var posture := 0.0
+var energy := 1.0
+var curiosity := 0.5
+var nervous := 0.3
+var friendly := 0.5
+
+
+static func _pick(rng: RandomNumberGenerator, arr: Array) -> Color:
+	return arr[rng.randi() % arr.size()]
+
+
+static func _q(v: float, step: float) -> float:
+	return snappedf(v, step)
+
+
+static func random(rng: RandomNumberGenerator) -> CharLook:
+	var l := CharLook.new()
+	l.age = rng.randf()
+	l.height = _q(clampf(rng.randfn(1.73, 0.08) - maxf(l.age - 0.75, 0.0) * 0.2, 1.52, 1.98), 0.04)
+	l.shoulders = _q(rng.randf_range(0.86, 1.18), 0.08)
+	l.hips = _q(rng.randf_range(0.88, 1.16), 0.08)
+	l.limbs = _q(rng.randf_range(0.9, 1.15), 0.08)
+	l.belly = _q(clampf(rng.randfn(0.15 + l.age * 0.25, 0.25), 0.0, 1.0), 0.25)
+	l.head_size = _q(rng.randf_range(0.95, 1.08), 0.05)
+	l.skin = _pick(rng, SKINS)
+	l.hair = _pick(rng, HAIRS.slice(0, 6))
+	if l.age > 0.7 and rng.randf() < 0.7:
+		l.hair = _pick(rng, HAIRS.slice(6))
+	var hs := rng.randf()
+	if hs < 0.08 + l.age * 0.12:
+		l.hair_style = Hair.BALD
+	elif hs < 0.5:
+		l.hair_style = Hair.SHORT
+	elif hs < 0.72:
+		l.hair_style = Hair.LONG
+	elif hs < 0.8:
+		l.hair_style = Hair.BUN
+	elif hs < 0.93:
+		l.hair_style = Hair.CAP
+	else:
+		l.hair_style = Hair.HAT
+	l.jacket = _pick(rng, JACKETS)
+	l.trousers = _pick(rng, TROUSERS)
+	l.shoes = _pick(rng, SHOES)
+	l.hat = _pick(rng, JACKETS).darkened(0.25)
+	l.short_sleeves = rng.randf() < 0.15
+	l.backpack = l.age < 0.5 and rng.randf() < 0.25
+	l.pack_color = _pick(rng, JACKETS).darkened(0.1)
+	l.stride = rng.randf_range(0.88, 1.12) * (1.0 - maxf(l.age - 0.6, 0.0) * 0.4)
+	l.bounce = rng.randf_range(0.6, 1.5) * (1.0 - l.age * 0.4)
+	l.arm_swing = rng.randf_range(0.5, 1.4)
+	l.posture = clampf(rng.randfn(0.0, 0.45) - maxf(l.age - 0.6, 0.0), -1.0, 1.0)
+	l.energy = rng.randf_range(0.6, 1.4) * (1.1 - l.age * 0.4)
+	l.curiosity = rng.randf()
+	l.nervous = rng.randf()
+	l.friendly = rng.randf()
+	return l
+
+
+static func uniform(jacket_col: Color, cap_col: Color, rng: RandomNumberGenerator) -> CharLook:
+	var l := random(rng)
+	l.age = rng.randf_range(0.2, 0.55)
+	l.height = _q(rng.randf_range(1.72, 1.9), 0.04)
+	l.shoulders = _q(rng.randf_range(1.02, 1.18), 0.08)
+	l.belly = _q(rng.randf_range(0.0, 0.4), 0.25)
+	l.jacket = jacket_col
+	l.trousers = jacket_col.darkened(0.25)
+	l.shoes = SHOES[0]
+	l.short_sleeves = false
+	l.backpack = false
+	if cap_col.a > 0.0:
+		l.hair_style = Hair.CAP
+		l.hat = cap_col
+	elif l.hair_style == Hair.CAP or l.hair_style == Hair.HAT:
+		l.hair_style = Hair.SHORT
+	l.posture = absf(l.posture) * 0.6 + 0.2
+	return l
+
+
+static func hero() -> CharLook:
+	var l := CharLook.new()
+	l.height = 1.8
+	l.shoulders = 1.1
+	l.hips = 1.0
+	l.limbs = 1.0
+	l.belly = 0.0
+	l.age = 0.3
+	l.skin = SKINS[1]
+	l.hair = HAIRS[0]
+	l.hair_style = Hair.SHORT
+	l.jacket = Color(0.22, 0.26, 0.32)
+	l.trousers = Color(0.12, 0.12, 0.14)
+	l.shoes = SHOES[1]
+	l.stride = 1.05
+	l.bounce = 0.9
+	l.arm_swing = 1.0
+	l.posture = 0.3
+	l.energy = 1.1
+	l.curiosity = 0.6
+	l.nervous = 0.2
+	l.friendly = 0.5
+	return l
+
+
+func key() -> String:
+	return "%.2f_%.2f_%.2f_%.2f_%.2f_%.2f_%d_%s_%s_%s_%s_%s_%s_%d_%d_%s" % [
+		height, shoulders, hips, limbs, belly, head_size, hair_style,
+		skin.to_html(false), hair.to_html(false), jacket.to_html(false), trousers.to_html(false),
+		shoes.to_html(false), hat.to_html(false), int(short_sleeves), int(backpack), pack_color.to_html(false)]

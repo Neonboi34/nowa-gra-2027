@@ -106,7 +106,7 @@ func _peds_step(delta: float) -> void:
 		if not is_instance_valid(ped):
 			continue
 		ped.tick(delta)
-		if ped.state != Pedestrian.State.DOWN:
+		if ped.state != Pedestrian.State.DOWN and ped.state != Pedestrian.State.KNOCKED:
 			_vehicle_check(ped, cars, check_avoid)
 
 

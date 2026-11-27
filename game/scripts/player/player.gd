@@ -25,7 +25,8 @@ var calm_t := 0.0
 var aim_point := Vector3.ZERO
 var aiming := false
 
-var _sprite: Sprite3D
+var body: CharBody
+var _last_push := Vector3.ZERO
 var _gun: MeshInstance3D
 var _audio: EngineAudio
 var _busy := false
@@ -55,14 +56,10 @@ func _ready() -> void:
 	_shape.shape = cap
 	_shape.position = Vector3(0, 0.9, 0)
 	add_child(_shape)
-	_sprite = Sprite3D.new()
-	_sprite.texture = ProcTex.person(Color(0.22, 0.26, 0.32))
-	_sprite.pixel_size = 0.03
-	_sprite.rotation_degrees = Vector3(-90, 0, 0)
-	_sprite.position = Vector3(0, 1.75, 0)
-	_sprite.shaded = true
-	_sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
-	add_child(_sprite)
+	body = CharBody.new()
+	body.setup(CharLook.hero())
+	add_child(body)
+	body.settled.connect(_on_body_settled)
 	_gun = MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = Vector3(0.09, 0.09, 0.6)
@@ -70,8 +67,8 @@ func _ready() -> void:
 	var gm := StandardMaterial3D.new()
 	gm.albedo_color = Color(0.08, 0.08, 0.09)
 	_gun.material_override = gm
-	_gun.position = Vector3(0.24, 1.62, -0.45)
-	add_child(_gun)
+	_gun.rotation_degrees = Vector3(90, 0, 0)
+	body.hand_r().add_child(_gun)
 	inventory.changed.connect(_refresh_gun)
 	_refresh_gun()
 
@@ -87,6 +84,30 @@ func _refresh_gun() -> void:
 			bm.size = Vector3(0.1, 0.1, 0.95)
 		_:
 			bm.size = Vector3(0.1, 0.1, 0.85)
+	_gun.position = Vector3(0, -bm.size.z * 0.32, -0.02)
+
+
+func _update_body() -> void:
+	var on_foot := vehicle == null and riding == null
+	var gun := WeaponDefs.kind_of(inventory.current) == WeaponDefs.Kind.GUN
+	body.set_aim(aiming and gun and on_foot and _tumble_t <= 0.0, inventory.current != WeaponDefs.PISTOL)
+	if aiming and on_foot:
+		body.look_at_point(aim_point, 0.25)
+
+
+func _on_body_settled() -> void:
+	if not dead:
+		return
+	global_position = Terrain.at(body.ground_pos())
+	add_child(Combat.make_puddle())
+
+
+func _knockdown(push: Vector3, lift: float, ignore: PhysicsBody3D) -> void:
+	_roll_t = 0.0
+	_knock = Vector3.ZERO
+	velocity = Vector3.ZERO
+	_tumble_t = 99.0
+	body.ragdoll(push, 0.6, lift, false, 0.8, ignore)
 
 
 func target_position() -> Vector3:
@@ -146,6 +167,7 @@ func _player_step(delta: float) -> void:
 	if _busy:
 		return
 	_update_aim(delta)
+	_update_body()
 	if riding:
 		if not is_instance_valid(riding):
 			riding = null
@@ -202,31 +224,27 @@ func _snap_ground() -> void:
 func _move_on_foot(delta: float) -> void:
 	_roll_cd = maxf(0.0, _roll_cd - delta)
 	if _tumble_t > 0.0:
-		_tumble_t -= delta
-		velocity = _knock
-		_knock = _knock.move_toward(Vector3.ZERO, 9.0 * delta)
-		_sprite.rotation_degrees = Vector3(-90, 0, (1.0 - clampf(_tumble_t / 0.7, 0.0, 1.0)) * 720.0)
-		move_and_slide()
-		_snap_ground()
-		if _tumble_t <= 0.0:
-			_sprite.rotation_degrees = Vector3(-90, 0, 0)
+		velocity = Vector3.ZERO
+		if body.is_ragdoll():
+			global_position = Terrain.at(body.ground_pos())
+		elif not body.is_down():
+			_tumble_t = 0.0
 			_knock = Vector3.ZERO
 		return
 	var dir := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	if _roll_t > 0.0:
 		_roll_t -= delta
 		velocity = Vector3(_roll_dir.x, 0, _roll_dir.y) * roll_speed
-		_sprite.rotation_degrees = Vector3(-90, 0, (1.0 - _roll_t / 0.35) * 360.0)
 		move_and_slide()
 		_snap_ground()
-		if _roll_t <= 0.0:
-			_sprite.rotation_degrees = Vector3(-90, 0, 0)
 		return
 	if Input.is_action_just_pressed("dodge") and _roll_cd <= 0.0 and stamina >= 25.0 and dir.length() > 0.2:
 		_roll_t = 0.35
 		_roll_cd = 0.7
 		_roll_dir = dir.normalized()
 		stamina -= 25.0
+		rotation.y = atan2(-_roll_dir.x, -_roll_dir.y)
+		body.play(CharBody.Gesture.ROLL, 0.35)
 		Sfx.play_at("throw", global_position, -10.0)
 		return
 	var running := Input.is_action_pressed("run") and dir.length() > 0.1 and not _exhausted
@@ -253,6 +271,8 @@ func _move_on_foot(delta: float) -> void:
 
 
 func _attack_on_foot() -> void:
+	if _tumble_t > 0.0:
+		return
 	var w := inventory.current
 	var def := WeaponDefs.get_def(w)
 	var want := Input.is_action_pressed("fire") if def["auto"] else Input.is_action_just_pressed("fire")
@@ -263,6 +283,7 @@ func _attack_on_foot() -> void:
 	var k := WeaponDefs.kind_of(w)
 	if k == WeaponDefs.Kind.MELEE:
 		if inventory.try_use():
+			body.play(CharBody.Gesture.PUNCH if w == WeaponDefs.FISTS else CharBody.Gesture.SWING)
 			Combat.inst.melee(self, w, "player")
 		return
 	if not inventory.try_use():
@@ -271,8 +292,10 @@ func _attack_on_foot() -> void:
 		return
 	var muzzle := global_position + Vector3(0, 1.3, 0) + Vector3(_aim_dir.x, 0, _aim_dir.y) * 0.6
 	if k == WeaponDefs.Kind.THROW:
+		body.play(CharBody.Gesture.THROW)
 		Combat.inst.throw_grenade(self, muzzle + Vector3(0, 0.3, 0), aim_point)
 	else:
+		body.recoil(0.15 + float(def["knock"]) * 0.06)
 		Combat.inst.fire(self, muzzle, _aim_dir, w, 1.0, "player")
 
 
@@ -305,13 +328,20 @@ func take_damage(amount: float, info: Dictionary) -> void:
 	hp -= d
 	hurt_t = 0.35
 	var push: Vector3 = info.get("push", Vector3.ZERO)
-	if String(info.get("kind", "")) != "bullet":
+	var kind := String(info.get("kind", ""))
+	_last_push = push
+	if kind != "bullet":
 		_knock = push
+	body.flinch(info.get("from", global_position), clampf(d / 30.0, 0.2, 1.0))
 	if Combat.inst and Combat.inst.camera:
 		Combat.inst.camera.add_shake(clampf(d / 60.0, 0.05, 0.6))
 	if hp <= 0.0:
 		hp = 0.0
 		die()
+		return
+	var on_foot := vehicle == null and riding == null
+	if on_foot and (kind == "vehicle" or kind == "explosion") and push.length() > 6.0 and _tumble_t <= 0.0:
+		_knockdown(push, 4.0 if kind == "explosion" else 1.6, info.get("vehicle") as PhysicsBody3D)
 
 
 func kill_in_vehicle() -> void:
@@ -331,11 +361,7 @@ func die() -> void:
 	_set_collisions(false)
 	visible = true
 	_gun.visible = false
-	_sprite.rotation_degrees = Vector3(-90, randf_range(-60.0, 60.0), 0)
-	_sprite.scale = Vector3(1.0, 1.55, 1.0)
-	_sprite.position = Vector3(0, 0.3, 0)
-	_sprite.modulate = Color(0.75, 0.75, 0.75)
-	add_child(Combat.make_puddle())
+	body.ragdoll(_last_push * 1.2, 1.0, 0.4, true)
 	Sfx.play_at("fail", global_position, -2.0)
 	downed.emit(false)
 
@@ -347,6 +373,8 @@ func get_busted() -> void:
 	dead = true
 	velocity = Vector3.ZERO
 	_gun.visible = false
+	body.set_aim(false)
+	body.hold(CharBody.Gesture.HANDS_UP)
 	Sfx.play_at("fail", global_position, -2.0)
 	downed.emit(true)
 
@@ -363,13 +391,12 @@ func respawn(pos: Vector3, was_busted: bool) -> int:
 	dead = false
 	invuln = 2.0
 	_knock = Vector3.ZERO
+	_tumble_t = 0.0
+	_last_push = Vector3.ZERO
 	for c in get_children():
 		if c is MeshInstance3D and c != _gun and (c as MeshInstance3D).mesh is QuadMesh:
 			c.queue_free()
-	_sprite.rotation_degrees = Vector3(-90, 0, 0)
-	_sprite.scale = Vector3.ONE
-	_sprite.position = Vector3(0, 1.75, 0)
-	_sprite.modulate = Color.WHITE
+	body.reset()
 	global_position = Terrain.at(pos)
 	visible = true
 	_set_collisions(true)
@@ -382,6 +409,8 @@ func place_at(pos: Vector3) -> void:
 	_roll_t = 0.0
 	_knock = Vector3.ZERO
 	velocity = Vector3.ZERO
+	if body.is_down() and not dead:
+		body.reset()
 	global_position = Terrain.at(pos)
 	visible = true
 	_set_collisions(true)
@@ -525,6 +554,7 @@ func _update_horn(delta: float, on: bool) -> void:
 	if _horn_tick > 0.0:
 		return
 	_horn_tick = 0.3
+	CharEvents.emit(vehicle.global_position, 20.0, CharEvents.Kind.HORN, 0.8)
 	var vp := Vector2(vehicle.global_position.x, vehicle.global_position.z)
 	var f3 := vehicle.forward()
 	var fwd := Vector2(f3.x, f3.z).normalized()
@@ -564,8 +594,7 @@ func _bail_out() -> void:
 	var side := spot - v.global_position
 	side.y = 0.0
 	var push := Vector3(vel.x, 0, vel.z) * 0.45 + side.normalized() * 3.0
-	_knock = push
-	_tumble_t = 0.7
+	_knockdown(push, 1.0, v)
 	Sfx.play_at("punch", global_position, -2.0, 0.7)
 	await get_tree().physics_frame
 	await get_tree().physics_frame

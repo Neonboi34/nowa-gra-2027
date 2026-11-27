@@ -204,6 +204,7 @@ func melee(attacker: Node3D, w: int, team: String) -> void:
 		t.call("take_damage", dmg, info)
 		hit_any = true
 		_burst(t.global_position + Vector3(0, 1.1, 0), Color(0.6, 0.05, 0.04), 5, 1.5)
+		CharEvents.emit(t.global_position, 14.0, CharEvents.Kind.FIGHT, 1.0)
 	if not hit_any and player and not (attacker is Player) and (player.vehicle or player.riding):
 		var car: Vehicle = player.vehicle if player.vehicle else player.riding
 		var rel2 := Vector2(car.global_position.x, car.global_position.z) - a2
@@ -214,6 +215,7 @@ func melee(attacker: Node3D, w: int, team: String) -> void:
 
 
 func noise(pos: Vector3, radius: float) -> void:
+	CharEvents.emit(pos, radius * 1.3, CharEvents.Kind.EXPLOSION if radius >= 60.0 else CharEvents.Kind.GUNSHOT)
 	if pedestrians and radius > 6.0:
 		pedestrians.panic_around(Vector2(pos.x, pos.z), radius, 7.0)
 
@@ -349,7 +351,7 @@ func _run_over_checks() -> void:
 			_hit_cool[id] = _time + 0.6
 			var side := v.global_transform.basis.x * signf(local.x if absf(local.x) > 0.01 else 1.0)
 			var push := Vector3(vel.x, 0, vel.z) * 0.8 + side * 3.0
-			var info := {"source": v.driver if v.driver else v, "kind": "vehicle", "from": vp, "push": push}
+			var info := {"source": v.driver if v.driver else v, "kind": "vehicle", "from": vp, "push": push, "vehicle": v}
 			var dmg := (spd - 3.0) * 7.0
 			act.call("take_damage", dmg, info)
 			if act is Player:
