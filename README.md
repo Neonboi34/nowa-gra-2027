@@ -39,6 +39,10 @@ tools/.venv/Scripts/python -I tools/osm/build_region.py --src tools/osm/cache/so
 tools/.venv/Scripts/python -I tools/osm/preview.py game/data/worlds/normal/podlasie_south podglad.png
 ```
 
+`build_region.py` zapisuje też `walks.json.gz`, graf pieszych: linie chodników 1,25 m od krawężnika, ścieżki OSM (footway, path, pedestrian, living_street, cycleway) i ścieżki w parkach, przejścia przy skrzyżowaniach (przy sygnalizacji w miejscu zebry) oraz przejścia z OSM (`footway=crossing`) w środku kwartału. Przejścia na drogach primary/secondary/tertiary, przy rondach i oznaczone w OSM dostają zebrę w warstwie `marks`. Krawędź: `[a, b, rodzaj (0 chodnik, 1 ścieżka, 2 przejście), szerokość x10, punkty]`, przejście ma jeszcze `[krawędź drogi, węzeł skrzyżowania lub -1, zebra]`.
+
+Szybkie iteracje nad grafem pieszych: `--walk-stage` liczy wszystko do grafu, zapisuje `walks.json.gz` i cache wejść `tools/osm/cache/<kawałek>/walkin_<region>.pkl` (z `--stage-cache`) i kończy bez chunków; `--walk-only` przelicza sam graf z tego cache w kilkadziesiąt sekund. Zebry trafiają do chunków tylko przy pełnym buildzie.
+
 Teren (po `build_region.py`, nadpisuje `height.bin` i sekcję `terrain` w `region.json`, ~3 min):
 
 ```

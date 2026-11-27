@@ -2,6 +2,7 @@ class_name Pedestrian
 extends Node3D
 
 enum State { WALK, DODGE, FLEE, DOWN, CALL, KNOCKED }
+enum Mode { MOVE, WAIT, IDLE }
 
 const JACKETS := [
 	Color(0.22, 0.26, 0.32), Color(0.45, 0.16, 0.14), Color(0.2, 0.34, 0.24), Color(0.52, 0.46, 0.36),
@@ -11,14 +12,25 @@ const JACKETS := [
 
 var manager: PedestrianManager
 var state := State.WALK
+var mode := Mode.MOVE
 var path := PackedVector2Array()
 var path_d := 0.0
 var path_len := 0.0
-var edge := -1
-var forward_dir := true
-var side := 1.0
+var steps := PackedInt32Array()
+var step_i := -1
+var goal := -1
+var node := -1
+var step_end := -1
+var cur_edge := -1
+var cur_kind := 0
 var speed := 1.3
-var vel := Vector2.ZERO
+var keep := 0.45
+var stroller := false
+var cap := INF
+var nudge := Vector2.ZERO
+var nudge_target := Vector2.ZERO
+var wait_t := 0.0
+var plan_pending := false
 var timer := 0.0
 var down_time := 0.0
 var hp := 40.0
@@ -39,6 +51,16 @@ var _steer_side := 1.0
 var _away_goal := Vector2.ZERO
 var _speed_k := 1.0
 var _rng := RandomNumberGenerator.new()
+var _pos := Vector2.ZERO
+var _dir := Vector2.UP
+var _seg := 0
+var _seg_d := 0.0
+var _hurry := 1.0
+var _check_t := 0.0
+var _look_t := 0.0
+var _look_side := -1.0
+var _anchor := Vector2.ZERO
+var _idle_phone := false
 
 
 func _ready() -> void:
@@ -53,10 +75,27 @@ func _ready() -> void:
 	_speed_k = (1.0 - maxf(body.look.age - 0.55, 0.0) * 0.9) * (0.92 + body.look.energy * 0.08)
 	if body.look.arms == CharLook.Arms.TEXTING:
 		_speed_k *= 0.85
+	keep = _rng.randf_range(0.3, 0.55)
 
 
 func pos2() -> Vector2:
 	return Vector2(global_position.x, global_position.z)
+
+
+func walk_speed() -> float:
+	return speed * _speed_k
+
+
+func heading() -> Vector2:
+	return _dir
+
+
+func moving() -> bool:
+	return state == State.WALK and mode == Mode.MOVE
+
+
+func path_mult() -> float:
+	return 0.55 if stroller else 0.85
 
 
 func path_point(d: float) -> Array:
@@ -72,12 +111,137 @@ func path_point(d: float) -> Array:
 	return [pos2(), Vector2.ZERO]
 
 
-func set_path(p: PackedVector2Array, d: float) -> void:
+func start_lead(lead: PackedVector2Array, kind: int, end_node: int) -> void:
+	_pos = pos2()
 	lat = 0.0
 	lat_target = 0.0
+	nudge = Vector2.ZERO
+	steps = PackedInt32Array()
+	step_i = -1
+	node = -1
+	step_end = end_node
+	cur_edge = -1
+	cur_kind = kind
+	_hurry = 1.0
+	_end_idle()
+	if lead.size() < 2:
+		path = PackedVector2Array()
+		path_len = 0.0
+		mode = Mode.IDLE
+		wait_t = 0.0
+		_anchor = _pos
+		node = end_node
+		return
+	_set_line(lead, RoadNetwork.line_length(lead))
+	mode = Mode.MOVE
+
+
+func set_route(st: PackedInt32Array, g: int) -> void:
+	plan_pending = false
+	steps = st
+	step_i = -1
+	goal = g
+	if state == State.WALK and mode == Mode.IDLE and wait_t <= 0.0:
+		_next_step()
+
+
+func clear_route() -> void:
+	path = PackedVector2Array()
+	path_len = 0.0
+	steps = PackedInt32Array()
+	step_i = -1
+	plan_pending = false
+	node = -1
+	step_end = -1
+	mode = Mode.IDLE
+	wait_t = 0.0
+	_pos = pos2()
+	_anchor = _pos
+
+
+func _set_line(p: PackedVector2Array, ln: float) -> void:
 	path = p
-	path_len = RoadNetwork.line_length(p)
-	path_d = d
+	path_len = ln
+	path_d = 0.0
+	_seg = 0
+	_seg_d = 0.0
+	if p.size() >= 2:
+		_dir = (p[1] - p[0]).normalized()
+
+
+func _advance(d: float) -> Vector2:
+	var n := path.size()
+	while _seg < n - 2:
+		var ln := path[_seg].distance_to(path[_seg + 1])
+		if _seg_d + ln >= d:
+			break
+		_seg_d += ln
+		_seg += 1
+	var a := path[_seg]
+	var b := path[_seg + 1]
+	var sl := a.distance_to(b)
+	if sl > 0.001:
+		_dir = (b - a) / sl
+	return a.lerp(b, clampf((d - _seg_d) / maxf(sl, 0.001), 0.0, 1.0))
+
+
+func _next_step() -> void:
+	if step_end >= 0:
+		node = step_end
+	step_i += 1
+	if step_i >= steps.size():
+		_arrive()
+		return
+	var net := manager.net
+	var st := steps[step_i]
+	cur_edge = st >> 1
+	cur_kind = net.e_kind[cur_edge]
+	node = net.step_from(st)
+	step_end = net.step_to(st)
+	_set_line(net.step_points(st), net.e_len[cur_edge])
+	_hurry = 1.0
+	if cur_kind == PedNetwork.CROSSING:
+		mode = Mode.WAIT
+		wait_t = 0.0
+		_check_t = _rng.randf_range(0.15, 0.6) + body.look.age * 0.4
+		_look_t = 0.0
+		_look_side = -1.0
+	else:
+		mode = Mode.MOVE
+
+
+func _arrive() -> void:
+	mode = Mode.IDLE
+	_anchor = _pos
+	steps = PackedInt32Array()
+	step_i = -1
+	if plan_pending:
+		wait_t = 0.0
+		return
+	if goal >= 0 and node >= 0 and node != goal:
+		wait_t = 0.0
+		manager.request_plan(self, true)
+		return
+	goal = -1
+	if _rng.randf() < 0.45:
+		wait_t = 0.0
+		manager.request_plan(self, false)
+		return
+	wait_t = _rng.randf_range(2.5, 8.0) * (1.8 if stroller else 1.0)
+	var roll := _rng.randf()
+	if roll < 0.3:
+		body.play(CharBody.Gesture.LOOK_AROUND)
+	elif roll < 0.5 and body.look.arms == CharLook.Arms.FREE:
+		body.hold(CharBody.Gesture.PHONE)
+		_idle_phone = true
+	elif roll < 0.62:
+		body.play(CharBody.Gesture.WATCH)
+
+
+func _end_idle() -> void:
+	if _idle_phone:
+		_idle_phone = false
+		body.stop_gesture(CharBody.Gesture.PHONE)
 
 
 func knock(by: Vehicle, impact_v: Vector2) -> void:
@@ -148,6 +312,7 @@ func start_call(sev: float) -> void:
 
 
 func _close_phone() -> void:
+	_idle_phone = false
 	if _phone:
 		_phone.queue_free()
 		_phone = null
@@ -158,7 +323,6 @@ func _go_down(push: Vector3, hit_y := 1.0, lift := 0.0, ignore: PhysicsBody3D = 
 	state = State.DOWN
 	_close_phone()
 	remove_from_group("traffic_obstacles")
-	vel = Vector2.ZERO
 	down_time = 0.0
 	if Pickups.inst and randf() < 0.35:
 		Pickups.inst.drop_cash(global_position, randi_range(5, 40))
@@ -187,6 +351,7 @@ func _on_got_up() -> void:
 func panic(from: Vector2, duration: float) -> void:
 	if state == State.DOWN or state == State.CALL or state == State.KNOCKED:
 		return
+	_end_idle()
 	if state != State.FLEE:
 		body.look_at_point(Vector3(from.x, global_position.y + 1.2, from.y), 0.7)
 		if _rng.randf() < 0.25 + body.look.nervous * 0.45:
@@ -222,21 +387,85 @@ func tick(delta: float) -> void:
 
 
 func _tick_walk(delta: float) -> void:
+	nudge = nudge.move_toward(nudge_target, 1.6 * delta)
+	match mode:
+		Mode.IDLE:
+			_tick_idle(delta)
+		Mode.WAIT:
+			_tick_wait(delta)
+		_:
+			_tick_move(delta)
+
+
+func _tick_move(delta: float) -> void:
 	if path.size() < 2:
 		return
-	path_d += speed * _speed_k * delta
+	var spd := minf(walk_speed() * _hurry, cap)
+	path_d += spd * delta
 	if path_d >= path_len:
-		manager.next_leg(self)
-		return
-	var sub := RoadNetwork.sub_line(path, path_d, path_d + 0.6)
-	var p := sub[0]
-	var dir := (sub[sub.size() - 1] - p).normalized()
+		path_d = path_len
+		_next_step()
+		if mode != Mode.MOVE or path.size() < 2:
+			return
+	var p := _advance(path_d)
 	lat = move_toward(lat, lat_target, 1.6 * delta)
-	if lat != 0.0:
-		p += Vector2(-dir.y, dir.x) * lat
-	global_position = Terrain.at2(p)
-	if dir.length() > 0.1:
-		rotation.y = atan2(-dir.x, -dir.y)
+	var off := keep * (0.6 if cur_kind == PedNetwork.CROSSING else 1.0) + lat
+	var tgt := p + Vector2(-_dir.y, _dir.x) * off + nudge
+	_move_to(tgt, 7.0, delta, true)
+
+
+func _tick_wait(delta: float) -> void:
+	wait_t += delta
+	var a := path[0]
+	var cross := (path[path.size() - 1] - a).normalized()
+	var tgt := a + Vector2(-cross.y, cross.x) * keep * 0.6 - cross * 0.2 + nudge
+	_move_to(tgt, 5.0, delta, false)
+	_face(cross, delta)
+	_look_t -= delta
+	if _look_t <= 0.0:
+		_look_t = _rng.randf_range(0.9, 1.6)
+		var road := Vector2(-cross.y, cross.x) * _look_side
+		_look_side = -_look_side
+		body.look_at_point(Vector3(a.x + road.x * 9.0 + cross.x * 2.0, global_position.y + 1.0, a.y + road.y * 9.0 + cross.y * 2.0), 1.0)
+	_check_t -= delta
+	if _check_t > 0.0:
+		return
+	_check_t = 0.3
+	var go := manager.crossing_go(self)
+	if go > 0.0:
+		_hurry = go
+		mode = Mode.MOVE
+	elif wait_t > 45.0:
+		mode = Mode.IDLE
+		wait_t = 0.0
+		_anchor = _pos
+		step_end = node
+		manager.request_plan(self, true, cur_edge)
+
+
+func _tick_idle(delta: float) -> void:
+	_move_to(_anchor + nudge, 5.0, delta, false)
+	if wait_t <= 0.0:
+		return
+	wait_t -= delta
+	if wait_t <= 0.0:
+		wait_t = 0.0
+		_end_idle()
+		manager.request_plan(self, false)
+
+
+func _move_to(tgt: Vector2, rate: float, delta: float, face_motion: bool) -> void:
+	var prev := _pos
+	_pos = _pos.lerp(tgt, 1.0 - exp(-rate * delta))
+	global_position = Terrain.at2(_pos)
+	if face_motion:
+		var mv := _pos - prev
+		if mv.length_squared() > 0.000004:
+			_face(mv.normalized(), delta)
+
+
+func _face(dir: Vector2, delta: float) -> void:
+	rotation.y = lerp_angle(rotation.y, atan2(-dir.x, -dir.y), 1.0 - exp(-9.0 * delta))
 
 
 func _tick_escape(delta: float) -> void:
@@ -264,6 +493,10 @@ func _tick_escape(delta: float) -> void:
 		_run_spd = 0.0
 		state = State.WALK
 		manager.rejoin(self)
+
+
+func ray_hit(a: Vector2, b: Vector2) -> bool:
+	return _ray_hit(a, b)
 
 
 func _ray_hit(a: Vector2, b: Vector2) -> bool:
@@ -310,6 +543,7 @@ func dodge(away: Vector2, t: float) -> void:
 		return
 	if state != State.DODGE:
 		body.flinch(global_position - Vector3(away.x, 0, away.y), 0.35)
+	_end_idle()
 	state = State.DODGE
 	_away = away
 	timer = t

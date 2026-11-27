@@ -21,6 +21,7 @@ from shapely.strtree import STRtree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from geo import to_real
+from walk_graph import build_walks, crossing_mark, lines_of, write_walks
 from warp import BASE, Warp, centers_from_places
 
 CHUNK = 256.0
@@ -1245,20 +1246,45 @@ def pocket_parks(lots, bfoot, rng):
 
 def park_paths(parks, rng):
     paths = []
+    lines = []
     for p in as_polys(parks):
         if p.area < 900.0:
             continue
         inner = p.buffer(-7.0)
         for q in as_polys(inner):
             if q.area > 150.0:
-                paths.append(LineString(q.exterior.coords).buffer(1.1, quad_segs=2))
+                ring = LineString(q.exterior.coords)
+                lines.append(ring)
+                paths.append(ring.buffer(1.1, quad_segs=2))
         c = p.representative_point()
         minx, minz, maxx, maxz = p.bounds
         for line in (LineString([(minx, c.y), (maxx, c.y)]), LineString([(c.x, minz), (c.x, maxz)])):
             seg = line.intersection(p.buffer(-1.0))
             if not seg.is_empty and rng.random() < 0.7:
+                lines.extend(lines_of(seg))
                 paths.append(seg.buffer(1.1, cap_style="flat"))
-    return unary_union(paths).intersection(parks) if paths else Polygon()
+    return (unary_union(paths).intersection(parks) if paths else Polygon()), lines
+
+
+def collect_crossings(elements, mapper, play):
+    out = []
+    area = play.buffer(20.0)
+    prepare(area)
+    for el in elements:
+        if el["type"] != "way":
+            continue
+        t = el.get("tags", {})
+        if t.get("highway") not in ("footway", "path", "cycleway"):
+            continue
+        if "crossing" not in (t.get("footway"), t.get("path"), t.get("cycleway")):
+            continue
+        rp = real_points(el)
+        if len(rp) < 2:
+            continue
+        line = mapper.geom(LineString(rp), 5.0)
+        if area.intersects(line):
+            out.append((line, crossing_mark(t)))
+    return out
 
 
 def gen_props(edges, jr, sidewalks, parks, walk_union, rng):
@@ -2017,9 +2043,20 @@ def main():
     ap.add_argument("--stage-cache", action="store_true")
     ap.add_argument("--bus-only", action="store_true")
     ap.add_argument("--signals", default="")
+    ap.add_argument("--walk-stage", action="store_true", help="stop after writing walks.json.gz")
+    ap.add_argument("--walk-only", action="store_true", help="rebuild walks.json.gz from the cached walk inputs")
     args = ap.parse_args()
     if args.bus_only:
         bus_only(os.path.join(args.out, args.region))
+        return
+    out_dir = os.path.join(args.out, args.region)
+    walk_cache = os.path.join(os.path.dirname(args.src), "walkin_%s.pkl" % args.region)
+    if args.walk_only:
+        with open(walk_cache, "rb") as f:
+            walk_in = pickle.load(f)
+        walk_data, _, _ = build_walks(**walk_in)
+        n = write_walks(os.path.join(out_dir, "walks.json.gz"), walk_data)
+        print("walks.json", round(n / 1e6, 2), "MB raw", flush=True)
         return
 
     with open(args.src, encoding="utf-8") as f:
@@ -2179,9 +2216,30 @@ def main():
     osm_parks = collect_parks(elements, mapper, play)
     osm_parks = osm_parks.difference(roads_union.intersection(osm_parks.buffer(SIDEWALK + 2.0)).buffer(SIDEWALK)).difference(water)
     all_parks = unary_union([osm_parks, pocket_parks(lots, bfoot, rng)]).difference(bfoot.buffer(1.0))
-    ppaths = park_paths(all_parks, rng)
+    ppaths, park_lines = park_paths(all_parks, rng)
+    side_band = sidewalks
     walk_union = walk_union.union(ppaths).difference(bfoot.buffer(0.8, quad_segs=2)).difference(islands_g)
     sidewalks = sidewalks.union(walk_union).difference(rail_union)
+    walk_in = {"nodes": nodes, "edges": edges, "jr": jr, "deg": deg, "signals": signals, "ring_nodes": ring_nodes,
+               "roads_union": roads_union, "roads_u": roads_u, "band": side_band, "walks": walks,
+               "park_lines": park_lines, "blockers": [bfoot.buffer(0.8, quad_segs=2), water, islands_g],
+               "osm_crossings": collect_crossings(elements, mapper, play), "water": water}
+    if args.stage_cache:
+        with open(walk_cache, "wb") as f:
+            pickle.dump(walk_in, f)
+    walk_data, zebras, decks = build_walks(**walk_in)
+    del walk_in, side_band
+    if decks:
+        sidewalks = sidewalks.union(unary_union(decks))
+    os.makedirs(out_dir, exist_ok=True)
+    n = write_walks(os.path.join(out_dir, "walks.json.gz"), walk_data)
+    print("walks.json", round(n / 1e6, 2), "MB raw", "zebras", len(zebras), flush=True)
+    del walk_data
+    if args.walk_stage:
+        return
+    if zebras:
+        marks_union = marks_union.union(unary_union(zebras))
+    del zebras
     roads_s = roads_union.intersection(sidewalks.buffer(1.0, quad_segs=2))
     curbs = roads_s.buffer(0.3, quad_segs=3).difference(roads_s).intersection(sidewalks.buffer(0.05))
     curbs = curbs.union(islands_g.difference(islands_g.buffer(-0.45)))
@@ -2246,7 +2304,6 @@ def main():
     route = build_bus_route(nodes, edges, stops, spawn)
     print("bus route", None if route is None else (len(route["pts"]), len(route["stops"])), flush=True)
 
-    out_dir = os.path.join(args.out, args.region)
     chunk_dir = os.path.join(out_dir, "chunks")
     os.makedirs(chunk_dir, exist_ok=True)
     for fn in os.listdir(chunk_dir):

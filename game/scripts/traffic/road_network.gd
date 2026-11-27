@@ -414,6 +414,33 @@ func signal_state(si: int, lane: int, t: float) -> int:
 	return 2
 
 
+func red_left(si: int, lane: int, t: float) -> float:
+	var s: Dictionary = signals[si]
+	if not s["phase"].has(lane):
+		return -1.0
+	var used: Array = s["phases_used"]
+	if not (used[0] and used[1]):
+		return -1.0
+	var ph: int = s["phase"][lane]
+	var half := GREEN + YELLOW + ALL_RED
+	var tt := fposmod(t + float(s["offset"]), half * 2.0)
+	var active := 0 if tt < half else 1
+	var local := fmod(tt, half)
+	if active != ph:
+		return half - local
+	if local >= GREEN + YELLOW:
+		return half - local + half
+	return 0.0
+
+
+func lane_into(ei: int, node: int) -> int:
+	var e: Dictionary = edges[ei]
+	var lane := ei * 2 if int(e["b"]) == node else ei * 2 + 1
+	if lane_to(lane) != node or not lane_allowed(lane):
+		return -1
+	return lane
+
+
 func connector(a: Vector2, da: Vector2, b: Vector2, db: Vector2) -> PackedVector2Array:
 	var out := PackedVector2Array()
 	var d := a.distance_to(b)
