@@ -32,6 +32,12 @@ var _puddle: MeshInstance3D
 var _away := Vector2.ZERO
 var _phone: Label3D
 var _threat := Vector2.ZERO
+var _run_dir := Vector2.ZERO
+var _run_spd := 0.0
+var _steer_t := 0.0
+var _steer_side := 1.0
+var _away_goal := Vector2.ZERO
+var _speed_k := 1.0
 var _rng := RandomNumberGenerator.new()
 
 
@@ -44,6 +50,9 @@ func _ready() -> void:
 	add_child(body)
 	body.settled.connect(_on_settled)
 	body.got_up.connect(_on_got_up)
+	_speed_k = (1.0 - maxf(body.look.age - 0.55, 0.0) * 0.9) * (0.92 + body.look.energy * 0.08)
+	if body.look.arms == CharLook.Arms.TEXTING:
+		_speed_k *= 0.85
 
 
 func pos2() -> Vector2:
@@ -215,7 +224,7 @@ func tick(delta: float) -> void:
 func _tick_walk(delta: float) -> void:
 	if path.size() < 2:
 		return
-	path_d += speed * delta
+	path_d += speed * _speed_k * delta
 	if path_d >= path_len:
 		manager.next_leg(self)
 		return
@@ -232,13 +241,52 @@ func _tick_walk(delta: float) -> void:
 
 func _tick_escape(delta: float) -> void:
 	timer -= delta
-	var v := _away * (5.2 if state == State.FLEE else 4.2)
-	global_position += Vector3(v.x, 0, v.y) * delta
+	var top := (5.2 if state == State.FLEE else 4.2) * (1.0 - maxf(body.look.age - 0.6, 0.0) * 1.2)
+	_run_spd = move_toward(_run_spd, top, 7.0 * delta)
+	_steer_t -= delta
+	if _steer_t <= 0.0 or _run_dir == Vector2.ZERO:
+		_steer_t = 0.12
+		var want := _free_dir(_away, 3.0)
+		if _run_dir == Vector2.ZERO:
+			_run_dir = want
+		_away_goal = want
+	_run_dir = _run_dir.rotated(clampf(_run_dir.angle_to(_away_goal), -7.0 * delta, 7.0 * delta)).normalized()
+	var step := _run_dir * _run_spd * delta
+	if _ray_hit(pos2(), pos2() + _run_dir * (step.length() + 0.45)):
+		_run_spd *= 0.3
+		_steer_t = 0.0
+	else:
+		global_position += Vector3(step.x, 0, step.y)
 	global_position.y = Terrain.height(global_position.x, global_position.z)
-	rotation.y = atan2(-_away.x, -_away.y)
+	rotation.y = atan2(-_run_dir.x, -_run_dir.y)
 	if timer <= 0.0:
+		_run_dir = Vector2.ZERO
+		_run_spd = 0.0
 		state = State.WALK
 		manager.rejoin(self)
+
+
+func _ray_hit(a: Vector2, b: Vector2) -> bool:
+	var space := get_world_3d().direct_space_state
+	var y := global_position.y + 0.9
+	var q := PhysicsRayQueryParameters3D.create(Vector3(a.x, y, a.y), Vector3(b.x, y, b.y), 1 | 2)
+	return not space.intersect_ray(q).is_empty()
+
+
+func _free_dir(want: Vector2, dist: float) -> Vector2:
+	var p := pos2()
+	if want.length() < 0.1:
+		want = Vector2.from_angle(_rng.randf() * TAU)
+	want = want.normalized()
+	if not _ray_hit(p, p + want * dist):
+		return want
+	for a in [0.45, 0.9, 1.35, 1.8, 2.3, 2.8]:
+		for sgn in [_steer_side, -_steer_side]:
+			var d := want.rotated(a * sgn)
+			if not _ray_hit(p, p + d * dist):
+				_steer_side = sgn
+				return d
+	return -want
 
 
 func _tick_call(delta: float) -> void:

@@ -13,7 +13,7 @@ enum { P_PELVIS, P_CHEST, P_HEAD, P_UARM_L, P_LARM_L, P_UARM_R, P_LARM_R, P_ULEG
 
 const PART_BONE := [CharMesh.HIPS, CharMesh.CHEST, CharMesh.HEAD, CharMesh.UARM_L, CharMesh.LARM_L, CharMesh.UARM_R, CharMesh.LARM_R,
 	CharMesh.ULEG_L, CharMesh.LLEG_L, CharMesh.ULEG_R, CharMesh.LLEG_R]
-const BONE_PART := [P_PELVIS, P_PELVIS, P_CHEST, P_HEAD, P_HEAD, P_UARM_L, P_LARM_L, P_LARM_L, P_UARM_R, P_LARM_R, P_LARM_R,
+const BONE_PART := [P_PELVIS, P_PELVIS, P_CHEST, P_HEAD, P_HEAD, P_CHEST, P_UARM_L, P_LARM_L, P_LARM_L, P_CHEST, P_UARM_R, P_LARM_R, P_LARM_R,
 	P_ULEG_L, P_LLEG_L, P_LLEG_L, P_ULEG_R, P_LLEG_R, P_LLEG_R]
 const MASS := [14.0, 18.0, 5.0, 2.5, 2.0, 2.5, 2.0, 8.0, 5.0, 8.0, 5.0]
 const JOINTS := [
@@ -74,33 +74,33 @@ func _exit_tree() -> void:
 
 
 func _shape_for(p: int, l: CharLook, s: float) -> Array:
-	var hs := l.head_size * 1.12
+	var hs := l.head_size
 	match p:
 		P_PELVIS:
 			var b := BoxShape3D.new()
-			b.size = Vector3(0.3 * l.hips + 0.04, 0.2, 0.2 + l.belly * 0.05) * s
-			return [b, Vector3(0, 0.02, 0) * s]
+			b.size = Vector3(0.31 * l.hips, 0.2, 0.19 + l.belly * 0.05) * s
+			return [b, Vector3(0, 0.0, 0) * s]
 		P_CHEST:
 			var b2 := BoxShape3D.new()
-			b2.size = Vector3(0.36 * l.shoulders, 0.26, 0.21 + l.belly * 0.07) * s
-			return [b2, Vector3(0, 0.12, 0) * s]
+			b2.size = Vector3(0.31 * l.shoulders, 0.25, 0.21 + l.belly * 0.07) * s
+			return [b2, Vector3(0, 0.11, 0) * s]
 		P_HEAD:
 			var sp := SphereShape3D.new()
-			sp.radius = 0.11 * hs * s
-			return [sp, Vector3(0, 0.1 * hs, 0) * s]
+			sp.radius = 0.095 * hs * s
+			return [sp, Vector3(0, 0.095 * hs, 0) * s]
 	var c := CapsuleShape3D.new()
-	var ln := 0.28
-	var rad := 0.055
+	var ln := 0.3
+	var rad := 0.048
 	match p:
 		P_LARM_L, P_LARM_R:
-			ln = 0.33
-			rad = 0.045
+			ln = 0.4
+			rad = 0.038
 		P_ULEG_L, P_ULEG_R:
 			ln = 0.43
-			rad = 0.075
+			rad = 0.07
 		P_LLEG_L, P_LLEG_R:
-			ln = 0.42
-			rad = 0.056
+			ln = 0.425
+			rad = 0.048
 	c.radius = rad * s * l.limbs
 	c.height = maxf(ln * s, c.radius * 2.0 + 0.01)
 	return [c, Vector3(0, -ln * 0.5, 0) * s]
