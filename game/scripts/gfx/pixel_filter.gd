@@ -26,6 +26,10 @@ func set_height(h: int) -> void:
 	_resize()
 
 
+func block_size() -> float:
+	return _block
+
+
 func cycle() -> String:
 	var presets := Settings.PIXEL_PRESETS
 	var i := (presets.find(target_height) + 1) % presets.size()

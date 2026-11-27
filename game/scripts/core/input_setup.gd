@@ -32,6 +32,7 @@ static func ensure() -> void:
 	_key("quick_save", [KEY_F5])
 	_key("quick_load", [KEY_F9])
 	_key("pixel_filter", [KEY_F8])
+	_key("toggle_outline", [KEY_F7])
 	_key("pause", [KEY_ESCAPE])
 	_pad_button("pause", JOY_BUTTON_START)
 	_key("horn", [KEY_H])

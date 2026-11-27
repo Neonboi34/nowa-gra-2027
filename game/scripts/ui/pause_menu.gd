@@ -2,8 +2,9 @@ class_name PauseMenu
 extends CanvasLayer
 
 signal pixel_changed(h: int)
+signal outline_changed(on: bool)
 
-const CONTROLS := "WASD / arrows: move, drive (S brakes and reverses)\nShift: run   Space: dodge / handbrake\nF / Enter: enter or exit a vehicle (jump out while moving)\nH: horn   G: board or leave the bus\nMouse: aim   LMB / Ctrl: fire   RMB: aim   R: reload\nQ / E or 1-7: switch weapons\nWheel or +/-: zoom   M: map\nF5: quick save   F9: quick load   F8: pixel filter\nT: +1 hour   Y: toggle rain   F3: debug\nEsc: this menu"
+const CONTROLS := "WASD / arrows: move, drive (S brakes and reverses)\nShift: run   Space: dodge / handbrake\nF / Enter: enter or exit a vehicle (jump out while moving)\nH: horn   G: board or leave the bus\nMouse: aim   LMB / Ctrl: fire   RMB: aim   R: reload\nQ / E or 1-7: switch weapons\nWheel or +/-: zoom   M: map\nF5: quick save   F9: quick load   F7: outlines   F8: pixel filter\nT: +1 hour   Y: toggle rain   F3: debug\nEsc: this menu"
 
 var open := false
 var _root: Control
@@ -77,6 +78,13 @@ func _settings() -> void:
 		Settings.save_all()
 		pixel_changed.emit(Settings.pixel))
 	UiKit.row(box, "Pixel filter", px)
+	var ol := CheckButton.new()
+	ol.button_pressed = Settings.outline
+	ol.toggled.connect(func(on: bool) -> void:
+		Settings.outline = on
+		Settings.save_all()
+		outline_changed.emit(on))
+	UiKit.row(box, "Outlines", ol)
 	var vol := HSlider.new()
 	vol.min_value = 0.0
 	vol.max_value = 1.0

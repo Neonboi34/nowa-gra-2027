@@ -18,6 +18,7 @@ var pickups: Pickups
 var sfx: Sfx
 var perf: PerfTracker
 var pixel: PixelFilter
+var outline: OutlinePass
 var pause_menu: PauseMenu
 var shop_menu: ShopMenu
 var shops: Shops
@@ -87,10 +88,15 @@ func _ready() -> void:
 	pixel.name = "PixelFilter"
 	pixel.camera = cam
 	add_child(pixel)
+	outline = OutlinePass.new()
+	outline.name = "Outline"
+	outline.pixel = pixel
+	cam.add_child(outline)
 	pause_menu = PauseMenu.new()
 	pause_menu.name = "PauseMenu"
 	add_child(pause_menu)
 	pause_menu.pixel_changed.connect(pixel.set_height)
+	pause_menu.outline_changed.connect(outline.set_enabled)
 	atmosphere.camera = cam
 	player.camera = cam
 	sfx.listener = player
@@ -200,6 +206,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		var msg := pixel.cycle()
 		if hud:
 			hud.toast(msg)
+	elif event.is_action_pressed("toggle_outline") and outline:
+		var omsg := outline.toggle()
+		if hud:
+			hud.toast(omsg)
 	elif event.is_action_pressed("quick_save"):
 		_quick_save()
 	elif event.is_action_pressed("quick_load"):

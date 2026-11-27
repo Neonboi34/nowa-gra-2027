@@ -127,7 +127,7 @@ func _ready() -> void:
 	_help.offset_right = -270
 	_help.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_help.modulate = Color(1, 1, 1, 0.75)
-	_help.text = "WASD move / drive   S brake / reverse   Shift run   F enter / exit\nMouse aim   LMB fire   RMB aim   R reload   Q/E or 1-7 weapons\nSpace dodge / handbrake   H horn   G board bus   Wheel or +/- zoom   M map\nEsc menu   F5 save   F9 load   F8 pixels   T +1 hour   Y rain   F3 debug"
+	_help.text = "WASD move / drive   S brake / reverse   Shift run   F enter / exit\nMouse aim   LMB fire   RMB aim   R reload   Q/E or 1-7 weapons\nSpace dodge / handbrake   H horn   G board bus   Wheel or +/- zoom   M map\nEsc menu   F5 save   F9 load   F7 outlines   F8 pixels   T +1 hour   Y rain   F3 debug"
 	if OS.is_debug_build():
 		_help.text += "   F4 perf mark"
 	refresh_help()

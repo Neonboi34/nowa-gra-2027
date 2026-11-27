@@ -9,6 +9,7 @@ static var volume := 0.8
 static var fullscreen := false
 static var vsync := true
 static var show_help := true
+static var outline := true
 
 
 static func load_all() -> void:
@@ -17,6 +18,7 @@ static func load_all() -> void:
 		pixel = int(cf.get_value("video", "pixel", pixel))
 		fullscreen = bool(cf.get_value("video", "fullscreen", fullscreen))
 		vsync = bool(cf.get_value("video", "vsync", vsync))
+		outline = bool(cf.get_value("video", "outline", outline))
 		volume = clampf(float(cf.get_value("audio", "volume", volume)), 0.0, 1.0)
 		show_help = bool(cf.get_value("ui", "show_help", show_help))
 	if not PIXEL_PRESETS.has(pixel):
@@ -29,6 +31,7 @@ static func save_all() -> void:
 	cf.set_value("video", "pixel", pixel)
 	cf.set_value("video", "fullscreen", fullscreen)
 	cf.set_value("video", "vsync", vsync)
+	cf.set_value("video", "outline", outline)
 	cf.set_value("audio", "volume", volume)
 	cf.set_value("ui", "show_help", show_help)
 	cf.save(PATH)
