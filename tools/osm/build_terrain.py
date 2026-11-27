@@ -11,7 +11,7 @@ import urllib.request
 
 import numpy as np
 import shapely
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFilter
 from shapely.geometry import LineString, Polygon
 from shapely.ops import unary_union
 
@@ -55,11 +55,16 @@ def inv_warp(warp, gx, gz):
         return p[:, 0], p[:, 1]
     x = gx / BASE
     z = gz / BASE
+    act = np.arange(x.size)
     for _ in range(40):
-        fx, fz = f(x, z)
-        ex, ez = gx - fx, gz - fz
-        ax, az = f(x + 1.0, z)
-        bx, bz = f(x, z + 1.0)
+        if act.size == 0:
+            break
+        xa, za = x[act], z[act]
+        fx, fz = f(xa, za)
+        ex, ez = gx[act] - fx, gz[act] - fz
+        done = np.hypot(ex, ez) < 1e-3
+        ax, az = f(xa + 1.0, za)
+        bx, bz = f(xa, za + 1.0)
         a, b, c, d = ax - fx, bx - fx, az - fz, bz - fz
         det = a * d - b * c
         det = np.where(np.abs(det) < 1e-12, 1e-12, det)
@@ -67,8 +72,9 @@ def inv_warp(warp, gx, gz):
         dz = (-c * ex + a * ez) / det
         m = np.hypot(dx, dz)
         k = np.where(m > 5000.0, 5000.0 / np.maximum(m, 1e-9), 1.0)
-        x = x + dx * k
-        z = z + dz * k
+        x[act] = xa + dx * k
+        z[act] = za + dz * k
+        act = act[~done]
     fx, fz = f(x, z)
     err = np.hypot(fx - gx, fz - gz)
     return x, z, err
@@ -120,7 +126,7 @@ def fetch_mosaic(cache, lat, lon, margin_px=64):
     y0 = int((py.min() - margin_px) // 256)
     y1 = int((py.max() + margin_px) // 256)
     os.makedirs(cache, exist_ok=True)
-    mos = np.zeros(((y1 - y0 + 1) * 256, (x1 - x0 + 1) * 256), dtype=np.float64)
+    mos = np.zeros(((y1 - y0 + 1) * 256, (x1 - x0 + 1) * 256), dtype=np.float32)
     for ty in range(y0, y1 + 1):
         for tx in range(x0, x1 + 1):
             fn = os.path.join(cache, "t_%d_%d_%d.png" % (ZOOM, tx, ty))
@@ -171,21 +177,22 @@ def bilinear(img, x, y):
     return a * (1 - fy) + b * fy
 
 
-def chunk_water(region_dir):
-    polys = []
+def water_mask(region_dir, gox, goz, cell, w, h):
+    img = Image.new("L", (w, h), 0)
+    dr = ImageDraw.Draw(img)
     for fn in glob.glob(os.path.join(region_dir, "chunks", "c_*.json.gz")):
         with gzip.open(fn, "rt", encoding="utf-8") as f:
             d = json.load(f)
         ox, oz = d["origin"]
         flat = d.get("layers", {}).get("water", [])
         for i in range(0, len(flat) - 5, 6):
-            pts = [(flat[i] + ox, flat[i + 1] + oz), (flat[i + 2] + ox, flat[i + 3] + oz), (flat[i + 4] + ox, flat[i + 5] + oz)]
-            p = Polygon(pts)
-            if p.area > 0.01:
-                polys.append(p)
-    if not polys:
-        return Polygon()
-    return unary_union(shapely.buffer(polys, 0.05)).buffer(-0.05)
+            dr.polygon([((flat[i + k] + ox - gox) / cell, (flat[i + k + 1] + oz - goz) / cell) for k in (0, 2, 4)], fill=255)
+    inside = np.asarray(img) > 127
+    if not inside.any():
+        return None, None
+    r = int(round(10.0 / cell))
+    near = np.asarray(img.filter(ImageFilter.MaxFilter(2 * r + 1))) > 127
+    return inside, near
 
 
 def grid_xy(ox, oz, cell, w, h):
@@ -280,8 +287,18 @@ def road_profiles(roads, hgrid, ox, oz, cell, max_grade, step=2.0):
 
 def burn_roads(h, gx, gz, lines, profs, widths, cell, falloff=7.0):
     tree = shapely.STRtree(lines)
-    pts = shapely.points(gx.ravel(), gz.ravel())
     maxw = max(widths) if widths else 0.0
+    ox, oz = float(gx[0, 0]), float(gz[0, 0])
+    img = Image.new("L", (h.shape[1], h.shape[0]), 0)
+    dr = ImageDraw.Draw(img)
+    for g, wd in zip(lines, widths):
+        px = [((x - ox) / cell, (z - oz) / cell) for x, z in g.coords]
+        dr.line(px, fill=255, width=int(math.ceil((wd + 2.0 * falloff + 4.0) / cell)) + 2)
+        r = (wd * 0.5 + falloff + 2.0) / cell + 1
+        for x, z in (px[0], px[-1]):
+            dr.ellipse((x - r, z - r, x + r, z + r), fill=255)
+    cand = np.flatnonzero(np.asarray(img).ravel() > 0)
+    pts = shapely.points(gx.ravel()[cand], gz.ravel()[cand])
     idx_p, idx_l = tree.query_nearest(pts, max_distance=maxw * 0.5 + falloff, all_matches=False)
     out = h.ravel().copy()
     dist = shapely.distance(pts[idx_p], np.array(lines, dtype=object)[idx_l])
@@ -297,7 +314,8 @@ def burn_roads(h, gx, gz, lines, profs, widths, cell, falloff=7.0):
     half = np.array(widths)[idx_l] * 0.5 + 1.0
     t = np.clip((dist - half) / falloff, 0.0, 1.0)
     wgt = 1.0 - t * t * (3 - 2 * t)
-    out[idx_p] = out[idx_p] * (1 - wgt) + hr * wgt
+    gi = cand[idx_p]
+    out[gi] = out[gi] * (1 - wgt) + hr * wgt
     return out.reshape(h.shape)
 
 
@@ -312,12 +330,15 @@ def main():
     ap.add_argument("--max-slope", type=float, default=0.07)
     ap.add_argument("--road-grade", type=float, default=0.05)
     ap.add_argument("--preview", default="")
+    ap.add_argument("--zoom", type=int, default=12)
     args = ap.parse_args()
 
     with open(os.path.join(args.region_dir, "region.json"), encoding="utf-8") as f:
         region = json.load(f)
     with open(os.path.join(args.region_dir, "roads.json"), encoding="utf-8") as f:
         roads = json.load(f)
+    global ZOOM
+    ZOOM = args.zoom
     warp = load_warp(args.src)
     cell = args.cell
     b = region["bounds"]
@@ -362,11 +383,8 @@ def main():
     h = gauss(h, 6.0 / cell)
     slope_stats(h, cell, "limited")
 
-    water = chunk_water(args.region_dir)
-    if not water.is_empty:
-        shapely.prepare(water)
-        inside = shapely.contains_xy(water, gx, gz)
-        near = shapely.contains_xy(water.buffer(10.0, quad_segs=2), gx, gz)
+    inside, near = water_mask(args.region_dir, ox, oz, cell, w, hh)
+    if inside is not None:
         dpad = 5
         lowered = h.copy()
         for _ in range(dpad):

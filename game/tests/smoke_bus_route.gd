@@ -11,7 +11,7 @@ var max_speed := 0.0
 
 
 func _init() -> void:
-	var f := FileAccess.open("res://data/worlds/normal/podlasie/region.json", FileAccess.READ)
+	var f := FileAccess.open("res://data/worlds/normal/podlasie_south/region.json", FileAccess.READ)
 	var region: Dictionary = JSON.parse_string(f.get_as_text())
 	var route: Dictionary = region["bus_routes"][0]
 	bus = VehicleFactory.city_bus(Color.YELLOW)

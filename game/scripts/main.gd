@@ -1,6 +1,6 @@
 extends Node3D
 
-const REGION_DIR := "res://data/worlds/normal/podlasie"
+const REGION_DIR := "res://data/worlds/normal/podlasie_south"
 
 var streamer: WorldStreamer
 var player: Player

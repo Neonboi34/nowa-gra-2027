@@ -11,6 +11,7 @@ import os
 import random
 import sys
 
+import numpy as np
 import shapely
 from PIL import Image, ImageDraw, ImageFilter
 from shapely import constrained_delaunay_triangles, prepare
@@ -71,7 +72,7 @@ def as_polys(g):
 
 def triangulate(g, ox, oz):
     flat = []
-    for p in as_polys(g):
+    for p in (g if isinstance(g, list) else as_polys(g)):
         if p.area < 0.3:
             continue
         tris = constrained_delaunay_triangles(p)
@@ -464,6 +465,14 @@ def relation_polys(el):
     return as_polys(outer)
 
 
+def boundary_poly(elements, name):
+    for el in elements:
+        t = el.get("tags", {})
+        if el["type"] == "relation" and t.get("boundary") == "administrative" and t.get("name") == name:
+            return max(relation_polys(el), key=lambda g: g.area)
+    raise SystemExit("boundary not found: " + name)
+
+
 def collect_land(elements, mapper, play):
     layers = {k: [] for k in ("field", "grass", "forest", "wetland", "urban", "industrial", "commercial", "water")}
     rivers = []
@@ -500,7 +509,13 @@ def collect_land(elements, mapper, play):
     prep_play = play.buffer(60)
     prepare(prep_play)
     for k, polys in layers.items():
-        warped = [mapper.geom(p.simplify(4.0), 30.0) for p in polys]
+        warped = []
+        for p in polys:
+            c = p.representative_point()
+            tol = min(25.0, max(4.0, 0.5 / mapper.warp.local_scale(c.x, c.y)))
+            if p.area * BASE * BASE < 2.0 and tol > 4.0:
+                continue
+            warped.append(mapper.geom(p.simplify(tol), 30.0))
         warped = [g for g in warped if not g.is_empty and prep_play.intersects(g)]
         g = unary_union(warped) if warped else Polygon()
         if not g.is_empty:
@@ -1294,8 +1309,7 @@ def gen_props(edges, jr, sidewalks, parks, walk_union, rng):
 BUSH, FLOWERS, BIN, LITTER, ROCK, TUFT, WILDFLOWER = 3, 4, 5, 6, 7, 8, 9
 
 
-def _scatter(geom, per_m2, nrng, avoid=None):
-    import numpy as np
+def _scatter(geom, per_m2, nrng, avoid=None, index=None):
     if geom is None or geom.is_empty:
         return []
     minx, minz, maxx, maxz = geom.bounds
@@ -1304,23 +1318,32 @@ def _scatter(geom, per_m2, nrng, avoid=None):
         return []
     xs = nrng.uniform(minx, maxx, n)
     zs = nrng.uniform(minz, maxz, n)
-    prepare(geom)
-    keep = shapely.contains_xy(geom, xs, zs)
+    keep = (index or Clip(geom)).contains_xy(xs, zs)
     if avoid is not None and not avoid.is_empty:
-        prepare(avoid)
         sel = np.nonzero(keep)[0]
-        bad = shapely.contains_xy(avoid, xs[sel], zs[sel])
+        bad = as_index(avoid).contains_xy(xs[sel], zs[sel])
         keep[sel[bad]] = False
     return list(zip(xs[keep].tolist(), zs[keep].tolist()))
 
 
+def _filter_xy(index, pts):
+    if not pts:
+        return []
+    a = np.array([(p[0], p[1]) for p in pts], dtype=float)
+    ok = index.contains_xy(a[:, 0], a[:, 1])
+    return [p for p, k in zip(pts, ok.tolist()) if k]
+
+
 def _ring_walk(ring, step, jitter, rng):
     L = ring.length
+    ts = []
     t = rng.uniform(0, step)
     while t < L:
-        p = ring.interpolate(t)
-        yield p.x, p.y
+        ts.append(t)
         t += step * rng.uniform(1.0 - jitter, 1.0 + jitter)
+    if not ts:
+        return []
+    return [tuple(c) for c in shapely.get_coordinates(shapely.line_interpolate_point(ring, np.array(ts))).tolist()]
 
 
 def gen_decor(edges, jr, sidewalks, land, parks, walk_union, bfoot, buildings, props, rng):
@@ -1331,7 +1354,8 @@ def gen_decor(edges, jr, sidewalks, land, parks, walk_union, bfoot, buildings, p
     def add(x, z, kind):
         out.append([r2(x), r2(z), r2(rng.uniform(-math.pi, math.pi)), kind])
 
-    prepare(sidewalks)
+    side_ix = as_index(sidewalks)
+    cands = []
     for e in edges:
         if e["w"] < 6.0 or e.get("rb"):
             continue
@@ -1346,13 +1370,21 @@ def gen_decor(edges, jr, sidewalks, land, parks, walk_union, bfoot, buildings, p
                 dx, dz = p1.x - p0.x, p1.y - p0.y
                 dl = math.hypot(dx, dz) or 1.0
                 rx, rz = -dz / dl * side, dx / dl * side
-                for off in (e["w"] * 0.5 + 0.6, e["w"] * 0.5 + BAY_DEPTH + 0.6):
-                    q = Point(p0.x + rx * off, p0.y + rz * off)
-                    if sidewalks.contains(q.buffer(0.35)):
-                        out.append([r2(q.x), r2(q.y), r2(math.atan2(rx, rz)), BIN])
-                        break
+                cands.append([(p0.x + rx * off, p0.y + rz * off, math.atan2(rx, rz))
+                              for off in (e["w"] * 0.5 + 0.6, e["w"] * 0.5 + BAY_DEPTH + 0.6)])
             side = -side
             t += 52.0
+    if cands:
+        ring8 = [(math.cos(k * math.pi / 4) * 0.35, math.sin(k * math.pi / 4) * 0.35) for k in range(8)] + [(0.0, 0.0)]
+        flat = [q for c in cands for q in c]
+        xs = np.array([q[0] + dx for q in flat for dx, _ in ring8])
+        zs = np.array([q[1] + dz for q in flat for _, dz in ring8])
+        ok = iter(side_ix.contains_xy(xs, zs).reshape(len(flat), len(ring8)).all(axis=1).tolist())
+        for c in cands:
+            good = [q for q in c if next(ok)]
+            if good:
+                q = good[0]
+                out.append([r2(q[0]), r2(q[1]), r2(q[2]), BIN])
     for p_ in props:
         if p_[3] == 0 and rng.random() < 0.5:
             a = p_[2]
@@ -1360,58 +1392,56 @@ def gen_decor(edges, jr, sidewalks, land, parks, walk_union, bfoot, buildings, p
 
     yards = land.get("yards")
     if yards is not None and not yards.is_empty:
-        prepare(yards)
+        yard_ix = Clip(yards)
+        cands = []
         for b in buildings:
             if b["k"] in ("industrial", "hall"):
                 continue
             ring = Polygon(b["ring"]).buffer(1.5, join_style="mitre").exterior
             chance = 0.5 if b["k"] in ("house", "farm") else 0.3
             for x, z in _ring_walk(ring, 2.6, 0.3, rng):
-                if rng.random() < chance and yards.contains(Point(x, z)):
-                    add(x, z, BUSH)
+                if rng.random() < chance:
+                    cands.append((x, z, BUSH))
             if b["k"] in ("house", "farm") and rng.random() < 0.45:
                 ring2 = Polygon(b["ring"]).buffer(3.2, join_style="mitre").exterior
                 for x, z in _ring_walk(ring2, 7.0, 0.4, rng):
-                    if rng.random() < 0.35 and yards.contains(Point(x, z)):
-                        add(x, z, FLOWERS)
-        for x, z in _scatter(yards, 1.0 / 260.0, nrng, bfoot.buffer(1.0)):
+                    if rng.random() < 0.35:
+                        cands.append((x, z, FLOWERS))
+        for x, z, k in _filter_xy(yard_ix, cands):
+            add(x, z, k)
+        for x, z in _scatter(yards, 1.0 / 260.0, nrng, bfoot.buffer(1.0), yard_ix):
             add(x, z, LITTER)
-        for x, z in _scatter(yards, 1.0 / 380.0, nrng, bfoot.buffer(2.5)):
+        for x, z in _scatter(yards, 1.0 / 380.0, nrng, bfoot.buffer(2.5), yard_ix):
             add(x, z, TUFT)
-    for x, z in _scatter(sidewalks, 1.0 / 70.0, nrng):
+    for x, z in _scatter(sidewalks, 1.0 / 70.0, nrng, index=side_ix):
         add(x, z, LITTER)
 
     if parks is not None and not parks.is_empty:
         inner = parks.difference(walk_union.buffer(1.0)).difference(bfoot.buffer(1.5))
+        inner_ix = Clip(inner)
+        cands = []
         for poly in as_polys(parks):
             if poly.area < 300.0:
                 continue
             for r_ in as_polys(poly.buffer(-1.4)):
                 for x, z in _ring_walk(r_.exterior, 2.1, 0.15, rng):
-                    if rng.random() < 0.6 and inner.contains(Point(x, z)):
-                        add(x, z, BUSH)
-        for x, z in _scatter(inner, 1.0 / 330.0, nrng):
-            add(x, z, FLOWERS)
-        for x, z in _scatter(inner, 1.0 / 160.0, nrng):
+                    if rng.random() < 0.6:
+                        cands.append((x, z))
+        for x, z in _filter_xy(inner_ix, cands):
             add(x, z, BUSH)
-        for x, z in _scatter(inner, 1.0 / 60.0, nrng):
-            add(x, z, TUFT)
-        for x, z in _scatter(inner, 1.0 / 120.0, nrng):
-            add(x, z, WILDFLOWER)
+        for per, kind in ((330.0, FLOWERS), (160.0, BUSH), (60.0, TUFT), (120.0, WILDFLOWER)):
+            for x, z in _scatter(inner, 1.0 / per, nrng, index=inner_ix):
+                add(x, z, kind)
 
     grass = land.get("grass")
     wet = land.get("wetland")
     rural = unary_union([g_ for g_ in (grass, wet) if g_ is not None and not g_.is_empty])
     if not rural.is_empty:
         rural = rural.difference(parks.buffer(0.5)) if parks is not None and not parks.is_empty else rural
-        for x, z in _scatter(rural, 1.0 / 65.0, nrng):
-            add(x, z, TUFT)
-        for x, z in _scatter(rural, 1.0 / 140.0, nrng):
-            add(x, z, WILDFLOWER)
-        for x, z in _scatter(rural, 1.0 / 500.0, nrng):
-            add(x, z, BUSH)
-        for x, z in _scatter(rural, 1.0 / 1400.0, nrng):
-            add(x, z, ROCK)
+        rural_ix = Clip(rural)
+        for per, kind in ((65.0, TUFT), (140.0, WILDFLOWER), (500.0, BUSH), (1400.0, ROCK)):
+            for x, z in _scatter(rural, 1.0 / per, nrng, index=rural_ix):
+                add(x, z, kind)
     forest = land.get("forest")
     if forest is not None and not forest.is_empty:
         for poly in as_polys(forest):
@@ -1420,9 +1450,10 @@ def gen_decor(edges, jr, sidewalks, land, parks, walk_union, bfoot, buildings, p
             for x, z in _ring_walk(LineString(poly.exterior.coords), 4.5, 0.4, rng):
                 if rng.random() < 0.55:
                     add(x + rng.uniform(-1.5, 1.5), z + rng.uniform(-1.5, 1.5), BUSH)
-        for x, z in _scatter(forest, 1.0 / 220.0, nrng):
+        forest_ix = Clip(forest)
+        for x, z in _scatter(forest, 1.0 / 220.0, nrng, index=forest_ix):
             add(x, z, BUSH)
-        for x, z in _scatter(forest, 1.0 / 90.0, nrng):
+        for x, z in _scatter(forest, 1.0 / 90.0, nrng, index=forest_ix):
             add(x, z, TUFT)
     field = land.get("field")
     if field is not None and not field.is_empty:
@@ -1436,40 +1467,117 @@ def gen_decor(edges, jr, sidewalks, land, parks, walk_union, bfoot, buildings, p
     return out
 
 
+class Zone:
+    def __init__(self, polys):
+        polys = [p for p in polys if p is not None and not p.is_empty]
+        self.parts = np.array(polys, dtype=object)
+        self.tree = STRtree(polys) if polys else None
+
+    @staticmethod
+    def roads(edges, nodes, wmax, deg, extra, more=()):
+        lines = [LineString(ed["pts"]) for ed in edges]
+        polys = list(shapely.buffer(np.array(lines, dtype=object), np.array([ed["w"] * 0.5 + extra for ed in edges]),
+                                    quad_segs=3, cap_style="flat"))
+        polys += [Point(nodes[i]).buffer(wmax[i] * 0.5 + extra, quad_segs=4) for i, c in deg.items() if c >= 2]
+        polys += [g.buffer(extra, quad_segs=2) for g in more]
+        return Zone(polys)
+
+    def contains_xy(self, xs, zs):
+        return tree_contains(self.tree, xs, zs)
+
+
+def tree_contains(tree, xs, zs):
+    out = np.zeros(len(xs), dtype=bool)
+    if tree is None or len(xs) == 0:
+        return out
+    for i in range(0, len(xs), 400000):
+        pts = shapely.points(xs[i:i + 400000], zs[i:i + 400000])
+        hit = tree.query(pts, predicate="intersects")
+        out[i + hit[0]] = True
+    return out
+
+
+_CLIPS = {}
+
+
+class Near:
+    def __init__(self, index, dist):
+        self.tree = index.tree
+        self.dist = dist
+
+    def contains_xy(self, xs, zs):
+        out = np.zeros(len(xs), dtype=bool)
+        if self.tree is None or len(xs) == 0:
+            return out
+        for i in range(0, len(xs), 400000):
+            pts = shapely.points(xs[i:i + 400000], zs[i:i + 400000])
+            hit = self.tree.query(pts, predicate="dwithin", distance=self.dist)
+            out[i + hit[0]] = True
+        return out
+
+
+def as_index(z):
+    if isinstance(z, (Zone, Clip, Near)):
+        return z
+    hit = _CLIPS.get(id(z))
+    if hit is not None and hit[0] is z:
+        return hit[1]
+    c = Clip(z)
+    _CLIPS[id(z)] = (z, c)
+    return c
+
+
+def inside_any(zones, xs, zs):
+    out = np.zeros(len(xs), dtype=bool)
+    for z in zones:
+        if z is None:
+            continue
+        out |= as_index(z).contains_xy(xs, zs)
+    return out
+
+
 def clean_items(items, zone, label):
-    prepare(zone)
-    out = [it for it in items if not zone.contains(Point(it[0], it[1]))]
+    if not items:
+        return items
+    zones = zone if isinstance(zone, (list, tuple)) else [zone]
+    xy = np.array([(it[0], it[1]) for it in items], dtype=float)
+    bad = inside_any(zones, xy[:, 0], xy[:, 1])
+    out = [it for it, b in zip(items, bad.tolist()) if not b]
     print("removed %d %s on roads" % (len(items) - len(out), label), flush=True)
     return out
 
 
 def gen_trees(land, blocked, buildings, edges, urban, rng):
     trees = []
-    bunion = unary_union([Polygon(b["ring"]).buffer(1.2) for b in buildings]) if buildings else Polygon()
-    prepare(bunion)
-    prepare(blocked)
-    prepare(urban)
+    bunion = Clip(unary_union([Polygon(b["ring"]).buffer(1.2) for b in buildings]) if buildings else Polygon())
+    blocked = [as_index(z) for z in blocked]
     specs = [("forest", 5.0, 1.0, 0), ("grass", 11.0, 0.35, 1), ("wetland", 9.0, 0.4, 1), ("yards", 13.0, 0.3, 1),
              ("park", 8.0, 0.45, 1)]
+    nrng = np.random.default_rng(rng.randrange(1 << 30))
     for layer, step, chance, var in specs:
         area = land.get(layer)
         if area is None or area.is_empty:
             continue
-        prepare(area)
         minx, minz, maxx, maxz = area.bounds
-        z = minz
-        while z < maxz:
-            x = minx
-            while x < maxx:
-                if rng.random() < chance:
-                    px = x + rng.uniform(-step * 0.45, step * 0.45)
-                    pz = z + rng.uniform(-step * 0.45, step * 0.45)
-                    p = Point(px, pz)
-                    if area.contains(p) and not blocked.contains(p) and not bunion.contains(p):
-                        s = rng.uniform(2.2, 4.0) if var == 0 else rng.uniform(1.8, 3.2)
-                        trees.append([r2(px), r2(pz), r2(s), var])
-                x += step
-            z += step
+        area = as_index(area)
+        xs = np.arange(minx, maxx, step)
+        for z0 in np.arange(minz, maxz, step * 256):
+            zs = np.arange(z0, min(maxz, z0 + step * 256), step)
+            gx, gz = np.meshgrid(xs, zs)
+            gx, gz = gx.ravel(), gz.ravel()
+            sel = nrng.random(gx.size) < chance
+            px = gx[sel] + nrng.uniform(-step * 0.45, step * 0.45, int(sel.sum()))
+            pz = gz[sel] + nrng.uniform(-step * 0.45, step * 0.45, int(sel.sum()))
+            ok = area.contains_xy(px, pz)
+            px, pz = px[ok], pz[ok]
+            ok = ~inside_any(blocked, px, pz)
+            ok &= ~bunion.contains_xy(px, pz)
+            px, pz = px[ok], pz[ok]
+            lo, hi = (2.2, 4.0) if var == 0 else (1.8, 3.2)
+            ss = nrng.uniform(lo, hi, px.size)
+            trees.extend([r2(a), r2(b), r2(c), var] for a, b, c in zip(px.tolist(), pz.tolist(), ss.tolist()))
+        print("trees", layer, len(trees), flush=True)
+    cand = []
     for e in edges:
         if e["w"] < 7.0:
             continue
@@ -1482,12 +1590,12 @@ def gen_trees(land, blocked, buildings, edges, urban, rng):
             ang = math.atan2(p1.y - p0.y, p1.x - p0.x)
             for side in (-1, 1):
                 off = e["w"] * 0.5 + SIDEWALK * 0.55
-                x = p0.x - math.sin(ang) * side * off
-                z = p0.y + math.cos(ang) * side * off
-                p = Point(x, z)
-                if urban.contains(p) and not bunion.contains(p):
-                    trees.append([r2(x), r2(z), r2(rng.uniform(1.6, 2.4)), 1])
+                cand.append((p0.x - math.sin(ang) * side * off, p0.y + math.cos(ang) * side * off, rng.uniform(1.6, 2.4)))
             t += rng.uniform(9.0, 13.0)
+    if cand:
+        c = np.array(cand, dtype=float)
+        ok = Clip(urban).contains_xy(c[:, 0], c[:, 1]) & ~bunion.contains_xy(c[:, 0], c[:, 1])
+        trees.extend([r2(x), r2(z), r2(sz), 1] for (x, z, sz), k in zip(cand, ok.tolist()) if k)
     return trees
 
 
@@ -1807,13 +1915,58 @@ def bus_only(region_dir):
     print("bus route", None if route is None else (len(route["pts"]), len(route["stops"])), flush=True)
 
 
+class Clip:
+    def __init__(self, g, max_pts=3000):
+        parts = []
+        stack = as_polys(g)
+        while stack:
+            p = stack.pop()
+            if p.is_empty or p.area < 1e-4:
+                continue
+            if shapely.get_num_coordinates(p) <= max_pts:
+                parts.append(p)
+                continue
+            minx, minz, maxx, maxz = p.bounds
+            if maxx - minx >= maxz - minz:
+                m = (minx + maxx) * 0.5
+                if maxx - minx > CHUNK * 2:
+                    m = round(m / CHUNK) * CHUNK
+                halves = (box(minx - 1, minz - 1, m, maxz + 1), box(m, minz - 1, maxx + 1, maxz + 1))
+            else:
+                m = (minz + maxz) * 0.5
+                if maxz - minz > CHUNK * 2:
+                    m = round(m / CHUNK) * CHUNK
+                halves = (box(minx - 1, minz - 1, maxx + 1, m), box(minx - 1, m, maxx + 1, maxz + 1))
+            if min(maxx - minx, maxz - minz) < 0.5 and max(maxx - minx, maxz - minz) < 0.5:
+                parts.append(p)
+                continue
+            for h in halves:
+                stack.extend(as_polys(p.intersection(h)))
+        self.parts = np.array(parts, dtype=object)
+        self.tree = STRtree(parts) if parts else None
+
+    def get(self, bx):
+        if self.tree is None:
+            return []
+        idx = self.tree.query(bx)
+        if len(idx) == 0:
+            return []
+        out = []
+        for g in shapely.intersection(self.parts[idx], bx):
+            out.extend(as_polys(g))
+        return out
+
+    def contains_xy(self, xs, zs):
+        return tree_contains(self.tree, xs, zs)
+
+
 def splat_png(area_box, ox, oz, classes):
     size = int(CHUNK)
     chans = []
     for g in classes:
         img = Image.new("L", (size, size), 0)
         dr = ImageDraw.Draw(img)
-        for p in as_polys(g.intersection(area_box)):
+        for p in (g.get(area_box) if isinstance(g, Clip) else as_polys(g.intersection(area_box))):
             dr.polygon([(x - ox, z - oz) for x, z in p.exterior.coords], fill=255)
             for h in p.interiors:
                 dr.polygon([(x - ox, z - oz) for x, z in h.coords], fill=0)
@@ -1825,6 +1978,7 @@ def splat_png(area_box, ox, oz, classes):
 
 def minimap_png(path, bounds, land, urban, roads_union, buildings, water, mpp=2.0):
     minx, minz, maxx, maxz = bounds
+    mpp = max(mpp, float(math.ceil(max(maxx - minx, maxz - minz) / 4096.0)))
     W, H = int((maxx - minx) / mpp) + 1, int((maxz - minz) / mpp) + 1
     bg = (88, 112, 66)
     img = Image.new("RGB", (W, H), bg)
@@ -1856,7 +2010,8 @@ def main():
     ap.add_argument("--buildings", default="")
     ap.add_argument("--out", required=True)
     ap.add_argument("--region", required=True)
-    ap.add_argument("--bbox", required=True, help="south,west,north,east")
+    ap.add_argument("--bbox", default="", help="south,west,north,east")
+    ap.add_argument("--boundary", default="", help="name of the boundary relation in --src")
     ap.add_argument("--spawn", required=True, help="lat,lon")
     ap.add_argument("--seed", type=int, default=2027)
     ap.add_argument("--stage-cache", action="store_true")
@@ -1885,15 +2040,19 @@ def main():
     mapper = Mapper(warp)
     print("warp centers", [(c.name, c.kind, round(c.rc)) for c in centers], flush=True)
 
-    s, w, n, e = [float(v) for v in args.bbox.split(",")]
-    real_box = Polygon([to_real(s, w), to_real(s, e), to_real(n, e), to_real(n, w)]).buffer(-60.0)
-    play = mapper.geom(real_box, 50.0).simplify(1.0)
+    if args.boundary:
+        real_box = boundary_poly(elements, args.boundary).buffer(-60.0)
+        play = max(as_polys(mapper.geom(real_box.simplify(20.0), 50.0).simplify(2.0)), key=lambda g_: g_.area)
+    else:
+        s, w, n, e = [float(v) for v in args.bbox.split(",")]
+        real_box = Polygon([to_real(s, w), to_real(s, e), to_real(n, e), to_real(n, w)]).buffer(-60.0)
+        play = mapper.geom(real_box, 50.0).simplify(1.0)
     print("play bounds", [round(v) for v in play.bounds], "area km2", round(play.area / 1e6, 2), flush=True)
 
     import inspect
     src_key = "".join(inspect.getsource(f) for f in (select_roads, build_graph, merge_close_nodes, dissolve_deg2, collect_land, road_width, split_fine, oneway_of))
     src_key += open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "warp.py"), encoding="utf-8").read()
-    key = hashlib.sha1((args.src + args.bbox + str(os.path.getmtime(args.src)) + src_key + repr(ROAD_SPEC)).encode()).hexdigest()[:12]
+    key = hashlib.sha1((args.src + args.bbox + args.boundary + str(os.path.getmtime(args.src)) + src_key + repr(ROAD_SPEC)).encode()).hexdigest()[:12]
     stage_path = os.path.join(os.path.dirname(args.src), "stage_%s_%s.pkl" % (args.region, key))
     if args.stage_cache and os.path.exists(stage_path):
         with open(stage_path, "rb") as f:
@@ -1991,7 +2150,8 @@ def main():
     for gx, gz, rg, kind in game_centers:
         if kind == "city":
             urban = urban.union(Point(gx, gz).buffer(rg * 0.55, quad_segs=16))
-    parks = unary_union([land["grass"], land["forest"]]).buffer(-1.0)
+    near_urban = urban.buffer(3.0, quad_segs=2)
+    parks = unary_union([land["grass"].intersection(near_urban), land["forest"].intersection(near_urban)]).buffer(-1.0)
     urban = urban.difference(water).difference(parks).difference(islands_g.buffer(0.5)).intersection(play)
     bay_avoid = unary_union([water, rail_union.buffer(2.0), islands_g.buffer(3.0)])
     bays, parking, bay_marks = parking_bays(edges, jr, roads_union, urban, bay_avoid, random.Random(args.seed + 1))
@@ -2000,9 +2160,11 @@ def main():
         marks_union = marks_union.union(unary_union(bay_marks))
     print("parking bays", len(bays), "spots", len(parking), flush=True)
     walk_union = unary_union([LineString(w_["pts"]).buffer(w_["w"] * 0.5, quad_segs=3) for w_ in walks]) if walks else Polygon()
-    walk_union = walk_union.difference(roads_union.buffer(0.3)).difference(water).intersection(play)
-    sidewalks = roads_union.buffer(SIDEWALK, quad_segs=3).difference(roads_union).intersection(urban.buffer(SIDEWALK + 1.0)).difference(water).difference(islands_g)
-    lots = urban.difference(roads_union.buffer(SIDEWALK + 0.1, quad_segs=3)).difference(rail_union.buffer(2.0)).buffer(-0.1)
+    roads_w = roads_union.intersection(walk_union.buffer(2.0, quad_segs=2))
+    walk_union = walk_union.difference(roads_w.buffer(0.3)).difference(water).intersection(play)
+    roads_u = roads_union.intersection(urban.buffer(SIDEWALK + 6.0, quad_segs=2))
+    sidewalks = roads_u.buffer(SIDEWALK, quad_segs=3).difference(roads_u).intersection(urban.buffer(SIDEWALK + 1.0)).difference(water).difference(islands_g)
+    lots = urban.difference(roads_u.buffer(SIDEWALK + 0.1, quad_segs=3)).difference(rail_union.buffer(2.0)).buffer(-0.1)
     print("urban km2", round(urban.area / 1e6, 3), flush=True)
 
     hints = load_hints(args.buildings, mapper, play)
@@ -2014,36 +2176,47 @@ def main():
     for k in ("field", "grass", "forest", "wetland"):
         land[k] = land[k].difference(urban).difference(water)
     bfoot = unary_union([Polygon(b["ring"]) for b in buildings]) if buildings else Polygon()
-    osm_parks = collect_parks(elements, mapper, play).difference(roads_union.buffer(SIDEWALK)).difference(water)
+    osm_parks = collect_parks(elements, mapper, play)
+    osm_parks = osm_parks.difference(roads_union.intersection(osm_parks.buffer(SIDEWALK + 2.0)).buffer(SIDEWALK)).difference(water)
     all_parks = unary_union([osm_parks, pocket_parks(lots, bfoot, rng)]).difference(bfoot.buffer(1.0))
     ppaths = park_paths(all_parks, rng)
     walk_union = walk_union.union(ppaths).difference(bfoot.buffer(0.8, quad_segs=2)).difference(islands_g)
     sidewalks = sidewalks.union(walk_union).difference(rail_union)
-    curbs = roads_union.buffer(0.3, quad_segs=3).difference(roads_union).intersection(sidewalks.buffer(0.05))
+    roads_s = roads_union.intersection(sidewalks.buffer(1.0, quad_segs=2))
+    curbs = roads_s.buffer(0.3, quad_segs=3).difference(roads_s).intersection(sidewalks.buffer(0.05))
     curbs = curbs.union(islands_g.difference(islands_g.buffer(-0.45)))
     land["yards"] = urban.difference(bfoot.buffer(2.0)).difference(all_parks) if buildings else urban
     land["park"] = all_parks.difference(walk_union.buffer(1.0))
     land["grass"] = unary_union([land["grass"], all_parks, islands_g])
     urban = urban.difference(all_parks.buffer(-0.5))
     print("parks km2", round(all_parks.area / 1e6, 3), flush=True)
-    blocked = unary_union([roads_union.buffer(1.5), rail_union.buffer(1.0), water, sidewalks])
+    blocked = [Zone.roads(edges, nodes, wmax, deg, 1.5, bays), Near(as_index(rail_union), 1.0), as_index(water),
+               as_index(sidewalks)]
     trees = gen_trees(land, blocked, buildings, edges, urban, rng)
+    del blocked
     for ix, iz, ir, iw in islands:
         if ir - iw * 0.5 > 4.0:
             trees.append([r2(ix), r2(iz), 2.4, 1])
     props = gen_props(edges, jr, sidewalks, all_parks, walk_union, rng)
-    no_go = unary_union([roads_union.buffer(1.0, quad_segs=2), rail_union.buffer(0.8), water])
+    no_go = [Zone.roads(edges, nodes, wmax, deg, 1.0, bays), Near(as_index(rail_union), 0.8), as_index(water)]
     trees = clean_items(trees, no_go, "trees")
-    props = clean_items(props, roads_union.buffer(0.25, quad_segs=2), "props")
-    if props:
-        ptree = STRtree([Point(p_[0], p_[1]).buffer(1.3) for p_ in props])
-        trees = [t_ for t_ in trees if len(ptree.query(Point(t_[0], t_[1]), predicate="intersects")) == 0]
+    props = clean_items(props, Zone.roads(edges, nodes, wmax, deg, 0.25, bays), "props")
+    if props and trees:
+        ptree = STRtree(shapely.points([(p_[0], p_[1]) for p_ in props]))
+        hit = ptree.query(shapely.points([(t_[0], t_[1]) for t_ in trees]), predicate="dwithin", distance=1.3)
+        drop = set(hit[0].tolist())
+        trees = [t_ for i, t_ in enumerate(trees) if i not in drop]
     decor = gen_decor(edges, jr, sidewalks, land, all_parks, walk_union, bfoot, buildings, props, random.Random(args.seed + 7))
     flat = [d_ for d_ in decor if d_[3] in (LITTER, BIN)]
     soft = [d_ for d_ in decor if d_[3] not in (LITTER, BIN)]
-    flat = clean_items(flat, unary_union([roads_union.buffer(0.3, quad_segs=2), water, bfoot.buffer(0.3)]), "decor")
-    soft = clean_items(soft, unary_union([no_go, sidewalks.buffer(0.4, quad_segs=2), bfoot.buffer(0.6)]), "plants")
+    del decor
+    flat = clean_items(flat, [Zone.roads(edges, nodes, wmax, deg, 0.3, bays), as_index(water),
+                              Near(as_index(bfoot), 0.3)], "decor")
+    soft = clean_items(soft, no_go + [Near(as_index(sidewalks), 0.4), Near(as_index(bfoot), 0.6)], "plants")
+    del no_go
+    _CLIPS.clear()
     props = props + flat + soft
+    del flat, soft
     print("trees", len(trees), "props", len(props), flush=True)
 
     places, stops, stations = [], [], []
@@ -2082,11 +2255,22 @@ def main():
 
     minx, minz, maxx, maxz = play.bounds
     bpts = [Point(b["c"]) for b in buildings]
-    tpts = [Point(t[0], t[1]) for t in trees]
     btree = STRtree(bpts) if bpts else None
-    ttree = STRtree(tpts) if tpts else None
-    for gsh in (land["field"], land["forest"], urban, land["wetland"], water, rail_union, roads_union, sidewalks, marks_union, curbs):
-        prepare(gsh)
+
+    def bucket(items):
+        out = {}
+        for it in items:
+            out.setdefault((int(math.floor(it[0] / CHUNK)), int(math.floor(it[1] / CHUNK))), []).append(it)
+        return out
+
+    prop_b = bucket(props)
+    tree_b = bucket(trees)
+    play_c = Clip(play)
+    clips = {k: Clip(g) for k, g in (("field", land["field"]), ("woods", land["forest"].union(land["wetland"])),
+                                     ("urban", urban), ("water", water), ("rail", rail_union), ("road", roads_union),
+                                     ("sidewalk", sidewalks), ("curb", curbs), ("marks", marks_union))}
+    print("clips ready", flush=True)
+    prepare(play)
     chunk_list = []
     for cx in range(int(math.floor(minx / CHUNK)), int(math.floor(maxx / CHUNK)) + 1):
         for cz in range(int(math.floor(minz / CHUNK)), int(math.floor(maxz / CHUNK)) + 1):
@@ -2094,15 +2278,19 @@ def main():
             full = box(ox, oz, ox + CHUNK, oz + CHUNK)
             if not play.intersects(full):
                 continue
-            cb = full.intersection(play)
+            inner = play.contains(full)
+            cb = full if inner else unary_union(play_c.get(full))
+
+            def layer(name):
+                pieces = clips[name].get(full)
+                if inner or not pieces:
+                    return pieces
+                return as_polys(unary_union(pieces).intersection(cb))
+
             data = {"cx": cx, "cz": cz, "origin": [ox, oz], "size": CHUNK, "layers": {}}
-            data["splat"] = splat_png(full.buffer(3), ox, oz, [land["field"], land["forest"].union(land["wetland"]), urban])
-            data["layers"]["water"] = triangulate(water.intersection(cb), ox, oz)
-            data["layers"]["rail"] = triangulate(rail_union.intersection(cb), ox, oz)
-            data["layers"]["road"] = triangulate(roads_union.intersection(cb), ox, oz)
-            data["layers"]["sidewalk"] = triangulate(sidewalks.intersection(cb), ox, oz)
-            data["layers"]["curb"] = triangulate(curbs.intersection(cb), ox, oz)
-            data["layers"]["marks"] = triangulate(marks_union.intersection(cb), ox, oz)
+            data["splat"] = splat_png(full.buffer(3), ox, oz, [clips["field"], clips["woods"], clips["urban"]])
+            for name in ("water", "rail", "road", "sidewalk", "curb", "marks"):
+                data["layers"][name] = triangulate(layer(name), ox, oz)
             data["buildings"] = []
             if btree is not None:
                 for i in btree.query(full):
@@ -2112,14 +2300,8 @@ def main():
                             "r": [v for x, z in b["ring"] for v in (r2(x - ox), r2(z - oz))],
                             "t": [v for x, z in b["tris"] for v in (r2(x - ox), r2(z - oz))],
                             "h": r2(b["h"]), "k": b["k"]})
-            data["props"] = [[r2(p_[0] - ox), r2(p_[1] - oz), p_[2], p_[3]] for p_ in props
-                             if ox <= p_[0] < ox + CHUNK and oz <= p_[1] < oz + CHUNK]
-            data["trees"] = []
-            if ttree is not None:
-                for i in ttree.query(full):
-                    if full.contains(tpts[i]):
-                        t = trees[i]
-                        data["trees"].append([r2(t[0] - ox), r2(t[1] - oz)] + t[2:])
+            data["props"] = [[r2(p_[0] - ox), r2(p_[1] - oz), p_[2], p_[3]] for p_ in prop_b.get((cx, cz), [])]
+            data["trees"] = [[r2(t[0] - ox), r2(t[1] - oz)] + t[2:] for t in tree_b.get((cx, cz), [])]
             raw = json.dumps(data, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
             with open(os.path.join(chunk_dir, "c_%d_%d.json.gz" % (cx, cz)), "wb") as f:
                 f.write(gzip.compress(raw, 9, mtime=0))

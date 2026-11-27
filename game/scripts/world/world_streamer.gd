@@ -19,7 +19,13 @@ var _ready_queue: Array = []
 var _mutex := Mutex.new()
 var _road_grid: Dictionary = {}
 var _edge_box: Array = []
+var _base_tiles: Dictionary = {}
+var _base_rect := Rect2()
 const ROAD_CELL := 64.0
+const BASE_TILE := 512.0
+const BASE_STEP := 16.0
+const BASE_LOAD := 900.0
+const BASE_UNLOAD := 1400.0
 
 
 func load_region(dir: String) -> bool:
@@ -45,19 +51,50 @@ func load_region(dir: String) -> bool:
 
 
 func _make_base() -> void:
-	var mi := MeshInstance3D.new()
+	_base_rect = bounds.grow(200.0)
 	if Terrain.loaded():
-		mi.mesh = _base_grid(bounds.grow(200.0), 16.0)
-		mi.material_override = Mats.ground_terrain()
-		mi.position.y = -0.6
-	else:
-		var pm := PlaneMesh.new()
-		pm.size = bounds.size + Vector2(400, 400)
-		mi.mesh = pm
-		mi.material_override = Mats.ground("base")
-		mi.position = Vector3(bounds.get_center().x, Mats.LAYER_HEIGHT["base"], bounds.get_center().y)
+		return
+	var mi := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = bounds.size + Vector2(400, 400)
+	mi.mesh = pm
+	mi.material_override = Mats.ground("base")
+	mi.position = Vector3(bounds.get_center().x, Mats.LAYER_HEIGHT["base"], bounds.get_center().y)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
+
+
+func _update_base(p: Vector2) -> void:
+	var r := int(ceil(BASE_LOAD / BASE_TILE)) + 1
+	var cc := Vector2i(int(floor(p.x / BASE_TILE)), int(floor(p.y / BASE_TILE)))
+	for dx in range(-r, r + 1):
+		for dz in range(-r, r + 1):
+			var k := cc + Vector2i(dx, dz)
+			if _base_tiles.has(k):
+				continue
+			var rect := Rect2(Vector2(k) * BASE_TILE, Vector2(BASE_TILE, BASE_TILE)).intersection(_base_rect)
+			if rect.size.x < 1.0 or rect.size.y < 1.0:
+				continue
+			if _rect_dist(rect, p) > BASE_LOAD:
+				continue
+			var mi := MeshInstance3D.new()
+			mi.mesh = _base_grid(rect, BASE_STEP)
+			mi.material_override = Mats.ground_terrain()
+			mi.position.y = -0.6
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(mi)
+			_base_tiles[k] = mi
+			return
+	for k in _base_tiles.keys():
+		var rect := Rect2(Vector2(k) * BASE_TILE, Vector2(BASE_TILE, BASE_TILE))
+		if _rect_dist(rect, p) > BASE_UNLOAD:
+			_base_tiles[k].queue_free()
+			_base_tiles.erase(k)
+
+
+func _rect_dist(r: Rect2, p: Vector2) -> float:
+	var q := Vector2(clampf(p.x, r.position.x, r.end.x), clampf(p.y, r.position.y, r.end.y))
+	return q.distance_to(p)
 
 
 func _base_grid(r: Rect2, step: float) -> ArrayMesh:
@@ -147,6 +184,8 @@ func update_focus(pos: Vector3) -> void:
 
 func _update_focus_step(pos: Vector3) -> void:
 	var p := Vector2(pos.x, pos.z)
+	if Terrain.loaded():
+		_update_base(p)
 	var r := int(ceil(load_radius / chunk_size)) + 1
 	var cc := Vector2i(int(floor(p.x / chunk_size)), int(floor(p.y / chunk_size)))
 	for dx in range(-r, r + 1):

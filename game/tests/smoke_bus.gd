@@ -9,7 +9,7 @@ var last_wait := false
 
 
 func _init() -> void:
-	var region = JSON.parse_string(FileAccess.get_file_as_string("res://data/worlds/normal/podlasie/region.json"))
+	var region = JSON.parse_string(FileAccess.get_file_as_string("res://data/worlds/normal/podlasie_south/region.json"))
 	var route: Dictionary = region["bus_routes"][0]
 	bus = VehicleFactory.city_bus(Color.YELLOW)
 	drv = RouteDriver.new()

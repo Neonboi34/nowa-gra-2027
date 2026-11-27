@@ -17,18 +17,35 @@ Sterowanie: WASD chód / jazda, Shift bieg, F wsiądź / wysiądź, Spacja ręcz
 
 ## Generowanie mapy
 
+Województwo podlaskie budujemy kawałkami. Gotowy kawałek: `podlasie_south` (Białystok - Zabłudów - Michałowo - Bielsk Podlaski - Hajnówka, ~38 km² gry, ~25 min). Miasta (`place=city`) i miasteczka (`place=town`) mają pełną siatkę ulic i zabudowę, między nimi są drogi od motorway do tertiary, kolej, rzeki, jeziora, lasy, pola i mokradła. Wsie są pomijane. Wszystkie kawałki używają tych samych centrów warpu (wszystkie miasta województwa), więc mają wspólne współrzędne gry.
+
+1. Wyciąg Geofabrik (~80 MB) do `tools/osm/cache/pbf/`: `https://download.geofabrik.de/europe/poland/podlaskie-latest.osm.pbf`
+2. Filtrowanie PBF (pyosmium, ~4 min). Poza strefami miast zostają tylko drogi główne i warstwy terenu:
+
 ```
-tools/.venv/Scripts/python -I tools/osm/build_region.py --src tools/osm/cache/<plik>.json --out game/data/worlds/normal --region podlasie --bbox S,W,N,E --spawn lat,lon
-tools/.venv/Scripts/python -I tools/osm/preview.py game/data/worlds/normal/podlasie podglad.png
+tools/.venv/Scripts/python -I tools/osm/extract_pbf.py --pbf tools/osm/cache/pbf/podlaskie-latest.osm.pbf --out tools/osm/cache/voiv
+```
+
+3. Wycięcie kawałka (~20 s; zostają wszystkie węzły miast i miasteczek, żeby warp był wspólny):
+
+```
+tools/.venv/Scripts/python -I tools/osm/clip_src.py --src-dir tools/osm/cache/voiv --out tools/osm/cache/south --bbox 52.70,22.93,53.24,23.72
+```
+
+4. Region:
+
+```
+tools/.venv/Scripts/python -I tools/osm/build_region.py --src tools/osm/cache/south/main.json --buildings tools/osm/cache/south/buildings.json --signals tools/osm/cache/south/signals.json --out game/data/worlds/normal --region podlasie_south --bbox 52.70,22.93,53.24,23.72 --spawn 53.13162,23.15907 --stage-cache
+tools/.venv/Scripts/python -I tools/osm/preview.py game/data/worlds/normal/podlasie_south podglad.png
 ```
 
 Teren (po `build_region.py`, nadpisuje `height.bin` i sekcję `terrain` w `region.json`, ~3 min):
 
 ```
-tools/.venv/Scripts/python -I tools/osm/build_terrain.py --src tools/osm/cache/<plik>.json --region-dir game/data/worlds/normal/podlasie --preview tools/osm/cache/terrain_preview.png
+tools/.venv/Scripts/python -I tools/osm/build_terrain.py --src tools/osm/cache/south/main.json --region-dir game/data/worlds/normal/podlasie_south --preview tools/osm/cache/south/terrain_preview.png
 ```
 
-Wysokości: Terrain Tiles (AWS Open Data, format terrarium, zoom 12; SRTM + EU-DEM), cache w `tools/osm/cache/dem/`. Wygładzanie w skali rzeczywistej (180 m) i w grze (14 m), pionowo x0.3 względem rzeczywistości, spadek ograniczony do 7%, drogi mają własny profil (maks. 5%) wcięty w teren, woda w obniżeniach.
+Wysokości: Terrain Tiles (AWS Open Data, format terrarium, zoom 11 dla województwa, 12 domyślnie; SRTM + EU-DEM), cache w `tools/osm/cache/dem/`. Wygładzanie w skali rzeczywistej (180 m) i w grze (14 m), pionowo x0.3 względem rzeczywistości, spadek ograniczony do 7%, drogi mają własny profil (maks. 5%) wcięty w teren, woda w obniżeniach.
 
 Skala 1:25, odwzorowanie PUWG 1992, 1 jednostka = 1 m gry, chunki 256 m.
 

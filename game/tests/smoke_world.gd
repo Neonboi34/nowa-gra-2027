@@ -2,7 +2,7 @@ extends SceneTree
 
 
 func _init() -> void:
-	var dir := "res://data/worlds/normal/podlasie"
+	var dir := "res://data/worlds/normal/podlasie_south"
 	var region = JSON.parse_string(FileAccess.get_file_as_string(dir.path_join("region.json")))
 	if not region is Dictionary:
 		print("FAIL region.json")

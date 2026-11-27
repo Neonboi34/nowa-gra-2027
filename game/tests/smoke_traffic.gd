@@ -15,7 +15,7 @@ var wall0 := 0
 func _init() -> void:
 	streamer = WorldStreamer.new()
 	root.add_child(streamer)
-	streamer.load_region("res://data/worlds/normal/podlasie")
+	streamer.load_region("res://data/worlds/normal/podlasie_south")
 	focus = Node3D.new()
 	root.add_child(focus)
 	var net_tmp := RoadNetwork.new()
