@@ -31,3 +31,7 @@ Top-down 2.5D open-world sandbox with missions and story, in the spirit of the f
 - Travel: private vehicles, public transport (buses), realistic rail connections.
 - Tone: immersive, magical and charming feel of Poland in the visuals; dark and depressing story.
 - The user and their team do the art.
+
+## Collaboration
+- Shared project knowledge for every collaborator's Claude: `docs/claude-notes.md`. Read it before working on the map pipeline, engine build or gameplay ports; add new lessons there, not only to local memory.
+- Private GitHub remote `origin`. Pull before starting; work on a feature branch and merge via PR into `main`.
