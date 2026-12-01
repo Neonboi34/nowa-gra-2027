@@ -439,6 +439,16 @@ func loaded_count() -> int:
 	return _loaded.size()
 
 
+func road_edits() -> Dictionary:
+	if edits == null:
+		return {}
+	var r: Dictionary = edits.d["roads"]
+	if (r["del"] as Array).is_empty() and (r["add"] as Array).is_empty():
+		return {}
+	return {"del_roads": _patch_ctx.get("del_roads", []), "keep_roads": _patch_ctx.get("keep_roads", []),
+		"base": roads_base, "merged": roads}
+
+
 func ready_at(p: Vector2) -> bool:
 	var k := Vector2i(floori(p.x / chunk_size), floori(p.y / chunk_size))
 	return _loaded.has(k) and (_loaded[k] as WorldChunk).applied

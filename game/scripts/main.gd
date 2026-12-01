@@ -171,7 +171,8 @@ func _ready() -> void:
 	hud.set_credit(streamer.region.get("attribution", ""))
 	hud.minimap.setup(REGION_DIR, streamer.region)
 	hud.minimap.player = player
-	hud.minimap.overlay_roads = streamer.overlay_polylines()
+	if not hud.minimap.apply_road_edits(streamer.road_edits()):
+		hud.minimap.overlay_roads = streamer.overlay_polylines()
 	if bus:
 		hud.minimap.markers.append([bus, BUS_COLOR])
 	if OS.is_debug_build():
