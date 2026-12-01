@@ -17,8 +17,10 @@ var wanted: Wanted
 var pickups: Pickups
 var sfx: Sfx
 var perf: PerfTracker
+var snap: DebugSnap
 var pixel: PixelFilter
 var outline: OutlinePass
+var sight: SightSystem
 var pause_menu: PauseMenu
 var shop_menu: ShopMenu
 var shops: Shops
@@ -30,12 +32,19 @@ var _respawn_busted := false
 
 
 func _ready() -> void:
+	if OS.get_cmdline_user_args().has("--editor"):
+		get_tree().change_scene_to_file.call_deferred("res://scenes/map_editor.tscn")
+		return
 	InputSetup.ensure()
 	Settings.load_all()
 	if OS.is_debug_build():
 		perf = PerfTracker.new()
 		perf.name = "PerfTracker"
 		add_child(perf)
+		snap = DebugSnap.new()
+		snap.name = "DebugSnap"
+		snap.state_provider = _debug_state
+		add_child(snap)
 	sfx = Sfx.new()
 	sfx.name = "Sfx"
 	add_child(sfx)
@@ -79,6 +88,10 @@ func _ready() -> void:
 		var pp := bp + side * 4.5 - bd * 18.0
 		player.global_position = Terrain.at2(pp)
 		spawn = player.global_position
+	var edited_spawn := streamer.edits.spawn_point()
+	if edited_spawn.size() == 2:
+		player.global_position = Terrain.at2(Vector2(edited_spawn[0], edited_spawn[1]))
+		spawn = player.global_position
 
 	cam = TopDownCamera.new()
 	cam.target = player
@@ -92,6 +105,15 @@ func _ready() -> void:
 	outline.name = "Outline"
 	outline.pixel = pixel
 	cam.add_child(outline)
+	var sight_pass := SightPass.new()
+	sight_pass.name = "SightPass"
+	cam.add_child(sight_pass)
+	sight = SightSystem.new()
+	sight.name = "Sight"
+	sight.player = player
+	sight.camera = cam
+	sight.pass_node = sight_pass
+	add_child(sight)
 	pause_menu = PauseMenu.new()
 	pause_menu.name = "PauseMenu"
 	add_child(pause_menu)
@@ -116,6 +138,7 @@ func _ready() -> void:
 	pedestrians.name = "Pedestrians"
 	add_child(pedestrians)
 	pedestrians.setup(streamer, traffic, player, cam)
+	sight.pedestrians = pedestrians
 	parking = ParkingManager.new()
 	parking.name = "Parking"
 	add_child(parking)
@@ -144,8 +167,12 @@ func _ready() -> void:
 	hud.set_credit(streamer.region.get("attribution", ""))
 	hud.minimap.setup(REGION_DIR, streamer.region)
 	hud.minimap.player = player
+	hud.minimap.overlay_roads = streamer.overlay_polylines()
 	if bus:
 		hud.minimap.markers.append([bus, Color(1.0, 0.85, 0.1)])
+	if OS.is_debug_build():
+		hud.minimap.debug_teleport = true
+		hud.minimap.teleport_requested.connect(_debug_teleport)
 	shop_menu = ShopMenu.new()
 	shop_menu.name = "ShopMenu"
 	shop_menu.player = player
@@ -187,6 +214,94 @@ func _setup_perf() -> void:
 	perf.gauge("zoom", func() -> float: return snappedf(cam.zoom, 0.01))
 
 
+func _debug_teleport(p: Vector2) -> void:
+	if player.dead:
+		return
+	var v := player.vehicle
+	if v:
+		var yaw := v.global_rotation.y
+		v.global_transform = Transform3D(Basis(Vector3.UP, yaw), Terrain.at2(p, 0.6))
+		v.linear_velocity = Vector3.ZERO
+		v.angular_velocity = Vector3.ZERO
+	else:
+		player.place_at(Vector3(p.x, 0.0, p.y))
+	streamer.update_focus(Vector3(p.x, 0.0, p.y))
+	cam.snap()
+	hud.set_big_map(false)
+	hud.toast("Teleported to %d, %d" % [roundi(p.x), roundi(p.y)])
+	Prof.event("debug teleport %d %d" % [roundi(p.x), roundi(p.y)])
+
+
+func _debug_state() -> Dictionary:
+	var d := {"region": REGION_DIR}
+	if player == null or not is_instance_valid(player):
+		return d
+	var p := player.global_position
+	var inv := player.inventory
+	d["player"] = {
+		"pos": DebugSnap.vec(p),
+		"chunk": [floori(p.x / 256.0), floori(p.z / 256.0)],
+		"terrain_y": snappedf(Terrain.at(p).y, 0.01),
+		"velocity": DebugSnap.vec(player.velocity),
+		"speed_kmh": snappedf(absf(player.current_speed()) * 3.6, 0.1),
+		"hp": snappedf(player.hp, 0.1), "armor": snappedf(player.armor, 0.1),
+		"stamina": snappedf(player.stamina, 0.1), "money": player.money,
+		"dead": player.dead, "water_state": player.water_state, "swimming": player.is_swimming(),
+		"aiming": player.aiming, "aim_point": DebugSnap.vec(player.aim_point),
+		"weapon": String(WeaponDefs.LIST[inv.current]["name"]), "rounds": inv.rounds_left(inv.current),
+		"in_vehicle": player.vehicle != null,
+		"riding": String(player.riding.name) if player.riding else "",
+	}
+	var v := player.vehicle
+	if v:
+		d["vehicle"] = {
+			"name": String(v.name), "pos": DebugSnap.vec(v.global_position),
+			"rot_deg": DebugSnap.vec(v.global_rotation_degrees, 0.1),
+			"velocity": DebugSnap.vec(v.linear_velocity), "kmh": snappedf(v.speed() * 3.6, 0.1),
+			"gear": v.gear_label(), "rpm": int(v.rpm), "throttle": snappedf(v.throttle, 0.01),
+			"brake": snappedf(v.brake, 0.01), "steer": snappedf(v.steer, 0.01),
+			"surface": v.surface_name, "grip": snappedf(v.surface_grip, 0.01),
+			"sliding": snappedf(v.sliding, 0.01), "hp": snappedf(v.hp, 0.1), "wrecked": v.wrecked,
+		}
+	if streamer:
+		var world := {"place": String(streamer.nearest_place(p).get("name", ""))}
+		var rd := streamer.nearest_road(p, 25.0)
+		if not rd.is_empty():
+			var edge: Dictionary = rd.get("edge", {})
+			var e := {}
+			for k in edge:
+				var ev: Variant = edge[k]
+				if ev is String or ev is int or ev is float or ev is bool:
+					e[k] = ev
+			world["road"] = e
+		world["chunks_loaded"] = streamer.loaded_count()
+		d["world"] = world
+	if atmosphere:
+		d["atmosphere"] = {"clock": atmosphere.clock_text(), "weather": atmosphere.weather_text(),
+			"hour": snappedf(Atmosphere.hour, 0.01), "raining": atmosphere.raining,
+			"rain": snappedf(Atmosphere.rain, 0.01), "wetness": snappedf(Atmosphere.wetness, 0.01),
+			"night": snappedf(Atmosphere.night, 0.01), "lights_on": Atmosphere.lights_on}
+	if cam:
+		d["camera"] = {"zoom": snappedf(cam.zoom, 0.01), "pos": DebugSnap.vec(cam.global_position),
+			"rot_deg": DebugSnap.vec(cam.global_rotation_degrees, 0.1)}
+	if wanted:
+		d["wanted"] = {"level": snappedf(wanted.level, 0.01), "stars": wanted.stars()}
+	if combat:
+		d["combat"] = {"kills": combat.kills, "wrecks": combat.wrecks}
+	if missions:
+		d["mission"] = {"active": String(missions.mission.get("id", "")) if missions.active() else "",
+			"completed": Array(missions.completed)}
+	if bus_driver and is_instance_valid(bus_driver):
+		d["bus"] = {"route": bus_driver.route_name, "next_stop": bus_driver.next_stop_name(),
+			"waiting": snappedf(bus_driver.waiting, 0.1)}
+	d["settings"] = {"pixel": Settings.pixel, "outline": Settings.outline, "look": Settings.look,
+		"fullscreen": Settings.fullscreen, "vsync": Settings.vsync}
+	if sight:
+		d["sight"] = sight.debug()
+	d["respawn_t"] =snappedf(_respawn_t, 0.01)
+	return d
+
+
 func _hook_vehicle(v: Vehicle) -> void:
 	v.surface_query = streamer.surface_at
 	v.hit_vehicle.connect(func(other: Vehicle, dv: float) -> void:
@@ -210,6 +325,17 @@ func _unhandled_input(event: InputEvent) -> void:
 		var omsg := outline.toggle()
 		if hud:
 			hud.toast(omsg)
+	elif event.is_action_pressed("toggle_look"):
+		Settings.look = not Settings.look
+		Settings.save_all()
+		Settings.apply_look()
+		if hud:
+			hud.toast("Look: Readable" if Settings.look else "Look: Classic")
+	elif event.is_action_pressed("toggle_sight"):
+		Settings.sight = not Settings.sight
+		Settings.save_all()
+		if hud:
+			hud.toast("Line of sight: On" if Settings.sight else "Line of sight: Off")
 	elif event.is_action_pressed("quick_save"):
 		_quick_save()
 	elif event.is_action_pressed("quick_load"):

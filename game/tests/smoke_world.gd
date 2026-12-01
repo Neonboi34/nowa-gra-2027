@@ -1,6 +1,14 @@
 extends SceneTree
 
 
+func _load_chunk(dir: String, c: Array) -> Variant:
+	var path := dir.path_join("chunks/c_%d_%d.json.gz" % [int(c[0]), int(c[1])])
+	if FileAccess.file_exists(path):
+		var txt := FileAccess.get_file_as_bytes(path).decompress_dynamic(-1, FileAccess.COMPRESSION_GZIP).get_string_from_utf8()
+		return JSON.parse_string(txt)
+	return JSON.parse_string(FileAccess.get_file_as_string(path.trim_suffix(".gz")))
+
+
 func _init() -> void:
 	var dir := "res://data/worlds/normal/podlasie_south"
 	var region = JSON.parse_string(FileAccess.get_file_as_string(dir.path_join("region.json")))
@@ -15,16 +23,20 @@ func _init() -> void:
 	var worst := 0
 	for c in region["chunks"]:
 		var t1 := Time.get_ticks_msec()
-		var path := dir.path_join("chunks/c_%d_%d.json" % [int(c[0]), int(c[1])])
-		var data = JSON.parse_string(FileAccess.get_file_as_string(path))
+		var data = _load_chunk(dir, c)
+		if not data is Dictionary:
+			print("FAIL chunk %d,%d" % [int(c[0]), int(c[1])])
+			quit(1)
+			return
 		var built := ChunkBuilder.build(data)
-		var chunk := WorldChunk.new()
-		root.add_child(chunk)
-		chunk.apply(built)
 		for g in built["ground"].values():
 			verts += (g[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
 		faces += (built["faces"] as PackedVector3Array).size() / 3
-		trees += built["trees"][0].size() + built["trees"][1].size()
+		trees += (built["trees"]["cols"] as PackedVector3Array).size()
+		WorldChunk.prepare(built)
+		var chunk := WorldChunk.new()
+		root.add_child(chunk)
+		chunk.apply(built)
 		worst = maxi(worst, Time.get_ticks_msec() - t1)
 		chunk.free()
 	print("chunks %d  ground verts %d  wall tris %d  trees %d  total %d ms  worst chunk %d ms" % [region["chunks"].size(), verts, faces, trees, Time.get_ticks_msec() - t0, worst])

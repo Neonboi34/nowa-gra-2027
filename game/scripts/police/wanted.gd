@@ -24,6 +24,7 @@ var _cop_cd := 0.0
 var _car_cd := 0.0
 var _block_cd := 0.0
 var _clean_t := 0.0
+var _primed := false
 var _rng := RandomNumberGenerator.new()
 
 
@@ -130,6 +131,10 @@ func _wanted_step(delta: float) -> void:
 			Sfx.inst.set_siren(INF)
 		return
 	level = clampf(level, 0.0, 5.0)
+	if level > 0.0 and not _primed:
+		_primed = true
+		LookPool.prime(LookPool.Mode.UNIFORM, Color(0.12, 0.17, 0.32), Color(0.06, 0.08, 0.16))
+		LookPool.prime(LookPool.Mode.UNIFORM, Color(0.1, 0.1, 0.12), Color(0.2, 0.2, 0.22))
 	_seen_t -= delta
 	if _seen_t <= 0.0:
 		_seen_t = 0.25

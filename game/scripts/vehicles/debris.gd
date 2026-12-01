@@ -70,3 +70,5 @@ func _debris_step(delta: float) -> void:
 				up = -up
 			var q := Quaternion(up, Vector3.UP)
 			global_transform.basis = Basis(q) * b
+			set_physics_process(false)
+			get_tree().create_timer(maxf(LIFETIME - _age, 0.1)).timeout.connect(queue_free)

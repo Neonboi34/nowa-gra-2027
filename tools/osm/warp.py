@@ -2,7 +2,13 @@ import math
 
 import numpy as np
 
+from geo import to_real
+
 BASE = 1.0 / 25.0
+
+PLAZAS = [
+    {"name": "Rynek Kościuszki", "city": "Białystok", "lat": 53.1323229, "lon": 23.1595231, "scale": 0.5, "core": 230.0},
+]
 
 
 class Center:
@@ -64,9 +70,14 @@ class Warp:
 
     def local_scale(self, x, z):
         best = BASE
+        extra = 0.0
         for c in self.centers:
-            best = max(best, c.scale_at(math.hypot(x - c.x, z - c.z)))
-        return best
+            v = c.scale_at(math.hypot(x - c.x, z - c.z))
+            if c.kind == "plaza":
+                extra += v - BASE
+            else:
+                best = max(best, v)
+        return best + extra
 
     def game_center(self, c):
         return self.point(c.x, c.z)
@@ -85,4 +96,12 @@ def centers_from_places(places):
             out.append(Center(p["name"], p["x"], p["z"], 1.0 / 10.0, core, "town"))
         elif kind == "village" and pop >= 1500:
             out.append(Center(p["name"], p["x"], p["z"], 1.0 / 16.0, 500.0, "village"))
+    hosts = {c.name: c for c in out if c.kind == "city"}
+    for pl in PLAZAS:
+        host = hosts.get(pl["city"])
+        if host is None:
+            continue
+        px, pz = to_real(pl["lat"], pl["lon"])
+        hs = host.scale_at(math.hypot(px - host.x, pz - host.z))
+        out.append(Center(pl["name"], px, pz, pl["scale"] - hs + BASE, pl["core"], "plaza"))
     return out

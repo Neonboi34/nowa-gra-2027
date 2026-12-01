@@ -95,6 +95,19 @@ static func build_rig(l: CharLook) -> Skeleton3D:
 	return sk
 
 
+static func build_mesh(l: CharLook) -> ArrayMesh:
+	return CharMesh.new()._build(l)
+
+
+static func store(l: CharLook, m: ArrayMesh) -> void:
+	var k := l.key()
+	if _cache.has(k):
+		return
+	if _cache.size() >= CACHE_MAX:
+		_cache.erase(_cache.keys()[0])
+	_cache[k] = m
+
+
 static func mesh(l: CharLook) -> ArrayMesh:
 	var k := l.key()
 	if _cache.has(k):

@@ -4,6 +4,10 @@ extends Node3D
 signal car_spawned(v: Vehicle)
 
 const CELL := 64.0
+const MAX_PARKED := 45
+const JUNCTION_CLEAR := 15.0
+const BEND_SPAN := 12.0
+const BEND_MAX := 0.6
 
 var streamer: WorldStreamer
 var focus: Node3D
@@ -15,6 +19,8 @@ var cars: Dictionary = {}
 
 var _spots: Array = []
 var _grid: Dictionary = {}
+var _junctions: Dictionary = {}
+var _verdict: Dictionary = {}
 var _tick := 0.0
 var _wake_tick := 0.0
 var _calm: Dictionary = {}
@@ -24,6 +30,19 @@ func setup(s: WorldStreamer, focus_node: Node3D, cam: Camera3D) -> void:
 	streamer = s
 	focus = focus_node
 	camera = cam
+	var rnodes: Array = s.roads.get("nodes", [])
+	var deg := PackedInt32Array()
+	deg.resize(rnodes.size())
+	for e in s.roads.get("edges", []):
+		deg[int(e["a"])] += 1
+		deg[int(e["b"])] += 1
+	for ni in rnodes.size():
+		if deg[ni] < 3:
+			continue
+		var jk := Vector2i(int(floor(float(rnodes[ni][0]) / CELL)), int(floor(float(rnodes[ni][1]) / CELL)))
+		if not _junctions.has(jk):
+			_junctions[jk] = []
+		_junctions[jk].append(Vector2(float(rnodes[ni][0]), float(rnodes[ni][1])))
 	for sp in s.roads.get("parking", []):
 		var i := _spots.size()
 		_spots.append(sp)
@@ -43,6 +62,60 @@ func _view_radius() -> float:
 	if camera:
 		h = camera.global_position.y - Terrain.height(camera.global_position.x, camera.global_position.z)
 	return clampf(h * 1.2, 50.0, 125.0)
+
+
+func _spot_ok(i: int) -> bool:
+	if _verdict.has(i):
+		return _verdict[i]
+	var sp: Array = _spots[i]
+	var p := Vector2(sp[0], sp[1])
+	var ok := not _near_junction(p) and not _on_bend(p)
+	_verdict[i] = ok
+	return ok
+
+
+func _near_junction(p: Vector2) -> bool:
+	var ck := Vector2i(int(floor(p.x / CELL)), int(floor(p.y / CELL)))
+	for dx in range(-1, 2):
+		for dz in range(-1, 2):
+			for j: Vector2 in _junctions.get(ck + Vector2i(dx, dz), []):
+				if j.distance_to(p) < JUNCTION_CLEAR:
+					return true
+	return false
+
+
+func _on_bend(p: Vector2) -> bool:
+	var edges: Array = streamer.roads["edges"]
+	var best := 12.0
+	var pts: Array = []
+	var seg := 0
+	for ei in streamer.edges_near(p, 12.0):
+		var ep: Array = edges[ei]["pts"]
+		for j in ep.size() - 1:
+			var a := Vector2(ep[j][0], ep[j][1])
+			var b := Vector2(ep[j + 1][0], ep[j + 1][1])
+			var d := Geometry2D.get_closest_point_to_segment(p, a, b).distance_to(p)
+			if d < best:
+				best = d
+				pts = ep
+				seg = j
+	if pts.is_empty():
+		return false
+	var back := seg
+	var acc := 0.0
+	while back > 0 and acc < BEND_SPAN:
+		acc += Vector2(pts[back][0], pts[back][1]).distance_to(Vector2(pts[back - 1][0], pts[back - 1][1]))
+		back -= 1
+	var fwd := seg + 1
+	acc = 0.0
+	while fwd < pts.size() - 1 and acc < BEND_SPAN:
+		acc += Vector2(pts[fwd][0], pts[fwd][1]).distance_to(Vector2(pts[fwd + 1][0], pts[fwd + 1][1]))
+		fwd += 1
+	var d0 := Vector2(pts[seg][0], pts[seg][1]) - Vector2(pts[back][0], pts[back][1])
+	var d1 := Vector2(pts[fwd][0], pts[fwd][1]) - Vector2(pts[seg + 1][0], pts[seg + 1][1])
+	if d0.length() < 1.0 or d1.length() < 1.0:
+		return false
+	return absf(d0.angle_to(d1)) > BEND_MAX
 
 
 func _spot_used(i: int) -> bool:
@@ -69,6 +142,9 @@ func _parking_step(delta: float) -> void:
 	_tick = 0.5
 	var fp := _focus_pos()
 	var vr := _view_radius()
+	spawn_radius = clampf(vr + 35.0, 60.0, 140.0)
+	despawn_radius = spawn_radius + 30.0
+	var parked: Array = []
 	for i in cars.keys():
 		var v: Vehicle = cars[i]
 		if not is_instance_valid(v):
@@ -85,28 +161,48 @@ func _parking_step(delta: float) -> void:
 			elif driven:
 				cars.erase(i)
 			continue
-		if vp.distance_to(fp) > despawn_radius:
+		var dist := vp.distance_to(fp)
+		if dist > despawn_radius:
 			v.queue_free()
 			cars.erase(i)
+			continue
+		parked.append([dist, i])
+	if parked.size() > MAX_PARKED:
+		parked.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+		for k in range(MAX_PARKED, parked.size()):
+			var fi: int = parked[k][1]
+			var fv: Vehicle = cars[fi]
+			fv.queue_free()
+			cars.erase(fi)
+		parked.resize(MAX_PARKED)
+	var budget := mini(6, MAX_PARKED - parked.size())
+	if budget <= 0:
+		return
 	var r := int(ceil(spawn_radius / CELL))
 	var ck := Vector2i(int(floor(fp.x / CELL)), int(floor(fp.y / CELL)))
-	var made := 0
+	var cand: Array = []
 	for dx in range(-r, r + 1):
 		for dz in range(-r, r + 1):
 			for i in _grid.get(ck + Vector2i(dx, dz), []):
-				if made >= 6:
-					return
 				if cars.has(i) or not _spot_used(i):
 					continue
 				var sp: Array = _spots[i]
-				var p := Vector2(sp[0], sp[1])
-				var d := p.distance_to(fp)
-				if d > spawn_radius or d < vr:
+				var d := Vector2(sp[0], sp[1]).distance_to(fp)
+				if d > spawn_radius or d < vr or not _spot_ok(i):
 					continue
-				if not streamer.is_area_loaded(Vector3(p.x, 0, p.y)):
-					continue
-				_spawn(i, p, Vector2(sp[2], sp[3]))
-				made += 1
+				cand.append([d, i])
+	cand.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	var made := 0
+	for c in cand:
+		if made >= budget:
+			return
+		var ci: int = c[1]
+		var sp: Array = _spots[ci]
+		var p := Vector2(sp[0], sp[1])
+		if not streamer.is_area_loaded(Vector3(p.x, 0, p.y)):
+			continue
+		_spawn(ci, p, Vector2(sp[2], sp[3]))
+		made += 1
 
 
 func _spawn(i: int, p: Vector2, dir: Vector2) -> void:

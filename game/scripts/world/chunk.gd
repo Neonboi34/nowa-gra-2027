@@ -5,6 +5,9 @@ var key: Vector2i
 var splat_image: Image
 var size := 256.0
 var _tree_body := RID()
+var _water_reg := false
+var _sight_reg := false
+var applied := false
 static var _trunk_shapes: Dictionary = {}
 
 
@@ -22,6 +25,11 @@ static func prepare(built: Dictionary) -> void:
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, ground[layer])
 		meshes[layer] = mesh
 	built["ground"] = meshes
+	for em: Dictionary in built.get("extra", []):
+		var xm := ArrayMesh.new()
+		xm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, em["arrays"])
+		em["mesh"] = xm
+		em.erase("arrays")
 	var walls: Array = built["walls"]
 	if not walls.is_empty():
 		var bm := ArrayMesh.new()
@@ -32,6 +40,12 @@ static func prepare(built: Dictionary) -> void:
 		built["building_mesh"] = bm
 	built.erase("walls")
 	built.erase("roofs")
+	var sidx: Dictionary = built.get("sight", {})
+	if not sidx.is_empty() and sidx.has("shadow"):
+		var shm := ArrayMesh.new()
+		shm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, sidx["shadow"])
+		sidx["shadow_mesh"] = shm
+		sidx.erase("shadow")
 	for group in ["trees", "props"]:
 		var src: Dictionary = built.get(group, {})
 		var mms := {}
@@ -51,7 +65,39 @@ static func prepare(built: Dictionary) -> void:
 		built[group] = mms
 
 
+const STAGES := 5
+
+
 func apply(built: Dictionary) -> void:
+	for st in STAGES:
+		apply_stage(built, st)
+
+
+func apply_stage(built: Dictionary, stage: int) -> void:
+	match stage:
+		0:
+			if built.has("water_index"):
+				Terrain.register_water(key, get_instance_id(), Vector2(position.x, position.z), built["water_index"])
+				_water_reg = true
+			var sidx: Dictionary = built.get("sight", {})
+			if not sidx.is_empty():
+				Sight.register(key, get_instance_id(), sidx)
+				_sight_reg = true
+			_apply_visuals(built)
+		1:
+			_apply_faces(built)
+		2:
+			var trees: Dictionary = built["trees"]
+			if trees.has("cols"):
+				_add_trunk_collision(trees["cols"])
+		3:
+			_apply_trees(built)
+		_:
+			_apply_props(built)
+			applied = true
+
+
+func _apply_visuals(built: Dictionary) -> void:
 	if built.has("splat_tex"):
 		splat_image = built["splat"]
 	if built.has("terrain") or built.has("splat_tex"):
@@ -73,6 +119,13 @@ func apply(built: Dictionary) -> void:
 		mi.material_override = Mats.ground(layer)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
+	for em: Dictionary in built.get("extra", []):
+		var xmi := MeshInstance3D.new()
+		xmi.mesh = em["mesh"]
+		xmi.material_override = _extra_mat(str(em["mat"]))
+		if not em.get("shadow", false):
+			xmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(xmi)
 	if built.has("building_mesh"):
 		var bm: ArrayMesh = built["building_mesh"]
 		bm.surface_set_material(0, Mats.walls())
@@ -81,6 +134,17 @@ func apply(built: Dictionary) -> void:
 		var bmi := MeshInstance3D.new()
 		bmi.mesh = bm
 		add_child(bmi)
+
+
+static func _extra_mat(key: String) -> Material:
+	if key.begins_with("water"):
+		return WaterBuilder.material(key)
+	if key.begins_with("crop"):
+		return CropBuilder.material(key)
+	return Mats.ground("road")
+
+
+func _apply_faces(built: Dictionary) -> void:
 	var faces: PackedVector3Array = built["faces"]
 	if faces.size() > 0:
 		var body := StaticBody3D.new()
@@ -93,24 +157,39 @@ func apply(built: Dictionary) -> void:
 		cs.shape = shape
 		body.add_child(cs)
 		add_child(body)
+
+
+func _apply_trees(built: Dictionary) -> void:
 	var trees: Dictionary = built["trees"]
-	if trees.has("cols"):
-		_add_trunk_collision(trees["cols"])
 	for kind in trees:
 		if kind is String:
 			continue
 		var mmi := _multi(trees[kind], TreeMeshes.mesh(kind), TreeMeshes.material(kind))
 		if kind == TreeMeshes.TRUNK:
 			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+func _apply_props(built: Dictionary) -> void:
 	var props: Dictionary = built.get("props", {})
 	for kind in props:
+		if kind is String:
+			if kind == "gates":
+				_apply_gates(props[kind])
+			continue
 		var mmi := _multi(props[kind], PropMeshes.mesh(kind), PropMeshes.material(kind))
-		if kind in [PropMeshes.POOL, PropMeshes.LAMP_HEAD, PropMeshes.PARK_HEAD, PropMeshes.LITTER, PropMeshes.TUFT,
+		if kind in PropMeshes.SMALL or kind in [PropMeshes.POOL, PropMeshes.LAMP_HEAD, PropMeshes.PARK_HEAD, PropMeshes.LITTER, PropMeshes.TUFT,
 				PropMeshes.WILD_HEADS, PropMeshes.FLOWER_HEADS, PropMeshes.FLOWER_BED]:
 			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		if kind == PropMeshes.POOL:
 			mmi.add_to_group("light_pools")
 			mmi.visible = Atmosphere.lights_on
+
+
+func _apply_gates(buf: PackedFloat32Array) -> void:
+	for i in range(0, buf.size() - 8, 9):
+		var gate := WorldGate.new()
+		gate.setup(Vector3(buf[i], buf[i + 1], buf[i + 2]), buf[i + 3], buf[i + 4], buf[i + 5] > 0.5, Color(buf[i + 6], buf[i + 7], buf[i + 8]))
+		add_child(gate)
 
 
 func _multi(mm: MultiMesh, mesh: Mesh, mat: Material) -> MultiMeshInstance3D:
@@ -131,7 +210,7 @@ func _add_trunk_collision(cols: PackedVector3Array) -> void:
 	PhysicsServer3D.body_set_collision_mask(_tree_body, 0)
 	PhysicsServer3D.body_set_state(_tree_body, PhysicsServer3D.BODY_STATE_TRANSFORM, global_transform)
 	for c in cols:
-		var r := snappedf(clampf(c.z * 0.9, 0.15, 0.5), 0.05)
+		var r := snappedf(clampf(c.z * 0.9, 0.15, 0.65), 0.05)
 		if not _trunk_shapes.has(r):
 			var sh := PhysicsServer3D.cylinder_shape_create()
 			PhysicsServer3D.shape_set_data(sh, {"radius": r, "height": 3.0})
@@ -142,6 +221,12 @@ func _add_trunk_collision(cols: PackedVector3Array) -> void:
 
 
 func _exit_tree() -> void:
+	if _water_reg:
+		Terrain.unregister_water(key, get_instance_id())
+		_water_reg = false
+	if _sight_reg:
+		Sight.unregister(key, get_instance_id())
+		_sight_reg = false
 	if _tree_body.is_valid():
 		PhysicsServer3D.free_rid(_tree_body)
 		_tree_body = RID()

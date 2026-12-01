@@ -9,6 +9,15 @@ static var w := 0
 static var h := 0
 static var min_h := 0.0
 static var max_h := 0.0
+static var water := PackedFloat32Array()
+
+const NO_WATER := -1000.0
+const WATER_CHUNK := 256.0
+const WATER_CELL := 32.0
+const WATER_CELLS := 8
+const WATER_TOL := 0.6
+
+static var water_chunks := {}
 
 
 static func load_region(dir: String, info: Dictionary) -> bool:
@@ -32,6 +41,14 @@ static func load_region(dir: String, info: Dictionary) -> bool:
 	h = nh
 	min_h = float(info.get("min", 0.0))
 	max_h = float(info.get("max", 0.0))
+	water = PackedFloat32Array()
+	var winfo: Dictionary = info.get("water", {})
+	if not winfo.is_empty():
+		var wb := FileAccess.get_file_as_bytes(dir.path_join(str(winfo["file"])))
+		if wb.size() == nw * nh * 4:
+			water = wb.to_float32_array()
+		else:
+			push_error("Water level file size mismatch: %d" % wb.size())
 	return true
 
 
@@ -87,6 +104,92 @@ static func align(n: Vector3, yaw := 0.0) -> Basis:
 
 static func place(node: Node3D, p: Vector2, lift := 0.0) -> void:
 	node.global_transform = Transform3D(align(normal(p.x, p.y, 1.5)), at2(p, lift))
+
+
+static func has_water() -> bool:
+	return water.size() == w * h and w > 1
+
+
+static func water_level(x: float, z: float) -> float:
+	if not has_water():
+		return NO_WATER
+	var fx := clampf((x - ox) / cell, 0.0, float(w) - 1.0001)
+	var fz := clampf((z - oz) / cell, 0.0, float(h) - 1.0001)
+	var ix := int(fx)
+	var iz := int(fz)
+	var tx := fx - float(ix)
+	var tz := fz - float(iz)
+	var i := iz * w + ix
+	var l00 := water[i]
+	var l10 := water[i + 1]
+	var l01 := water[i + w]
+	var l11 := water[i + w + 1]
+	var lim := NO_WATER * 0.5
+	if l00 > lim and l10 > lim and l01 > lim and l11 > lim:
+		return lerpf(lerpf(l00, l10, tx), lerpf(l01, l11, tx), tz)
+	return maxf(maxf(l00, l10), maxf(l01, l11))
+
+
+static func water_depth(x: float, z: float) -> float:
+	var lv := water_level(x, z)
+	if lv <= NO_WATER * 0.5:
+		return 0.0
+	var d := maxf(0.0, lv - height(x, z))
+	if d > 0.0 and in_water_polygon(x, z) == 0:
+		return 0.0
+	return d
+
+
+static func register_water(key: Vector2i, owner_id: int, org: Vector2, index: Dictionary) -> void:
+	if index.is_empty():
+		water_chunks[key] = {"owner": owner_id, "org": org, "tris": PackedFloat32Array(), "grid": {}}
+		return
+	water_chunks[key] = {"owner": owner_id, "org": org, "tris": index["tris"], "grid": index["grid"]}
+
+
+static func unregister_water(key: Vector2i, owner_id: int) -> void:
+	var e: Dictionary = water_chunks.get(key, {})
+	if not e.is_empty() and int(e["owner"]) == owner_id:
+		water_chunks.erase(key)
+
+
+static func in_water_polygon(x: float, z: float) -> int:
+	var e: Dictionary = water_chunks.get(Vector2i(floori(x / WATER_CHUNK), floori(z / WATER_CHUNK)), {})
+	if e.is_empty():
+		return -1
+	var grid: Dictionary = e["grid"]
+	if grid.is_empty():
+		return 0
+	var org: Vector2 = e["org"]
+	var lx := x - org.x
+	var lz := z - org.y
+	var cx := clampi(int(lx / WATER_CELL), 0, WATER_CELLS - 1)
+	var cz := clampi(int(lz / WATER_CELL), 0, WATER_CELLS - 1)
+	var list: PackedInt32Array = grid.get(cz * WATER_CELLS + cx, PackedInt32Array())
+	var tris: PackedFloat32Array = e["tris"]
+	for ti in list:
+		var o := ti * 6
+		var ax := tris[o]
+		var az := tris[o + 1]
+		var bx := tris[o + 2]
+		var bz := tris[o + 3]
+		var qx := tris[o + 4]
+		var qz := tris[o + 5]
+		var area := (bx - ax) * (qz - az) - (bz - az) * (qx - ax)
+		if absf(area) < 1e-6:
+			continue
+		var sg := 1.0 if area > 0.0 else -1.0
+		if _edge_out(ax, az, bx, bz, lx, lz, sg) or _edge_out(bx, bz, qx, qz, lx, lz, sg) or _edge_out(qx, qz, ax, az, lx, lz, sg):
+			continue
+		return 1
+	return 0
+
+
+static func _edge_out(px: float, pz: float, qx: float, qz: float, lx: float, lz: float, sg: float) -> bool:
+	var dx := qx - px
+	var dz := qz - pz
+	var s := sg * (dx * (lz - pz) - dz * (lx - px))
+	return s < 0.0 and s * s > WATER_TOL * WATER_TOL * (dx * dx + dz * dz)
 
 
 static func grid_height(ix: int, iz: int) -> float:

@@ -215,22 +215,30 @@ func _detach(p: Dictionary, dv: float) -> void:
 
 func _add_sparks(pos: Vector3) -> void:
 	var fx := CPUParticles3D.new()
-	fx.amount = 16
-	fx.lifetime = 0.35
+	fx.amount = 10
+	fx.lifetime = 0.22
+	fx.explosiveness = 0.15
 	fx.local_coords = false
-	fx.direction = Vector3.UP
-	fx.spread = 70.0
-	fx.initial_velocity_min = 2.0
-	fx.initial_velocity_max = 5.0
-	fx.gravity = Vector3(0, -9.0, 0)
-	fx.scale_amount_min = 0.05
-	fx.scale_amount_max = 0.1
+	fx.direction = Vector3(0, 0.25, 1)
+	fx.spread = 28.0
+	fx.flatness = 0.6
+	fx.initial_velocity_min = 3.0
+	fx.initial_velocity_max = 6.5
+	fx.gravity = Vector3(0, -14.0, 0)
+	fx.scale_amount_min = 0.03
+	fx.scale_amount_max = 0.06
+	var ramp := Gradient.new()
+	ramp.set_color(0, Color(1.0, 1.0, 0.85, 1.0))
+	ramp.set_color(1, Color(1.0, 0.7, 0.25, 0.0))
+	fx.color_ramp = ramp
 	var q := QuadMesh.new()
 	q.size = Vector2.ONE
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	m.albedo_color = Color(1.0, 0.75, 0.3)
+	m.albedo_color = Color(1.0, 1.0, 1.0)
+	m.vertex_color_use_as_albedo = true
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	q.material = m
 	fx.mesh = q
 	fx.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

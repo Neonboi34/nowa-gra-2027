@@ -20,13 +20,18 @@ var _rng := RandomNumberGenerator.new()
 var _rain_fx: GPUParticles3D
 var _rain_mat: ParticleProcessMaterial
 
-const SKY_DAY := Color(0.45, 0.52, 0.4)
+const SKY_DAY := Color(0.5, 0.52, 0.46)
 const SKY_NIGHT := Color(0.04, 0.05, 0.09)
-const AMB_DAY := Color(0.72, 0.76, 0.84)
-const AMB_NIGHT := Color(0.22, 0.27, 0.42)
-const SUN_DAY := Color(1.0, 0.95, 0.86)
-const SUN_LOW := Color(1.0, 0.62, 0.38)
-const MOON := Color(0.55, 0.62, 0.85)
+const AMB_DAY := Color(0.56, 0.64, 0.78)
+const AMB_GOLD := Color(0.72, 0.6, 0.56)
+const AMB_NIGHT := Color(0.2, 0.25, 0.4)
+const SUN_DAY := Color(1.0, 0.85, 0.68)
+const SUN_LOW := Color(1.0, 0.52, 0.27)
+const MOON := Color(0.5, 0.58, 0.85)
+const HAZE_DAY := Color(0.74, 0.68, 0.58)
+const HAZE_NIGHT := Color(0.04, 0.05, 0.08)
+const SUN_ENERGY := 1.0
+const EXPOSURE := 1.0
 
 
 func _ready() -> void:
@@ -36,10 +41,15 @@ func _ready() -> void:
 	env = Environment.new()
 	env.background_mode = Environment.BG_COLOR
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	env.tonemap_exposure = EXPOSURE
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 0.92
-	env.adjustment_contrast = 1.05
+	env.adjustment_saturation = 0.88
+	env.adjustment_contrast = 1.08
+	env.fog_enabled = true
+	env.fog_density = 0.0006
+	env.fog_sky_affect = 0.0
+	env.fog_light_energy = 1.0
 	env.ssao_enabled = true
 	env.ssao_radius = 2.0
 	env.ssao_intensity = 1.6
@@ -110,26 +120,31 @@ func _apply(_delta: float) -> void:
 	var light := clampf(elev * 2.2 + 0.25, 0.0, 1.0)
 	night = 1.0 - smoothstep(0.0, 0.55, light)
 	var overcast := rain * 0.6
-	var low := 1.0 - clampf(elev * 3.0, 0.0, 1.0)
-	var sun_e := 1.15 * smoothstep(0.0, 0.5, light) * (1.0 - overcast)
+	var low := 1.0 - smoothstep(0.0, 0.55, elev)
+	var lk := 1.0 if Settings.look else 0.0
+	var sun_e := lerpf(SUN_ENERGY, 1.4, lk) * smoothstep(0.0, 0.5, light) * (1.0 - overcast)
 	var moon_e := 0.22 * night * (1.0 - overcast)
 	if sun_e >= moon_e:
 		var az := lerpf(-110.0, 110.0, clampf(day_t, 0.0, 1.0))
 		sun.rotation_degrees = Vector3(-lerpf(14.0, 62.0, clampf(elev, 0.0, 1.0)), az, 0.0)
-		sun.light_color = SUN_DAY.lerp(SUN_LOW, low * 0.8)
+		sun.light_color = SUN_DAY.lerp(SUN_LOW, low * 0.95)
 		sun.light_energy = sun_e
 	else:
 		sun.rotation_degrees = Vector3(-55.0, 30.0, 0.0)
 		sun.light_color = MOON
 		sun.light_energy = moon_e
 	sun.shadow_enabled = sun.light_energy > 0.05
-	var amb := AMB_DAY.lerp(AMB_NIGHT, night)
-	amb = amb.lerp(Color(0.6, 0.63, 0.68), overcast * (1.0 - night))
+	var amb := AMB_DAY.lerp(Color(0.5, 0.6, 0.82), lk).lerp(AMB_GOLD, low * 0.4).lerp(AMB_NIGHT, night)
+	amb = amb.lerp(Color(0.52, 0.55, 0.6), overcast * (1.0 - night))
 	env.ambient_light_color = amb
-	env.ambient_light_energy = lerpf(0.55, 0.3, night) + overcast * 0.25 * (1.0 - night)
-	var sky := SKY_DAY.lerp(SKY_NIGHT, night).lerp(Color(0.35, 0.37, 0.38), overcast * (1.0 - night))
+	env.ambient_light_energy = lerpf(lerpf(0.42, 0.32, lk), 0.28, night) + overcast * 0.2 * (1.0 - night)
+	var sky := SKY_DAY.lerp(SKY_NIGHT, night).lerp(Color(0.34, 0.35, 0.36), overcast * (1.0 - night))
 	env.background_color = sky
-	env.adjustment_saturation = lerpf(0.92, 0.7, maxf(night * 0.6, overcast))
+	env.adjustment_saturation = lerpf(lerpf(0.88, 1.08, lk), lerpf(0.7, 0.85, lk), maxf(night * 0.6, overcast))
+	env.adjustment_contrast = lerpf(1.08, 1.15, lk)
+	var haze := HAZE_DAY.lerp(Color(0.6, 0.62, 0.64), overcast).lerp(HAZE_NIGHT, night)
+	env.fog_light_color = haze
+	env.fog_density = lerpf(0.0006, 0.0011, overcast * (1.0 - night))
 	var want_lights := night > 0.2
 	if want_lights != lights_on:
 		lights_on = want_lights

@@ -42,6 +42,9 @@ var _knock := Vector3.ZERO
 var _tumble_t := 0.0
 var _horn: AudioStreamPlayer
 var _horn_tick := 0.0
+var water_state := WaterState.DRY
+var _splash_t := 0.0
+var _bob_t := 0.0
 
 
 func _ready() -> void:
@@ -76,7 +79,7 @@ func _ready() -> void:
 
 func _refresh_gun() -> void:
 	var w := inventory.current
-	_gun.visible = WeaponDefs.kind_of(w) == WeaponDefs.Kind.GUN or w == WeaponDefs.BAT
+	_gun.visible = (WeaponDefs.kind_of(w) == WeaponDefs.Kind.GUN or w == WeaponDefs.BAT) and water_state != WaterState.SWIM
 	var bm := _gun.mesh as BoxMesh
 	match w:
 		WeaponDefs.PISTOL:
@@ -220,11 +223,63 @@ func _update_aim(delta: float) -> void:
 			if d.length() > 0.2:
 				_aim_dir = d.normalized()
 	_aim_hold = maxf(0.0, _aim_hold - delta)
-	aiming = Input.is_action_pressed("aim") or Input.is_action_pressed("fire") or _aim_hold > 0.0
+	aiming = (Input.is_action_pressed("aim") or Input.is_action_pressed("fire") or _aim_hold > 0.0) and water_state != WaterState.SWIM
 
 
 func _snap_ground() -> void:
 	global_position.y = Terrain.height(global_position.x, global_position.z)
+
+
+func is_swimming() -> bool:
+	return water_state == WaterState.SWIM
+
+
+func _update_water(delta: float) -> void:
+	var p := global_position
+	var ns := WaterState.char_state(WaterState.depth_at(p.x, p.z), water_state)
+	if ns != water_state:
+		var was_swim := water_state == WaterState.SWIM
+		water_state = ns
+		if was_swim or ns == WaterState.SWIM:
+			_refresh_gun()
+		if ns != WaterState.DRY:
+			Splash.burst(p.x, p.z, Splash.Kind.BIG if ns == WaterState.SWIM else Splash.Kind.SPLASH, 0.6)
+	if water_state == WaterState.DRY:
+		_splash_t = 0.0
+		return
+	if water_state == WaterState.SWIM:
+		_bob_t += delta
+		var lv := Terrain.water_level(p.x, p.z)
+		global_position.y = WaterState.swim_y(lv) + sin(_bob_t * 3.0) * 0.04
+	if velocity.length() < 0.3:
+		return
+	_splash_t -= delta
+	if _splash_t <= 0.0:
+		var swim := water_state == WaterState.SWIM
+		_splash_t = 0.55 if swim else 0.28
+		Splash.burst(p.x, p.z, Splash.Kind.RIPPLE if swim else Splash.Kind.SPLASH, 0.5)
+
+
+func water_eject(v: Vehicle, spot: Vector3) -> void:
+	if vehicle == v:
+		v.clear_controls()
+		v.horn = false
+		v.driver = null
+		vehicle = null
+		_update_horn(0.0, false)
+		if _audio:
+			_audio.queue_free()
+			_audio = null
+	elif riding == v:
+		riding = null
+	else:
+		return
+	_tumble_t = 0.0
+	velocity = Vector3.ZERO
+	global_position = Terrain.at(spot)
+	visible = true
+	_set_collisions(true)
+	vehicle_changed.emit(null)
 
 
 func _move_on_foot(delta: float) -> void:
@@ -244,7 +299,7 @@ func _move_on_foot(delta: float) -> void:
 		move_and_slide()
 		_snap_ground()
 		return
-	if Input.is_action_just_pressed("dodge") and _roll_cd <= 0.0 and stamina >= 25.0 and dir.length() > 0.2:
+	if Input.is_action_just_pressed("dodge") and _roll_cd <= 0.0 and stamina >= 25.0 and dir.length() > 0.2 and water_state == WaterState.DRY:
 		_roll_t = 0.35
 		_roll_cd = 0.7
 		_roll_dir = dir.normalized()
@@ -253,7 +308,7 @@ func _move_on_foot(delta: float) -> void:
 		body.play(CharBody.Gesture.ROLL, 0.35)
 		Sfx.play_at("throw", global_position, -10.0)
 		return
-	var running := Input.is_action_pressed("run") and dir.length() > 0.1 and not _exhausted
+	var running := Input.is_action_pressed("run") and dir.length() > 0.1 and not _exhausted and water_state == WaterState.DRY
 	if running:
 		stamina = maxf(0.0, stamina - 12.0 * delta)
 		if stamina <= 0.0:
@@ -265,10 +320,13 @@ func _move_on_foot(delta: float) -> void:
 	var spd := run_speed if running else walk_speed
 	if aiming:
 		spd = minf(spd, walk_speed * 0.95)
+	spd *= WaterState.speed_k(water_state, spd)
 	velocity = Vector3(dir.x, 0, dir.y) * spd + _knock
 	_knock = _knock.move_toward(Vector3.ZERO, 18.0 * delta)
 	move_and_slide()
 	_snap_ground()
+	if Terrain.has_water():
+		_update_water(delta)
 	if aiming:
 		rotation.y = atan2(-_aim_dir.x, -_aim_dir.y)
 	elif dir.length() > 0.1:
@@ -277,7 +335,7 @@ func _move_on_foot(delta: float) -> void:
 
 
 func _attack_on_foot() -> void:
-	if _tumble_t > 0.0:
+	if _tumble_t > 0.0 or water_state == WaterState.SWIM:
 		return
 	var w := inventory.current
 	var def := WeaponDefs.get_def(w)
@@ -446,11 +504,13 @@ func _leave_vehicle_now() -> void:
 
 
 func _try_enter() -> void:
+	if water_state == WaterState.SWIM:
+		return
 	var best: Vehicle = null
 	var best_d := enter_range
 	for v in get_tree().get_nodes_in_group("vehicles"):
 		var veh := v as Vehicle
-		if veh.wrecked:
+		if veh.wrecked or veh.flooded:
 			continue
 		var d := _dist_to_vehicle(veh)
 		if d < best_d:
@@ -462,8 +522,8 @@ func _try_enter() -> void:
 		best.siren = false
 		Wanted.crime_at(0.6, best.global_position)
 	var alarm := best.get_node_or_null("Alarm") as CarAlarm
-	if alarm and best.driver == null:
-		alarm.on_entry()
+	if alarm and best.driver == null and alarm.on_entry():
+		Wanted.crime_at(0.35, best.global_position)
 	if best.driver and not (best.driver is Player):
 		if best.kind == "bus" and best.driver is RouteDriver:
 			best.driver.call("release")
@@ -489,7 +549,7 @@ func _try_enter() -> void:
 func boardable_bus() -> Vehicle:
 	for v in get_tree().get_nodes_in_group("vehicles"):
 		var veh := v as Vehicle
-		if veh.kind != "bus" or not (veh.driver is RouteDriver) or veh.wrecked:
+		if veh.kind != "bus" or not (veh.driver is RouteDriver) or veh.wrecked or veh.flooded:
 			continue
 		if absf(veh.speed()) < 1.2 and _dist_to_vehicle(veh) < 5.0:
 			return veh
@@ -497,6 +557,8 @@ func boardable_bus() -> Vehicle:
 
 
 func _try_board() -> void:
+	if water_state == WaterState.SWIM:
+		return
 	var bus := boardable_bus()
 	if bus == null:
 		return

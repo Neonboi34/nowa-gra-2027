@@ -1,16 +1,21 @@
 class_name CarAlarm
 extends Node
 
-const DURATION := 24.0
+const DURATION := 15.0
 const RANGE := 110.0
+const MAX_AUDIBLE := 2
+
+static var _active: Array[CarAlarm] = []
 
 var vehicle: Vehicle
 var entry_chance := 0.4
 var untouched := true
+var spent := false
 var _t := 0.0
 var _hp := 0.0
 var _blink := -1
 var _snd: AudioStreamPlayer
+var _dist := 0.0
 
 
 func setup(v: Vehicle) -> void:
@@ -30,26 +35,31 @@ func _on_impact(dv: float) -> void:
 		trigger()
 
 
-func on_entry() -> void:
-	if untouched and randf() < entry_chance:
+func on_entry() -> bool:
+	if untouched and not spent and _t <= 0.0 and randf() < entry_chance:
 		trigger()
+		return true
+	return false
 
 
 func trigger() -> void:
-	if vehicle == null or vehicle.wrecked or not untouched:
+	if vehicle == null or vehicle.wrecked or not untouched or spent or _t > 0.0:
 		return
-	if _t <= 0.0:
-		if _snd == null:
-			_snd = AudioStreamPlayer.new()
-			_snd.stream = Sfx.stream("alarm")
-			add_child(_snd)
-		_snd.volume_db = -80.0
-		_snd.play()
+	if _snd == null:
+		_snd = AudioStreamPlayer.new()
+		_snd.stream = Sfx.stream("alarm")
+		add_child(_snd)
+	_snd.volume_db = -80.0
+	_snd.play()
 	_t = DURATION
+	_active.append(self)
 
 
 func stop() -> void:
+	if _t > 0.0:
+		spent = true
 	_t = 0.0
+	_active.erase(self)
 	if _snd:
 		_snd.stop()
 	_set_lamps(false)
@@ -57,9 +67,23 @@ func stop() -> void:
 	vehicle.refresh_lamps()
 
 
+func _exit_tree() -> void:
+	_active.erase(self)
+
+
+func _audible() -> bool:
+	var closer := 0
+	for a in _active:
+		if a != self and is_instance_valid(a) and a._dist < _dist:
+			closer += 1
+	return closer < MAX_AUDIBLE
+
+
 func _process(delta: float) -> void:
 	if vehicle.driver != null:
 		untouched = false
+		if _t > 0.0 and vehicle.driver is Player:
+			_t = minf(_t, 4.0)
 	if vehicle.hp < _hp - 0.5 and vehicle.driver == null:
 		trigger()
 	_hp = vehicle.hp
@@ -69,13 +93,13 @@ func _process(delta: float) -> void:
 	if _t <= 0.0 or vehicle.wrecked:
 		stop()
 		return
-	var d := 0.0
+	_dist = 0.0
 	if Sfx.inst and Sfx.inst.listener and is_instance_valid(Sfx.inst.listener):
 		var lp := Sfx.inst.listener.global_position
 		var vp := vehicle.global_position
-		d = Vector2(vp.x - lp.x, vp.z - lp.z).length()
+		_dist = Vector2(vp.x - lp.x, vp.z - lp.z).length()
 	if _snd:
-		_snd.volume_db = -80.0 if d > RANGE else -7.0 - d * 0.3
+		_snd.volume_db = -80.0 if _dist > RANGE or not _audible() else -9.0 - _dist * 0.3
 	var b := int(_t * 2.6) % 2
 	if b != _blink:
 		_blink = b

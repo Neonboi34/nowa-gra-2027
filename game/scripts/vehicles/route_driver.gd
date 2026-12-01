@@ -18,6 +18,14 @@ var current_stop_name := ""
 var enabled := true
 var traffic: TrafficManager
 var signal_stops: Array = []
+var junctions: Array = []
+var blocked_by: Node3D = null
+var stopped_t := 0.0
+var _still_anchor := Vector2(INF, INF)
+var hold_red := false
+var _hold_blk: Node3D = null
+var _pass_until := 0.0
+var _ignore: Dictionary = {}
 var _stuck_t := 0.0
 var _recover_t := 0.0
 var _recover_steer := 0.0
@@ -68,8 +76,67 @@ func release() -> void:
 	enabled = false
 
 
+func pass_active() -> bool:
+	return traffic != null and _pass_until > traffic.time
+
+
+func grant_pass(ids: Array, secs: float) -> void:
+	_pass_until = traffic.time + secs
+	for id in ids:
+		_ignore[id] = _pass_until
+
+
+func request_reverse(secs: float) -> void:
+	_recover_t = secs
+	_recover_steer = 0.0
+
+
+func heading() -> Vector2:
+	var f := vehicle.forward()
+	return Vector2(f.x, f.z).normalized()
+
+
+func on_minor_approach() -> bool:
+	return false
+
+
+func approach_to(node: int) -> Array:
+	var front := progress + vehicle.cg_to_rear + vehicle.length * 0.5
+	for j in junctions:
+		if int(j["node"]) == node:
+			var dist := fposmod(float(j["d"]) - front + total_len * 0.5, total_len) - total_len * 0.5
+			if dist > -1.0 and dist < 40.0:
+				return [dist, false, bool(j["reserved"])]
+	return []
+
+
+func _build_junctions() -> void:
+	junctions.clear()
+	var net := traffic.net
+	var cur := -1
+	var d := 0.0
+	var entry: Dictionary = {}
+	while d < total_len:
+		var r := traffic.box_of(point_at(d))
+		if r != cur:
+			if cur >= 0 and not entry.is_empty():
+				entry["xd"] = d
+				junctions.append(entry)
+				entry = {}
+			if r >= 0:
+				var signalled := false
+				for m in net.cluster_members.get(r, []):
+					if net.signal_of[m] >= 0:
+						signalled = true
+				entry = {"d": d, "xd": d, "node": r, "signalled": signalled, "reserved": false, "wait": 0.0, "h": (point_at(d + 2.0) - point_at(d)).normalized()}
+			cur = r
+		d += 1.5
+
+
 func attach_traffic(tm: TrafficManager) -> void:
 	traffic = tm
+	tm.register_routed(vehicle)
+	_build_junctions()
 	signal_stops.clear()
 	var net := tm.net
 	for si in net.signals.size():
@@ -252,7 +319,10 @@ func _bus_ai_step(delta: float) -> void:
 	if waiting > 0.0:
 		want = 0.0
 
+	hold_red = false
+	_hold_blk = null
 	if traffic:
+		want = minf(want, _junction_limit(spd, delta))
 		var front := progress + wb + vehicle.length * 0.5 - vehicle.cg_to_front
 		for st in signal_stops:
 			var dist := fposmod(float(st["d"]) - front, total_len)
@@ -260,6 +330,7 @@ func _bus_ai_step(delta: float) -> void:
 				continue
 			var light := traffic.net.signal_state(int(st["sig"]), int(st["lane"]), traffic.time)
 			if dist > 1.0 and (light == 2 or (light == 1 and dist > spd * spd / 6.0 + 1.0)):
+				hold_red = true
 				want = minf(want, sqrt(2.0 * 2.5 * maxf(dist - 1.0, 0.0)))
 				if dist < 2.0:
 					want = 0.0
@@ -267,6 +338,8 @@ func _bus_ai_step(delta: float) -> void:
 
 	if _bypass_offset(progress + wb) > 0.0:
 		want = minf(want, 5.0)
+	if pass_active():
+		want = minf(want, 3.0)
 	var hit := _blocked_ahead(fwd3, spd)
 	if not hit.is_empty():
 		want = 0.0
@@ -304,6 +377,87 @@ func _bus_ai_step(delta: float) -> void:
 		b = 0.0
 		t = 0.0
 	vehicle.set_controls(t, b, steer_cmd, false)
+	var p2 := Vector2(vehicle.global_position.x, vehicle.global_position.z)
+	if waiting > 0.0 or p2.distance_to(_still_anchor) > 4.0:
+		_still_anchor = p2
+		stopped_t = 0.0
+	else:
+		stopped_t += delta
+	blocked_by = null
+	if (absf(spd) < 0.5 or stopped_t > 1.0) and want < 3.5:
+		if not hit.is_empty() and hit.get("collider") is Vehicle:
+			blocked_by = hit["collider"]
+		elif _hold_blk != null and is_instance_valid(_hold_blk):
+			blocked_by = _hold_blk
+
+
+func _junction_limit(spd: float, delta: float) -> float:
+	var limit := INF
+	var front := progress + vehicle.cg_to_rear + vehicle.length * 0.5
+	var half_w := vehicle.width * 0.5
+	for j in junctions:
+		var dist := fposmod(float(j["d"]) - 1.0 - front + total_len * 0.5, total_len) - total_len * 0.5
+		var span := float(j["xd"]) - float(j["d"])
+		if dist < 0.0:
+			if j["reserved"] and dist < -span - 3.0:
+				traffic.release(int(j["node"]), self)
+				j["reserved"] = false
+				j["wait"] = 0.0
+				j.erase("room_pts")
+			continue
+		if dist > 25.0 or pass_active():
+			continue
+		if dist < spd * spd / 6.0 + 0.5:
+			continue
+		var hold := false
+		j["chk"] = float(j.get("chk", 0.0)) - delta
+		if float(j["chk"]) <= 0.0:
+			j["chk"] = 0.25
+			if not j.has("room_pts"):
+				_junction_samples(j)
+			j["blk"] = null
+			var blk: Vehicle = null
+			if float(j.get("room_wait", 0.0)) < 12.0:
+				blk = traffic.room_blocked(j["room_pts"], half_w, vehicle)
+				if blk != null:
+					j["room_wait"] = float(j.get("room_wait", 0.0)) + 0.25
+			if blk == null and float(j.get("box_wait", 0.0)) < 10.0:
+				blk = traffic.box_conflict(int(j["node"]), j["box_pts"], half_w, vehicle)
+				if blk != null:
+					j["box_wait"] = float(j.get("box_wait", 0.0)) + 0.25
+			j["blk"] = blk
+		if j.get("blk") != null and is_instance_valid(j["blk"]):
+			hold = true
+			_hold_blk = j["blk"]
+		elif not j["signalled"] and dist < 14.0 and not j["reserved"]:
+			traffic.refuser = null
+			j["reserved"] = traffic.reserve(int(j["node"]), self, j["h"], false, float(j["wait"]))
+			if not j["reserved"]:
+				_hold_blk = traffic.refuser
+				j["wait"] = float(j["wait"]) + delta
+				if float(j["wait"]) > 10.0:
+					j["reserved"] = true
+				else:
+					hold = true
+		if hold:
+			limit = minf(limit, 0.0 if dist < 1.0 else sqrt(2.0 * 2.5 * maxf(dist - 0.5, 0.0)))
+			break
+	return limit
+
+
+func _junction_samples(j: Dictionary) -> void:
+	var box := PackedVector2Array()
+	var k := float(j["d"])
+	while k < float(j["xd"]):
+		box.append(point_at(k))
+		k += 2.0
+	j["box_pts"] = box
+	var room := PackedVector2Array()
+	k = float(j["xd"])
+	while k <= float(j["xd"]) + vehicle.length + 2.5:
+		room.append(point_at(k))
+		k += 2.5
+	j["room_pts"] = room
 
 
 func _bypass_offset(d: float) -> float:
@@ -319,7 +473,18 @@ func _blocked_ahead(fwd3: Vector3, spd: float) -> Dictionary:
 	var to := from + fwd3 * (6.0 + maxf(spd, 0.0) * 1.2)
 	to.y = Terrain.height(to.x, to.z) + 0.8
 	var q := PhysicsRayQueryParameters3D.create(from, to, 2 | 4)
-	q.exclude = [vehicle.get_rid()]
+	var ex: Array[RID] = [vehicle.get_rid()]
 	if _bypass_rid.is_valid() and progress < _bypass_to:
-		q.exclude = [vehicle.get_rid(), _bypass_rid]
-	return space.intersect_ray(q)
+		ex.append(_bypass_rid)
+	q.exclude = ex
+	var res := space.intersect_ray(q)
+	var tries := 0
+	while not res.is_empty() and tries < 4 and traffic != null:
+		var col: Object = res.get("collider")
+		if not (col is Vehicle) or float(_ignore.get((col as Vehicle).get_instance_id(), -1.0)) <= traffic.time:
+			break
+		ex.append(res["rid"])
+		q.exclude = ex
+		res = space.intersect_ray(q)
+		tries += 1
+	return res

@@ -1,6 +1,6 @@
 # Nowa Gra 2027
 
-Top-down 2.5D open world (w duchu pierwszych GTA) w alternatywnych Polskach 2027. Silnik: Godot 4.7.2 w podwójnej precyzji.
+Top-down 2.5D open world (w duchu pierwszych GTA) w jednej wielkiej Polsce 2027, w świecie podobnym do naszego, ale z inną historią i geografią (szkic mapy: `docs/design/world-map-sketch.png`). Silnik: Godot 4.7.2 w podwójnej precyzji.
 
 ## Uruchomienie
 
@@ -17,7 +17,7 @@ Sterowanie: WASD chód / jazda, Shift bieg, F wsiądź / wysiądź, Spacja ręcz
 
 ## Generowanie mapy
 
-Województwo podlaskie budujemy kawałkami. Gotowy kawałek: `podlasie_south` (Białystok - Zabłudów - Michałowo - Bielsk Podlaski - Hajnówka, ~38 km² gry, ~25 min). Miasta (`place=city`) i miasteczka (`place=town`) mają pełną siatkę ulic i zabudowę, między nimi są drogi od motorway do tertiary, kolej, rzeki, jeziora, lasy, pola i mokradła. Wsie są pomijane. Wszystkie kawałki używają tych samych centrów warpu (wszystkie miasta województwa), więc mają wspólne współrzędne gry.
+Województwo podlaskie budujemy kawałkami. Gotowy kawałek: `podlasie_south` (Białystok - Zabłudów - Michałowo - Bielsk Podlaski - Hajnówka, ~38 km² gry, ~25 min). Miasta (`place=city`) i miasteczka (`place=town`) mają pełną siatkę ulic i zabudowę, między nimi są drogi od motorway do tertiary, kolej, rzeki, jeziora, lasy, pola i mokradła. Wsie nie mają własnych ulic, ale generator stawia przy drogach zagrody tam, gdzie GUGiK LoD1 pokazuje prawdziwą zabudowę wiejską (patrz niżej). Wszystkie kawałki używają tych samych centrów warpu (wszystkie miasta województwa), więc mają wspólne współrzędne gry.
 
 1. Wyciąg Geofabrik (~80 MB) do `tools/osm/cache/pbf/`: `https://download.geofabrik.de/europe/poland/podlaskie-latest.osm.pbf`
 2. Filtrowanie PBF (pyosmium, ~4 min). Poza strefami miast zostają tylko drogi główne i warstwy terenu:
@@ -32,10 +32,18 @@ tools/.venv/Scripts/python -I tools/osm/extract_pbf.py --pbf tools/osm/cache/pbf
 tools/.venv/Scripts/python -I tools/osm/clip_src.py --src-dir tools/osm/cache/voiv --out tools/osm/cache/south --bbox 52.70,22.93,53.24,23.72
 ```
 
+3b. Dane GUGiK (NMT 1 m z LIDAR-u, przeskalowany do 5 m, oraz budynki 3D LoD1 dla powiatów TERYT) i ważne budynki z OSM; ~1,7 h przy pierwszym pobraniu, potem z cache `tools/osm/cache/gugik/`:
+
+```
+tools/.venv/Scripts/python -I tools/osm/fetch_gugik.py --bbox 52.70,22.93,53.24,23.72 --nmt --lod1 2061,2002,2003,2005,2008,2010,2011,2013 --name podlasie_south --workers 8
+tools/.venv/Scripts/python -I tools/osm/extract_landmarks.py --pbf tools/osm/cache/pbf/podlaskie-latest.osm.pbf --bbox 52.70,22.93,53.24,23.72 --out tools/osm/cache/south/landmarks.json
+tools/.venv/Scripts/python -I tools/osm/extract_villages.py --pbf tools/osm/cache/pbf/podlaskie-latest.osm.pbf --bbox 52.70,22.93,53.24,23.72 --out tools/osm/cache/south/villages.json
+```
+
 4. Region:
 
 ```
-tools/.venv/Scripts/python -I tools/osm/build_region.py --src tools/osm/cache/south/main.json --buildings tools/osm/cache/south/buildings.json --signals tools/osm/cache/south/signals.json --out game/data/worlds/normal --region podlasie_south --bbox 52.70,22.93,53.24,23.72 --spawn 53.13162,23.15907 --stage-cache
+tools/.venv/Scripts/python -I tools/osm/build_region.py --src tools/osm/cache/south/main.json --buildings tools/osm/cache/south/buildings.json --signals tools/osm/cache/south/signals.json --lod1 tools/osm/cache/gugik/lod1_podlasie_south.json.gz --landmarks tools/osm/cache/south/landmarks.json --villages tools/osm/cache/south/villages.json --out game/data/worlds/normal --region podlasie_south --bbox 52.70,22.93,53.24,23.72 --spawn 53.13162,23.15907 --stage-cache
 tools/.venv/Scripts/python -I tools/osm/preview.py game/data/worlds/normal/podlasie_south podglad.png
 ```
 
@@ -49,7 +57,11 @@ Teren (po `build_region.py`, nadpisuje `height.bin` i sekcję `terrain` w `regio
 tools/.venv/Scripts/python -I tools/osm/build_terrain.py --src tools/osm/cache/south/main.json --region-dir game/data/worlds/normal/podlasie_south --preview tools/osm/cache/south/terrain_preview.png
 ```
 
-Wysokości: Terrain Tiles (AWS Open Data, format terrarium, zoom 11 dla województwa, 12 domyślnie; SRTM + EU-DEM), cache w `tools/osm/cache/dem/`. Wygładzanie w skali rzeczywistej (180 m) i w grze (14 m), pionowo x0.3 względem rzeczywistości, spadek ograniczony do 7%, drogi mają własny profil (maks. 5%) wcięty w teren, woda w obniżeniach.
+Wysokości: NMT GUGiK (`--dem gugik`, domyślnie; arkusze PUWG 1992 i PL-2000 przeliczone na wspólną siatkę 5 m), poza zasięgiem danych Terrain Tiles (AWS Open Data, terrarium; SRTM + EU-DEM, cache `tools/osm/cache/dem/`). Wygładzanie w skali rzeczywistej (50 m dla NMT, 180 m dla terrarium) i w grze (14 m), pionowo x0.3 względem rzeczywistości, spadek ograniczony do 7%, drogi mają własny profil (maks. 5%) wcięty w teren, woda w obniżeniach.
+
+Ważne budynki (kościoły, ratusze, dworce, pałace, muzea, uczelnie, szpitale, zabytki) dostają zarezerwowane działki w prawdziwym miejscu (`region.json` -> `landmarks`, budynek `k: landmark`, `lm`: id OSM). Działka ma prawdziwy obrys ściśnięty w poziomie współczynnikiem `k` (0.25-1), wysokość jest prawdziwa z LoD1. Na razie stoi tam prosty placeholder pod model od grafików.
+
+Wsie (`gen_villages`, wymaga `--lod1`): budynki LoD1 poza miastami są przypisywane do najbliższej drogi (primary..residential, do 14 m gry). Tam, gdzie w oknie +-12 m wzdłuż drogi jest co najmniej 6 prawdziwych budynków, powstaje działka: zagroda podlaska (dom szczytem do drogi, obora z boku, stodoła w poprzek z tyłu, rodzaj budynku `barn`) albo dom podmiejski z szopą. Działki mają płot z bramą, sad i drewutnię i są wycięte z pól i lasu. W skali 1:25 jedna zagroda w grze odpowiada ~450 m prawdziwej wiejskiej ulicy. Nazwy wsi i przysiółków z `villages.json` trafiają do `places` w `region.json` (nazwy lokalizacji w HUD), ale nie do warpu.
 
 Skala 1:25, odwzorowanie PUWG 1992, 1 jednostka = 1 m gry, chunki 256 m.
 

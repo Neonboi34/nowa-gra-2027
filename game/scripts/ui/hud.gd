@@ -127,7 +127,7 @@ func _ready() -> void:
 	_help.offset_right = -270
 	_help.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_help.modulate = Color(1, 1, 1, 0.75)
-	_help.text = "WASD move / drive   S brake / reverse   Shift run   F enter / exit\nMouse aim   LMB fire   RMB aim   R reload   Q/E or 1-7 weapons\nSpace dodge / handbrake   H horn   G board bus   Wheel or +/- zoom   M map\nEsc menu   F5 save   F9 load   F7 outlines   F8 pixels   T +1 hour   Y rain   F3 debug"
+	_help.text = "WASD move / drive   S brake / reverse   Shift run   F enter / exit\nMouse aim   LMB fire   RMB aim   R reload   Q/E or 1-7 weapons\nSpace dodge / handbrake   H horn   G board bus   Wheel or +/- zoom   M map\nEsc menu   F5 save   F9 load   F6 look   F7 outlines   F8 pixels   T +1 hour   Y rain   F3 debug"
 	if OS.is_debug_build():
 		_help.text += "   F4 perf mark"
 	refresh_help()
@@ -178,10 +178,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		_debug_on = not _debug_on
 		_debug.visible = _debug_on
 	elif event.is_action_pressed("toggle_map"):
-		_set_big_map(not minimap.big)
+		set_big_map(not minimap.big)
 
 
-func _set_big_map(on: bool) -> void:
+func set_big_map(on: bool) -> void:
 	minimap.big = on
 	if on:
 		minimap.anchor_left = 0.0
