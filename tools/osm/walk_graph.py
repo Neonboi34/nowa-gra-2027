@@ -62,6 +62,23 @@ def _frame(g, d):
     return p.x, p.y, ux / ln, uz / ln
 
 
+TWIN_GAP = 14.0
+
+
+def _drop_twin_arms(plans, jr):
+    arms = defaultdict(list)
+    for p in plans:
+        if p["rn"] >= 0:
+            arms[p["ei"]].append(p)
+    drop = set()
+    for ps in arms.values():
+        if len(ps) != 2 or abs(ps[0]["s"] - ps[1]["s"]) >= TWIN_GAP or all(p["painted"] for p in ps):
+            continue
+        keep = max(ps, key=lambda p: (p["painted"], p["sig"] >= 0, p["zebra"], jr[p["rn"]]))
+        drop.update(id(p) for p in ps if p is not keep)
+    return [p for p in plans if id(p) not in drop]
+
+
 def _plan_crossings(nodes, edges, jr, deg, signals, ring_nodes, osm_crossings):
     sig_of = {}
     for si, s in enumerate(signals):
@@ -116,6 +133,7 @@ def _plan_crossings(nodes, edges, jr, deg, signals, ring_nodes, osm_crossings):
             s_a = d if e["a"] == n else L - d
             marked = sig >= 0 or e["cls"] in MAIN or n in ring_nodes
             plans.append({"ei": ei, "rn": n, "s": s_a, "sig": sig, "zebra": marked, "painted": sig >= 0})
+    plans = _drop_twin_arms(plans, jr)
     by_edge = defaultdict(list)
     for p in plans:
         by_edge[p["ei"]].append(p)
