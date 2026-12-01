@@ -23,6 +23,8 @@ from shapely.strtree import STRtree
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from geo import to_real
 import roadfix
+import pathfix
+import fencefix
 from walk_graph import build_walks, crossing_mark, lines_of, write_walks
 from warp import BASE, Warp, centers_from_places
 
@@ -2316,17 +2318,51 @@ def _fit_piece(piece, rings, ixs, reach):
     return LineString(coords), int(ends[0] is not None) + int(ends[1] is not None)
 
 
+def _park_spine(p, anchors):
+    mrr = p.minimum_rotated_rectangle
+    if mrr.geom_type != "Polygon":
+        return None
+    cs = list(mrr.exterior.coords)
+    s0 = math.hypot(cs[1][0] - cs[0][0], cs[1][1] - cs[0][1])
+    s1 = math.hypot(cs[2][0] - cs[1][0], cs[2][1] - cs[1][1])
+    if s0 >= s1:
+        a, b = ((cs[0][0] + cs[3][0]) * 0.5, (cs[0][1] + cs[3][1]) * 0.5), ((cs[1][0] + cs[2][0]) * 0.5, (cs[1][1] + cs[2][1]) * 0.5)
+    else:
+        a, b = ((cs[0][0] + cs[1][0]) * 0.5, (cs[0][1] + cs[1][1]) * 0.5), ((cs[2][0] + cs[3][0]) * 0.5, (cs[2][1] + cs[3][1]) * 0.5)
+    seg = LineString([a, b]).intersection(p.buffer(-1.2))
+    parts = [q for q in lines_of(seg) if q.length >= 20.0]
+    if not parts:
+        return None
+    piece = max(parts, key=lambda q: q.length)
+    ends = [_anchor_end(anchors, Point(piece.coords[0]), 25.0), _anchor_end(anchors, Point(piece.coords[-1]), 25.0)]
+    if ends[0] is None and ends[1] is None:
+        return None
+    coords = list(piece.coords)
+    if ends[0] is not None:
+        coords.insert(0, (ends[0].x, ends[0].y))
+    if ends[1] is not None:
+        coords.append((ends[1].x, ends[1].y))
+    return LineString(coords)
+
+
 def park_paths(parks, rng, skip=None, anchors=()):
     paths = []
     lines = []
     st = {"parks": 0, "skipped": 0, "pieces": 0, "kept": 0, "isolated": 0}
     for p in as_polys(parks):
-        if p.area < 900.0:
+        if p.area < 250.0:
             continue
         if skip is not None and skip(p):
             st["skipped"] += 1
             continue
         st["parks"] += 1
+        if p.area < 900.0:
+            sp = _park_spine(p, anchors)
+            if sp is not None:
+                st["spine"] = st.get("spine", 0) + 1
+                lines.append(sp)
+                paths.append(sp.buffer(1.1, cap_style="flat"))
+            continue
         rings = []
         for q in as_polys(p.buffer(-7.0)):
             if q.area > 150.0:
@@ -2344,7 +2380,13 @@ def park_paths(parks, rng, skip=None, anchors=()):
         st["pieces"] += len(pieces)
         st["kept"] += len(fitted)
         if not any(n_ for _, n_ in res):
-            st["isolated"] += 1
+            sp = _park_spine(p, anchors)
+            if sp is not None:
+                st["spine"] = st.get("spine", 0) + 1
+                lines.append(sp)
+                paths.append(sp.buffer(1.1, cap_style="flat"))
+            else:
+                st["isolated"] += 1
             continue
         for ring in rings:
             lines.append(ring)
@@ -4003,7 +4045,7 @@ def main():
         nodes, edges = build_graph(roads)
         land = collect_land(water_mod.strip_water(elements) if args.water else elements, mapper, play)
         if args.water:
-            land = water_mod.build_land(land, args.water, mapper, play)
+            land = water_mod.build_land(land, args.water, mapper, play, edges, walks)
         if args.stage_cache:
             with open(stage_path, "wb") as f:
                 pickle.dump((nodes, edges, land, walks), f)
@@ -4167,6 +4209,22 @@ def main():
     osm_parks = collect_parks(elements, mapper, play)
     osm_parks = osm_parks.difference(roads_union.intersection(osm_parks.buffer(SIDEWALK + 2.0)).buffer(SIDEWALK)).difference(water)
     cemeteries = collect_cemeteries(elements, mapper, play)
+    pf_feats = [(f_[0], f_[1]) for f_ in pdet["fountains"]] + list(pdet["statues"]) if pdet is not None else []
+    pf_ctx = pathfix.Ctx([(LineString(ed_["pts"]), ed_["w"]) for ed_ in edges], list(as_index(water).parts),
+                         [Polygon(b_["ring"]) for b_ in buildings], pf_feats,
+                         list(as_index(plz.zone).parts) if plz is not None else [], play, list(as_index(sidewalks).parts))
+    walks, wb_props = pathfix.prune(walks, pf_ctx)
+    walks = pathfix.entrance_paths(walks, buildings, list(as_index(sidewalks).parts), list(as_index(water).parts))
+    del pf_ctx
+    if walks:
+        walk_union = unary_union([LineString(w_["pts"]).buffer(w_["w"] * 0.5, quad_segs=3) for w_ in walks])
+        roads_w = roads_union.intersection(walk_union.buffer(2.0, quad_segs=2))
+        walk_union = walk_union.difference(roads_w.buffer(0.3)).difference(water).intersection(play)
+    else:
+        walk_union = Polygon()
+    sidewalks, sw_st = pathfix.filter_sidewalks(sidewalks.difference(vp_disc), [b_["c"] for b_ in buildings], zone_fn)
+    sidewalks = sidewalks.union(vp_disc)
+    print("sidewalk filter", sw_st, flush=True)
     all_parks = unary_union([osm_parks, pocket_parks(lots, bfoot, rng)]).difference(bfoot.buffer(1.0))
     if plz is not None:
         all_parks = all_parks.difference(plz.zone)
@@ -4179,7 +4237,8 @@ def main():
     def skip_gen(p):
         if wtree_ is None:
             return False
-        return sum(wl_[i].intersection(p).length for i in wtree_.query(p, predicate="intersects")) >= 20.0
+        have = sum(wl_[i].intersection(p).length for i in wtree_.query(p, predicate="intersects"))
+        return have >= 20.0 and have >= p.area / 100.0
 
     if pdet is not None:
         gzone = all_parks.buffer(2.5, quad_segs=2)
@@ -4190,11 +4249,20 @@ def main():
         if plz is not None:
             gravel = gravel.difference(plz.zone)
         flower = unary_union(pdet["flowers"]).intersection(play) if pdet["flowers"] else Polygon()
-        flower = flower.difference(bfoot.buffer(0.3, quad_segs=2)).difference(roads_union).difference(water)
+        flower = fencefix.clip_flowers(flower, fencefix.footprint(buildings, bfoot)).difference(roads_union).difference(water)
         flower = flower.difference(islands_g)
         pd_trees = osm_trees(pdet, random.Random(args.seed + 19))
     side_band = sidewalks
     ppaths, park_lines = park_paths(all_parks, rng, skip_gen, [as_index(side_band), as_index(walk_union)])
+    fe_bench = []
+    if pdet is not None:
+        fe_new, fe_bench = pathfix.feature_paths(
+            [tuple(f_) for f_ in pdet["fountains"]] + [(s_[0], s_[1], 0.8) for s_ in pdet["statues"]], all_parks,
+            [LineString(w_["pts"]) for w_ in walks] + list(park_lines), list(as_index(side_band).parts),
+            [Polygon(b_["ring"]) for b_ in buildings], list(as_index(water).parts))
+        if fe_new:
+            ppaths = ppaths.union(unary_union([l_.buffer(1.1, cap_style="flat") for l_ in fe_new]))
+            park_lines = list(park_lines) + fe_new
     walk_union = walk_union.union(ppaths).difference(bfoot.buffer(0.8, quad_segs=2)).difference(islands_g)
     sidewalks = sidewalks.union(walk_union.difference(gravel_cut.buffer(0.05, quad_segs=2))).difference(rail_union)
     if plz is not None:
@@ -4271,6 +4339,16 @@ def main():
         land["crop_fill"] = fields_mod.crop_fills(f_strips)
         land["field"] = unary_union([q_ for _, _, q_ in f_strips]).buffer(1.0, quad_segs=1) if f_strips else Polygon()
     props = gen_props(edges, jr, sidewalks, all_parks, walk_union, rng)
+    fz_ix = [as_index(g_) for g_ in (walk_union, sidewalks, bfoot, roads_union, water_vis, gravel, flower) if not g_.is_empty]
+
+    def fz_block(x_, z_, r_):
+        pt_ = Point(x_, z_)
+        return any(len(ix_.tree.query(pt_, predicate="dwithin", distance=r_)) > 0 for ix_ in fz_ix if ix_.tree is not None)
+
+    fz_lines = [LineString(w_["pts"]) for w_ in walks] + list(park_lines)
+    props += pathfix.furnish(fz_lines, all_parks, fz_block, props, random.Random(args.seed + 29))
+    props += wb_props
+    props += [b_ for b_ in fe_bench if not any(p_[3] == 0 and math.hypot(p_[0] - b_[0], p_[1] - b_[1]) < 8.0 for p_ in props)]
     no_go = [Zone.roads(edges, nodes, wmax, deg, 1.0, bays), Near(as_index(rail_union), 0.8), as_index(water_vis)]
     trees = clean_items(trees, no_go, "trees")
     if pd_block:
@@ -4315,6 +4393,8 @@ def main():
         trees, props = plz.finish(trees, props)
     trees, props = clearance_filter(trees, props, water_vis, roads_union, [tuple(nodes[i]) for i, c in deg.items() if c >= 3],
                                     decks)
+    props, trees = fencefix.finish(props, trees, cemeteries, [walk_union, gravel], vcheck, vcheck[1][0],
+                                   fencefix.footprint(buildings, bfoot), (marsh_open, land.get("bog")), args.seed)
     print("trees", len(trees), "props", len(props), flush=True)
     if pdet is not None:
         print("park detail kept", {k_: sum(1 for p_ in pd_props if p_[3] == k_) for k_ in (HEDGE, FOUNTAIN, STATUE)}, flush=True)

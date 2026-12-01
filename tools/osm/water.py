@@ -822,7 +822,7 @@ def railings(g, s0, s1, w, rtree):
     return out
 
 
-def culvert_props(cross, vis, zone_road, rv_tree, rv_lines, rv_dir, rv_w):
+def culvert_props(cross, vis, zone_road, rv_tree, rv_lines, rv_dir, rv_w, rivers=()):
     props = []
     seen = []
     if vis.is_empty:
@@ -887,8 +887,82 @@ def culvert_props(cross, vis, zone_road, rv_tree, rv_lines, rv_dir, rv_w):
             yaw = math.atan2(-xz, xx)
             seen.append((ex, ez))
             props.append([ex, ez, yaw, CULVERT_PROP, width])
+    for pc in rivers:
+        pts = np.asarray(pc["pts"], dtype=float)
+        if len(pts) < 4:
+            continue
+        r, _ = resample_xy(pts, 1.0)
+        ins = shapely.contains_xy(vis, r[:, 0], r[:, 1])
+        n = len(r)
+        for i in range(n - 1):
+            if not (ins[i] and not ins[i + 1]):
+                continue
+            j = i + 1
+            while j < n and not ins[j]:
+                j += 1
+            if j - (i + 1) < 3 and j >= n:
+                continue
+            a = r[i]
+            b = r[i + 1]
+            lo, hi = 0.0, 1.0
+            for _ in range(5):
+                m = 0.5 * (lo + hi)
+                if vis.contains(Point(a[0] + (b[0] - a[0]) * m, a[1] + (b[1] - a[1]) * m)):
+                    lo = m
+                else:
+                    hi = m
+            ex, ez = a[0] + (b[0] - a[0]) * lo, a[1] + (b[1] - a[1]) * lo
+            ux, uz = b[0] - a[0], b[1] - a[1]
+            ul = math.hypot(ux, uz)
+            if ul < 1e-6 or any(math.hypot(ex - sx, ez - sz) < 2.5 for sx, sz in seen):
+                continue
+            ux, uz = ux / ul, uz / ul
+            cx, cz = ex - ux * 0.7, ez - uz * 0.7
+            seg = LineString([(cx + uz * 10.0, cz - ux * 10.0), (cx - uz * 10.0, cz + ux * 10.0)])
+            inter = seg.intersection(vis)
+            parts = [inter] if inter.geom_type == "LineString" else [q for q in getattr(inter, "geoms", []) if q.geom_type == "LineString"]
+            if not parts:
+                continue
+            best = min(parts, key=lambda q: q.distance(Point(cx, cz)))
+            if best.distance(Point(cx, cz)) > 0.6:
+                continue
+            seen.append((ex, ez))
+            props.append([ex, ez, math.atan2(-ux, -uz), CULVERT_PROP, min(14.0, max(1.5, best.length + 1.0))])
+        for i in range(1, n):
+            if not (ins[i] and not ins[i - 1]):
+                continue
+            j = i - 1
+            while j >= 0 and not ins[j]:
+                j -= 1
+            if (i - 1) - j < 3 and j < 0:
+                continue
+            a = r[i]
+            b = r[i - 1]
+            lo, hi = 0.0, 1.0
+            for _ in range(5):
+                m = 0.5 * (lo + hi)
+                if vis.contains(Point(a[0] + (b[0] - a[0]) * m, a[1] + (b[1] - a[1]) * m)):
+                    lo = m
+                else:
+                    hi = m
+            ex, ez = a[0] + (b[0] - a[0]) * lo, a[1] + (b[1] - a[1]) * lo
+            ux, uz = b[0] - a[0], b[1] - a[1]
+            ul = math.hypot(ux, uz)
+            if ul < 1e-6 or any(math.hypot(ex - sx, ez - sz) < 2.5 for sx, sz in seen):
+                continue
+            ux, uz = ux / ul, uz / ul
+            cx, cz = ex - ux * 0.7, ez - uz * 0.7
+            seg = LineString([(cx + uz * 10.0, cz - ux * 10.0), (cx - uz * 10.0, cz + ux * 10.0)])
+            inter = seg.intersection(vis)
+            parts = [inter] if inter.geom_type == "LineString" else [q for q in getattr(inter, "geoms", []) if q.geom_type == "LineString"]
+            if not parts:
+                continue
+            best = min(parts, key=lambda q: q.distance(Point(cx, cz)))
+            if best.distance(Point(cx, cz)) > 0.6:
+                continue
+            seen.append((ex, ez))
+            props.append([ex, ez, math.atan2(-ux, -uz), CULVERT_PROP, min(14.0, max(1.5, best.length + 1.0))])
     return props
-
 def shore_points(host, geom, rng, cov_at, step_lo, step_hi):
     xs, zs, nx, nz = [], [], [], []
     for p in host.as_polys(geom):
@@ -1018,7 +1092,7 @@ def finish(host, land, roads_union, sidewalks, bfoot, urban, edges, decks, islan
     rv_w = np.array(rv_w)
     rv_reach = np.array([max(w * 0.5 + 3.0, 12.0) if k in ("river", "canal") else w * 0.5 + 3.0 for w, k in zip(rv_w, rv_kind)])
     narrow = np.array([k in ("stream", "ditch") for k in rv_kind], dtype=bool)
-    culv = culvert_props(cross, vis, zone_road, rv_tree, rv_lines, rv_dir, rv_w)
+    culv = culvert_props(cross, vis, zone_road, rv_tree, rv_lines, rv_dir, rv_w, wat["rivers"])
     culv_b = {}
     for p in culv:
         culv_b.setdefault((int(math.floor(p[0] / CHUNK)), int(math.floor(p[1] / CHUNK))), []).append(p)
