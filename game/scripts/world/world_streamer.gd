@@ -439,6 +439,11 @@ func loaded_count() -> int:
 	return _loaded.size()
 
 
+func ready_at(p: Vector2) -> bool:
+	var k := Vector2i(floori(p.x / chunk_size), floori(p.y / chunk_size))
+	return _loaded.has(k) and (_loaded[k] as WorldChunk).applied
+
+
 func pending_count() -> int:
 	return _pending.size()
 

@@ -29,6 +29,10 @@ var spawn_point := Vector3.ZERO
 var _focus_timer := 0.0
 var _respawn_t := -1.0
 var _respawn_busted := false
+var _bus_check_t := 0.0
+var bus_respawns := 0
+var _next_bus: RouteDriver = null
+const BUS_COLOR := Color(1.0, 0.85, 0.1)
 
 
 func _ready() -> void:
@@ -169,7 +173,7 @@ func _ready() -> void:
 	hud.minimap.player = player
 	hud.minimap.overlay_roads = streamer.overlay_polylines()
 	if bus:
-		hud.minimap.markers.append([bus, Color(1.0, 0.85, 0.1)])
+		hud.minimap.markers.append([bus, BUS_COLOR])
 	if OS.is_debug_build():
 		hud.minimap.debug_teleport = true
 		hud.minimap.teleport_requested.connect(_debug_teleport)
@@ -293,7 +297,8 @@ func _debug_state() -> Dictionary:
 			"completed": Array(missions.completed)}
 	if bus_driver and is_instance_valid(bus_driver):
 		d["bus"] = {"route": bus_driver.route_name, "next_stop": bus_driver.next_stop_name(),
-			"waiting": snappedf(bus_driver.waiting, 0.1)}
+			"waiting": snappedf(bus_driver.waiting, 0.1), "respawns": bus_respawns,
+			"stopped_t": snappedf(bus_driver.stopped_t, 0.1)}
 	d["settings"] = {"pixel": Settings.pixel, "outline": Settings.outline, "look": Settings.look,
 		"fullscreen": Settings.fullscreen, "vsync": Settings.vsync}
 	if sight:
@@ -407,18 +412,114 @@ func _quick_load() -> void:
 	Prof.event("quick load")
 
 
-func _spawn_bus() -> void:
+func _make_bus() -> RouteDriver:
 	var routes: Array = streamer.region.get("bus_routes", [])
 	if routes.is_empty():
+		return null
+	var v := VehicleFactory.city_bus(Color(0.85, 0.72, 0.1))
+	v.name = "Bus"
+	var drv := RouteDriver.new()
+	drv.setup(v, routes[0])
+	v.add_child(drv)
+	return drv
+
+
+func _spawn_bus(drv: RouteDriver = null, start_d := 0.0) -> void:
+	if drv == null:
+		drv = _make_bus()
+	if drv == null:
 		return
-	bus = VehicleFactory.city_bus(Color(0.85, 0.72, 0.1))
-	bus.name = "Bus"
-	bus_driver = RouteDriver.new()
-	bus_driver.setup(bus, routes[0])
+	bus_driver = drv
+	bus = drv.vehicle
+	var xf := drv.place_at(start_d)
 	add_child(bus)
-	bus.global_transform = bus_driver.start_position()
-	bus.add_child(bus_driver)
-	bus.driver = bus_driver
+	bus.global_transform = xf
+	bus.driver = drv
+
+
+func _bus_state() -> int:
+	if not is_instance_valid(bus) or not is_instance_valid(bus_driver):
+		return 2
+	if bus.wrecked or bus.flooded or bus.driver != bus_driver:
+		return 2
+	if bus_driver.waiting <= 0.0 and bus_driver.stopped_t > 60.0:
+		return 1
+	if bus_driver.off_route() > 30.0:
+		return 1
+	return 0
+
+
+func _exit_tree() -> void:
+	if _next_bus != null and is_instance_valid(_next_bus.vehicle):
+		_next_bus.vehicle.free()
+	_next_bus = null
+
+
+func _check_bus(delta: float) -> void:
+	_bus_check_t -= delta
+	if _bus_check_t > 0.0 or bus_driver == null or traffic == null or hud == null:
+		return
+	_bus_check_t = 1.0
+	if player.riding != null and player.riding == bus:
+		return
+	var state := _bus_state()
+	if state == 0:
+		return
+	var fp := Vector2(player.global_position.x, player.global_position.z)
+	if state == 1 and traffic._on_screen(bus.global_position, fp):
+		return
+	if _next_bus == null:
+		_next_bus = _make_bus()
+		if _next_bus == null:
+			return
+	var d := _bus_spawn_dist(fp, _next_bus)
+	if d >= 0.0:
+		_replace_bus(d, fp)
+
+
+func _bus_spawn_dist(fp: Vector2, drv: RouteDriver) -> float:
+	var min_d := traffic._view_radius() + 30.0
+	var best := -1.0
+	var best_e := INF
+	var s := 0.0
+	while s < drv.total_len:
+		var p := drv.point_at(s)
+		var e := p.distance_to(fp)
+		if e >= min_d and e < best_e and streamer.ready_at(p) and _bus_spot_free(p):
+			best_e = e
+			best = s
+		s += 10.0
+	return best
+
+
+func _bus_spot_free(p: Vector2) -> bool:
+	for v in Vehicle.all:
+		if is_instance_valid(v) and Vector2(v.global_position.x, v.global_position.z).distance_to(p) < 14.0:
+			return false
+	return true
+
+
+func _replace_bus(d: float, fp: Vector2) -> void:
+	var old: Object = bus if is_instance_valid(bus) else null
+	if is_instance_valid(bus_driver):
+		traffic.release_all(bus_driver)
+		bus_driver.release()
+	traffic.routed = traffic.routed.filter(func(c: Variant) -> bool: return is_instance_valid(c) and c != old)
+	hud.minimap.markers = hud.minimap.markers.filter(func(m: Array) -> bool: return is_instance_valid(m[0]) and m[0] != old)
+	if old != null:
+		var ov := old as Vehicle
+		if ov.driver == bus_driver:
+			ov.driver = null
+		if player.vehicle != ov and not traffic._on_screen(ov.global_position, fp):
+			ov.queue_free()
+	_spawn_bus(_next_bus, d)
+	_next_bus = null
+	_hook_vehicle(bus)
+	bus_driver.attach_traffic(traffic)
+	hud.bus_driver = bus_driver
+	hud.minimap.markers.append([bus, BUS_COLOR])
+	bus_respawns += 1
+	Prof.event("bus respawn %d at %d %d" % [bus_respawns, roundi(bus.global_position.x), roundi(bus.global_position.z)])
 
 
 func _process(delta: float) -> void:
@@ -429,6 +530,7 @@ func _process(delta: float) -> void:
 		_respawn_t -= delta
 		if _respawn_t <= 0.0:
 			_respawn()
+	_check_bus(delta)
 	_focus_timer -= delta
 	if _focus_timer <= 0.0:
 		_focus_timer = 0.25
