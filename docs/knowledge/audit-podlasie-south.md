@@ -25,6 +25,8 @@ Method: game preview (`preview.py`) next to a GUGiK orthophoto of the same place
 12. **Panel blocks are grey**: real bloki are insulated and painted in pastel bands or patterns. Give `blok` a retrofit palette (pastel bands per staircase section, occasional bold pattern) and brick-clad entrance canopies.
 13. **Rynek Kościuszki is not a square**: the real market square is a long paved pedestrian plaza with the small town hall in the middle and continuous frontage around it; in game the town hall stands in a grey block crossed by roads, with other landmarks crowding where the plaza should be. Fix: treat `place=square`, `highway=pedestrian` areas and `area:highway=pedestrian` polygons as protected plazas (paved layer, benches, lamps, no filler, no landmark drift onto them except the landmarks that really stand there), and give their edges continuous frontage. Same for town rynki in Zabłudów, Bielsk Podlaski, Choroszcz.
 
+14. **Owner snaps still open, need a generator change and a rebuild** (checked 2026-12-03): wavy carriageway at ul. Kalinowskiego, Bialystok (12281, -2899); round empty grass patches inside strip fields at Kutowa (15403, -138); dead-end forest and meadow paths at Pietrasze (12716, -3764), where too many pedestrians also spawn.
+
 ## Regenerating a pair
 
 ```

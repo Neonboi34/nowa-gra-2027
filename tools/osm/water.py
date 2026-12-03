@@ -11,6 +11,7 @@ from shapely.geometry.polygon import orient
 from shapely.ops import substring, unary_union
 from shapely.strtree import STRtree
 
+from crossing_tidy import tidy
 from geo import to_real
 from warp import BASE
 
@@ -1146,6 +1147,7 @@ def finish(host, land, roads_union, sidewalks, bfoot, urban, edges, decks, islan
     narrow = np.array([k in ("stream", "ditch") for k in rv_kind], dtype=bool)
     culv = culvert_props(cross, vis, zone_road, rv_tree, rv_lines, rv_dir, rv_w, wat["rivers"])
     culv = [q for q in (clip_culvert(p, rpolys, rtree) for p in culv) if q is not None]
+    bridges, culv = tidy(bridges, culv)
     culv_b = {}
     for p in culv:
         culv_b.setdefault((int(math.floor(p[0] / CHUNK)), int(math.floor(p[1] / CHUNK))), []).append(p)

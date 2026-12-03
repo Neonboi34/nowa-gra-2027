@@ -3,6 +3,7 @@ extends RefCounted
 
 const GROUND_LAYERS := ["shore", "marsh", "rail", "road", "gravel", "flower", "plaza", "sidewalk", "curb", "marks"]
 const SUB_LEN := 4.0
+const DRAPE_TOL := 0.35
 
 const RES_COLORS := [
 	Color(0.62, 0.6, 0.56), Color(0.72, 0.66, 0.55), Color(0.76, 0.7, 0.5),
@@ -234,6 +235,7 @@ static func _ground_arrays(flat: Array, lh: float, uvs: float, origin: Array, uv
 	var oz: float = origin[1]
 	var terrain := Terrain.loaded()
 	var lim2 := sub_len * sub_len
+	var tol := lh * DRAPE_TOL
 	var st := PackedVector2Array()
 	var cache := {}
 	var rc := cos(uv_rot)
@@ -275,7 +277,10 @@ static func _ground_arrays(flat: Array, lh: float, uvs: float, origin: Array, uv
 					var mid := (c + a) * 0.5
 					st.append_array(PackedVector2Array([a, b, mid, mid, b, c]))
 				continue
-			for p in [a, b, c]:
+			var out := PackedVector2Array([a, b, c])
+			if _pierced(a, b, c, ox, oz, tol):
+				out = _fold_split(out, ox, oz)
+			for p in out:
 				var wx: float = p.x + ox
 				var wz: float = p.y + oz
 				var g: Vector4 = cache.get(p, Vector4.INF)
@@ -292,6 +297,68 @@ static func _ground_arrays(flat: Array, lh: float, uvs: float, origin: Array, uv
 	arr[Mesh.ARRAY_NORMAL] = normals
 	arr[Mesh.ARRAY_TEX_UV] = uv
 	return arr
+
+
+static func _pierced(a: Vector2, b: Vector2, c: Vector2, ox: float, oz: float, tol: float) -> bool:
+	var ha := Terrain.height(a.x + ox, a.y + oz)
+	var hb := Terrain.height(b.x + ox, b.y + oz)
+	var hc := Terrain.height(c.x + ox, c.y + oz)
+	if Terrain.height((a.x + b.x) * 0.5 + ox, (a.y + b.y) * 0.5 + oz) - (ha + hb) * 0.5 > tol:
+		return true
+	if Terrain.height((b.x + c.x) * 0.5 + ox, (b.y + c.y) * 0.5 + oz) - (hb + hc) * 0.5 > tol:
+		return true
+	if Terrain.height((c.x + a.x) * 0.5 + ox, (c.y + a.y) * 0.5 + oz) - (hc + ha) * 0.5 > tol:
+		return true
+	return Terrain.height((a.x + b.x + c.x) / 3.0 + ox, (a.y + b.y + c.y) / 3.0 + oz) - (ha + hb + hc) / 3.0 > tol
+
+
+static func _fold_split(tri: PackedVector2Array, ox: float, oz: float) -> PackedVector2Array:
+	var off := Vector2(ox - Terrain.ox, oz - Terrain.oz)
+	var polys: Array[PackedVector2Array] = [tri]
+	for axis: Vector2 in [Vector2(1.0, 0.0), Vector2(0.0, 1.0), Vector2(1.0, 1.0)]:
+		var base := off.dot(axis)
+		var lo := INF
+		var hi := -INF
+		for p in tri:
+			var v := (p.dot(axis) + base) / Terrain.cell
+			lo = minf(lo, v)
+			hi = maxf(hi, v)
+		for k in range(floori(lo + 0.001) + 1, ceili(hi - 0.001)):
+			var lim := float(k) * Terrain.cell - base
+			var next: Array[PackedVector2Array] = []
+			for poly in polys:
+				_cut(poly, axis, lim, next)
+			polys = next
+	var out := PackedVector2Array()
+	for poly in polys:
+		for i in range(1, poly.size() - 1):
+			out.append(poly[0])
+			out.append(poly[i])
+			out.append(poly[i + 1])
+	return out
+
+
+static func _cut(poly: PackedVector2Array, axis: Vector2, lim: float, into: Array[PackedVector2Array]) -> void:
+	var lo := PackedVector2Array()
+	var hi := PackedVector2Array()
+	var n := poly.size()
+	for i in n:
+		var p := poly[i]
+		var q := poly[(i + 1) % n]
+		var dp := p.dot(axis) - lim
+		var dq := q.dot(axis) - lim
+		if dp <= 0.0:
+			lo.append(p)
+		if dp >= 0.0:
+			hi.append(p)
+		if dp * dq < 0.0:
+			var m := p.lerp(q, dp / (dp - dq))
+			lo.append(m)
+			hi.append(m)
+	if lo.size() >= 3:
+		into.append(lo)
+	if hi.size() >= 3:
+		into.append(hi)
 
 
 static func _pick(list: Array, seed_v: int) -> Color:

@@ -164,6 +164,7 @@ var _hy_age := 0
 var _tick_vel := Vector3.ZERO
 var flooded := false
 var _flood_t := 0.0
+var _soak_t := 0.0
 var _wet_drag := 0.0
 var _wd_t := 0.0
 var _sink_dy := 0.0
@@ -568,7 +569,8 @@ func _water_step(delta: float) -> void:
 	var p := global_position
 	var f := forward()
 	var dc := Terrain.water_depth(p.x, p.z)
-	if WaterState.vehicle_flooded(dc, body_height):
+	_soak_t = WaterState.soak_step(_soak_t, dc, body_height, 0.1)
+	if _soak_t >= WaterState.CAR_FLOOD_DELAY:
 		_start_flood()
 		return
 	var df := Terrain.water_depth(p.x + f.x * length * 0.4, p.z + f.z * length * 0.4)
@@ -613,16 +615,20 @@ func _flood_tick(delta: float) -> void:
 	_flood_t += delta
 	var p := global_position
 	var lv := Terrain.water_level(p.x, p.z)
+	var depth := Terrain.water_depth(p.x, p.z)
+	var wet := depth > WaterState.CAR_WET
 	var target := 0.0
-	if lv > Terrain.NO_WATER * 0.5:
-		target = WaterState.sink_target(lv, Terrain.height(p.x, p.z))
-	_sink_dy = move_toward(_sink_dy, target, absf(target) / WaterState.CAR_SINK_TIME * delta)
+	if wet and lv > Terrain.NO_WATER * 0.5:
+		target = WaterState.sink_target(lv, Terrain.height(p.x, p.z), depth)
+	var sink_v := maxf(absf(target), WaterState.CAR_SINK_DROP * 0.5) / WaterState.CAR_SINK_TIME
+	_sink_dy = move_toward(_sink_dy, target, (sink_v if target < _sink_dy else 3.0) * delta)
+	_wet_drag = 3.0 if wet else 0.3
 	_bub_t -= delta
 	if _bub_t <= 0.0:
 		_bub_t = 0.5
-		if _lod_k == 1 and _flood_t < 12.0:
+		if wet and _lod_k == 1 and _flood_t < 12.0:
 			Splash.burst(p.x, p.z, Splash.Kind.BUBBLE, 0.5)
-	if driver != null and _flood_t >= WaterState.CAR_EJECT_DELAY:
+	if driver != null and _flood_t >= WaterState.CAR_EJECT_DELAY and (wet or not (driver is Player)):
 		_eject_driver()
 	if _flood_t > 40.0 and driver == null and Vector2(p.x - focus.x, p.z - focus.z).length() > 90.0:
 		queue_free()

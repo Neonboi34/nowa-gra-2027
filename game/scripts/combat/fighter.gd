@@ -35,12 +35,17 @@ var _stagger_t := 0.0
 var _push := Vector3.ZERO
 var _wstate := WaterState.DRY
 var _swim := false
+var _far_t := 0.0
+var _hold := false
 var body: CharBody
 var _gun: MeshInstance3D
 var _bubble: Label3D
 var _bubble_t := 0.0
 var _puddle: MeshInstance3D
 var sight_hidden := false
+var home_car: Vehicle = null
+var home_driver := false
+var abandoned := false
 var _rng := RandomNumberGenerator.new()
 
 
@@ -223,6 +228,9 @@ func _fighter_step(delta: float) -> void:
 	if not hostile() or pl.dead:
 		body.set_aim(false)
 		body.set_mood(0.0, 0.5 if team == "rage" and give_up > 0.0 else 0.05, 0.0)
+		if team == "police" and _home_ready(60.0):
+			_board_walk(delta, 0.55)
+			return
 		_idle(delta, pl)
 		return
 	body.set_mood(0.0, 0.85 if team == "rage" else 0.35, 0.0)
@@ -240,6 +248,14 @@ func _fighter_step(delta: float) -> void:
 	if _los:
 		_last_seen = tp
 	var in_car := pl.vehicle != null or pl.riding != null
+	abandoned = false
+	_hold = false
+	if team == "police":
+		if in_car:
+			if _vehicle_chase(delta, pl, dist):
+				return
+		else:
+			_far_t = 0.0
 	var calm := team == "police" and Wanted.inst.level < 2.0
 	if calm and not in_car:
 		body.set_aim(team == "police" and WeaponDefs.kind_of(weapon) != WeaponDefs.Kind.MELEE and _los, false)
@@ -281,6 +297,8 @@ func _fighter_step(delta: float) -> void:
 		want = -dir * speed * 0.6
 	else:
 		want = Vector3(-dir.z, 0, dir.x) * _strafe * speed * 0.5
+	if _hold:
+		want = Vector3.ZERO
 	want.y = 0.0
 	_face(dir, delta)
 	_move(want, delta)
@@ -293,6 +311,58 @@ func _fighter_step(delta: float) -> void:
 			c.melee(self, weapon, team)
 	elif not calm and not _swim and _los and dist < float(WeaponDefs.get_def(weapon)["range"]) * 1.05 and _cd <= 0.0 and _reload_t <= 0.0 and _facing_ok(dir):
 		_shoot(dir, in_car, pl)
+
+
+func _vehicle_chase(delta: float, pl: Player, dist: float) -> bool:
+	var car: Vehicle = pl.vehicle if pl.vehicle else pl.riding
+	if dist <= 14.0 or Vector2(car.linear_velocity.x, car.linear_velocity.z).length() <= 4.0:
+		_far_t = 0.0
+		return false
+	_far_t += delta
+	if _far_t <= (1.0 if home_driver else 1.6):
+		return false
+	if _home_ready(40.0):
+		_board_walk(delta, 1.0)
+		return true
+	if dist <= 30.0:
+		return false
+	if dist > float(WeaponDefs.get_def(weapon)["range"]) * 1.3:
+		abandoned = true
+		body.set_aim(false)
+		_idle(delta, pl)
+		return true
+	_hold = true
+	return false
+
+
+func _home_ready(max_d: float) -> bool:
+	if not is_instance_valid(home_car):
+		home_car = null
+		return false
+	var c := home_car
+	return not c.wrecked and not c.flooded and c.driver == null and c.roll.wheels_down > 0 and c.global_position.distance_to(global_position) <= max_d
+
+
+func _board_walk(delta: float, pace: float) -> void:
+	var c := home_car
+	var side := 1 if c.exit_point(1).distance_to(global_position) < c.exit_point(-1).distance_to(global_position) else -1
+	var goal := c.exit_point(side)
+	var d := Vector3(goal.x - global_position.x, 0, goal.z - global_position.z)
+	var dir := d.normalized() if d.length() > 0.01 else Vector3.FORWARD
+	body.set_aim(false)
+	_face(dir, delta)
+	_move(dir * speed * pace, delta)
+	var local := c.to_local(global_position)
+	if Vector2(maxf(absf(local.x) - c.width * 0.5, 0.0), maxf(absf(local.z) - c.length * 0.5, 0.0)).length() < 2.2:
+		_board(c)
+
+
+func _board(c: Vehicle) -> void:
+	var drv := PoliceDriver.on_car(c)
+	if drv != null and drv.deployed:
+		drv.resume()
+	set_physics_process(false)
+	queue_free()
 
 
 func _shoot(dir: Vector3, in_car: bool, pl: Player) -> void:

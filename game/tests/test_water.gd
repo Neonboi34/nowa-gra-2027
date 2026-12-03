@@ -63,8 +63,17 @@ func _init() -> void:
 	_check(WaterState.vehicle_drag(0.2, 1.45) == 0.0, "no drag in puddles")
 	_check(WaterState.vehicle_drag(0.5, 1.45) > 0.3, "ford drag")
 	_check(WaterState.vehicle_drag(0.7, 1.45) > WaterState.vehicle_drag(0.4, 1.45), "drag grows with depth")
-	_check(is_equal_approx(WaterState.sink_target(10.0, 9.0), 10.0 - 1.6 - 9.0), "sink target below bed")
-	_check(WaterState.sink_target(10.0, 5.0) == 0.0, "very deep bed needs no extra sink")
+	_check(is_equal_approx(WaterState.sink_target(10.0, 9.0, 1.0), 10.0 - 1.6 - 9.0), "sink target below bed")
+	_check(WaterState.sink_target(10.0, 5.0, 5.0) == 0.0, "very deep bed needs no extra sink")
+	_check(WaterState.sink_target(10.0, 12.0, 0.0) == 0.0, "no sink on dry land above the water level")
+	var soak := 0.0
+	for i in 10:
+		soak = WaterState.soak_step(soak, 0.85, 1.45, 0.1)
+	_check(soak < WaterState.CAR_FLOOD_DELAY, "one second in deep water does not flood")
+	for i in 30:
+		soak = WaterState.soak_step(soak, 0.85, 1.45, 0.1)
+	_check(soak >= WaterState.CAR_FLOOD_DELAY, "four seconds in deep water flood")
+	_check(WaterState.soak_step(1.0, 0.0, 1.45, 0.1) < 1.0, "engine dries on land")
 
 	Terrain.data = saved_data
 	Terrain.water = saved_water
