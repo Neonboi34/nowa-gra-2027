@@ -782,6 +782,16 @@ def extend_axis(a, b, d):
     return (a[0] - ux * d, a[1] - uz * d), (b[0] + ux * d, b[1] + uz * d)
 
 
+def clip_axis(a, b, w, rpolys, rtree):
+    g = LineString([a, b])
+    if rtree is None or g.length < 0.5:
+        return [(a, b)]
+    for i in rtree.query(g.buffer(w), predicate="intersects"):
+        g = g.difference(rpolys[i].buffer(max(w * 0.5 - 0.1, 0.1)))
+    parts = getattr(g, "geoms", [g])
+    return [(q.coords[0], q.coords[-1]) for q in parts if q.geom_type == "LineString" and q.length >= 1.0]
+
+
 def railings(g, s0, s1, w, rtree):
     sub = substring(g, max(0.0, s0 - 1.5), min(g.length, s1 + 1.5))
     if sub.geom_type != "LineString" or sub.length < 1.0:
@@ -820,6 +830,47 @@ def railings(g, s0, s1, w, rtree):
             out.append([q0[0], q0[1], q1[0], q1[1], float(w), 0])
             k = j + 1
     return out
+
+
+def culvert_lines(x, z, yaw, w):
+    c, s = math.cos(yaw), math.sin(yaw)
+    h = w * 0.5
+    out = [LineString([(x - h * c, z + h * s), (x + h * c, z - h * s)])]
+    for k in (0.15 - h, h - 0.15):
+        out.append(LineString([(x + k * c, z - k * s), (x + k * c + 1.1 * s, z - k * s + 1.1 * c)]))
+    return out
+
+
+def clip_culvert(p, rpolys, rtree):
+    x, z, yaw, kind, w0 = p[:5]
+    w = min(max(w0, 1.2), 12.0)
+
+    def over(x, z, w):
+        m = 0.0
+        for q in culvert_lines(x, z, yaw, w):
+            for i in rtree.query(q, predicate="intersects"):
+                m = max(m, q.intersection(rpolys[i]).length)
+        return m
+
+    if rtree is None or over(x, z, w) <= 0.2:
+        return p
+    c, s = math.cos(yaw), math.sin(yaw)
+    best = None
+    for out in (0.0, 0.25, 0.5, 0.75):
+        for a in range(int((w - 1.5) / 0.3) + 1):
+            for b in range(int((w - 1.5) / 0.3) + 1 - a):
+                nw = w - 0.3 * (a + b)
+                score = nw - out
+                if best is not None and score <= best[0]:
+                    break
+                k = 0.15 * (a - b)
+                nx, nz = x + k * c + out * s, z - k * s + out * c
+                if over(nx, nz, nw) <= 0.05:
+                    best = (score, nx, nz, nw)
+                    break
+    if best is None:
+        return None
+    return [best[1], best[2], yaw, kind, round(best[3], 2)] + list(p[5:])
 
 
 def culvert_props(cross, vis, zone_road, rv_tree, rv_lines, rv_dir, rv_w, rivers=()):
@@ -1064,7 +1115,8 @@ def finish(host, land, roads_union, sidewalks, bfoot, urban, edges, decks, islan
         a, b, w = ax
         deck_out.append([a[0], a[1], b[0], b[1], w])
         ea, eb = extend_axis(a, b, 2.0)
-        bridges.append([ea[0], ea[1], eb[0], eb[1], w, 1])
+        for qa, qb in clip_axis(ea, eb, w, rpolys, rtree):
+            bridges.append([qa[0], qa[1], qb[0], qb[1], w, 1])
 
     rv_lines, rv_dir, rv_speed, rv_w, rv_kind = [], [], [], [], []
     for pc in wat["rivers"]:
@@ -1093,6 +1145,7 @@ def finish(host, land, roads_union, sidewalks, bfoot, urban, edges, decks, islan
     rv_reach = np.array([max(w * 0.5 + 3.0, 12.0) if k in ("river", "canal") else w * 0.5 + 3.0 for w, k in zip(rv_w, rv_kind)])
     narrow = np.array([k in ("stream", "ditch") for k in rv_kind], dtype=bool)
     culv = culvert_props(cross, vis, zone_road, rv_tree, rv_lines, rv_dir, rv_w, wat["rivers"])
+    culv = [q for q in (clip_culvert(p, rpolys, rtree) for p in culv) if q is not None]
     culv_b = {}
     for p in culv:
         culv_b.setdefault((int(math.floor(p[0] / CHUNK)), int(math.floor(p[1] / CHUNK))), []).append(p)

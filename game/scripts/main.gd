@@ -11,6 +11,7 @@ var bus_driver: RouteDriver
 var traffic: TrafficManager
 var pedestrians: PedestrianManager
 var parking: ParkingManager
+var special: SpecialVehicles
 var atmosphere: Atmosphere
 var combat: Combat
 var wanted: Wanted
@@ -144,6 +145,11 @@ func _ready() -> void:
 	add_child(parking)
 	parking.car_spawned.connect(_hook_vehicle)
 	parking.setup(streamer, player, cam)
+	special = SpecialVehicles.new()
+	special.name = "Special"
+	add_child(special)
+	special.car_spawned.connect(_hook_vehicle)
+	special.setup(streamer, player, cam)
 	combat.setup(player, streamer, traffic, pedestrians, cam)
 	wanted = Wanted.new()
 	wanted.name = "Wanted"
@@ -296,6 +302,8 @@ func _debug_state() -> Dictionary:
 			"waiting": snappedf(bus_driver.waiting, 0.1)}
 	d["settings"] = {"pixel": Settings.pixel, "outline": Settings.outline, "look": Settings.look,
 		"fullscreen": Settings.fullscreen, "vsync": Settings.vsync}
+	if special:
+		d["special"] = special.debug_info()
 	if sight:
 		d["sight"] = sight.debug()
 	d["respawn_t"] =snappedf(_respawn_t, 0.01)

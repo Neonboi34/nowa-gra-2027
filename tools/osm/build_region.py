@@ -27,6 +27,7 @@ from geo import to_real
 import roadfix
 import pathfix
 import fencefix
+import roadside
 from walk_graph import build_walks, crossing_mark, lines_of, write_walks
 from warp import BASE, Warp, centers_from_places
 
@@ -4633,6 +4634,8 @@ def main():
             out.setdefault((int(math.floor(it[0] / CHUNK)), int(math.floor(it[1] / CHUNK))), []).append(it)
         return out
 
+    side_hook = roadside.make_hook(edges)
+    chunk_hooks.append(side_hook)
     prop_b = bucket(props)
     tree_b = bucket(trees)
     play_c = Clip(play)
@@ -4696,7 +4699,7 @@ def main():
             with open(os.path.join(chunk_dir, "c_%d_%d.json.gz" % (cx, cz)), "wb") as f:
                 f.write(gzip.compress(raw, 9, mtime=0))
             chunk_list.append([cx, cz])
-    print("chunks", len(chunk_list), flush=True)
+    print("chunks", len(chunk_list), "roadside", side_hook.stat, flush=True)
 
     mm = minimap_png(os.path.join(out_dir, "minimap.png"), play.bounds, land, urban, roads_union, buildings, water)
     region = {

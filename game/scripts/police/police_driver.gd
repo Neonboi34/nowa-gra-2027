@@ -47,6 +47,10 @@ func _choose_next(lane: int) -> int:
 	return best if best >= 0 else super(lane)
 
 
+func _can_repick() -> bool:
+	return not active()
+
+
 func _target2() -> Vector2:
 	var tp := target.target_position()
 	return Vector2(tp.x, tp.z)

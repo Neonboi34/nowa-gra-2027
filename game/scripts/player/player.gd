@@ -24,6 +24,7 @@ var hurt_t := 0.0
 var calm_t := 0.0
 var aim_point := Vector3.ZERO
 var aiming := false
+var target: CharBody
 
 var body: CharBody
 var _last_push := Vector3.ZERO
@@ -34,6 +35,8 @@ var _shape: CollisionShape3D
 var _facing := Vector2(0, -1)
 var _aim_dir := Vector2(0, -1)
 var _aim_hold := 0.0
+var _marks: Dictionary = {}
+var _target_hold := 0.0
 var _roll_t := 0.0
 var _roll_cd := 0.0
 var _roll_dir := Vector2.ZERO
@@ -62,6 +65,7 @@ func _ready() -> void:
 	body = CharBody.new()
 	body.setup(CharLook.hero())
 	add_child(body)
+	CharMesh.set_outline(body.skel, 1.0)
 	body.settled.connect(_on_body_settled)
 	_gun = MeshInstance3D.new()
 	var bm := BoxMesh.new()
@@ -176,6 +180,7 @@ func _player_step(delta: float) -> void:
 	if _busy:
 		return
 	_update_aim(delta)
+	_update_target(delta)
 	_update_body()
 	if riding:
 		if not is_instance_valid(riding):
@@ -224,6 +229,47 @@ func _update_aim(delta: float) -> void:
 				_aim_dir = d.normalized()
 	_aim_hold = maxf(0.0, _aim_hold - delta)
 	aiming = (Input.is_action_pressed("aim") or Input.is_action_pressed("fire") or _aim_hold > 0.0) and water_state != WaterState.SWIM
+
+
+func _update_target(delta: float) -> void:
+	var prev := target
+	target = null
+	var keep := is_instance_valid(prev) and not prev.dead and prev.is_visible_in_tree()
+	if aiming:
+		_target_hold = 0.3
+	else:
+		_target_hold = maxf(0.0, _target_hold - delta)
+		if keep and _target_hold > 0.0:
+			target = prev
+	if aiming:
+		if keep:
+			target = prev
+		var best := 1.1
+		for o in CharBody.all:
+			var b := o as CharBody
+			if b == null or b == body or b.dead or b.is_riding() or not b.is_visible_in_tree():
+				continue
+			var p := b.global_position
+			var dd := Vector2(p.x - aim_point.x, p.z - aim_point.z).length()
+			if dd < best:
+				best = dd
+				target = b
+	if target and not _marks.has(target):
+		_marks[target] = 0.0
+	for k in _marks.keys():
+		if not is_instance_valid(k):
+			_marks.erase(k)
+			continue
+		var b := k as CharBody
+		var a: float = _marks[k]
+		var goal := 1.0 if b == target else 0.0
+		a = move_toward(a, goal, delta / (0.15 if goal > a else 0.3))
+		if a <= 0.0 and goal <= 0.0:
+			_marks.erase(k)
+			CharMesh.set_outline(b.skel, 0.0)
+			continue
+		_marks[k] = a
+		CharMesh.set_outline(b.skel, ease(a, 0.4))
 
 
 func _snap_ground() -> void:
@@ -669,6 +715,33 @@ func _bail_out() -> void:
 	_set_collisions(true)
 	_busy = false
 	take_damage(clampf((vel.length() - 6.0) * 1.6, 2.0, 35.0), {"kind": "fall", "push": push})
+
+
+func knock_off(push: Vector3, dmg: float) -> void:
+	if vehicle == null or dead:
+		return
+	var v := vehicle
+	v.clear_controls()
+	v.handbrake = true
+	v.horn = false
+	v.driver = null
+	vehicle = null
+	_update_horn(0.0, false)
+	if _audio:
+		_audio.queue_free()
+		_audio = null
+	_busy = true
+	velocity = Vector3.ZERO
+	global_position = Terrain.at(v.global_position)
+	visible = true
+	vehicle_changed.emit(null)
+	_knockdown(push, 2.0, v)
+	Sfx.play_at("punch", global_position, -2.0, 0.7)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	_set_collisions(true)
+	_busy = false
+	take_damage(dmg, {"kind": "fall", "push": push})
 
 
 func _exit_vehicle() -> void:

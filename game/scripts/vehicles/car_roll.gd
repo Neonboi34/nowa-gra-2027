@@ -26,18 +26,26 @@ var _pitch_grad := 0.035
 var _assist := 3.0
 var _settling := false
 var _settle_to := 0.0
+var _static := false
+var rider := false
+var spd := 0.0
+var _lean_lim := 0.45
+var _fall_side := -1.0
 
 
 func setup(v: Vehicle) -> void:
 	_cg = v.cg_height
 	cg_now = _cg
-	var bus := v.kind == "bus"
+	_static = v.two_wheel
+	_lean_lim = 0.7 if v.model in ["moto_sport", "moto_old"] else 0.45
+	var sp := VehicleModels.spec(v.model)
+	var heavy := v.heavy
 	var w := v.width * 0.5
 	var t := v.track * 0.5
 	var top := v.roof_height
-	var sill := v.wheel_radius * (0.6 if bus else 0.85)
-	var belt := lerpf(sill, top, 0.42 if bus else 0.56)
-	var roof_w := w * (0.92 if bus else 0.72)
+	var sill: float = sp["bottom"] if not v.two_wheel else 0.2
+	var belt := clampf(float(sp["belt"]), sill + 0.05, top - 0.05)
+	var roof_w := minf(float(sp["roof_w"]), w)
 	var raw := [[-t, 0.0, 1], [t, 0.0, 1], [w, sill, 0], [w, belt, 0], [roof_w, top, 0],
 		[-roof_w, top, 0], [-w, belt, 0], [-w, sill, 0]]
 	for p in raw:
@@ -45,9 +53,9 @@ func setup(v: Vehicle) -> void:
 		_wheel.append(int(p[2]))
 	_rp.resize(_pts.size())
 	_i_cg = (4.0 * w * w + top * top) / 12.0
-	_lean_grad = deg_to_rad(6.5 if bus else (3.2 if v.police else 4.2))
-	_pitch_grad = deg_to_rad(2.2 if bus else 2.6)
-	_assist = 0.5 if bus else 2.0
+	_lean_grad = deg_to_rad(6.5 if heavy else (3.2 if v.police else 4.2))
+	_pitch_grad = deg_to_rad(2.2 if heavy else 2.6)
+	_assist = 0.5 if heavy else 2.0
 
 
 func reset() -> void:
@@ -63,6 +71,8 @@ func reset() -> void:
 	tipped = false
 	flipped = false
 	_settling = false
+	rider = false
+	spd = 0.0
 
 
 func _rot(p: Vector2, a: float) -> Vector2:
@@ -84,6 +94,12 @@ func _place(a: float) -> float:
 
 
 func step(dt: float, a_lat: float, a_long: float, push: float) -> void:
+	if _static:
+		_two_wheel_step(dt, a_lat)
+		var spt := clampf(a_long / G, -1.2, 1.2) * _pitch_grad
+		pitch_v += ((spt - pitch) * 80.0 - pitch_v * 10.0) * dt
+		pitch = clampf(pitch + pitch_v * dt, -_pitch_grad * 1.8, _pitch_grad * 1.8)
+		return
 	var low := _place(phi)
 	var li := -1
 	var ri := -1
@@ -161,12 +177,43 @@ func step(dt: float, a_lat: float, a_long: float, push: float) -> void:
 	pitch = clampf(pitch + pitch_v * dt, -_pitch_grad * 1.8, _pitch_grad * 1.8)
 
 
+func _two_wheel_step(dt: float, a_lat: float) -> void:
+	var target := clampf(atan(a_lat / G), -_lean_lim, _lean_lim)
+	var k := 100.0
+	var c := 16.0
+	var slow := spd < 1.5
+	if rider:
+		_fall_side = -1.0
+		if slow:
+			target = lerpf(-0.1, target, smoothstep(0.0, 1.5, spd))
+	elif slow:
+		if absf(phi) < 0.2:
+			_fall_side = -1.0 if phi <= 0.0 else 1.0
+		target = _fall_side * 1.4
+		k = 60.0
+		c = 12.4
+	omega += ((target - phi) * k - omega * c) * dt
+	phi = clampf(phi + omega * dt, -1.5, 1.5)
+	lean = 0.0
+	lean_v = 0.0
+	var a := absf(phi)
+	wheels_down = 0 if a > 0.9 else 2
+	tipped = false
+	flipped = false
+	cg_now = _cg * cos(a) + 0.22 * sin(a)
+	grip_k = 1.0 if wheels_down == 2 else 0.0
+
+
 func crash(dv_lat: float, contact_h: float) -> void:
+	if _static:
+		return
 	var lever := (contact_h - _cg) * 0.5
 	omega += clampf(lever * dv_lat / (_i_cg + 0.3), -4.0, 4.0)
 
 
 func resting_upright() -> bool:
+	if _static:
+		return absf(omega) < 0.01 and absf(pitch_v) < 0.002
 	return wheels_down == 2 and absf(omega) < 0.002 and absf(lean_v) < 0.002 and absf(pitch_v) < 0.002
 
 

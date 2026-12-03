@@ -38,8 +38,13 @@ var called := false
 var call_sev := 0.0
 var lat := 0.0
 var lat_target := 0.0
+var detour := PackedVector2Array()
+var detour_d := 0.0
+var car_hold := false
+var _carrot := Vector2.ZERO
 
 var body: CharBody
+var adopt_body: CharBody
 var sight_hidden := false
 var sight_acc := 0.0
 var sight_n := 0
@@ -72,10 +77,13 @@ func _ready() -> void:
 	add_to_group("traffic_obstacles")
 	add_to_group("pedestrians")
 	_rng.randomize()
-	body = CharBody.new()
-	var pooled := LookPool.take(LookPool.Mode.RANDOM)
-	body.setup(pooled if pooled else CharLook.random(_rng))
-	add_child(body)
+	if adopt_body != null and is_instance_valid(adopt_body):
+		body = adopt_body
+	else:
+		body = CharBody.new()
+		var pooled := LookPool.take(LookPool.Mode.RANDOM)
+		body.setup(pooled if pooled else CharLook.random(_rng))
+		add_child(body)
 	body.settled.connect(_on_settled)
 	body.got_up.connect(_on_got_up)
 	_speed_k = (1.0 - maxf(body.look.age - 0.55, 0.0) * 0.9) * (0.92 + body.look.energy * 0.08)
@@ -117,7 +125,20 @@ func path_point(d: float) -> Array:
 	return [pos2(), Vector2.ZERO]
 
 
+func set_detour(pts: PackedVector2Array, resume_d: float) -> void:
+	detour = pts
+	detour_d = resume_d
+	car_hold = false
+	_carrot = _pos
+
+
+func clear_detour() -> void:
+	detour = PackedVector2Array()
+	car_hold = false
+
+
 func start_lead(lead: PackedVector2Array, kind: int, end_node: int) -> void:
+	clear_detour()
 	_pos = pos2()
 	lat = 0.0
 	lat_target = 0.0
@@ -166,6 +187,7 @@ func clear_route() -> void:
 
 
 func _set_line(p: PackedVector2Array, ln: float) -> void:
+	clear_detour()
 	path = p
 	path_len = ln
 	path_d = 0.0
@@ -268,6 +290,22 @@ func knock(by: Vehicle, impact_v: Vector2) -> void:
 		CharEvents.emit(global_position, 20.0, CharEvents.Kind.SCREAM, 0.8)
 		return
 	_go_down(push, 0.5, lift, by)
+
+
+func thrown(push: Vector3, dv: float, by: PhysicsBody3D) -> void:
+	if body.get_parent() != self:
+		body.reparent(self, true)
+	_threat = pos2() - Vector2(push.x, push.z)
+	hp -= dv * 3.5
+	var lift := 1.0
+	if dv > 11.0 or hp <= 0.0:
+		_go_down(push, 0.8, lift, by)
+	else:
+		_close_phone()
+		state = State.KNOCKED
+		body.ragdoll(push, 0.8, lift, false, _rng.randf_range(1.6, 3.2), by)
+		CharEvents.emit(global_position, 20.0, CharEvents.Kind.SCREAM, 0.8)
+	body.transform = Transform3D.IDENTITY
 
 
 func take_damage(amount: float, info: Dictionary) -> void:
@@ -407,6 +445,16 @@ func _tick_move(delta: float) -> void:
 	if path.size() < 2:
 		return
 	var spd := minf(walk_speed() * _hurry, cap)
+	if not detour.is_empty():
+		_carrot = _carrot.move_toward(detour[0], spd * delta)
+		if _carrot.distance_to(detour[0]) < 0.05:
+			detour.remove_at(0)
+			if detour.is_empty():
+				path_d = clampf(maxf(path_d, detour_d), 0.0, path_len)
+		_move_to(_carrot, 7.0, delta, true)
+		return
+	if car_hold:
+		spd = 0.0
 	path_d += spd * delta
 	if path_d >= path_len:
 		path_d = path_len

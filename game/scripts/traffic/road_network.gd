@@ -34,6 +34,8 @@ var cluster_of := PackedInt32Array()
 var cluster_members: Dictionary = {}
 var _ow: PackedInt32Array
 var edge_len := PackedFloat32Array()
+var turns: TurnPaths
+var _stub: Dictionary = {}
 
 
 func setup(roads: Dictionary) -> void:
@@ -92,6 +94,8 @@ func setup(roads: Dictionary) -> void:
 		_build_phases(si)
 	_lane_cache.clear()
 	_deficit.clear()
+	_stub.clear()
+	turns = TurnPaths.new(self)
 	_find_traps()
 
 
@@ -139,6 +143,31 @@ func _root(parent: PackedInt32Array, i: int) -> int:
 
 
 func _repair_oneways() -> void:
+	var touch := {}
+	for ei in edges.size():
+		if CLASS_RANK.has(edges[ei]["cls"]):
+			for nid in [int(edges[ei]["a"]), int(edges[ei]["b"])]:
+				if not touch.has(nid):
+					touch[nid] = []
+				touch[nid].append(ei)
+	for sweep in 6:
+		var opened := false
+		for nid in touch:
+			var t: Array = touch[nid]
+			if t.size() != 2 or (_ow[t[0]] == 0) == (_ow[t[1]] == 0):
+				continue
+			var ei: int = t[0] if _ow[t[0]] != 0 else t[1]
+			var e: Dictionary = edges[ei]
+			var ends := 0
+			for m in [int(e["a"]), int(e["b"])]:
+				var u: Array = touch[m]
+				if u.size() == 2 and _ow[u[0] if u[1] == ei else u[1]] == 0:
+					ends += 1
+			if ends == 2:
+				_ow[ei] = 0
+				opened = true
+		if not opened:
+			break
 	for pass_i in 4:
 		var outs := {}
 		var ins := {}
@@ -314,10 +343,12 @@ func lane_points(lane: int) -> PackedVector2Array:
 		for i in range(src.size() - 1, -1, -1):
 			pts.append(src[i])
 	pts = offset_line(pts, lane_offset(lane))
+	if turns != null:
+		pts = turns.smooth_line(pts, float(edges[lane >> 1]["w"]) * 0.5)
 	var total := line_length(pts)
 	var t0 := jr[lane_from(lane)]
-	var t1 := stop_trim(lane)
-	var want_t1 := t1
+	var want_t1 := stop_trim(lane)
+	var t1 := minf(want_t1, jr[lane_to(lane)] + (7.8 if approach_signal.has(lane) else 4.0))
 	if t0 + t1 > total - 1.0:
 		var k := maxf(total - 1.0, 0.0) / maxf(t0 + t1, 0.001)
 		t0 *= k
@@ -325,7 +356,21 @@ func lane_points(lane: int) -> PackedVector2Array:
 	var out := sub_line(pts, t0, total - t1)
 	_lane_cache[lane] = out
 	_deficit[lane] = want_t1 - t1
+	var plain := not is_roundabout(lane >> 1) and (degree[lane_from(lane)] == 2 or degree[lane_to(lane)] == 2)
+	_stub[lane] = total - t0 - t1 < (10.0 if plain else 3.0)
 	return out
+
+
+func adopt_lane(lane: int, pts: PackedVector2Array, deficit: float, stub: bool) -> void:
+	if not _lane_cache.has(lane):
+		_lane_cache[lane] = pts
+		_deficit[lane] = deficit
+		_stub[lane] = stub
+
+
+func is_stub(lane: int) -> bool:
+	lane_points(lane)
+	return bool(_stub.get(lane, false))
 
 
 func stop_deficit(lane: int) -> float:
