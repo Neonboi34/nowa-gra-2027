@@ -33,6 +33,9 @@ from warp import BASE, Warp, centers_from_places
 
 CHUNK = 256.0
 SIDEWALK = 2.5
+SIDEWALK_TOWN_MINOR = 1.5
+SIDEWALK_CITY_MINOR = 2.0
+MINOR_STREETS = ("residential", "unclassified")
 
 ROAD_SPEC = {
     "motorway": (0, 20.0), "trunk": (1, 14.0), "primary": (2, 10.0), "secondary": (3, 8.0),
@@ -2190,6 +2193,47 @@ SPOT_LEN = 5.6
 
 
 BAY_CLEAR = 15.0
+
+
+def sidewalk_widths(edges, centers, warp):
+    import cityprune as cp_mod
+    town = cp_mod.town_discs(centers, warp)
+    city = cp_mod.town_discs(centers, warp, ("city",))
+    out = [SIDEWALK] * len(edges)
+    for i, ed in enumerate(edges):
+        if ed["cls"] not in MINOR_STREETS or ed.get("vs") or ed.get("rb"):
+            continue
+        g = LineString(ed["pts"])
+        m = g.interpolate(0.5, normalized=True)
+        if any(g.distance(Point(kx, kz)) < kr for kx, kz, kr in roadfix.OWNER_KEEP):
+            continue
+        if cp_mod.in_discs(city, m.x, m.y)[0]:
+            out[i] = SIDEWALK_CITY_MINOR
+        elif cp_mod.in_discs(town, m.x, m.y)[0]:
+            out[i] = SIDEWALK_TOWN_MINOR
+    return out
+
+
+def sidewalk_bands(roads_u, edges, widths):
+    narrow = [i for i, w_ in enumerate(widths) if w_ < SIDEWALK]
+    if not narrow:
+        return roads_u.buffer(SIDEWALK, quad_segs=3), roads_u.buffer(SIDEWALK + 0.1, quad_segs=3)
+    reach = BAY_DEPTH + 0.5
+    wide = [LineString(ed["pts"]).buffer(ed["w"] * 0.5 + reach, quad_segs=2) for i, ed in enumerate(edges) if widths[i] >= SIDEWALK]
+    wide_zone = unary_union(wide) if wide else Polygon()
+    bands, cuts = [], []
+    narrow_roads = Polygon()
+    for w_ in sorted({widths[i] for i in narrow}):
+        zone = unary_union([LineString(edges[i]["pts"]).buffer(edges[i]["w"] * 0.5 + reach, quad_segs=2)
+                            for i in narrow if widths[i] == w_])
+        r_n = roads_u.intersection(zone).difference(wide_zone)
+        narrow_roads = narrow_roads.union(r_n)
+        bands.append(r_n.buffer(w_, quad_segs=3))
+        cuts.append(r_n.buffer(w_ + 0.1, quad_segs=3))
+    r_wide = roads_u.difference(narrow_roads)
+    bands.append(r_wide.buffer(SIDEWALK, quad_segs=3))
+    cuts.append(r_wide.buffer(SIDEWALK + 0.1, quad_segs=3))
+    return unary_union(bands), unary_union(cuts)
 
 
 def parking_bays(edges, jr, roads_union, urban, avoid, rng, nodes=None, deg=None, ring_nodes=(), cross_pts=()):
@@ -4585,7 +4629,10 @@ def main():
     roads_w = roads_union.intersection(walk_union.buffer(2.0, quad_segs=2))
     walk_union = walk_union.difference(roads_w.buffer(0.3)).difference(water).intersection(play)
     roads_u = roads_union.intersection(urban.buffer(SIDEWALK + 6.0, quad_segs=2))
-    sidewalks = roads_u.buffer(SIDEWALK, quad_segs=3).difference(roads_u).intersection(urban.buffer(SIDEWALK + 1.0)).difference(water).difference(islands_g)
+    sw_widths = sidewalk_widths(edges, centers, warp)
+    sw_band, sw_cut = sidewalk_bands(roads_u, edges, sw_widths)
+    print("narrow sidewalk edges", sum(1 for w_ in sw_widths if w_ < SIDEWALK), "of", len(edges), flush=True)
+    sidewalks = sw_band.difference(roads_u).intersection(urban.buffer(SIDEWALK + 1.0)).difference(water).difference(islands_g)
     vs_edges = [ed for ed in edges if ed.get("vs")]
     if vs_edges:
         oth = [ed for ed in edges if not ed.get("vs")]
@@ -4598,7 +4645,7 @@ def main():
             near_ = [oth_lines[int(k_)].buffer(oth[int(k_)]["w"] * 0.5 + 1.0, cap_style="flat") for k_ in oth_tree.query(z_)]
             vs_zone.append(z_.difference(unary_union(near_)) if near_ else z_)
         sidewalks = sidewalks.difference(unary_union(vs_zone))
-    lots = urban.difference(roads_u.buffer(SIDEWALK + 0.1, quad_segs=3)).difference(rail_union.buffer(2.0)).buffer(-0.1)
+    lots = urban.difference(sw_cut).difference(rail_union.buffer(2.0)).buffer(-0.1)
     vp_disc, vp_props = roadfix.viewpoints(nodes, edges, deg, water, roads_union, ring_nodes, play)
     if not vp_disc.is_empty:
         sidewalks = sidewalks.union(vp_disc)
@@ -4618,7 +4665,7 @@ def main():
     lm_zone = lots
     if args.landmarks:
         lm_extra = land["grass"].intersection(near_urban).buffer(-1.0)
-        lm_extra = lm_extra.difference(roads_u.buffer(SIDEWALK + 0.1, quad_segs=3)).difference(water)
+        lm_extra = lm_extra.difference(sw_cut).difference(water)
         lm_extra = lm_extra.difference(rail_union.buffer(2.0)).difference(islands_g).intersection(play)
         lm_zone = unary_union([lots, lm_extra]).buffer(-0.1)
     plz_lm, plz_b = [], []
@@ -4657,7 +4704,8 @@ def main():
     pf_feats = [(f_[0], f_[1]) for f_ in pdet["fountains"]] + list(pdet["statues"]) if pdet is not None else []
     pf_ctx = pathfix.Ctx([(LineString(ed_["pts"]), ed_["w"]) for ed_ in edges], list(as_index(water).parts),
                          [Polygon(b_["ring"]) for b_ in buildings], pf_feats,
-                         list(as_index(plz.zone).parts) if plz is not None else [], play, list(as_index(sidewalks).parts))
+                         list(as_index(plz.zone).parts) if plz is not None else [], play, list(as_index(sidewalks).parts),
+                         list(as_index(unary_union([osm_parks, cemeteries])).parts))
     walks, wb_props = pathfix.prune(walks, pf_ctx)
     walks = pathfix.entrance_paths(walks, buildings, list(as_index(sidewalks).parts), list(as_index(water).parts))
     del pf_ctx
@@ -4715,7 +4763,8 @@ def main():
     walk_in = {"nodes": nodes, "edges": edges, "jr": jr, "deg": deg, "signals": signals, "ring_nodes": ring_nodes,
                "roads_union": roads_union, "roads_u": roads_u, "band": side_band, "walks": walks,
                "park_lines": park_lines, "blockers": [bfoot.buffer(0.8, quad_segs=2), water, islands_g],
-               "osm_crossings": osm_cross, "water": water}
+               "osm_crossings": osm_cross, "water": water,
+               "sw_widths": sw_widths}
     if args.stage_cache:
         with open(walk_cache, "wb") as f:
             pickle.dump(walk_in, f)
@@ -4778,7 +4827,8 @@ def main():
             elements, mapper, play, land["field"], edges,
             [roads_union.buffer(1.5, quad_segs=2), rail_union.buffer(2.0, quad_segs=2), bfoot.buffer(2.0, quad_segs=2),
              land["forest"], land["wetland"], water, islands_g],
-            args.seed + 41, (real_points, relation_polys, as_polys))
+            args.seed + 41, (real_points, relation_polys, as_polys),
+            unary_union([land["grass"], urban, plots_union]))
         trees += f_trees
         chunk_hooks.append(fields_mod.make_hook(f_strips, triangulate, as_polys))
         land["crop_fill"] = fields_mod.crop_fills(f_strips)

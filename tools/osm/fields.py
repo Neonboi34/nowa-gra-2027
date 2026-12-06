@@ -31,6 +31,7 @@ TRACK = 3.0
 BALK = 0.8
 WIDTH_MIN = 6.0
 WIDTH_MAX = 14.0
+HOLE_MAX = 6000.0
 
 
 def polys_of(el, real_points, relation_polys, as_polys):
@@ -215,7 +216,21 @@ def cut_block(c, ang, rng, as_polys, stats):
     return strips, trees
 
 
-def build(elements, mapper, play, field, edges, avoid, seed, helpers):
+def fill_holes(g, hole_avoid, as_polys, max_area=HOLE_MAX):
+    filled = []
+    for p in as_polys(g):
+        holes = [r for r in p.interiors if Polygon(r).area <= max_area]
+        if holes:
+            filled.extend(Polygon(r) for r in holes)
+    if not filled:
+        return g, 0
+    gap = unary_union(filled).difference(g)
+    if hole_avoid is not None and not hole_avoid.is_empty:
+        gap = gap.difference(hole_avoid)
+    return unary_union([g, gap]), len(filled)
+
+
+def build(elements, mapper, play, field, edges, avoid, seed, helpers, hole_avoid=None):
     real_points, relation_polys, as_polys = helpers
     rng = random.Random(seed)
     farm, other = collect(elements, mapper, play, real_points, relation_polys, as_polys)
@@ -235,6 +250,8 @@ def build(elements, mapper, play, field, edges, avoid, seed, helpers):
     target = 0.0
     if farm and ftree is not None:
         fu = unary_union(farm).buffer(CLOSE, quad_segs=2).buffer(-CLOSE, quad_segs=2)
+        fu, nfill = fill_holes(fu, hole_avoid, as_polys)
+        print("fields: small holes filled", nfill, flush=True)
         comps = as_polys(fu)
         print("fields: farmland components", len(comps), flush=True)
         for g in comps:

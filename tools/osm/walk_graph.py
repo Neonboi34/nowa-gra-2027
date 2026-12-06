@@ -577,7 +577,7 @@ def _components(edges):
 
 
 def build_walks(nodes, edges, jr, deg, signals, ring_nodes, roads_union, roads_u, band, walks, park_lines,
-                blockers, osm_crossings, water=None, log=print):
+                blockers, osm_crossings, water=None, sw_widths=None, log=print):
     if water is None:
         water = blockers[1]
     shapely.prepare(water)
@@ -637,6 +637,12 @@ def build_walks(nodes, edges, jr, deg, signals, ring_nodes, roads_union, roads_u
         we = _prune(we)
     we = _dissolve(we)
     we = _components(we)
+    sid = [e for e in we if e["k"] == SIDEWALK]
+    if sw_widths is not None and sid and road_lines:
+        mids = shapely.line_interpolate_point(np.array([LineString(e["pts"]) for e in sid], dtype=object), 0.5, normalized=True)
+        near = STRtree(road_lines).query_nearest(mids, all_matches=False)
+        for i, j in zip(near[0].tolist(), near[1].tolist()):
+            sid[i]["w"] = sw_widths[j]
     used = sorted({e["a"] for e in we} | {e["b"] for e in we})
     remap = {old: i for i, old in enumerate(used)}
     out_nodes = []

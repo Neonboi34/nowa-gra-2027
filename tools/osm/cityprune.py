@@ -121,10 +121,10 @@ def window_metrics(edges, wins):
     return out
 
 
-def town_discs(centers, warp):
+def town_discs(centers, warp, kinds=("city", "town")):
     out = []
     for c in centers:
-        if c.kind in ("city", "town"):
+        if c.kind in kinds:
             gx, gz = warp.game_center(c)
             out.append((gx, gz, float(c.g(np.array([c.rt]))[0]) + TOWN_PAD))
     return out

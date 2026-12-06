@@ -16,6 +16,9 @@ ANCHOR_FEATURE = 3.0
 DUP_DIST = 2.8
 DUP_FRAC = 0.85
 SEARCH_ENTRANCE = 25.0
+RURAL_NEAR = 18.0
+LOOP_MUL = 6.0
+LOOP_MIN = 250.0
 
 
 def _r2(v):
@@ -78,7 +81,7 @@ def _tangent_at(line, s, span=1.5):
 
 
 class Ctx:
-    def __init__(self, road_lines, water_parts, bpolys, feats, plaza_parts, play, band_parts=()):
+    def __init__(self, road_lines, water_parts, bpolys, feats, plaza_parts, play, band_parts=(), keep_parts=()):
         self.road_lines = road_lines
         self.road_tree = STRtree([g for g, _ in road_lines]) if road_lines else None
         self.water = Near(list(water_parts))
@@ -87,6 +90,7 @@ class Ctx:
         self.feats = STRtree([Point(f) for f in feats]) if feats else None
         self.plaza = Near(list(plaza_parts))
         self.band = Near(list(band_parts))
+        self.keep = Near(list(keep_parts))
         self.ring = play.exterior if play is not None else None
 
     def near_road(self, p, extra=ANCHOR_ROAD):
@@ -129,6 +133,45 @@ def _end_heading(line, at_start):
     q = g.interpolate(min(3.0, g.length * 0.8))
     p0 = g.coords[0]
     return math.atan2(p0[1] - q.y, p0[0] - q.x)
+
+
+def _thin_loops(edges, rural):
+    import heapq
+    adj = defaultdict(list)
+    for i, e in enumerate(edges):
+        adj[e["a"]].append((i, e["b"]))
+        adj[e["b"]].append((i, e["a"]))
+    alive = set(range(len(edges)))
+    length = [e["line"].length for e in edges]
+    removed = set()
+
+    def alt(src, dst, skip, limit):
+        best = {src: 0.0}
+        heap = [(0.0, src)]
+        while heap:
+            d, n = heapq.heappop(heap)
+            if n == dst:
+                return d
+            if d > best.get(n, 1e18) or d > limit:
+                continue
+            for j, m in adj[n]:
+                if j == skip or j not in alive:
+                    continue
+                nd = d + length[j]
+                if nd < best.get(m, 1e18) and nd <= limit:
+                    best[m] = nd
+                    heapq.heappush(heap, (nd, m))
+        return None
+
+    for i in sorted(range(len(edges)), key=lambda k: length[k]):
+        if not rural[i]:
+            continue
+        e = edges[i]
+        got = alt(e["a"], e["b"], i, max(LOOP_MIN, LOOP_MUL * length[i]))
+        if got is not None:
+            alive.discard(i)
+            removed.add(i)
+    return removed
 
 
 def prune(walks, ctx, play=None, log=print):
@@ -257,19 +300,38 @@ def prune(walks, ctx, play=None, log=print):
         anchor_cache[n] = res
         return res
 
-    for _ in range(60):
-        deg = degrees()
-        drop = []
-        for i, e in enumerate(edges):
-            for n in (e["a"], e["b"]):
-                if deg[n] == 1 and not is_anchored(n, e):
-                    drop.append(i)
-                    break
-        if not drop:
-            break
-        st["dead"] += len(drop)
-        dset = set(drop)
-        edges = [e for i, e in enumerate(edges) if i not in dset]
+    def dead_passes():
+        nonlocal edges
+        for _ in range(60):
+            deg = degrees()
+            drop = []
+            for i, e in enumerate(edges):
+                for n in (e["a"], e["b"]):
+                    if deg[n] == 1 and not is_anchored(n, e):
+                        drop.append(i)
+                        break
+            if not drop:
+                break
+            st["dead"] += len(drop)
+            dset = set(drop)
+            edges = [e for i, e in enumerate(edges) if i not in dset]
+
+    dead_passes()
+    st["loops"] = 0
+    if edges:
+        rural = []
+        for e in edges:
+            mid = e["line"].interpolate(0.5, normalized=True)
+            rural.append(not ctx.near_road(mid, RURAL_NEAR) and not ctx.band.within(mid, RURAL_NEAR)
+                         and not ctx.plaza.within(mid, 3.0) and not ctx.keep.within(mid, 0.0))
+        removed_loops = _thin_loops(edges, rural)
+        if removed_loops:
+            st["loops"] = len(removed_loops)
+            edges = [e for i, e in enumerate(edges) if i not in removed_loops]
+            lt_all = STRtree([e["line"] for e in edges]) if edges else None
+            lines_all = [e["line"] for e in edges]
+            anchor_cache.clear()
+            dead_passes()
 
     edges.sort(key=lambda e: e["line"].length)
     if edges:
