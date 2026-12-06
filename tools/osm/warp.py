@@ -8,6 +8,8 @@ BASE = 1.0 / 25.0
 
 PLAZAS = [
     {"name": "Rynek Kościuszki", "city": "Białystok", "lat": 53.1323229, "lon": 23.1595231, "scale": 0.5, "core": 230.0},
+    {"name": "Plac Ratuszowy", "city": "Bielsk Podlaski", "osm": "r7186784", "lat": 52.7708641, "lon": 23.1921948, "scale": 0.5, "core": 100.0},
+    {"name": "Rynek 11 Listopada", "city": "Choroszcz", "osm": "r11330719", "lat": 53.1423434, "lon": 22.9881855, "scale": 0.5, "core": 125.0},
 ]
 
 
@@ -96,7 +98,7 @@ def centers_from_places(places):
             out.append(Center(p["name"], p["x"], p["z"], 1.0 / 10.0, core, "town"))
         elif kind == "village" and pop >= 1500:
             out.append(Center(p["name"], p["x"], p["z"], 1.0 / 16.0, 500.0, "village"))
-    hosts = {c.name: c for c in out if c.kind == "city"}
+    hosts = {c.name: c for c in out if c.kind in ("city", "town")}
     for pl in PLAZAS:
         host = hosts.get(pl["city"])
         if host is None:

@@ -98,8 +98,9 @@ static func build(data: Dictionary) -> Dictionary:
 		faces.append_array(pf)
 	out["faces"] = faces
 	out["extra"] = extra
-	out["trees"] = _tree_transforms(data.get("trees", []), origin)
-	var props := _prop_buffers(data.get("props", []), origin)
+	var hk := _hash_keys(data.get("hk", []))
+	out["trees"] = _tree_transforms(data.get("trees", []), origin, hk)
+	var props := _prop_buffers(data.get("props", []), origin, hk)
 	var tc: PackedVector3Array = out["trees"]["cols"]
 	tc.append_array(props["cols"])
 	out["trees"]["cols"] = tc
@@ -516,7 +517,7 @@ static func _building_arrays(blds: Array, origin: Array) -> Array:
 		var n := ring.size() / 2
 		if n < 3:
 			continue
-		var hs := int(float(ring[0]) * 13.0) * 31 + int(float(ring[1]) * 7.0)
+		var hs := int(b["hs"]) if b.has("hs") else int(float(ring[0]) * 13.0) * 31 + int(float(ring[1]) * 7.0)
 		var pts := PackedVector2Array()
 		for i in n:
 			pts.append(Vector2(float(ring[i * 2]), float(ring[i * 2 + 1])))
@@ -1349,8 +1350,8 @@ static func _ground_max(x: float, z: float, r: float, origin: Array) -> float:
 	return maxf(g, _ground_y(x, z - r, origin))
 
 
-static func _fence_run(runs: BoxRuns, kind: int, x: float, z: float, yaw: float) -> void:
-	var hc := _h(floorf(x / 14.0), floorf(z / 14.0), 21.0)
+static func _fence_run(runs: BoxRuns, kind: int, x: float, z: float, yaw: float, hp: Vector2) -> void:
+	var hc := _h(floorf(hp.x / 14.0), floorf(hp.y / 14.0), 21.0)
 	match kind:
 		12:
 			runs.add(12, x, z, yaw, 1.25, 0.2, 1.3)
@@ -1381,7 +1382,24 @@ static func _ground_n(x: float, z: float, origin: Array) -> Vector3:
 	return Terrain.normal(x + float(origin[0]), z + float(origin[1]), 1.5)
 
 
-static func _tree_transforms(trees: Array, origin: Array) -> Dictionary:
+static func _hash_keys(list: Array) -> Dictionary:
+	var out := {}
+	for e in list:
+		out[_hk_key(float(e[0]), float(e[1]))] = Vector2(float(e[2]), float(e[3]))
+	return out
+
+
+static func _hk_key(x: float, z: float) -> Vector2i:
+	return Vector2i(roundi(x * 100.0), roundi(z * 100.0))
+
+
+static func _hash_pos(hk: Dictionary, x: float, z: float) -> Vector2:
+	if hk.is_empty():
+		return Vector2(x, z)
+	return hk.get(_hk_key(x, z), Vector2(x, z))
+
+
+static func _tree_transforms(trees: Array, origin: Array, hk: Dictionary = {}) -> Dictionary:
 	var trunk := PackedFloat32Array()
 	var cols := PackedVector3Array()
 	var blob := PackedFloat32Array()
@@ -1392,9 +1410,10 @@ static func _tree_transforms(trees: Array, origin: Array) -> Dictionary:
 		var s: float = t[2]
 		var v: int = t[3]
 		var gy := _ground_y(x, z, origin)
-		var h1 := _h(x, z, 1.0)
-		var h2 := _h(x, z, 2.0)
-		var h3 := _h(x, z, 3.0)
+		var hp := _hash_pos(hk, x, z)
+		var h1 := _h(hp.x, hp.y, 1.0)
+		var h2 := _h(hp.x, hp.y, 2.0)
+		var h3 := _h(hp.x, hp.y, 3.0)
 		var yaw := h1 * TAU
 		var is_conifer := h2 < (0.72 if v == 0 else 0.06)
 		if is_conifer:
@@ -1422,7 +1441,7 @@ static func _tree_transforms(trees: Array, origin: Array) -> Dictionary:
 	return {TreeMeshes.TRUNK: trunk, TreeMeshes.BLOB: blob, TreeMeshes.CONIFER: conifer, "cols": cols}
 
 
-static func _prop_buffers(props: Array, origin: Array) -> Dictionary:
+static func _prop_buffers(props: Array, origin: Array, hk: Dictionary = {}) -> Dictionary:
 	var cols := PackedVector3Array()
 	var bench := PackedFloat32Array()
 	var street_lamp := PackedFloat32Array()
@@ -1449,8 +1468,9 @@ static func _prop_buffers(props: Array, origin: Array) -> Dictionary:
 		var kind: int = pr[3]
 		var pos := Vector3(x, _ground_y(x, z, origin), z)
 		var gn := _ground_n(x, z, origin)
-		var h1 := _h(x, z, 11.0)
-		var h2 := _h(x, z, 12.0)
+		var hp := _hash_pos(hk, x, z)
+		var h1 := _h(hp.x, hp.y, 11.0)
+		var h2 := _h(hp.x, hp.y, 12.0)
 		if kind >= 10:
 			var rad: float = float(pr[4]) if pr.size() > 4 else 2.0
 			if kind == 14:
@@ -1466,10 +1486,10 @@ static func _prop_buffers(props: Array, origin: Array) -> Dictionary:
 					continue
 				gate_pts.append(gp)
 			elif kind == 12 or kind == 13 or kind == 26 or kind == 36 or kind == 37:
-				_fence_run(runs, kind, x, z, yaw)
+				_fence_run(runs, kind, x, z, yaw, hp)
 			elif kind == 35:
 				_culvert_run(runs, x, z, yaw, rad)
-			_extra_prop(ex, cols, kind, yaw, pos, gn, h1, h2, origin, rad)
+			_extra_prop(ex, cols, kind, yaw, pos, gn, h1, h2, origin, rad, hp)
 			continue
 		match kind:
 			3:
@@ -1577,12 +1597,14 @@ static func _xf_fence(pos: Vector3, yaw: float, col: Color, origin: Array, half:
 		col.r, col.g, col.b, 1.0])
 
 
-static func _extra_prop(ex: Dictionary, cols: PackedVector3Array, kind: int, yaw: float, pos: Vector3, gn: Vector3, h1: float, h2: float, origin: Array, rad: float = 2.0) -> void:
+static func _extra_prop(ex: Dictionary, cols: PackedVector3Array, kind: int, yaw: float, pos: Vector3, gn: Vector3, h1: float, h2: float, origin: Array, rad: float = 2.0, hp: Vector2 = Vector2.INF) -> void:
 	var x := pos.x
 	var z := pos.z
-	var h3 := _h(x, z, 13.0)
-	var hc := _h(floorf(x / 14.0), floorf(z / 14.0), 21.0)
-	var hc2 := _h(floorf(x / 14.0), floorf(z / 14.0), 22.0)
+	if hp.x == INF:
+		hp = Vector2(x, z)
+	var h3 := _h(hp.x, hp.y, 13.0)
+	var hc := _h(floorf(hp.x / 14.0), floorf(hp.y / 14.0), 21.0)
+	var hc2 := _h(floorf(hp.x / 14.0), floorf(hp.y / 14.0), 22.0)
 	var white := Color.WHITE
 	match kind:
 		10:
