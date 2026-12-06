@@ -220,6 +220,12 @@ func _add_trunk_collision(cols: PackedVector3Array) -> void:
 	PhysicsServer3D.body_set_space(_tree_body, get_world_3d().space)
 
 
+static func free_shared() -> void:
+	for sh in _trunk_shapes.values():
+		PhysicsServer3D.free_rid(sh)
+	_trunk_shapes.clear()
+
+
 func _exit_tree() -> void:
 	if _water_reg:
 		Terrain.unregister_water(key, get_instance_id())

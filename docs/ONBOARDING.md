@@ -58,10 +58,9 @@ Zanim weźmiesz coś z tej listy, **ustal to z właścicielem**: on decyduje o k
 **Technika:**
 - Podpiąć warp świata (`tools/world/world_warp.py`) pod `build_region.py`. Przesunie to wszystkie współrzędne, więc regiony trzeba będzie przebudować (wymaga zgody właściciela).
 - Łączenie kawałków (np. `podlasie_south` + kolejne) w jeden streamowany świat.
-- `game/tests/smoke_world.gd` czyta `.json` zamiast `.json.gz` i się zawiesza: do naprawy.
 - Szablony eksportu Godota w double precision i preset eksportu z filtrami `*.json, *.json.gz, *.bin`.
 - Linia wzroku: przenieść obliczenia CPU na wątek roboczy, jeśli w `perf_logs` pojawią się skoki.
-- Autobus nie ma respawnu, a edytor mapy nie aktualizuje `minimap.png` ani `walks.json.gz`.
+- Edycje dróg trafiają do minimapy i sieci pieszych dopiero przy starcie gry (nie na żywo w edytorze).
 
 **Rozgrywka jeszcze nieprzeniesiona z GTA58:** prace dorywcze (taxi itd.), telefon, radio, helikopter i czołg przy 5 gwiazdkach, kapitanowie typu nemesis, „director” trudności, AI szukające osłon.
 

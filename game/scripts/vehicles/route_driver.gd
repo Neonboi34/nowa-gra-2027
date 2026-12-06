@@ -267,8 +267,22 @@ func _round_path() -> void:
 	_place_stops(marks)
 	_reserve_room()
 	if vehicle.is_inside_tree() and vehicle.linear_velocity.length() < 1.0:
-		progress = 0.0
-		vehicle.global_transform = start_position()
+		var keep := 0.0
+		if progress > 0.0:
+			keep = _nearest_dist(Vector2(vehicle.global_position.x, vehicle.global_position.z))
+		vehicle.global_transform = place_at(keep)
+
+
+func _nearest_dist(pos: Vector2) -> float:
+	var best := 0.0
+	var best_d := INF
+	for i in range(1, path.size()):
+		var q := Geometry2D.get_closest_point_to_segment(pos, path[i - 1], path[i])
+		var dd := q.distance_squared_to(pos)
+		if dd < best_d:
+			best_d = dd
+			best = cum[i - 1] + q.distance_to(path[i - 1])
+	return best
 
 
 func _reserve_room() -> void:
@@ -342,10 +356,24 @@ func attach_traffic(tm: TrafficManager) -> void:
 
 
 func start_position() -> Transform3D:
-	var p := point_at(0.0)
-	var q := point_at(4.0)
+	return place_at(0.0)
+
+
+func place_at(dist: float) -> Transform3D:
+	progress = fposmod(dist, maxf(total_len, 1.0))
+	next_stop = 0
+	while next_stop < stops.size() and float(stops[next_stop]["d"]) < progress:
+		next_stop += 1
+	var p := point_at(progress)
+	var q := point_at(progress + 4.0)
 	var d := (q - p).normalized()
 	return Transform3D(Basis(Vector3.UP, atan2(-d.x, -d.y)), Terrain.at2(p))
+
+
+func off_route() -> float:
+	var f := vehicle.forward()
+	var rear := Vector2(vehicle.global_position.x, vehicle.global_position.z) - Vector2(f.x, f.z).normalized() * vehicle.cg_to_rear
+	return rear.distance_to(point_at(progress))
 
 
 func _offset_path(pts: PackedVector2Array, offs: PackedFloat32Array) -> PackedVector2Array:

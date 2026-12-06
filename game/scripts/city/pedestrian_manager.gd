@@ -42,7 +42,7 @@ func setup(s: WorldStreamer, t: TrafficManager, focus_node: Node3D, cam: Camera3
 	camera = cam
 	_rng.seed = 2718
 	LookPool.prime(LookPool.Mode.RANDOM)
-	net_ok = net.load_dir(streamer.region_dir)
+	net_ok = net.load_dir(streamer.region_dir, streamer.road_edits())
 	if not net_ok:
 		push_warning("No walk network in " + streamer.region_dir)
 
