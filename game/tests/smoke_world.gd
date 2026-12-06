@@ -9,7 +9,11 @@ func _load_chunk(dir: String, c: Array) -> Variant:
 	return JSON.parse_string(FileAccess.get_file_as_string(path.trim_suffix(".gz")))
 
 
-func _init() -> void:
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
 	var dir := "res://data/worlds/normal/podlasie_south"
 	var region = JSON.parse_string(FileAccess.get_file_as_string(dir.path_join("region.json")))
 	if not region is Dictionary:
@@ -41,4 +45,5 @@ func _init() -> void:
 		chunk.free()
 	print("chunks %d  ground verts %d  wall tris %d  trees %d  total %d ms  worst chunk %d ms" % [region["chunks"].size(), verts, faces, trees, Time.get_ticks_msec() - t0, worst])
 	print("routes %d  stops %d  places %d" % [region["bus_routes"].size(), region["bus_stops"].size(), region["places"].size()])
+	WorldChunk.free_shared()
 	quit(0)

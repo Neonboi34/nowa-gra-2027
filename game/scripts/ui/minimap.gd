@@ -35,6 +35,110 @@ func setup(region_dir: String, region: Dictionary) -> void:
 	font = ThemeDB.fallback_font
 
 
+const ROAD_RGB := Color8(232, 228, 216)
+const BG_RGB := Color8(88, 112, 66)
+
+
+func apply_road_edits(edit: Dictionary) -> bool:
+	if tex == null:
+		return false
+	if edit.is_empty():
+		return true
+	var src := tex.get_image()
+	if src == null:
+		return false
+	var img := src.duplicate() as Image
+	if img.is_compressed():
+		img.decompress()
+	var keeps: Array = edit.get("keep_roads", [])
+	for r in edit.get("del_roads", []):
+		_erase_road(img, r["pts"], float(r["w"]) * 0.5 + 1.5, keeps)
+	for e in (edit["merged"] as Dictionary).get("edges", []):
+		if e.get("ov", false):
+			_paint_road(img, MapEdits._pack(e["pts"]), float(e["w"]) * 0.5)
+	tex = ImageTexture.create_from_image(img)
+	return true
+
+
+func _px_range(a: Vector2, b: Vector2, grow: float, img: Image) -> Rect2i:
+	var r := Rect2(a, Vector2.ZERO).expand(b).grow(grow)
+	var lo := Vector2i(_world_to_tex(r.position).floor())
+	var hi := Vector2i(_world_to_tex(r.end).ceil())
+	var mx := img.get_size() - Vector2i.ONE
+	lo = lo.clamp(Vector2i.ZERO, mx)
+	hi = hi.clamp(Vector2i.ZERO, mx)
+	return Rect2i(lo, hi - lo)
+
+
+func _px_world(px: int, py: int) -> Vector2:
+	return origin + (Vector2(px, py) + Vector2(0.5, 0.5)) * mpp
+
+
+static func _roadish(c: Color) -> bool:
+	return absf(c.r - ROAD_RGB.r) + absf(c.g - ROAD_RGB.g) + absf(c.b - ROAD_RGB.b) < 0.2
+
+
+static func _covered(p: Vector2, keeps: Array) -> bool:
+	for r in keeps:
+		if not (r["box"] as Rect2).has_point(p):
+			continue
+		var pts: PackedVector2Array = r["pts"]
+		var lim := float(r["w"]) * 0.5 + 0.75
+		for j in pts.size() - 1:
+			if Geometry2D.get_closest_point_to_segment(p, pts[j], pts[j + 1]).distance_to(p) <= lim:
+				return true
+	return false
+
+
+func _sample_out(img: Image, q: Vector2, dir: Vector2, half: float) -> Color:
+	var mx := img.get_size()
+	for sgn in [1.0, -1.0]:
+		var dist := half + mpp
+		while dist < half + 14.0:
+			var t := Vector2i(_world_to_tex(q + dir * dist * sgn).floor())
+			if t.x >= 0 and t.y >= 0 and t.x < mx.x and t.y < mx.y:
+				var c := img.get_pixelv(t)
+				if not _roadish(c):
+					return c
+			dist += mpp
+	return BG_RGB
+
+
+func _erase_road(img: Image, pts: PackedVector2Array, half: float, keeps: Array) -> void:
+	var near: Array = []
+	var box := Rect2(pts[0], Vector2.ZERO)
+	for p in pts:
+		box = box.expand(p)
+	box = box.grow(half + 2.0)
+	for r in keeps:
+		if (r["box"] as Rect2).intersects(box):
+			near.append(r)
+	for j in pts.size() - 1:
+		var a := pts[j]
+		var b := pts[j + 1]
+		var rr := _px_range(a, b, half, img)
+		for py in range(rr.position.y, rr.end.y + 1):
+			for px in range(rr.position.x, rr.end.x + 1):
+				var w := _px_world(px, py)
+				var q := Geometry2D.get_closest_point_to_segment(w, a, b)
+				if q.distance_to(w) > half or not _roadish(img.get_pixel(px, py)) or _covered(w, near):
+					continue
+				var dir := (w - q).normalized() if w.distance_to(q) > 0.01 else (b - a).orthogonal().normalized()
+				img.set_pixel(px, py, _sample_out(img, q, dir, half))
+
+
+func _paint_road(img: Image, pts: PackedVector2Array, half: float) -> void:
+	for j in pts.size() - 1:
+		var a := pts[j]
+		var b := pts[j + 1]
+		var rr := _px_range(a, b, half, img)
+		for py in range(rr.position.y, rr.end.y + 1):
+			for px in range(rr.position.x, rr.end.x + 1):
+				var w := _px_world(px, py)
+				if Geometry2D.get_closest_point_to_segment(w, a, b).distance_to(w) <= half:
+					img.set_pixel(px, py, ROAD_RGB)
+
+
 func _process(_delta: float) -> void:
 	queue_redraw()
 
