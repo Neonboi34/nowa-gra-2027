@@ -1,0 +1,55 @@
+class_name BikeRider
+extends Node3D
+
+var vehicle: Vehicle
+var body: CharBody
+
+var _crank := 0.0
+var _player := false
+
+
+static func make(v: Vehicle) -> BikeRider:
+	var drv := v.driver
+	var look: CharLook = null
+	var pl := drv as Player
+	if pl != null:
+		look = pl.body.look
+		var mi := pl.body.skel.get_node_or_null("Mesh") as MeshInstance3D
+		if mi != null and mi.mesh is ArrayMesh:
+			CharMesh.store(look, mi.mesh as ArrayMesh)
+	else:
+		look = LookPool.take(LookPool.Mode.RANDOM)
+	if look == null:
+		return null
+	var r := BikeRider.new()
+	r.name = "Rider"
+	r.vehicle = v
+	r._player = pl != null
+	r.body = CharBody.new()
+	r.body.setup(look)
+	r.add_child(r.body)
+	if r._player:
+		CharMesh.set_outline(r.body.skel, 1.0)
+	r.body.set_ride(VehicleModels.spec(v.model)["ride"])
+	return r
+
+
+func take_body() -> CharBody:
+	var b := body
+	body = null
+	if b != null and is_instance_valid(b):
+		b.clear_ride()
+	queue_free()
+	return b
+
+
+func _process(delta: float) -> void:
+	if not is_instance_valid(vehicle) or vehicle.driver == null or not is_instance_valid(vehicle.driver):
+		queue_free()
+		return
+	if body == null or not is_instance_valid(body):
+		return
+	var spd := vehicle.speed()
+	if vehicle.engine_sound == "none" and absf(spd) > 0.5:
+		_crank = fposmod(_crank + vehicle.rpm / 60.0 * TAU * delta, TAU)
+	body.ride_tick(delta, _crank, spd, vehicle.steer / maxf(vehicle.steer_max, 0.01))

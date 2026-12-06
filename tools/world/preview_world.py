@@ -10,6 +10,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import numpy as np
 import shapely
 from PIL import Image, ImageDraw, ImageFont
+from scipy import ndimage
 from shapely.geometry.polygon import orient
 
 import geo
@@ -19,6 +20,35 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SEA = (170, 200, 230)
 GRID_STEP = 5000.0
 ISLET_GRID_STEP = 2000.0
+ACT_CORRIDOR = 20.0  # sketch px either side of a sketched act river where its real course is taken
+ACT_END_R = 8.0      # sketch px around the sketched river ends, so channels reach their junctions
+ACT_RIVER_W = 5.0    # sketch px width of an act-river water channel in overlay_land.png
+JOINS = {"Bug": "Vistula", "San": "Vistula"}  # tributary -> main river whose channel it joins
+JOIN_D = 10.0          # sketch px, max gap bridged between a tributary end and its main river
+MOUTH_D = 12.0         # sketch px, a channel end this close to the coast (or outside land) is a river mouth
+MOUTH_OVERSHOOT = 3.0  # sketch px, mouths are extended this far into the sea
+TAPER_LEN = 14.0       # sketch px, channels narrow towards their source ends over this length
+TAPER_MIN = 0.65       # relative half-width at a source end
+COAST_CUT_D = 5.0      # sketch px, a channel is cut where its centre line first comes this close to the coast
+                       # (seen from inland), so it does not leave a sliver of land along the shore
+MIN_PART = 8.0         # sketch px, shorter pieces of an act river's real course are dropped
+ISLET_GAP = 2.5        # sketch px of water kept between an islet and the big pieces (e.g. the Rugia strait)
+WARP_CLOSE = 0.6       # sketch px, water narrower than twice this (thinner than the coast stroke) is filled
+MIN_WATER = 3.0        # sketch px2, smaller enclosed water left by that filling is filled too (it would be a dot)
+FLARE_LEN = 8.0        # sketch px, estuary flare length at mouths
+FLARE = 0.3            # relative extra half-width at a mouth
+LAND_SS = 2            # supersampling of the land-map raster (raster px per render px)
+SKETCH_SMOOTH = 0.7    # sketch px, gaussian smoothing of the pixel-traced sketch coast
+WARP_SMOOTH = 0.35     # sketch px, gaussian smoothing of the warped coast
+KEEP_BLEND = 3.0       # sketch px, half width of the soft band between sketch land and warped land
+CHANNEL_SMOOTH = 0.25  # sketch px, gaussian smoothing of the channel edges
+HALO_STRENGTH = 0.35   # darkening of the sea next to the coast
+HALO_W = 2.0           # sketch px, decay length of that darkening
+HALO_COLOR = (135, 170, 215)
+CHANNEL_COLOR = (70, 120, 220)
+COAST_W = 1.0          # sketch px (= 3 render px at scale 3), coast stroke width
+COAST_COLOR = (15, 15, 15)
+DASH_ALPHA_LAND = 0.4  # opacity of the dashed sketch rivers on overlay_land.png
 FONT_PATH = "C:/Windows/Fonts/arial.ttf"
 
 
@@ -93,6 +123,12 @@ def iter_lines(geom):
         yield list(geom.exterior.coords)
         for r in geom.interiors:
             yield list(r.coords)
+
+
+def iter_line_geoms(geom):
+    for coords in iter_lines(geom):
+        if len(coords) >= 2:
+            yield shapely.LineString(coords)
 
 
 def iter_polys(geom):
@@ -213,6 +249,281 @@ def corner_order_check(piece):
     seq_p = seq_p[k:] + seq_p[:k]
     names = [c["name"] for c in piece.corners]
     return seq_r == seq_p, [names[i] for i in seq_r], [names[i] for i in seq_p]
+
+
+def save_png(img, out_dir, name, log):
+    path = os.path.join(out_dir, name)
+    try:
+        img.save(path)
+    except OSError:
+        stem, ext = os.path.splitext(name)
+        alt = stem + "_new" + ext
+        img.save(os.path.join(out_dir, alt))
+        log("WARN %s locked, saved as %s" % (name, alt))
+
+
+def smoothstep(x, e0, e1):
+    t = np.clip((x - e0) / (e1 - e0), 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def drop_specks(geom, min_island=2.0, min_hole=1.0):
+    """Drop polygons below min_island px2 and holes below min_hole px2. Returns (geom, islands, holes)."""
+    polys = []
+    n_isl = 0
+    n_hole = 0
+    for p in iter_polys(geom):
+        if p.area < min_island:
+            n_isl += 1
+            continue
+        holes = [r for r in p.interiors if shapely.Polygon(r).area >= min_hole]
+        n_hole += len(p.interiors) - len(holes)
+        polys.append(shapely.Polygon(p.exterior, holes))
+    return shapely.MultiPolygon(polys), n_isl, n_hole
+
+
+def rasterize(geom, W, H, R):
+    img = Image.new("L", (W, H), 0)
+    d = ImageDraw.Draw(img)
+    for p in iter_polys(geom):
+        d.polygon([(x * R, y * R) for x, y in p.exterior.coords], fill=255, outline=255)
+        for r in p.interiors:
+            d.polygon([(x * R, y * R) for x, y in r.coords], fill=0)
+    return np.asarray(img) > 0
+
+
+def sdf(mask):
+    """Signed distance in raster px, negative inside."""
+    din = ndimage.distance_transform_edt(mask).astype(np.float32)
+    dout = ndimage.distance_transform_edt(~mask).astype(np.float32)
+    return np.where(mask, -(din - 0.5), dout - 0.5).astype(np.float32)
+
+
+def chaikin(pts, iters=2):
+    pts = np.asarray(pts, dtype=float)
+    for _ in range(iters):
+        if len(pts) < 3:
+            break
+        q = 0.75 * pts[:-1] + 0.25 * pts[1:]
+        r = 0.25 * pts[:-1] + 0.75 * pts[1:]
+        new = np.empty((2 * len(q), 2))
+        new[0::2] = q
+        new[1::2] = r
+        pts = np.vstack([pts[:1], new, pts[-1:]])
+    return pts
+
+
+def channel_polygon(parts_by_river, land_pre, log):
+    """parts_by_river: {river: [smoothed coordinate arrays]}. Joins tributaries, classifies and extends
+    the line ends, and returns the union of variable-width capsules."""
+    ext_lines = shapely.union_all([shapely.LineString(p.exterior.coords) for p in iter_polys(land_pre)])
+    data = {rn: [{"pts": pts, "cls": [None, None]} for pts in parts] for rn, parts in parts_by_river.items()}
+    for trib, main in JOINS.items():
+        if trib not in data or main not in data:
+            continue
+        main_line = shapely.union_all([shapely.LineString(e["pts"]) for e in data[main]])
+        best = None
+        for i, e in enumerate(data[trib]):
+            for k, idx in ((0, 0), (1, -1)):
+                dd = main_line.distance(shapely.Point(e["pts"][idx]))
+                if best is None or dd < best[0]:
+                    best = (dd, i, k)
+        if best is not None and best[0] <= JOIN_D:
+            _, i, k = best
+            e = data[trib][i]
+            q = main_line.interpolate(main_line.project(shapely.Point(e["pts"][0 if k == 0 else -1])))
+            qp = np.array([[q.x, q.y]])
+            e["pts"] = np.vstack([qp, e["pts"]]) if k == 0 else np.vstack([e["pts"], qp])
+            e["cls"][k] = "junction"
+    capsules = []
+    for rn, entries in data.items():
+        for e in entries:
+            # Seen from the inland end (a junction or an end far from the coast), the channel ends where
+            # the real course first reaches the coast: the rest would run along the shore.
+            pts = np.asarray(shapely.segmentize(shapely.LineString(e["pts"]), 1.0).coords)
+            near = (shapely.distance(ext_lines, shapely.points(pts)) <= COAST_CUT_D) | \
+                ~shapely.contains_xy(land_pre, pts[:, 0], pts[:, 1])
+            starts = []
+            for k in (0, 1):
+                idx = 0 if k == 0 else -1
+                if e["cls"][k] == "junction":
+                    starts.insert(0, k)
+                elif not near[idx] and ext_lines.distance(shapely.Point(pts[idx])) > MOUTH_D:
+                    starts.append(k)
+            if starts:
+                k = starts[0]
+                order = np.arange(len(pts)) if k == 0 else np.arange(len(pts))[::-1]
+                hit = np.nonzero(near[order])[0]
+                if len(hit):
+                    i = order[hit[0]]
+                    e["pts"] = pts[:i + 1] if k == 0 else pts[i:]
+            for k in (0, 1):
+                if e["cls"][k] is not None:
+                    continue
+                pts = e["pts"]
+                end = pts[0] if k == 0 else pts[-1]
+                prev = pts[1] if k == 0 else pts[-2]
+                pt = shapely.Point(end)
+                if not land_pre.contains(pt):
+                    e["cls"][k] = "mouth"
+                    continue
+                dd = ext_lines.distance(pt)
+                if dd > MOUTH_D:
+                    e["cls"][k] = "source"
+                    continue
+                q = ext_lines.interpolate(ext_lines.project(pt))
+                v = np.array([q.x - end[0], q.y - end[1]])
+                if np.hypot(*v) < 1e-6:
+                    v = end - prev
+                v = v / max(np.hypot(*v), 1e-9)
+                new = np.array([[q.x + v[0] * MOUTH_OVERSHOOT, q.y + v[1] * MOUTH_OVERSHOOT]])
+                e["pts"] = np.vstack([new, pts]) if k == 0 else np.vstack([pts, new])
+                e["cls"][k] = "mouth"
+        for e in entries:
+            line = shapely.segmentize(shapely.LineString(e["pts"]), 1.0)
+            c = np.asarray(line.coords)
+            s = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(c, axis=0).T))])
+            r = np.full(len(c), ACT_RIVER_W / 2.0)
+            for k, d_end in ((0, s), (1, s[-1] - s)):
+                cl = e["cls"][k]
+                if cl == "source":
+                    r = r * (TAPER_MIN + (1 - TAPER_MIN) * smoothstep(d_end, 0.0, TAPER_LEN))
+                elif cl == "mouth":
+                    r = r * (1 + FLARE * (1 - smoothstep(d_end, 0.0, FLARE_LEN)))
+            b = shapely.buffer(shapely.points(c), r)
+            capsules.extend(shapely.convex_hull(shapely.union(b[:-1], b[1:])))
+        log("  %-7s parts %d, ends: %s" % (rn, len(entries), ", ".join(c for e in entries for c in e["cls"])))
+    return ww.clean(shapely.union_all(capsules)) if capsules else shapely.MultiPolygon()
+
+
+def scale_alpha(img, factor):
+    arr = np.asarray(img).copy()
+    arr[..., 3] = np.clip(arr[..., 3].astype(np.float32) * factor, 0, 255).astype(np.uint8)
+    return Image.fromarray(arr, "RGBA")
+
+
+def render_land_map(warp, warped_all, layers, out_dir, scale, log):
+    sk = warp.sketch
+    M = warp.metres_per_px
+    ext_geom = warp.extent
+
+    warped_c, a, b = drop_specks(warped_all)
+    log("land map specks: warped land dropped %d islands, %d holes" % (a, b))
+    # Sketch land with ISLET_GAP of water kept between the islets and the big pieces: a strait drawn
+    # thinner than that (Rugia) would otherwise disappear under the coast stroke.
+    tps_sk = shapely.union_all([warp.pieces[n].sketch_poly for n in warp.tps_names])
+    isl_sk = shapely.union_all([warp.pieces[n].sketch_poly for n in warp.islet_names])
+    sketch_c, a, b = drop_specks(shapely.union_all([tps_sk, isl_sk.difference(tps_sk.buffer(ISLET_GAP))]))
+    log("land map specks: sketch land dropped %d islands, %d holes" % (a, b))
+
+    # Keep the sketch as drawn in the tear between the TPS pieces (the river cutting Pomerania off)
+    # and on the islet cities: there the warped land is replaced by sketch land.
+    keep_d = 15.0
+    tps_buf = [warp.pieces[n].sketch_poly.buffer(keep_d) for n in warp.tps_names]
+    keep = [x.intersection(y) for i, x in enumerate(tps_buf) for y in tps_buf[i + 1:]]
+    keep += [warp.pieces[n].sketch_poly.buffer(keep_d) for n in warp.islet_names]
+    keep = ww.clean(shapely.union_all(keep))
+    land_pre = ww.clean(shapely.union_all([warped_c.difference(keep), sketch_c.intersection(keep)]))
+    land_pre, a, b = drop_specks(land_pre)
+    log("land map specks: merged land dropped %d islands, %d holes" % (a, b))
+
+    # Act-separating rivers (layout rivers_px) cut as water channels, along the real (warped)
+    # river course near each sketched river, cut to the sketched stretch.
+    feats = {}
+    for lname in ("ne_10m_rivers_lake_centerlines", "ne_10m_rivers_europe"):
+        got = {}
+        for d, g in ww.read_features(lname, ["name"], keep=lambda d: d["name"] in warp.layout["rivers_px"]):
+            got.setdefault(d["name"], []).append(g)
+        for rn, gs in got.items():
+            feats.setdefault(rn, gs)  # the centerlines layer wins, europe only fills in what it lacks
+    parts_by_river = {}
+    for rname, pts_px in warp.layout["rivers_px"].items():
+        if rname not in feats:
+            log("act river %s: not in Natural Earth, skipped" % rname)
+            continue
+        real = ww.project_geom(shapely.union_all(feats[rname]))
+        wl = shapely.union_all(warp_lines(warp, real.intersection(ext_geom)))
+        sk_line = shapely.LineString(pts_px)
+        corridor = shapely.union_all([sk_line.buffer(ACT_CORRIDOR, cap_style="flat"),
+                                      shapely.Point(pts_px[0]).buffer(ACT_END_R),
+                                      shapely.Point(pts_px[-1]).buffer(ACT_END_R)])
+        part = wl.intersection(corridor)
+        parts = [g for g in shapely.get_parts(shapely.line_merge(shapely.union_all(list(iter_line_geoms(part)))))
+                 if g.length >= 3.0]
+        if parts:
+            # merge again without the dropped stubs (they leave 3-way nodes that split the course)
+            parts = [g for g in shapely.get_parts(shapely.line_merge(shapely.union_all(parts)))
+                     if g.length >= MIN_PART]
+        if not parts:
+            log("act river %s: real course not found near the sketch line, skipped" % rname)
+            continue
+        ch = shapely.union_all(parts)
+        dev = max(sk_line.distance(shapely.Point(c)) for g in parts for c in g.coords)
+        log("act river %-7s real course %.0f km in channel (sketch line %.0f km), max %.1f px from sketch line, %d parts" % (
+            rname, ch.length * M / 1000.0, sk_line.length * M / 1000.0, dev, len(parts)))
+        parts_by_river[rname] = [chaikin(shapely.simplify(g, 0.4).coords, 2) for g in parts]
+    channel_poly = channel_polygon(parts_by_river, land_pre, log)
+
+    def lerp_into(col, target, a):
+        col += (np.array(target, dtype=np.float32) - col) * a[..., None]
+
+    def raster(ss):
+        R = scale * ss
+        W, H = sk["width"] * R, sk["height"] * R
+        F_sk = ndimage.gaussian_filter(sdf(rasterize(sketch_c, W, H, R)), SKETCH_SMOOTH * R)
+        F_wp = ndimage.gaussian_filter(sdf(rasterize(warped_c, W, H, R)), WARP_SMOOTH * R)
+        # closing: fill water thinner than the coast stroke (bodden, narrow straits), it would only blot the coast
+        dil = F_wp < WARP_CLOSE * R
+        del F_wp
+        lab, _ = ndimage.label(~dil)
+        small = np.bincount(lab.ravel()) < MIN_WATER * R * R
+        small[0] = False
+        dil |= small[lab]
+        del lab, small
+        F_wp = ndimage.gaussian_filter(sdf(dil) + np.float32(WARP_CLOSE * R), 0.25 * R)
+        del dil
+        K = sdf(rasterize(keep, W, H, R))
+        w = smoothstep(K, KEEP_BLEND * R, -KEEP_BLEND * R).astype(np.float32)
+        del K
+        F = w * F_sk + (1.0 - w) * F_wp
+        del w, F_sk, F_wp
+        C = ndimage.gaussian_filter(sdf(rasterize(channel_poly, W, H, R)), CHANNEL_SMOOTH * R)
+        L = np.maximum(F, -C)
+        Cw = np.maximum(F, C)
+        del C
+        halo = HALO_STRENGTH * np.exp(-np.maximum(L, 0.0) / (HALO_W * R))
+        col = np.empty((H, W, 3), dtype=np.float32)
+        col[:] = np.array(SEA, dtype=np.float32)
+        lerp_into(col, HALO_COLOR, halo)
+        del halo
+        t = smoothstep(F, 0.0, -4.0 * R).astype(np.float32)
+        a = np.clip(0.5 - Cw, 0.0, 1.0) * t
+        lerp_into(col, CHANNEL_COLOR, a)
+        del t, a, Cw, F
+        cov = np.clip(0.5 - L, 0.0, 1.0).astype(np.float32)
+        lerp_into(col, (255, 255, 255), cov)
+        hw = COAST_W * R / 2.0
+        a = np.clip(hw + 0.5 - np.abs(L), 0.0, 1.0)
+        lerp_into(col, COAST_COLOR, a)
+        del a, L
+        img = Image.fromarray(np.clip(col + 0.5, 0, 255).astype(np.uint8), "RGB").reduce(ss).convert("RGBA")
+        del col
+        cov_img = Image.fromarray((cov * 255 + 0.5).astype(np.uint8), "L").reduce(ss)
+        return img, np.asarray(cov_img, dtype=np.float32) / 255.0
+
+    try:
+        land_img, cov_r = raster(LAND_SS)
+    except MemoryError:
+        log("WARN land map: out of memory with supersampling %d, rendered without it" % LAND_SS)
+        land_img, cov_r = raster(1)
+    assert land_img.size == layers["labels"].size, (land_img.size, layers["labels"].size)
+
+    hb = layers["hydro"].copy()
+    hb.alpha_composite(layers["borders_land"])
+    land_img.alpha_composite(scale_alpha(hb, cov_r))
+    land_img.alpha_composite(scale_alpha(layers["dash"], DASH_ALPHA_LAND))
+    land_img.alpha_composite(layers["labels"])
+    save_png(land_img.convert("RGB"), out_dir, "overlay_land.png", log)
 
 
 def main():
@@ -416,6 +727,18 @@ def main():
     layer = Image.new("RGBA", overlay.size, (0, 0, 0, 0))
     fill_geom(layer, lost, scale, (255, 140, 0, 130))
     overlay.alpha_composite(layer)
+    # Decorations go on transparent layers so they can be put on both the sketch overlay and
+    # overlay_land.png (land = warped real land: orange "lost" added, red "uncovered" removed).
+    sketch_overlay = overlay
+
+    def new_layer():
+        return Image.new("RGBA", sketch_overlay.size, (0, 0, 0, 0))
+
+    hydro = new_layer()
+    borders_full = new_layer()
+    borders_land = new_layer()
+    dash = new_layer()
+    labels = new_layer()
 
     lakes = []
     for lname in ("ne_10m_lakes", "ne_10m_lakes_europe"):
@@ -433,10 +756,10 @@ def main():
             continue
         if pg.intersects(ext_geom):
             lake_polys.append(pg.intersection(ext_geom))
-    lake_layer = Image.new("RGBA", overlay.size, (0, 0, 0, 0))
+    lake_layer = new_layer()
     for pg in lake_polys:
         fill_geom(lake_layer, warp_geometry(warp, pg), scale, (70, 120, 220, 255))
-    overlay.alpha_composite(lake_layer)
+    hydro.alpha_composite(lake_layer)
 
     river_geoms = []
     for lname in ("ne_10m_rivers_lake_centerlines", "ne_10m_rivers_europe"):
@@ -444,7 +767,7 @@ def main():
             river_geoms.append(g)
     rv = np.array(river_geoms, dtype=object)
     rv = rv[shapely.intersects(rv, lakes_ll)]
-    river_draw = ImageDraw.Draw(overlay)
+    river_draw = ImageDraw.Draw(hydro)
     for g in rv:
         pg = ww.project_geom(g)
         if not pg.intersects(ext_geom):
@@ -452,16 +775,24 @@ def main():
         for part in warp_lines(warp, pg.intersection(ext_geom)):
             draw_lines(river_draw, part, scale, (40, 90, 220, 255), 2)
 
-    border_draw = ImageDraw.Draw(overlay)
-    for rname in region_list(warp):
-        if warp.region_kinds[rname] in ("admin1", "voivodeship"):
-            draw_lines(border_draw, warped_regions[rname].boundary, scale, (130, 130, 130, 255), 1)
-    for rname in region_list(warp):
-        if warp.region_kinds[rname] == "admin0":
-            draw_lines(border_draw, warped_regions[rname].boundary, scale, (90, 30, 120, 255), 3)
+    # borders_full: every region line; borders_land: the same minus the stretches that coincide with
+    # warped piece edges / coasts (coastal duplicates, islet circles), keeping inland borders.
+    bf_draw = ImageDraw.Draw(borders_full)
+    bl_draw = ImageDraw.Draw(borders_land)
+    edge_zone = warped_all.boundary.buffer(0.75)
+    for kinds, color, width in ((("admin1", "voivodeship"), (130, 130, 130, 255), 1),
+                                (("admin0",), (90, 30, 120, 255), 3)):
+        for rname in region_list(warp):
+            if warp.region_kinds[rname] in kinds:
+                line = warped_regions[rname].boundary
+                draw_lines(bf_draw, line, scale, color, width)
+                draw_lines(bl_draw, line.difference(edge_zone), scale, color, width)
 
+    dash_draw = ImageDraw.Draw(dash)
     for rname, pts_px in warp.layout["rivers_px"].items():
-        draw_dashed(border_draw, [(x * scale, y * scale) for x, y in pts_px], (0, 220, 230, 255), 2)
+        draw_dashed(dash_draw, [(x * scale, y * scale) for x, y in pts_px], (0, 220, 230, 255), 2)
+
+    border_draw = ImageDraw.Draw(labels)
 
     anchor_names = set()
     for name in warp.order:
@@ -516,7 +847,11 @@ def main():
         text_halo(border_draw, (cen.x * scale + 14, cen.y * scale - 8), name, get_font(14), (0, 60, 0, 255))
     title = "World warp v0 - M = %.2f km/px - smoothing %g" % (M / 1000.0, args.smoothing)
     text_halo(border_draw, (8, 6), title, big, (0, 0, 0, 255))
-    overlay.convert("RGB").save(os.path.join(args.out, "overlay.png"))
+    for layer in (hydro, borders_full, dash, labels):
+        sketch_overlay.alpha_composite(layer)
+    save_png(sketch_overlay.convert("RGB"), args.out, "overlay.png", log)
+    render_land_map(warp, warped_all, {"hydro": hydro, "borders_land": borders_land, "dash": dash,
+                                       "labels": labels}, args.out, scale, log)
 
     for fname, mode in (("distortion_scale.png", "scale"), ("distortion_aniso.png", "aniso")):
         img = base_canvas(warp, scale, fade=0.65)
@@ -538,7 +873,7 @@ def main():
         text_halo(d, (8, 6), "%s - %s" % (title, "log2 linear scale vs piece median" if mode == "scale" else "anisotropy"),
                   big, (0, 0, 0, 255))
         draw_legend(d, img.size, mode, font)
-        img.convert("RGB").save(os.path.join(args.out, fname))
+        save_png(img.convert("RGB"), args.out, fname, log)
 
     log("done in %.1f s" % (time.time() - t0))
     text = "\n".join(lines)

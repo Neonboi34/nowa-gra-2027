@@ -8,3 +8,4 @@ perf_logs/
 tools/refs/cache/
 tools/world/cache/
 debug_snaps/
+tools/vehicles/cache/

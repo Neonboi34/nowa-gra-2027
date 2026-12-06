@@ -16,6 +16,9 @@ const CAR_FLOOD_FRAC := 0.55
 const CAR_SINK_DROP := 1.6
 const CAR_SINK_TIME := 4.0
 const CAR_EJECT_DELAY := 1.5
+const CAR_FLOOD_DELAY := 3.0
+const CAR_FLOOD_RATE_MAX := 2.0
+const CAR_DRY_RATE := 0.5
 
 
 static func depth_at(x: float, z: float) -> float:
@@ -73,5 +76,12 @@ static func vehicle_drag(depth: float, body_height: float) -> float:
 	return lerpf(0.3, 1.1, clampf((depth - CAR_WET) / span, 0.0, 1.0))
 
 
-static func sink_target(level: float, ground: float) -> float:
-	return minf(0.0, level - CAR_SINK_DROP - ground)
+static func soak_step(soak: float, depth: float, body_height: float, delta: float) -> float:
+	if vehicle_flooded(depth, body_height):
+		return soak + delta * clampf(depth / flood_depth(body_height), 1.0, CAR_FLOOD_RATE_MAX)
+	return maxf(0.0, soak - delta * CAR_DRY_RATE)
+
+
+static func sink_target(level: float, ground: float, depth: float) -> float:
+	var k := smoothstep(CAR_WET, CAR_FLOOD_ABS, depth)
+	return minf(0.0, level - CAR_SINK_DROP - ground) * k

@@ -24,12 +24,14 @@ var _verdict: Dictionary = {}
 var _tick := 0.0
 var _wake_tick := 0.0
 var _calm: Dictionary = {}
+var _mix := TrafficMix.new()
 
 
 func setup(s: WorldStreamer, focus_node: Node3D, cam: Camera3D) -> void:
 	streamer = s
 	focus = focus_node
 	camera = cam
+	_mix.setup(s.region)
 	var rnodes: Array = s.roads.get("nodes", [])
 	var deg := PackedInt32Array()
 	deg.resize(rnodes.size())
@@ -208,8 +210,12 @@ func _parking_step(delta: float) -> void:
 func _spawn(i: int, p: Vector2, dir: Vector2) -> void:
 	var h := sin(float(i) * 78.233 + 1.7) * 43758.5453
 	h -= floorf(h)
-	var col: Color = TrafficManager.CAR_COLORS[int(h * 997.0) % TrafficManager.CAR_COLORS.size()]
-	var car := VehicleFactory.car(col.darkened(floorf(h * 3.0) * 0.05), 1 if h > 0.7 else 0)
+	var h2 := sin(float(i) * 31.417 + 5.3) * 24634.6345
+	h2 -= floorf(h2)
+	var pk := _mix.parked_pick(_mix.area_at(p), h, h2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 90210 + i * 7919
+	var car := VehicleFactory.make(pk["model"], rng, pk["livery"])
 	car.name = "Parked%d" % i
 	add_child(car)
 	car.global_transform = Transform3D(Basis(Vector3.UP, atan2(-dir.x, -dir.y)), Terrain.at2(p))
@@ -217,7 +223,9 @@ func _spawn(i: int, p: Vector2, dir: Vector2) -> void:
 	car.set_controls(0, 0, 0, true)
 	car.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
 	car.freeze = true
-	CarAlarm.new().setup(car)
+	var cat: String = VehicleModels.spec(pk["model"])["cat"]
+	if cat == "car" or cat == "van":
+		CarAlarm.new().setup(car)
 	cars[i] = car
 	car_spawned.emit(car)
 

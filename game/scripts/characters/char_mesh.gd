@@ -19,6 +19,7 @@ const END := [SPINE, CHEST, NECK, HEAD, -1, UARM_L, LARM_L, HAND_L, -1, UARM_R, 
 
 static var _cache: Dictionary = {}
 static var _mat: StandardMaterial3D
+static var _outline_mat: StandardMaterial3D
 
 var _v := PackedVector3Array()
 var _n := PackedVector3Array()
@@ -39,6 +40,26 @@ static func material() -> StandardMaterial3D:
 		_mat.roughness = 0.88
 		_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	return _mat
+
+
+static func outline_material() -> StandardMaterial3D:
+	if _outline_mat == null:
+		_outline_mat = material().duplicate() as StandardMaterial3D
+		var sm := ShaderMaterial.new()
+		sm.shader = load("res://shaders/char_outline.gdshader") as Shader
+		_outline_mat.next_pass = sm
+	return _outline_mat
+
+
+static func set_outline(sk: Skeleton3D, a: float) -> void:
+	var mi := sk.get_node_or_null("Mesh") as MeshInstance3D
+	if mi == null:
+		return
+	if a <= 0.0:
+		mi.material_override = material()
+		return
+	mi.material_override = outline_material()
+	mi.set_instance_shader_parameter("outline_a", a)
 
 
 static func shoulder_x(l: CharLook) -> float:
@@ -205,12 +226,34 @@ func _build(l: CharLook) -> ArrayMesh:
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = _v
 	arr[Mesh.ARRAY_NORMAL] = _n
+	arr[Mesh.ARRAY_TANGENT] = _smooth_dirs()
 	arr[Mesh.ARRAY_COLOR] = _c
 	arr[Mesh.ARRAY_BONES] = _b
 	arr[Mesh.ARRAY_WEIGHTS] = _w
 	var m := ArrayMesh.new()
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	return m
+
+
+func _smooth_dirs() -> PackedFloat32Array:
+	var acc := {}
+	var keys := []
+	keys.resize(_v.size())
+	for i in _v.size():
+		var p := _v[i]
+		var k := Vector3i(roundi(p.x * 2000.0), roundi(p.y * 2000.0), roundi(p.z * 2000.0))
+		keys[i] = k
+		acc[k] = (acc[k] as Vector3) + _n[i] if acc.has(k) else _n[i]
+	var t := PackedFloat32Array()
+	t.resize(_v.size() * 4)
+	for i in _v.size():
+		var d: Vector3 = acc[keys[i]]
+		d = d.normalized() if d.length_squared() > 1e-8 else _n[i]
+		t[i * 4] = d.x
+		t[i * 4 + 1] = d.y
+		t[i * 4 + 2] = d.z
+		t[i * 4 + 3] = 1.0
+	return t
 
 
 func _hy(y: float) -> float:

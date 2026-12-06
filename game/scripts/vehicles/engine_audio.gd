@@ -16,6 +16,7 @@ var _rng := RandomNumberGenerator.new()
 var _rpm_s := 900.0
 var _thr_s := 0.0
 var _on := 1.0
+var sound := "petrol"
 
 
 func _ready() -> void:
@@ -24,6 +25,11 @@ func _ready() -> void:
 	gen.buffer_length = 0.12
 	stream = gen
 	volume_db = -9.0
+	if vehicle:
+		cylinders = vehicle.engine_cyl
+		sound = vehicle.engine_sound
+	if sound == "none":
+		volume_db = -80.0
 	play()
 	_playback = get_stream_playback()
 
@@ -41,8 +47,17 @@ func _engine_audio_step(delta: float) -> void:
 	_rpm_s = lerpf(_rpm_s, vehicle.rpm, k)
 	_thr_s = lerpf(_thr_s, maxf(vehicle.throttle, vehicle.brake if vehicle.gear < 0 else 0.0), k)
 	var frames := _playback.get_frames_available()
-	var fire := _rpm_s / 60.0 * cylinders * 0.5
+	if sound == "none":
+		return
+	var diesel := sound == "diesel"
+	var stroke := sound == "two_stroke"
+	var fire := _rpm_s / 60.0 * cylinders * (1.0 if stroke else 0.5)
 	var cutoff := lerpf(0.06, 0.22, _thr_s) + _rpm_s / 40000.0
+	if diesel:
+		cutoff *= 0.7
+	elif stroke:
+		cutoff *= 1.5
+	var rattle := 2.2 if diesel else 1.0
 	var on_t := 0.0 if not vehicle.engine_running() else (0.2 if vehicle.systems and vehicle.systems.misfire > 0.0 else 1.0)
 	_on = lerpf(_on, on_t, 1.0 - exp(-(20.0 if on_t < _on else 6.0) * delta))
 	var load_amp := lerpf(0.35, 0.75, _thr_s) * _on
@@ -52,7 +67,7 @@ func _engine_audio_step(delta: float) -> void:
 		_sub = fmod(_sub + fire * 0.5 / RATE, 1.0)
 		var pulse := pow(1.0 - _phase, 6.0) * 2.0 - 0.3
 		var body := sin(_sub * TAU) * 0.35
-		var noise := (_rng.randf() * 2.0 - 1.0) * (0.08 + 0.25 * _thr_s * pow(1.0 - _phase, 3.0))
+		var noise := (_rng.randf() * 2.0 - 1.0) * (0.08 + 0.25 * _thr_s * pow(1.0 - _phase, 3.0)) * rattle
 		var raw := (pulse + body + noise) * load_amp
 		_lp += (raw - _lp) * cutoff
 		_lp2 += (_lp - _lp2) * cutoff

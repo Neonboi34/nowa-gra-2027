@@ -82,6 +82,7 @@ func _peds_step(delta: float) -> void:
 	if _skirt_t <= 0.0:
 		_skirt_t = 0.15
 		_update_skirts()
+		_update_crossers()
 	_crowd_t -= delta
 	if _crowd_t <= 0.0:
 		_crowd_t = 0.1
@@ -207,10 +208,10 @@ func crossing_go(ped: Pedestrian) -> float:
 		horizon = 2.4
 	elif ped.wait_t > 6.0:
 		horizon = 3.2
-	return 1.15 if _corridor_free(a, b, horizon) else 0.0
+	return 1.15 if _corridor_free(a, b, horizon, ped.wait_t > 3.0) else 0.0
 
 
-func _corridor_free(a: Vector2, b: Vector2, horizon: float) -> bool:
+func _corridor_free(a: Vector2, b: Vector2, horizon: float, skip_still := false) -> bool:
 	var mid := (a + b) * 0.5
 	var span := a.distance_to(b) * 0.5
 	for c in _cars:
@@ -227,6 +228,8 @@ func _corridor_free(a: Vector2, b: Vector2, horizon: float) -> bool:
 		var fw := Vector2(f3.x, f3.z).normalized()
 		var hl := veh.length * 0.5
 		if spd < 0.8:
+			if skip_still and spd < 0.3:
+				continue
 			if _box_gap(cp, fw, hl, a, b) < veh.width * 0.5 + 0.5:
 				return false
 			continue
@@ -359,6 +362,176 @@ func _skirt_free(samples: Array, off: float, near: Array) -> bool:
 	return true
 
 
+func _update_crossers() -> void:
+	for o in peds:
+		var ped := o as Pedestrian
+		if not is_instance_valid(ped) or ped.state != Pedestrian.State.WALK or ped.mode != Pedestrian.Mode.MOVE:
+			continue
+		if ped.cur_kind != PedNetwork.CROSSING or ped.path.size() < 2 or not ped.detour.is_empty():
+			continue
+		ped.car_hold = false
+		var look := minf(10.0, ped.path_len - ped.path_d)
+		if look < 0.3:
+			continue
+		var q0: Vector2 = ped.path_point(ped.path_d)[0]
+		var q1: Vector2 = ped.path_point(ped.path_d + look)[0]
+		var blk := _blocking_car(q0, q1, look)
+		if blk.is_empty():
+			continue
+		var veh: Vehicle = blk[0]
+		if veh.linear_velocity.length() > 0.5:
+			ped.car_hold = float(blk[1]) * look < 2.5
+			continue
+		var route := _detour_route(ped, veh, q0, q1, look, float(blk[1]), float(blk[2]))
+		if route.is_empty():
+			ped.car_hold = true
+		else:
+			ped.set_detour(route[0], float(route[1]))
+
+
+func _car_frame(veh: Vehicle) -> Array:
+	var f3 := veh.forward()
+	var f := Vector2(f3.x, f3.z).normalized()
+	return [Vector2(veh.global_position.x, veh.global_position.z), f, Vector2(-f.y, f.x)]
+
+
+func _to_local(fr: Array, q: Vector2) -> Vector2:
+	var d: Vector2 = q - fr[0]
+	return Vector2(d.dot(fr[2]), d.dot(fr[1]))
+
+
+func _to_world(fr: Array, l: Vector2) -> Vector2:
+	return (fr[0] as Vector2) + (fr[2] as Vector2) * l.x + (fr[1] as Vector2) * l.y
+
+
+func _clip_box(p0: Vector2, p1: Vector2, hw: float, hl: float) -> Vector2:
+	var t0 := 0.0
+	var t1 := 1.0
+	var d := p1 - p0
+	var ps := [-d.x, d.x, -d.y, d.y]
+	var qs := [p0.x + hw, hw - p0.x, p0.y + hl, hl - p0.y]
+	for k in 4:
+		var p: float = ps[k]
+		var q: float = qs[k]
+		if absf(p) < 0.000001:
+			if q < 0.0:
+				return Vector2(-1.0, -1.0)
+			continue
+		var r := q / p
+		if p < 0.0:
+			t0 = maxf(t0, r)
+		else:
+			t1 = minf(t1, r)
+	if t0 > t1:
+		return Vector2(-1.0, -1.0)
+	return Vector2(t0, t1)
+
+
+func _blocking_car(q0: Vector2, q1: Vector2, look: float) -> Array:
+	var best := []
+	var best_t := INF
+	var mid := (q0 + q1) * 0.5
+	for c in _cars:
+		var veh := c[0] as Vehicle
+		if not is_instance_valid(veh):
+			continue
+		var reach := look * 0.5 + veh.length * 0.5 + 2.0
+		if (c[1] as Vector2).distance_squared_to(mid) > reach * reach:
+			continue
+		var fr := _car_frame(veh)
+		var hit := _clip_box(_to_local(fr, q0), _to_local(fr, q1), veh.width * 0.5 + 0.45, veh.length * 0.5 + 0.45)
+		if hit.x < 0.0 or hit.x * look > 4.0:
+			continue
+		if hit.x < best_t:
+			best_t = hit.x
+			best = [veh, hit.x, hit.y]
+	return best
+
+
+func _perim_t(p: Vector2, hw: float, hl: float) -> float:
+	if absf(absf(p.y) - hl) <= absf(absf(p.x) - hw):
+		if p.y > 0.0:
+			return clampf((hw - p.x) / (2.0 * hw), 0.0, 1.0)
+		return 2.0 + clampf((p.x + hw) / (2.0 * hw), 0.0, 1.0)
+	if p.x < 0.0:
+		return 1.0 + clampf((hl - p.y) / (2.0 * hl), 0.0, 1.0)
+	return 3.0 + clampf((p.y + hl) / (2.0 * hl), 0.0, 1.0)
+
+
+func _detour_route(ped: Pedestrian, veh: Vehicle, q0: Vector2, q1: Vector2, look: float, t_in: float, t_out: float) -> Array:
+	var fr := _car_frame(veh)
+	var hw := veh.width * 0.5 + 0.7
+	var hl := veh.length * 0.5 + 0.75
+	var corners := [Vector2(hw, hl), Vector2(-hw, hl), Vector2(-hw, -hl), Vector2(hw, -hl)]
+	var l0 := _to_local(fr, q0)
+	var l1 := _to_local(fr, q1)
+	var clip := _clip_box(l0, l1, hw, hl)
+	if clip.x < 0.0:
+		clip = Vector2(t_in, t_out)
+	if clip.y >= 0.999:
+		return []
+	var te := _perim_t(l0.lerp(l1, clip.x), hw, hl)
+	var tx := _perim_t(l0.lerp(l1, clip.y), hw, hl)
+	var resume_d := ped.path_d + clip.y * look + 0.5
+	var rp: Array = ped.path_point(resume_d)
+	var rdir: Vector2 = rp[1]
+	var rejoin: Vector2 = (rp[0] as Vector2) + Vector2(-rdir.y, rdir.x) * ped.keep * 0.6
+	var fwd_c := []
+	var hi := tx if tx > te else tx + 4.0
+	var n := floori(te) + 1
+	while float(n) < hi - 0.001:
+		fwd_c.append(corners[posmod(n, 4)])
+		n += 1
+	var back_c := []
+	var lo := tx if tx < te else tx - 4.0
+	n = ceili(te) - 1
+	while float(n) > lo + 0.001:
+		back_c.append(corners[posmod(n, 4)])
+		n -= 1
+	var opts := []
+	for cs in [fwd_c, back_c]:
+		if cs.is_empty():
+			continue
+		var front := 0.0
+		for l in cs:
+			front += (l as Vector2).y
+		var pts := PackedVector2Array()
+		for l in cs:
+			pts.append(_to_world(fr, l))
+		pts.append(rejoin)
+		opts.append([front / float(cs.size()), pts])
+	opts.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) > float(b[0]))
+	for op in opts:
+		var pts: PackedVector2Array = op[1]
+		if _detour_free(ped.pos2(), pts, veh):
+			return [pts, resume_d]
+	return []
+
+
+func _detour_free(start: Vector2, pts: PackedVector2Array, skip: Vehicle) -> bool:
+	var a := start
+	for b in pts:
+		for c in _cars:
+			var veh := c[0] as Vehicle
+			if veh == skip or not is_instance_valid(veh):
+				continue
+			var cp: Vector2 = c[1]
+			var reach := a.distance_to(b) + veh.length + 2.0
+			if cp.distance_squared_to((a + b) * 0.5) > reach * reach:
+				continue
+			var f3 := veh.forward()
+			var fw := Vector2(f3.x, f3.z).normalized()
+			var hl := veh.length * 0.5
+			var lim := veh.width * 0.5 + 0.35
+			if _box_gap(cp, fw, hl, a, b) < lim:
+				return false
+			var cv: Vector2 = c[2]
+			if cv.length() > 0.5 and _box_gap(cp + cv * 1.5, fw, hl, a, b) < lim + 0.5:
+				return false
+		a = b
+	return true
+
+
 func _scan_cars() -> Array:
 	_cars.clear()
 	var moving := []
@@ -427,9 +600,10 @@ func call_witnesses(p: Vector2, r: float, sev: float) -> int:
 	return n
 
 
-func spawn_loose(p: Vector2, threat: Vector2) -> Pedestrian:
+func spawn_loose(p: Vector2, threat: Vector2, adopt: CharBody = null) -> Pedestrian:
 	var ped := Pedestrian.new()
 	ped.manager = self
+	ped.adopt_body = adopt
 	add_child(ped)
 	ped.global_position = Terrain.at2(p)
 	ped.speed = _rng.randf_range(1.05, 1.6)
