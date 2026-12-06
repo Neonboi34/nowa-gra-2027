@@ -76,8 +76,13 @@ class Plazas:
             cx, cz = to_real(pl["lat"], pl["lon"])
             sq = None
             for it in els:
-                if it["k"] == "square" and "outer" in it and it["tags"].get("place") == "square" \
-                        and it["tags"].get("name") == pl["name"]:
+                if it["k"] != "square" or "outer" not in it:
+                    continue
+                if "osm" in pl:
+                    ok = it["id"] == pl["osm"]
+                else:
+                    ok = it["tags"].get("place") == "square" and it["tags"].get("name") == pl["name"]
+                if ok and (sq is None or len(it["outer"]) > len(sq["outer"])):
                     sq = it
             if sq is None:
                 continue
@@ -396,10 +401,18 @@ class Plazas:
             if ln.intersects(local):
                 wl.append(ln)
         wtree = STRtree(wl) if wl else None
-        axis = self.entries[0]["axis"]
-        cen = self.entries[0]["pos"]
-        cline = LineString([(cen[0] - math.cos(axis) * 150.0, cen[1] - math.sin(axis) * 150.0),
-                            (cen[0] + math.cos(axis) * 150.0, cen[1] + math.sin(axis) * 150.0)])
+        clines = []
+        for e_ in self.entries:
+            cen = e_["pos"]
+            ax_ = e_["axis"]
+            clines.append(LineString([(cen[0] - math.cos(ax_) * 150.0, cen[1] - math.sin(ax_) * 150.0),
+                                      (cen[0] + math.cos(ax_) * 150.0, cen[1] + math.sin(ax_) * 150.0)]))
+
+        def near_entry(x, z):
+            return min(range(len(self.entries)), key=lambda i: math.hypot(self.entries[i]["pos"][0] - x, self.entries[i]["pos"][1] - z))
+
+        def axis_at(x, z):
+            return self.entries[near_entry(x, z)]["axis"]
 
         def face_walk(x, z):
             pt = Point(x, z)
@@ -409,7 +422,7 @@ class Plazas:
                     q = nearest_points(wl[int(hit[0])], pt)[0]
                     if math.hypot(q.x - x, q.y - z) > 0.3:
                         return br._yaw_face(q.x - x, q.y - z)
-            q = nearest_points(cline, pt)[0]
+            q = nearest_points(clines[near_entry(x, z)], pt)[0]
             if math.hypot(q.x - x, q.y - z) > 0.3:
                 return br._yaw_face(q.x - x, q.y - z)
             return 0.0
@@ -468,7 +481,7 @@ class Plazas:
 
         racks = [[x, z] for x, z, *_ in collect("bike", plaza_b) if okpt(x, z)]
         racks = br.dedupe_pts(racks, 2.0)
-        put(RACK, [[br.r2(x), br.r2(z), br.r2(axis), RACK] for x, z in racks])
+        put(RACK, [[br.r2(x), br.r2(z), br.r2(axis_at(x, z)), RACK] for x, z in racks])
 
         infos = [[x, z] for x, z, *_ in collect("info", plaza_b) if okpt(x, z)]
         infos = br.dedupe_pts(infos, 5.0)

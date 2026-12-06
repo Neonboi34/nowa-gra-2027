@@ -28,6 +28,7 @@ import roadfix
 import pathfix
 import fencefix
 import roadside
+import pins as pins_mod
 from walk_graph import build_walks, crossing_mark, lines_of, write_walks
 from warp import BASE, Warp, centers_from_places
 
@@ -4411,6 +4412,7 @@ def main():
     ap.add_argument("--village-roads", default="")
     ap.add_argument("--parkdetail", default="")
     ap.add_argument("--plazas", default="")
+    ap.add_argument("--pins", default=None, help="directory of pinned spots, default tools/osm/pins when it exists, empty = off")
     ap.add_argument("--fields", action="store_true")
     ap.add_argument("--cityfill", action=argparse.BooleanOptionalAction, default=True)
     ap.add_argument("--cityprune", action=argparse.BooleanOptionalAction, default=True)
@@ -4451,6 +4453,10 @@ def main():
     warp = Warp(centers)
     mapper = Mapper(warp)
     print("warp centers", [(c.name, c.kind, round(c.rc)) for c in centers], flush=True)
+    pins_dir = args.pins if args.pins is not None else os.path.join(os.path.dirname(os.path.abspath(__file__)), "pins")
+    pin_set = pins_mod.PinSet.load(pins_dir)
+    if pin_set is not None:
+        roadfix.OWNER_KEEP = pin_set.prepare(warp)
 
     if args.boundary:
         real_box = boundary_poly(elements, args.boundary).buffer(-60.0)
@@ -4549,6 +4555,9 @@ def main():
         nodes, edges, _ = cityprune.prune(nodes, edges, play, centers, warp, ring_nodes, lod1, land["water"],
                                           plz.zone if plz is not None else None,
                                           [land["urban"], land["industrial"], land["commercial"]])
+    if pin_set is not None:
+        edges = pin_set.prune_roads(play, edges)
+        nodes, edges, islands = pin_set.splice_roads(play, nodes, edges, islands, ring_nodes)
     islands_g = unary_union([Point(ix, iz).buffer(ir - iw * 0.5, quad_segs=16) for ix, iz, ir, iw in islands]) if islands else Polygon()
 
     deg = {}
@@ -4624,15 +4633,21 @@ def main():
     if bays:
         roads_union = unary_union([roads_union] + bays)
         marks_union = marks_union.union(unary_union(bay_marks))
+    if pin_set is not None:
+        bays, parking = pin_set.patch_bays(play, bays, parking)
+        roads_union = pin_set.patch_geom(play, "road", roads_union)
+        marks_union = pin_set.patch_geom(play, "marks", marks_union)
     print("parking bays", len(bays), "spots", len(parking), flush=True)
     walk_union = unary_union([LineString(w_["pts"]).buffer(w_["w"] * 0.5, quad_segs=3) for w_ in walks]) if walks else Polygon()
     roads_w = roads_union.intersection(walk_union.buffer(2.0, quad_segs=2))
     walk_union = walk_union.difference(roads_w.buffer(0.3)).difference(water).intersection(play)
-    roads_u = roads_union.intersection(urban.buffer(SIDEWALK + 6.0, quad_segs=2))
+    sidewalk_zone = urban.buffer(SIDEWALK + 1.0, quad_segs=2)
+    sidewalk_zone = sidewalk_zone.union(sidewalk_zone.buffer(8.0, quad_segs=4).buffer(-8.0, quad_segs=4))
+    roads_u = roads_union.intersection(sidewalk_zone.buffer(5.0, quad_segs=2))
     sw_widths = sidewalk_widths(edges, centers, warp)
     sw_band, sw_cut = sidewalk_bands(roads_u, edges, sw_widths)
     print("narrow sidewalk edges", sum(1 for w_ in sw_widths if w_ < SIDEWALK), "of", len(edges), flush=True)
-    sidewalks = sw_band.difference(roads_u).intersection(urban.buffer(SIDEWALK + 1.0)).difference(water).difference(islands_g)
+    sidewalks = sw_band.difference(roads_union).intersection(sidewalk_zone).difference(water).difference(islands_g)
     vs_edges = [ed for ed in edges if ed.get("vs")]
     if vs_edges:
         oth = [ed for ed in edges if not ed.get("vs")]
@@ -4645,6 +4660,8 @@ def main():
             near_ = [oth_lines[int(k_)].buffer(oth[int(k_)]["w"] * 0.5 + 1.0, cap_style="flat") for k_ in oth_tree.query(z_)]
             vs_zone.append(z_.difference(unary_union(near_)) if near_ else z_)
         sidewalks = sidewalks.difference(unary_union(vs_zone))
+    if pin_set is not None:
+        sidewalks = pin_set.patch_geom(play, "sidewalk", sidewalks)
     lots = urban.difference(sw_cut).difference(rail_union.buffer(2.0)).buffer(-0.1)
     vp_disc, vp_props = roadfix.viewpoints(nodes, edges, deg, water, roads_union, ring_nodes, play)
     if not vp_disc.is_empty:
@@ -4662,6 +4679,10 @@ def main():
     lm_avoid = garden_blockers(pdet)
     if plz is not None:
         lm_avoid = plz.add_avoid(lm_avoid)
+    pin_zone = pin_set.zone(play) if pin_set is not None else None
+    if pin_zone is not None:
+        lm_avoid = unary_union([lm_avoid, pin_zone]) if lm_avoid is not None else pin_zone
+        lots = lots.difference(pin_zone)
     lm_zone = lots
     if args.landmarks:
         lm_extra = land["grass"].intersection(near_urban).buffer(-1.0)
@@ -4757,6 +4778,11 @@ def main():
             ppaths = ppaths.union(unary_union([l_.buffer(1.1, cap_style="flat") for l_ in fe_new]))
             park_lines = list(park_lines) + fe_new
     walk_union = walk_union.union(ppaths).difference(bfoot.buffer(0.8, quad_segs=2)).difference(islands_g)
+    if args.water and not water.is_empty:
+        water_margin = water.buffer(water_mod.SURF_GROW, quad_segs=3)
+        walk_union = walk_union.difference(water_margin)
+        gravel = gravel.difference(water_margin)
+    walk_union = walk_union.difference(roads_union)
     sidewalks = sidewalks.union(walk_union.difference(gravel_cut.buffer(0.05, quad_segs=2))).difference(rail_union)
     if plz is not None:
         sidewalks = sidewalks.difference(plz.zone)
@@ -4799,6 +4825,8 @@ def main():
     roads_s =roads_union.intersection(sidewalks.buffer(1.0, quad_segs=2))
     curbs = roads_s.buffer(0.3, quad_segs=3).difference(roads_s).intersection(sidewalks.buffer(0.05))
     curbs = curbs.union(islands_g.difference(islands_g.buffer(-0.45)))
+    if pin_set is not None:
+        curbs = pin_set.patch_geom(play, "curb", curbs)
     land["yards"] = urban.difference(bfoot.buffer(2.0)).difference(all_parks) if buildings else urban
     if not plots_union.is_empty:
         land["yards"] = unary_union([land["yards"], plots_union.difference(bfoot.buffer(2.0))])
@@ -4895,6 +4923,8 @@ def main():
                                     decks)
     props, trees = fencefix.finish(props, trees, cemeteries, [walk_union, gravel], vcheck, vcheck[1][0],
                                    fencefix.footprint(buildings, bfoot), (marsh_open, land.get("bog")), args.seed)
+    if pin_set is not None:
+        buildings, props, trees = pin_set.apply(play, buildings, props, trees, roads_union, sidewalks)
     print("trees", len(trees), "props", len(props), flush=True)
     if pdet is not None:
         print("park detail kept", {k_: sum(1 for p_ in pd_props if p_[3] == k_) for k_ in (HEDGE, FOUNTAIN, STATUE)}, flush=True)
@@ -4951,6 +4981,9 @@ def main():
 
     side_hook = roadside.make_hook(edges)
     chunk_hooks.append(side_hook)
+    if pin_set is not None:
+        chunk_hooks.append(pin_set.chunk_hook)
+        region_hooks.append(pin_set.region_hook)
     prop_b = bucket(props)
     tree_b = bucket(trees)
     play_c = Clip(play)
@@ -4963,6 +4996,9 @@ def main():
                                      ("gravel", gravel), ("flower", flower))}
     for name_, g_ in extra_layers.items():
         clips[name_] = Clip(g_)
+    if pin_set is not None:
+        for name_, g_ in (("sidewalk", sidewalks), ("curb", curbs), ("marks", marks_union), ("road", roads_union)):
+            clips[name_] = Clip(pin_set.patch_geom(play, name_, g_))
     print("clips ready", flush=True)
     prepare(play)
     chunk_list = []
@@ -4994,7 +5030,7 @@ def main():
                             "r": [v for x, z in b["ring"] for v in (r2(x - ox), r2(z - oz))],
                             "t": [v for x, z in b["tris"] for v in (r2(x - ox), r2(z - oz))],
                             "h": r2(b["h"]), "k": b["k"]}
-                        for k_ in ("rf", "st"):
+                        for k_ in ("rf", "st", "hs"):
                             if k_ in b:
                                 entry[k_] = b[k_]
                         if b.get("v"):
