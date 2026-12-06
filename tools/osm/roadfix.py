@@ -511,7 +511,7 @@ def prune_stubs(net, play_ring):
         drop = []
         for ei in net.live():
             e = net.edges[ei]
-            if e.get("rb"):
+            if e.get("rb") or e.get("vs"):
                 continue
             da, db = net.deg(e["a"]), net.deg(e["b"])
             if min(da, db) != 1 or max(da, db) < 3:
@@ -544,7 +544,7 @@ def dissolve(net):
             e1, e2 = net.edges[i], net.edges[j]
             if e1.get("rb") or e2.get("rb"):
                 continue
-            if (e1["cls"], e1["w"]) != (e2["cls"], e2["w"]):
+            if (e1["cls"], e1["w"], e1.get("vs")) != (e2["cls"], e2["w"], e2.get("vs")):
                 continue
             end1 = e1["b"] == n
             start2 = e2["a"] == n

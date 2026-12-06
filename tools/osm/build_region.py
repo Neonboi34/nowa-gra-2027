@@ -235,15 +235,19 @@ def select_roads(elements, mapper, play):
         if not prep_play.intersects(line):
             continue
         rank = (WALK_SPEC if walk else ROAD_SPEC)[hw][0]
+        if tags.get("vs"):
+            rank = 7
         cands.append((rank, -line.length, list(line.coords), road_width(hw, tags), hw, tags.get("name", ""),
-                      sc <= 1.0 / 20.0, oneway_of(tags, hw), el.get("id"), tags.get("surface", "")))
+                      sc <= 1.0 / 20.0, oneway_of(tags, hw), el.get("id"), tags.get("surface", ""), bool(tags.get("vs"))))
     cands.sort(key=lambda c: (c[0], c[1]))
     grid = SegGrid()
     accepted = []
-    for rank, negl, pts, w, hw, name, rural, ow, wid, surf in cands:
+    for rank, negl, pts, w, hw, name, rural, ow, wid, surf, vs in cands:
         fine = split_fine(pts, 3.0)
         walk = hw in WALK_SPEC
         gap = 3.5 if walk else (5.0 if rural else 4.0)
+        if vs:
+            gap = 1.0
         ok = []
         for i in range(len(fine) - 1):
             a, b = fine[i], fine[i + 1]
@@ -281,7 +285,10 @@ def select_roads(elements, mapper, play):
             simp = list(ls.simplify(0.25).coords)
             for i in range(len(simp) - 1):
                 grid.add(simp[i], simp[i + 1], w)
-            accepted.append({"pts": simp, "w": w, "cls": hw, "name": name, "ow": ow, "walk": walk, "wid": wid, "surf": surf})
+            acc = {"pts": simp, "w": w, "cls": hw, "name": name, "ow": ow, "walk": walk, "wid": wid, "surf": surf}
+            if vs:
+                acc["vs"] = 1
+            accepted.append(acc)
     return accepted
 
 
@@ -295,11 +302,11 @@ def build_graph(roads):
             if touching:
                 continue
             best = None
-            for j in tree.query(end.buffer(12.0)):
+            for j in tree.query(end.buffer(30.0 if roads[i].get("vs") else 12.0)):
                 if j == i:
                     continue
                 d = lines[j].distance(end)
-                lim = (roads[i]["w"] + roads[j]["w"]) * 0.5 + 3.0
+                lim = 30.0 if roads[i].get("vs") else (roads[i]["w"] + roads[j]["w"]) * 0.5 + 3.0
                 if d < lim and (best is None or d < best[0]):
                     best = (d, j)
             if best:
@@ -338,7 +345,10 @@ def build_graph(roads):
             d0 = lines[j].project(Point(cs[0]))
             d1 = lines[j].project(Point(cs[-1]))
             ow = r["ow"] if d1 >= d0 else -r["ow"]
-        edges.append({"a": a, "b": b, "w": r["w"], "cls": r["cls"], "name": r["name"], "pts": cs, "ow": ow})
+        ne = {"a": a, "b": b, "w": r["w"], "cls": r["cls"], "name": r["name"], "pts": cs, "ow": ow}
+        if r.get("vs"):
+            ne["vs"] = 1
+        edges.append(ne)
     edges = merge_close_nodes(nodes, edges, 1.5)
     for _ in range(4):
         deg = {}
@@ -349,7 +359,7 @@ def build_graph(roads):
         for e in edges:
             ln = LineString(e["pts"]).length
             dangling = deg[e["a"]] == 1 or deg[e["b"]] == 1
-            if dangling and ln < max(18.0, e["w"] * 3.0):
+            if dangling and not e.get("vs") and ln < max(18.0, e["w"] * 3.0):
                 continue
             keep.append(e)
         edges = keep
@@ -359,9 +369,12 @@ def build_graph(roads):
     nodes_out = [[r2(nodes[i][0]), r2(nodes[i][1])] for i in used]
     edges_out = []
     for e in edges:
-        edges_out.append({"a": remap[e["a"]], "b": remap[e["b"]], "w": e["w"], "cls": e["cls"], "name": e["name"],
-                          "ow": e["ow"],
-                          "pts": [[r2(x), r2(z)] for x, z in e["pts"]]})
+        eo = {"a": remap[e["a"]], "b": remap[e["b"]], "w": e["w"], "cls": e["cls"], "name": e["name"],
+              "ow": e["ow"],
+              "pts": [[r2(x), r2(z)] for x, z in e["pts"]]}
+        if e.get("vs"):
+            eo["vs"] = 1
+        edges_out.append(eo)
     return nodes_out, edges_out
 
 
@@ -383,7 +396,7 @@ def dissolve_deg2(edges):
             e1, e2 = edges[i], edges[j]
             if n not in (e1["a"], e1["b"]) or n not in (e2["a"], e2["b"]):
                 continue
-            if (e1["cls"], e1["w"]) != (e2["cls"], e2["w"]):
+            if (e1["cls"], e1["w"], e1.get("vs")) != (e2["cls"], e2["w"], e2.get("vs")):
                 continue
             end1 = e1["b"] == n
             start2 = e2["a"] == n
@@ -1842,6 +1855,22 @@ def _ring_arc(c, r, a0, a1, step=2.0):
     return [(c[0] + r * math.cos(a0 - span * k / n), c[1] + r * math.sin(a0 - span * k / n)) for k in range(n + 1)]
 
 
+def baseline_roundabouts(roads, elements, mapper, play):
+    nodes, edges = build_graph(roads)
+    nodes = [list(n) for n in nodes]
+    edges = smooth_network(nodes, edges)
+    nodes = [[r2(x), r2(z)] for x, z in nodes]
+    for ed in edges:
+        ed["pts"] = [[r2(x), r2(z)] for x, z in ed["pts"]]
+        ed["pts"][0] = list(nodes[ed["a"]])
+        ed["pts"][-1] = list(nodes[ed["b"]])
+    nodes = [[r2(x), r2(z)] for x, z in nodes]
+    for ed in edges:
+        ed["pts"] = [[r2(x), r2(z)] for x, z in ed["pts"]]
+    _, _, islands, _ = make_roundabouts(nodes, edges, find_roundabouts(elements, mapper, play))
+    return {(ix, iz) for ix, iz, _, _ in islands}
+
+
 def make_roundabouts(nodes, edges, centres):
     islands = []
     ring_nodes = set()
@@ -1850,7 +1879,7 @@ def make_roundabouts(nodes, edges, centres):
         c = Point(cx, cz)
         if any(math.hypot(cx - ix, cz - iz) < ir + 30.0 for ix, iz, ir, _ in islands):
             continue
-        near = [e for e in edges if not e.get("rb") and LineString(e["pts"]).distance(c) < 26.0]
+        near = [e for e in edges if not e.get("rb") and not e.get("vs") and LineString(e["pts"]).distance(c) < 26.0]
         if len(near) < 2:
             continue
         wa = max(e["w"] for e in near)
@@ -1875,7 +1904,7 @@ def make_roundabouts(nodes, edges, centres):
                 if start_on == end_on:
                     continue
                 arms.append((e, cs, start_on))
-        if len(arms) < 3:
+        if sum(1 for a_ in arms if not a_[0].get("vs")) < 3:
             continue
         att = []
         for e, cs, start_on in arms:
@@ -1987,7 +2016,7 @@ def parking_bays(edges, jr, roads_union, urban, avoid, rng, nodes=None, deg=None
     edge_lines = [LineString(q["pts"]) for q in edges]
     edge_tree = STRtree(edge_lines) if edge_lines else None
     for ei, e in enumerate(edges):
-        if e["cls"] not in BAY_CLASSES or e.get("rb"):
+        if e["cls"] not in BAY_CLASSES or e.get("rb") or e.get("vs"):
             continue
         g = edge_lines[ei]
         L = g.length
@@ -4142,6 +4171,7 @@ def main():
     ap.add_argument("--lod1", default="")
     ap.add_argument("--landmarks", default="")
     ap.add_argument("--villages", default="")
+    ap.add_argument("--village-roads", default="")
     ap.add_argument("--parkdetail", default="")
     ap.add_argument("--plazas", default="")
     ap.add_argument("--fields", action="store_true")
@@ -4201,20 +4231,43 @@ def main():
             chunk_hooks.append(plz.chunk_hook)
             region_hooks.append(plz.region_hook)
 
+    lod1 = None
     import inspect
     src_key = "".join(inspect.getsource(f) for f in (select_roads, build_graph, merge_close_nodes, dissolve_deg2, collect_land, road_width, split_fine, oneway_of))
     src_key += open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "warp.py"), encoding="utf-8").read()
     if args.water:
         import water as water_mod
         src_key += inspect.getsource(water_mod) + str(os.path.getmtime(args.water))
+    if args.village_roads:
+        import village_roads as vr_mod
+        with open(args.village_roads, "rb") as f_:
+            src_key += inspect.getsource(vr_mod) + hashlib.sha1(f_.read()).hexdigest()
+        src_key += inspect.getsource(baseline_roundabouts) + inspect.getsource(make_roundabouts)
+        if args.villages:
+            with open(args.villages, "rb") as f_:
+                src_key += hashlib.sha1(f_.read()).hexdigest()
+            if args.lod1 and os.path.isfile(args.lod1):
+                lod1_stat = os.stat(args.lod1)
+                src_key += repr((os.path.abspath(args.lod1), lod1_stat.st_size, lod1_stat.st_mtime_ns))
     key = hashlib.sha1((args.src + args.bbox + args.boundary + str(os.path.getmtime(args.src)) + src_key + repr(ROAD_SPEC)).encode()).hexdigest()[:12]
     stage_path = os.path.join(os.path.dirname(args.src), "stage_%s_%s.pkl" % (args.region, key))
     if args.stage_cache and os.path.exists(stage_path):
         with open(stage_path, "rb") as f:
-            nodes, edges, land, walks = pickle.load(f)
+            stage = pickle.load(f)
+        nodes, edges, land, walks = stage[:4]
+        rb_allow = stage[4] if len(stage) > 4 else None
         print("stage cache", stage_path, flush=True)
     else:
-        roads = select_roads(elements, mapper, play)
+        vs_ways = []
+        rb_allow = None
+        if args.village_roads and args.villages:
+            lod1 = load_lod1(args.lod1, mapper, play)
+            import cityprune as cp_mod
+            base_roads = select_roads(elements, mapper, play)
+            vs_ways = vr_mod.build(args.village_roads, args.villages, elements, base_roads, lod1,
+                                   mapper, play, ROAD_SPEC, CITY_ONLY, cp_mod.town_discs(centers, warp))
+            rb_allow = baseline_roundabouts([r_ for r_ in base_roads if not r_["walk"]], elements, mapper, play)
+        roads = select_roads(elements + vs_ways if vs_ways else elements, mapper, play)
         walks = [r for r in roads if r["walk"]]
         roads = [r for r in roads if not r["walk"]]
         print("roads accepted", len(roads), "walks", len(walks), flush=True)
@@ -4224,8 +4277,8 @@ def main():
             land = water_mod.build_land(land, args.water, mapper, play, edges, walks)
         if args.stage_cache:
             with open(stage_path, "wb") as f:
-                pickle.dump((nodes, edges, land, walks), f)
-    print("graph", len(nodes), "nodes", len(edges), "edges", flush=True)
+                pickle.dump((nodes, edges, land, walks) if rb_allow is None else (nodes, edges, land, walks, rb_allow), f)
+    print("graph", len(nodes), "nodes", len(edges), "edges", sum(1 for e_ in edges if e_.get("vs")), "village-street edges", flush=True)
     nodes = [list(n) for n in nodes]
     edges = smooth_network(nodes, edges)
     nodes = [[r2(x), r2(z)] for x, z in nodes]
@@ -4235,6 +4288,8 @@ def main():
         ed["pts"][-1] = list(nodes[ed["b"]])
     print("smoothed", flush=True)
     rb_centres = find_roundabouts(elements, mapper, play)
+    if rb_allow is not None:
+        rb_centres = [c_ for c_ in rb_centres if tuple(c_) in rb_allow]
     nodes, edges, islands, ring_nodes = make_roundabouts(nodes, edges, rb_centres)
     nodes = [[r2(x), r2(z)] for x, z in nodes]
     for ed in edges:
@@ -4244,16 +4299,16 @@ def main():
         for ed in edges:
             dg[ed["a"]] = dg.get(ed["a"], 0) + 1
             dg[ed["b"]] = dg.get(ed["b"], 0) + 1
-        edges = [ed for ed in edges if ed.get("rb") or not (min(dg[ed["a"]], dg[ed["b"]]) == 1
+        edges = [ed for ed in edges if ed.get("rb") or ed.get("vs") or not (min(dg[ed["a"]], dg[ed["b"]]) == 1
                  and LineString(ed["pts"]).length < max(18.0, ed["w"] * 3.0))]
     print("roundabouts", len(islands), "of", len(rb_centres), flush=True)
     if plz is not None:
         edges = plz.prune_roads(edges)
     nodes, edges = roadfix.fix_network(nodes, edges, play, {k_: v_[0] for k_, v_ in ROAD_SPEC.items()}, ring_nodes)
-    lod1 = None
     if args.cityprune:
         import cityprune
-        lod1 = load_lod1(args.lod1, mapper, play)
+        if lod1 is None:
+            lod1 = load_lod1(args.lod1, mapper, play)
         nodes, edges, _ = cityprune.prune(nodes, edges, play, centers, warp, ring_nodes, lod1, land["water"],
                                           plz.zone if plz is not None else None,
                                           [land["urban"], land["industrial"], land["commercial"]])
@@ -4338,6 +4393,18 @@ def main():
     walk_union = walk_union.difference(roads_w.buffer(0.3)).difference(water).intersection(play)
     roads_u = roads_union.intersection(urban.buffer(SIDEWALK + 6.0, quad_segs=2))
     sidewalks = roads_u.buffer(SIDEWALK, quad_segs=3).difference(roads_u).intersection(urban.buffer(SIDEWALK + 1.0)).difference(water).difference(islands_g)
+    vs_edges = [ed for ed in edges if ed.get("vs")]
+    if vs_edges:
+        oth = [ed for ed in edges if not ed.get("vs")]
+        oth_lines = [LineString(ed["pts"]) for ed in oth]
+        oth_tree = STRtree(oth_lines)
+        vs_zone = []
+        for ed in vs_edges:
+            g_ = LineString(ed["pts"])
+            z_ = g_.buffer(ed["w"] * 0.5 + SIDEWALK + 0.5, cap_style="flat")
+            near_ = [oth_lines[int(k_)].buffer(oth[int(k_)]["w"] * 0.5 + 1.0, cap_style="flat") for k_ in oth_tree.query(z_)]
+            vs_zone.append(z_.difference(unary_union(near_)) if near_ else z_)
+        sidewalks = sidewalks.difference(unary_union(vs_zone))
     lots = urban.difference(roads_u.buffer(SIDEWALK + 0.1, quad_segs=3)).difference(rail_union.buffer(2.0)).buffer(-0.1)
     vp_disc, vp_props = roadfix.viewpoints(nodes, edges, deg, water, roads_union, ring_nodes, play)
     if not vp_disc.is_empty:
