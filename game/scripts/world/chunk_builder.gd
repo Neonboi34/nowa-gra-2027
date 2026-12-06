@@ -43,6 +43,21 @@ const RYNEK_COLORS := [
 ]
 const RYNEK_ROOFS := [Color(0.62, 0.26, 0.17), Color(0.68, 0.3, 0.18), Color(0.58, 0.24, 0.17)]
 const RYNEK_TRIM := Color(0.96, 0.95, 0.9)
+const VIL_WALLS := [
+	Color(0.361, 0.322, 0.239), Color(0.494, 0.431, 0.255), Color(0.639, 0.514, 0.325), Color(0.663, 0.494, 0.337),
+	Color(0.447, 0.357, 0.239), Color(0.796, 0.729, 0.471), Color(0.796, 0.729, 0.659), Color(0.494, 0.431, 0.255),
+	Color(0.33, 0.5, 0.68), Color(0.4, 0.55, 0.4), Color(0.639, 0.514, 0.325), Color(0.447, 0.357, 0.239),
+]
+const VIL_BARNS := [
+	Color(0.361, 0.322, 0.239), Color(0.447, 0.357, 0.239), Color(0.494, 0.431, 0.255), Color(0.42, 0.38, 0.33),
+	Color(0.361, 0.322, 0.239), Color(0.58, 0.46, 0.3),
+]
+const VIL_ROOFS := [
+	Color(0.55, 0.2, 0.16), Color(0.55, 0.2, 0.16), Color(0.55, 0.2, 0.16), Color(0.2, 0.35, 0.6), Color(0.25, 0.45, 0.3),
+	Color(0.25, 0.45, 0.3), Color(0.5, 0.5, 0.48), Color(0.5, 0.5, 0.48), Color(0.4, 0.28, 0.2),
+]
+const VIL_BARN_ROOFS := [Color(0.5, 0.5, 0.48), Color(0.42, 0.42, 0.42), Color(0.4, 0.28, 0.2), Color(0.55, 0.2, 0.16), Color(0.5, 0.5, 0.48)]
+const PICKET_COLS := [Color(0.42, 0.27, 0.16), Color(0.62, 0.17, 0.13), Color(0.2, 0.42, 0.22), Color(0.2, 0.35, 0.7)]
 const BRICK_COLS := [Color(0.36, 0.2, 0.16), Color(0.42, 0.24, 0.18), Color(0.3, 0.2, 0.17)]
 const BUSH_COLS := [Color(0.18, 0.28, 0.13), Color(0.22, 0.33, 0.14), Color(0.16, 0.25, 0.13), Color(0.26, 0.34, 0.16)]
 const FLOWER_COLS := [Color(0.78, 0.2, 0.2), Color(0.85, 0.7, 0.2), Color(0.75, 0.42, 0.65), Color(0.85, 0.84, 0.8), Color(0.5, 0.4, 0.78), Color(0.88, 0.5, 0.2)]
@@ -932,6 +947,9 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 			par_h = 0.6
 	var rf := int(info.get("rf", 0)) == 1
 	var rynek := String(info.get("st", "")) == "rynek" and kid != 7
+	if String(info.get("st", "")) == "vil" and (kid == 0 or kid == 6):
+		wall_col = _pick(VIL_BARNS if barn else VIL_WALLS, hs)
+		roof_col = _pick(VIL_BARN_ROOFS if barn else VIL_ROOFS, hs >> 3)
 	if rynek:
 		wall_col = _pick(RYNEK_COLORS, hs)
 		trim_col = RYNEK_TRIM
@@ -1338,6 +1356,8 @@ static func _fence_run(runs: BoxRuns, kind: int, x: float, z: float, yaw: float)
 			runs.add(12, x, z, yaw, 1.25, 0.2, 1.3)
 		36:
 			runs.add(36, x, z, yaw, 1.25, 0.15, 1.1)
+		37:
+			runs.add(37, x, z, yaw, 1.25, 0.15, 1.05)
 		13:
 			runs.add(13 if hc < 0.6 else 113, x, z, yaw, 1.25, 0.4, 1.25 if hc < 0.6 else 1.5)
 		_:
@@ -1445,7 +1465,7 @@ static func _prop_buffers(props: Array, origin: Array) -> Dictionary:
 				if dup:
 					continue
 				gate_pts.append(gp)
-			elif kind == 12 or kind == 13 or kind == 26 or kind == 36:
+			elif kind == 12 or kind == 13 or kind == 26 or kind == 36 or kind == 37:
 				_fence_run(runs, kind, x, z, yaw)
 			elif kind == 35:
 				_culvert_run(runs, x, z, yaw, rad)
@@ -1714,3 +1734,10 @@ static func _extra_prop(ex: Dictionary, cols: PackedVector3Array, kind: int, yaw
 				_push(ex, PropMeshes.CULVERT_WING, _xf(yaw, 1.0, 1.0, wp, ct))
 		36:
 			_push(ex, PropMeshes.RAILING, _xf_fence(pos, yaw, _tint(RAIL_TINTS, hc2), origin, 1.25))
+		37:
+			var pc: Color = PICKET_COLS[clampi(int(rad), 0, PICKET_COLS.size() - 1)]
+			_push(ex, PropMeshes.VERGE_PICKET, _xf_fence(pos, yaw, pc.darkened(0.08 * hc2), origin))
+		38:
+			var cid := PropMeshes.CROSS_ORTHO if int(rad) == 1 else PropMeshes.CROSS_LATIN
+			_push(ex, cid, _xf(yaw, 1.0, 1.0, pos, white.darkened(0.2 * h2)))
+			cols.append(Vector3(x, z, 0.8))

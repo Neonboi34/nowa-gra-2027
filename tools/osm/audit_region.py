@@ -10,9 +10,9 @@ import shapely
 from shapely import STRtree
 from shapely.ops import unary_union
 
-GATE, FENCE, WALL, SIGN, HEDGE, FOUNTAIN = 11, 12, 13, 24, 26, 27
-SECTION_LEN = {GATE: 3.4, FENCE: 2.5, WALL: 2.5, HEDGE: 2.0}
-SECTION_KINDS = (GATE, FENCE, WALL, HEDGE)
+GATE, FENCE, WALL, SIGN, HEDGE, FOUNTAIN, PICKET, CROSS, SHRINE = 11, 12, 13, 24, 26, 27, 37, 38, 18
+SECTION_LEN = {GATE: 3.4, FENCE: 2.5, WALL: 2.5, HEDGE: 2.0, PICKET: 2.5}
+SECTION_KINDS = (GATE, FENCE, WALL, HEDGE, PICKET)
 KIND_NAMES = {0: "bench", 1: "lamp", 2: "bench2", 3: "bush", 4: "flowers", 5: "bin", 27: "fountain", 28: "statue",
               29: "cafe", 30: "planter", 31: "rack", 32: "bollard", 33: "plaza_lamp", 34: "info"}
 WATER_PROPS = (0, 1, 2, 3, 4, 5, 28, 29, 30, 31, 32, 33, 34)
@@ -137,6 +137,12 @@ def main():
     fo = [p for p in props if p[3] == FOUNTAIN]
     print("fountains", len(fo))
 
+    for label, kk in (("crosses", CROSS), ("shrines", SHRINE)):
+        vs = [p for p in props if p[3] == kk]
+        vp = shapely.points([(p[0], p[1]) for p in vs]) if vs else np.zeros(0, dtype=object)
+        print(label, len(vs), "| within 1.2 m of road", len(road.near_points(vp, 1.2)), "| near sidewalk 0.5", len(side.near_points(vp, 0.5)),
+              "| near water 1.2", len(water.near_points(vp, 1.2)), "| near building 1.0", len(bld.near_points(vp, 1.0)))
+
     sec = [p for p in props if p[3] in SECTION_KINDS]
     lines = []
     for x, z, yaw, k in sec:
@@ -145,13 +151,13 @@ def main():
         lines.append(shapely.LineString([(x - dx, z - dz), (x + dx, z + dz)]))
     lines = np.array(lines, dtype=object)
     kinds = np.array([p[3] for p in sec])
-    print("fence-like sections", {n: int((kinds == k).sum()) for k, n in ((GATE, "gate"), (FENCE, "fence"), (WALL, "wall"), (HEDGE, "hedge"))})
+    print("fence-like sections", {n: int((kinds == k).sum()) for k, n in ((GATE, "gate"), (FENCE, "fence"), (WALL, "wall"), (HEDGE, "hedge"), (PICKET, "picket"))})
     for name, ix in (("road", road), ("sidewalk", side), ("plaza", plaza), ("building", bld), ("water", water)):
         m = ix.overlap_lines(lines, 0.2)
-        det = {n: int((m & (kinds == k)).sum()) for k, n in ((GATE, "gate"), (FENCE, "fence"), (WALL, "wall"), (HEDGE, "hedge"))}
+        det = {n: int((m & (kinds == k)).sum()) for k, n in ((GATE, "gate"), (FENCE, "fence"), (WALL, "wall"), (HEDGE, "hedge"), (PICKET, "picket"))}
         print("sections overlapping %s (>0.2 m):" % name, int(m.sum()), det)
 
-    fl = np.array([l for l, k in zip(lines, kinds) if k in (GATE, FENCE, WALL)], dtype=object)
+    fl = np.array([l for l, k in zip(lines, kinds) if k in (GATE, FENCE, WALL, PICKET)], dtype=object)
     if len(fl) > 1:
         tr = STRtree(fl)
         a, b = tr.query(fl, predicate="crosses")

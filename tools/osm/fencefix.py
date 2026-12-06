@@ -6,10 +6,10 @@ from shapely import STRtree
 from shapely.geometry import Point, Polygon
 from shapely.ops import unary_union
 
-GATE, FENCE, WALL, HEDGE = 11, 12, 13, 26
+GATE, FENCE, WALL, HEDGE, PICKET = 11, 12, 13, 26, 37
 BUSH, FLOWERS = 3, 4
-SECTION_KINDS = (GATE, FENCE, WALL, HEDGE)
-HALF = {GATE: 1.7, FENCE: 1.25, WALL: 1.25, HEDGE: 1.0}
+SECTION_KINDS = (GATE, FENCE, WALL, HEDGE, PICKET)
+HALF = {GATE: 1.7, FENCE: 1.25, WALL: 1.25, HEDGE: 1.0, PICKET: 1.25}
 FLOWER_CLEAR = 0.5
 LANDMARK_EAVE = 0.7
 TREE_AREA = 400.0
@@ -124,7 +124,7 @@ def _cemetery_gates(s, polys, paths):
 
 
 def _parallel(s):
-    ids = np.nonzero(s.alive & ((s.kind == FENCE) | (s.kind == WALL)))[0]
+    ids = np.nonzero(s.alive & ((s.kind == FENCE) | (s.kind == WALL) | (s.kind == PICKET)))[0]
     if len(ids) < 2:
         return 0
     pts = shapely.points(s.x[ids], s.z[ids])
@@ -145,7 +145,7 @@ def _parallel(s):
         if s.kind[i] == s.kind[j]:
             drop = max(i, j)
         else:
-            drop = i if s.kind[i] == FENCE else j
+            drop = i if s.kind[i] in (FENCE, PICKET) else j
         s.alive[drop] = False
         n += 1
     return n
@@ -177,8 +177,8 @@ def _crossings(s):
         i, j = int(ids[a[k]]), int(ids[b[k]])
         if not (s.alive[i] and s.alive[j]):
             continue
-        pi = {FENCE: 0, WALL: 1, GATE: 2}[int(s.kind[i])]
-        pj = {FENCE: 0, WALL: 1, GATE: 2}[int(s.kind[j])]
+        pi = {FENCE: 0, PICKET: 0, WALL: 1, GATE: 2}[int(s.kind[i])]
+        pj = {FENCE: 0, PICKET: 0, WALL: 1, GATE: 2}[int(s.kind[j])]
         if pi != pj:
             drop = i if pi < pj else j
         else:

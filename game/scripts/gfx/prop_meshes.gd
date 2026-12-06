@@ -7,7 +7,7 @@ enum { BENCH, STREET_LAMP, PARK_LAMP, LAMP_HEAD, PARK_HEAD, POOL, BIN, LITTER, F
 	PLAYGROUND, HAY_BALE, WOODPILE, POLE_CONCRETE, POLE_WOOD, SIGN_WARN, SIGN_PRIO, SIGN_ROUND, SIGN_BLUE, PALLET, CRATES,
 	HEDGE, FOUNTAIN, FOUNTAIN_WATER, STATUE, URN,
 	CAFE_TOP, CAFE_BASE, PLANTER, PLANTER_TREE, PLANTER_FLOWERS, RACK, BOLLARD, ORNATE_LAMP, ORNATE_HEAD, INFO_BOARD,
-	CULVERT_WALL, CULVERT_WING, CULVERT_PIPE, RAILING, GATE_WOOD_L, GATE_WOOD_R, GATE_METAL_L, GATE_METAL_R, COUNT }
+	CULVERT_WALL, CULVERT_WING, CULVERT_PIPE, RAILING, GATE_WOOD_L, GATE_WOOD_R, GATE_METAL_L, GATE_METAL_R, VERGE_PICKET, CROSS_LATIN, CROSS_ORTHO, COUNT }
 
 const FLAT_UP := [TUFT, WILD_HEADS, FLOWER_HEADS, GRASS]
 const SMALL := [GRASS, BAG_ONE, BAG_PILE, CANDLE, PLAYGROUND, GRAVE_SLAB, GRAVE_CROSS, GRAVE_FRAME, GRAVE_TOMB, ORNATE_HEAD]
@@ -378,6 +378,34 @@ static func _build_extra(st: SurfaceTool, kind: int) -> void:
 			_box(st, Vector3(0, 1.05, 0), Vector3(2.5, 0.06, 0.06), Color.WHITE)
 			_box(st, Vector3(0, 0.62, 0), Vector3(2.5, 0.05, 0.05), Color.WHITE)
 			_box(st, Vector3(0, 0.25, 0), Vector3(2.5, 0.04, 0.04), Color(0.9, 0.9, 0.9))
+		VERGE_PICKET:
+			for sx in [-1.2, 1.2]:
+				_box(st, Vector3(sx, 0.55, -0.03), Vector3(0.09, 1.1, 0.09), Color(0.86, 0.86, 0.86))
+			for ry in [0.32, 0.78]:
+				_box(st, Vector3(0, ry, -0.05), Vector3(2.4, 0.05, 0.035), Color(0.8, 0.8, 0.8))
+			for i in 17:
+				var sx2: float = -1.12 + float(i) * 0.14
+				var sh := 0.9 + 0.07 * float(i % 2)
+				_box(st, Vector3(sx2, 0.1 + sh * 0.5, 0.0), Vector3(0.075, sh, 0.025), Color.WHITE * (0.94 + 0.06 * float(i % 3) * 0.5))
+		CROSS_LATIN, CROSS_ORTHO:
+			var cwood := Color(0.6, 0.5, 0.4)
+			_box(st, Vector3(0, 0.08, 0), Vector3(0.7, 0.16, 0.7), stone * 0.8)
+			_box(st, Vector3(0, 1.65, 0), Vector3(0.15, 3.0, 0.15), cwood)
+			for fx in [-0.75, 0.75]:
+				for fz in [-0.75, 0.75]:
+					_box(st, Vector3(fx, 0.35, fz), Vector3(0.07, 0.7, 0.07), cwood * 1.15)
+			for ry in [0.28, 0.58]:
+				_box(st, Vector3(0, ry, 0.75), Vector3(1.5, 0.05, 0.04), cwood * 1.1)
+				_box(st, Vector3(0, ry, -0.75), Vector3(1.5, 0.05, 0.04), cwood * 1.1)
+				_box(st, Vector3(0.75, ry, 0), Vector3(0.04, 0.05, 1.5), cwood * 1.1)
+				_box(st, Vector3(-0.75, ry, 0), Vector3(0.04, 0.05, 1.5), cwood * 1.1)
+			if kind == CROSS_LATIN:
+				_box(st, Vector3(0, 2.55, 0), Vector3(1.0, 0.14, 0.14), cwood)
+			else:
+				_box(st, Vector3(0, 3.0, 0), Vector3(0.5, 0.12, 0.12), cwood)
+				_box(st, Vector3(0, 2.55, 0), Vector3(0.95, 0.14, 0.14), cwood)
+				_box(st, Vector3(-0.1, 1.85, 0), Vector3(0.22, 0.1, 0.12), cwood * 0.9)
+				_box(st, Vector3(0.1, 1.72, 0), Vector3(0.22, 0.1, 0.12), cwood * 0.9)
 		FENCE_PICKET:
 			for sx in [-1.2, 1.2]:
 				_box(st, Vector3(sx, 0.5, 0), Vector3(0.1, 1.3, 0.1), wood_l * 0.8)

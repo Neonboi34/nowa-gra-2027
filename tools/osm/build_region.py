@@ -1181,6 +1181,19 @@ def chord_frame(g, L, t, ww):
     return pa.x, pa.y, pb.x, pb.y, math.atan2(pb.y - pa.y, pb.x - pa.x), cl
 
 
+def tangent_frame(g, L, t, ww):
+    cl = chord_frame(g, L, t, ww)[5]
+    tm = min(L, t + ww * 0.5)
+    pm = g.interpolate(tm)
+    p0 = g.interpolate(max(0.0, tm - 2.5))
+    p1 = g.interpolate(min(L, tm + 2.5))
+    if math.hypot(p1.x - p0.x, p1.y - p0.y) < 0.5:
+        ang = chord_frame(g, L, t, ww)[4]
+    else:
+        ang = math.atan2(p1.y - p0.y, p1.x - p0.x)
+    return pm.x - math.cos(ang) * cl * 0.5, pm.y - math.sin(ang) * cl * 0.5, ang, cl, tm, pm.x, pm.y
+
+
 def gen_buildings(lots, edges, zone_fn, hints, land, rng, jr, lod1=None, reserved=(), cityfill=False, game_centers=(), walks=None):
     t_start = time.time()
     lot_list = as_polys(lots)
@@ -1586,7 +1599,7 @@ def gen_villages(lod1, edges, jr, roads_union, urban, water, rail_union, islands
     elig = [i for i, e in enumerate(edges) if not e.get("rb") and e["cls"] in VILLAGE_CLASSES]
     if lod1 is None or not elig:
         print("villages skipped", flush=True)
-        return [], Polygon(), [], []
+        return [], Polygon(), [], [], []
     prepare(play)
     urban12 = urban.buffer(12.0, quad_segs=2)
     prepare(urban12)
@@ -1633,7 +1646,7 @@ def gen_villages(lod1, edges, jr, roads_union, urban, water, rail_union, islands
         occ_b.add(Polygon(b["ring"]))
     occ_v = Occupancy()
 
-    vb, vprops, vtrees, plots = [], [], [], []
+    vb, vprops, vtrees, plots, vinfo = [], [], [], [], []
     nfarm = nhome = 0
     for k, ei in enumerate(elig):
         e = edges[ei]
@@ -1665,7 +1678,7 @@ def gen_villages(lod1, edges, jr, roads_union, urban, water, rail_union, islands
                 if cnt < 6:
                     t += 2.0
                     continue
-                ax, az, bx, bz, ang, cl = chord_frame(g, L, t, W)
+                ax, az, ang, cl, tm_, pmx, pmz = tangent_frame(g, L, t, W)
                 ux, uz = math.cos(ang), math.sin(ang)
                 nx, nz = -uz * side, ux * side
 
@@ -1674,7 +1687,7 @@ def gen_villages(lod1, edges, jr, roads_union, urban, water, rail_union, islands
 
                 plot = None
                 f0 = hw + 3.2
-                for att in range(3):
+                for att in range(4):
                     f0 = hw + 3.2 + 2.0 * att
                     cand = Polygon([P(0, 0, f0), P(cl, 0, f0), P(cl, D, f0), P(0, D, f0)])
                     if not roads_b.intersects(cand):
@@ -1791,6 +1804,8 @@ def gen_villages(lod1, edges, jr, roads_union, urban, water, rail_union, islands
                     occ_v.add(Polygon(b_["ring"]))
                 occ_v.add(plot)
                 plots.append(plot)
+                vinfo.append((k, side, tm_, cl * 0.5, pmx, pmz))
+                pcol = (int(round(pmx * 10.0)) * 73856093 ^ int(round(pmz * 10.0)) * 19349663) % 4
 
                 fpts = [P(0.3, D - 0.3, f0), P(0.3, 0.3, f0), P(cl - 0.3, 0.3, f0), P(cl - 0.3, D - 0.3, f0)]
                 sec = _sections(LineString(fpts), 2.5)
@@ -1800,8 +1815,14 @@ def gen_villages(lod1, edges, jr, roads_union, urban, water, rail_union, islands
                     sv_ = (sx - ax) * nx + (sz - az) * nz - f0
                     front = np.where(np.abs(sv_ - 0.3) < 0.05)[0]
                     gate = int(front[np.argmin(np.abs(su_[front] - drive_u))]) if len(front) else -1
+                    front = set(front.tolist())
                     for i in range(len(sx)):
-                        vprops.append([r2(float(sx[i])), r2(float(sz[i])), r2(float(sy[i])), GATE if i == gate else FENCE])
+                        if i == gate:
+                            vprops.append([r2(float(sx[i])), r2(float(sz[i])), r2(float(sy[i])), GATE])
+                        elif i in front:
+                            vprops.append([r2(float(sx[i])), r2(float(sz[i])), r2(float(sy[i])), PICKET, pcol])
+                        else:
+                            vprops.append([r2(float(sx[i])), r2(float(sz[i])), r2(float(sy[i])), FENCE])
                 if woodpile is not None:
                     wx, wz = P(woodpile[0], woodpile[1], f0)
                     wp = Point(wx, wz)
@@ -1819,7 +1840,178 @@ def gen_villages(lod1, edges, jr, roads_union, urban, water, rail_union, islands
     plots_union = unary_union(plots) if plots else Polygon()
     print("villages plots", len(plots), "farm", nfarm, "home", nhome, "buildings", len(vb), flush=True)
     print("villages rejected", sum(reasons.values()), reasons, flush=True)
-    return vb, plots_union, vprops, vtrees
+    vsites = village_sites(vinfo, edges, elig, lines, jr, buildings)
+    return vb, plots_union, vprops, vtrees, vsites
+
+
+CROSS_ENTRY_OFFSETS = (8.0, 11.0, 14.0, 18.0)
+SHRINE_NODE_RADIUS = 45.0
+
+
+def _village_clusters(info, gap=60.0):
+    n = len(info)
+    parent = list(range(n))
+
+    def find(a):
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    pts = shapely.points([(it[4], it[5]) for it in info])
+    a, b = STRtree(pts).query(pts, predicate="dwithin", distance=gap)
+    for i, j in zip(a.tolist(), b.tolist()):
+        ri, rj = find(i), find(j)
+        if ri != rj:
+            parent[ri] = rj
+    groups = {}
+    for i in range(n):
+        groups.setdefault(find(i), []).append(i)
+    return list(groups.values())
+
+
+def _edge_frame(g, t):
+    p0 = g.interpolate(max(0.0, t - 2.5))
+    p1 = g.interpolate(min(g.length, t + 2.5))
+    h = math.atan2(p1.y - p0.y, p1.x - p0.x)
+    return math.cos(h), math.sin(h)
+
+
+def village_sites(info, edges, elig, lines, jr, buildings):
+    if len(info) < 4:
+        return []
+    deg = {}
+    npos = {}
+    for e in edges:
+        for key, pt in (("a", e["pts"][0]), ("b", e["pts"][-1])):
+            deg[e[key]] = deg.get(e[key], 0) + 1
+            npos[e[key]] = pt
+    jn = [n for n, d in deg.items() if d >= 3]
+    jpts = shapely.points([npos[n] for n in jn]) if jn else None
+    jtree = STRtree(jpts) if jn else None
+    orth = [b["c"] for b in buildings if b.get("k") == "landmark" and b.get("rel") == "orthodox"]
+    orth_tree = STRtree(shapely.points(orth)) if orth else None
+    sites = []
+    for grp in _village_clusters(info):
+        if len(grp) < 4:
+            continue
+        xy = np.array([(info[i][4], info[i][5]) for i in grp])
+        cx_, cz_ = xy.mean(axis=0)
+        dm = np.hypot(xy[:, None, 0] - xy[None, :, 0], xy[:, None, 1] - xy[None, :, 1])
+        ia, ib = np.unravel_index(int(np.argmax(dm)), dm.shape)
+        is_orth = bool(orth_tree is not None and len(orth_tree.query(Point(cx_, cz_), predicate="dwithin", distance=300.0)))
+        entries = []
+        for me, other in ((ia, ib), (ib, ia)):
+            k, side, tm, hl, px, pz = info[grp[me]]
+            g = lines[k]
+            e = edges[elig[k]]
+            hw = e["w"] * 0.5
+            ux, uz = _edge_frame(g, tm)
+            ahead = (xy[other, 0] - px) * ux + (xy[other, 1] - pz) * uz > 0.0
+            sgn = -1.0 if ahead else 1.0
+            cands = []
+            for off in CROSS_ENTRY_OFFSETS:
+                t = tm + sgn * (hl + off)
+                if t < 1.0 or t > g.length - 1.0:
+                    continue
+                if jtree is not None and len(jtree.query(g.interpolate(t), predicate="dwithin", distance=15.0)):
+                    continue
+                ux2, uz2 = _edge_frame(g, t)
+                pt = g.interpolate(t)
+                for sd in (-side, side):
+                    nx, nz = -uz2 * sd, ux2 * sd
+                    qx, qz = pt.x + nx * (hw + 2.0), pt.y + nz * (hw + 2.0)
+                    cands.append((r2(qx), r2(qz), r2(_yaw_face(-nx, -nz))))
+            entries.append(cands)
+        shrine = []
+        if jtree is not None:
+            cen_pt = Point(cx_, cz_)
+            hits = jtree.query(shapely.multipoints(shapely.points(xy)).buffer(SHRINE_NODE_RADIUS))
+            near_nodes = sorted(set(int(h_) for h_ in hits.tolist()), key=lambda h_: jpts[h_].distance(cen_pt))
+            arms_by = {}
+            for e in edges:
+                if e.get("rb"):
+                    continue
+                g_ = LineString(e["pts"])
+                for key, tt in (("a", 0.0), ("b", g_.length)):
+                    arms_by.setdefault(e[key], []).append((g_, tt, e["w"]))
+            for hn in near_nodes[:2]:
+                n = jn[hn]
+                npt = npos[n]
+                arms = []
+                wm = 0.0
+                for g_, tt, w_ in arms_by.get(n, ()):
+                    a2 = g_.interpolate(min(max(tt, 0.0), g_.length) + (6.0 if tt == 0.0 else -6.0))
+                    arms.append(math.atan2(a2.y - npt[1], a2.x - npt[0]))
+                    wm = max(wm, w_)
+                arms.sort()
+                for q in range(len(arms)):
+                    a0, a1 = arms[q], arms[(q + 1) % len(arms)]
+                    gap_ = (a1 - a0) % math.tau
+                    if gap_ < 0.9 or gap_ > 3.0 or len(arms) < 3:
+                        continue
+                    mid = a0 + gap_ * 0.5
+                    for r_ in np.arange(wm * 0.5 + 1.5, wm * 0.5 + 9.0, 0.5):
+                        qx, qz = npt[0] + math.cos(mid) * r_, npt[1] + math.sin(mid) * r_
+                        shrine.append((r2(qx), r2(qz), r2(_yaw_face(-math.cos(mid), -math.sin(mid)))))
+        order = np.argsort(np.hypot(xy[:, 0] - cx_, xy[:, 1] - cz_))
+        for oi in order[:3].tolist():
+            k, side, tm, hl, px, pz = info[grp[oi]]
+            g = lines[k]
+            hw = edges[elig[k]]["w"] * 0.5
+            for dt in (0.0, 6.0, -6.0, 12.0, -12.0):
+                t = min(max(tm + dt, 0.0), g.length)
+                if jtree is not None and len(jtree.query(g.interpolate(t), predicate="dwithin", distance=10.0)):
+                    continue
+                ux2, uz2 = _edge_frame(g, t)
+                pt = g.interpolate(t)
+                for sd in (-side, side):
+                    nx, nz = -uz2 * sd, ux2 * sd
+                    shrine.append((r2(pt.x + nx * (hw + 2.0)), r2(pt.y + nz * (hw + 2.0)), r2(_yaw_face(-nx, -nz))))
+        sites.append({"c": (cx_, cz_), "orth": is_orth, "entries": entries, "shrine": shrine})
+    return sites
+
+
+def pick_village_spots(sites, checks, road_ix, existing_shrines):
+    flat = []
+    base = []
+    for s in sites:
+        ent_base = []
+        for ent in s["entries"]:
+            ent_base.append(len(flat))
+            flat += [(c[0], c[1]) for c in ent]
+        base.append((ent_base, len(flat)))
+        flat += [(c[0], c[1]) for c in s["shrine"]]
+    if not flat:
+        return []
+    fx = np.array([p[0] for p in flat])
+    fz = np.array([p[1] for p in flat])
+    bad = np.zeros(len(flat), dtype=bool)
+    for ix, d in checks:
+        bad |= Near(as_index(ix), d).contains_xy(fx, fz)
+    good = ~bad & Near(as_index(road_ix), 2.7).contains_xy(fx, fz) & ~Near(as_index(road_ix), 1.5).contains_xy(fx, fz)
+    sh_tree = STRtree(shapely.points(existing_shrines)) if existing_shrines else None
+    out = []
+    for s, (ent_base, sh_base) in zip(sites, base):
+        placed = []
+        for ent, eb in zip(s["entries"], ent_base):
+            for j, c in enumerate(ent):
+                if good[eb + j] and all(math.hypot(c[0] - p_[0], c[1] - p_[1]) >= 25.0 for p_ in placed):
+                    placed.append(c)
+                    out.append([c[0], c[1], c[2], CROSS, 1 if s["orth"] else 0])
+                    break
+        for j, c in enumerate(s["shrine"]):
+            if not good[sh_base + j]:
+                continue
+            if any(math.hypot(c[0] - p_[0], c[1] - p_[1]) < 8.0 for p_ in placed):
+                continue
+            if sh_tree is not None and len(sh_tree.query(Point(c[0], c[1]), predicate="dwithin", distance=40.0)):
+                continue
+            out.append([c[0], c[1], c[2], SHRINE])
+            break
+    print("village crosses", sum(1 for o in out if o[3] == CROSS), "shrines", sum(1 for o in out if o[3] == SHRINE),
+          "of", len(sites), "villages", flush=True)
+    return out
 
 
 def find_roundabouts(elements, mapper, play):
@@ -2829,10 +3021,11 @@ def gen_decor(edges, jr, sidewalks, land, parks, walk_union, bfoot, buildings, p
 
 GRAVE, GATE, FENCE, WALL, GRASS, TRASH_BAG, CONTAINER, HYDRANT, SHRINE, CARPET_BEATER, PLAYGROUND, HAY_BALE, \
     WOODPILE, POWER_POLE, SIGN, PALLET = range(10, 26)
+PICKET, CROSS = 37, 38
 EXTRA_NAMES = {GRAVE: "grave", GATE: "gate", FENCE: "fence", WALL: "wall", GRASS: "grass", TRASH_BAG: "trash_bag",
                CONTAINER: "container", HYDRANT: "hydrant", SHRINE: "shrine", CARPET_BEATER: "carpet_beater",
                PLAYGROUND: "playground", HAY_BALE: "hay_bale", WOODPILE: "woodpile", POWER_POLE: "power_pole",
-               SIGN: "sign", PALLET: "pallet", LITTER: "litter", BUSH: "bush"}
+               SIGN: "sign", PALLET: "pallet", PICKET: "picket", CROSS: "cross", LITTER: "litter", BUSH: "bush"}
 SOFT_EXTRA = (GRASS, TRASH_BAG, LITTER)
 
 
@@ -3055,7 +3248,7 @@ def house_plots(polys, fenced, offsets, forbid, urban_ix, others_ix, skip=()):
     return out
 
 
-SECTION_HALF = {GATE: 1.7, FENCE: 1.25, WALL: 1.25}
+SECTION_HALF = {GATE: 1.7, FENCE: 1.25, WALL: 1.25, PICKET: 1.25}
 
 
 def section_filter(items, checks):
@@ -3631,7 +3824,7 @@ def clean_items(items, zone, label):
     return out
 
 
-WATER_FREE_PROPS = {6, 7, 8, 9, 11, 12, 13, 14, 15, 26, 27}
+WATER_FREE_PROPS = {6, 7, 8, 9, 11, 12, 13, 14, 15, 26, 27, 37}
 
 
 def _dwithin_mask(ix, pts, dist):
@@ -4438,11 +4631,11 @@ def main():
         lm_plots, lm_meta = plz_lm + lm_plots, plz_meta + lm_meta
     buildings = lm_plots + plz_b + gen_buildings(lots, edges, zone_fn, hints, land, rng, jr, lod1, [b["ring"] for b in lm_plots + plz_b],
                                                            args.cityfill, game_centers, walk_union)
-    vprops, vtrees, plots_union = [], [], Polygon()
+    vprops, vtrees, plots_union, vsites = [], [], Polygon(), []
     if lod1 is not None:
         city_zones = [(gx_, gz_, float(c_.g(np.array([1.25 * c_.rt]))[0]))
                       for c_, (gx_, gz_, _, kind_) in zip(centers, game_centers) if kind_ == "city"]
-        vb, plots_union, vprops, vtrees = gen_villages(lod1, edges, jr, roads_union, urban, water, rail_union, islands_g,
+        vb, plots_union, vprops, vtrees, vsites = gen_villages(lod1, edges, jr, roads_union, urban, water, rail_union, islands_g,
                                                        play, buildings, city_zones, random.Random(args.seed + 13))
         buildings = buildings + vb
     else:
@@ -4622,7 +4815,12 @@ def main():
     del side_band
     vcheck = [(as_index(roads_union), 0.4), (as_index(sidewalks), 0.05), (as_index(water_vis), 0.5), (as_index(bfoot), 0.3)]
     vcheck += [(as_index(g_), 0.05) for g_ in plaza_geoms if g_ is not None and not g_.is_empty]
-    xhard = list(xhard) + section_filter(vprops, vcheck) + vp_props
+    vspots = []
+    if vsites:
+        vspot_checks = [(water_vis, 1.5), (bfoot, 1.2), (sidewalks, 0.5), (plots_union, 1.0)]
+        vspot_checks += [(g_, 0.5) for g_ in plaza_geoms if g_ is not None and not g_.is_empty]
+        vspots = pick_village_spots(vsites, vspot_checks, roads_union, [(h_[0], h_[1]) for h_ in xhard if h_[3] == SHRINE])
+    xhard = list(xhard) + section_filter(vprops, vcheck) + vp_props + vspots
     cem_block = [as_index(cem_zone)] if not cem_zone.is_empty else []
     flat = clean_items(flat, [roads03, as_index(water_vis), Near(as_index(bfoot), 0.3)] + cem_block, "decor")
     soft = clean_items(soft, no_go + [Near(as_index(sidewalks), 0.4), Near(as_index(bfoot), 0.6)] + cem_block, "plants")
@@ -4749,6 +4947,8 @@ def main():
                         for k_ in ("rf", "st"):
                             if k_ in b:
                                 entry[k_] = b[k_]
+                        if b.get("v"):
+                            entry["st"] = "vil"
                         if "lm" in b:
                             entry["lm"] = b["lm"]
                             entry["lk"] = b["lk"]
