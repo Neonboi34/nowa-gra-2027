@@ -18,14 +18,18 @@ Order matters: each step feeds the next. Commands are in README.md and claude-no
 ## 3. Dev loop (small bboxes, ~8-12 min each)
 
 - [ ] One city-core bbox, one town, one countryside bbox with a village.
+- [ ] Include a river crossing in the samples. Follow the intended player routes between street, parking, entrances, stops and crossing. Adjust source geometry where it improves clearance, wayfinding or access, keeping signature places recognisable.
 - [ ] `preview.py` + orthophoto pair at the same spots; `map_metrics.py`; coverage table (roads / sidewalks / buildings, see scale-and-generation.md).
+- [ ] Save the comparison window sizes. In towns, check that road and sidewalk widths leave space for frontage, entrances and usable yards. Check turning clearance with a parked car present, including kerbs, signs, trees and railings.
+- [ ] Check origin-to-destination connectivity for drivers and pedestrians. Review disconnected components and dead ends for purpose, including cut edges, park loops and deliberate endpoints.
 - [ ] Landmarks: placed/skipped list and reduced-growth log; none on gardens, squares or churchyards of other landmarks; drift ideally under 30 m.
 - [ ] Parks and gardens: real paths, trees, beds where OSM has them.
 - [ ] Wetlands, fields, forests: right look per subtype (open marsh is not forest).
 
 ## 4. Full build
 
-- [ ] Full `build_region.py` with all inputs (`--buildings --signals --lod1 --landmarks --villages --parkdetail --stage-cache`), then always `build_terrain.py` (build_region drops the terrain key).
+- [ ] Build with the region's source inputs and feature flags, including `--water`, `--plazas` and `--fields` where applicable. Then run `build_terrain.py` to regenerate the terrain metadata and grids. Record parameters alongside the audit results.
+- [ ] For adjacent pieces, generate a shared test strip and compare road and footway endpoints, terrain heights, water levels and manual edits at the seam.
 - [ ] Before restarting a slow or failed build, audit every later stage for the same slow pattern (claude-notes, long-build lesson).
 - [ ] Headless: `--import`, `--check-only` for changed scripts, `smoke_traffic.gd` with a few `--bsig` values (look at the METRICS lines, run several).
 
