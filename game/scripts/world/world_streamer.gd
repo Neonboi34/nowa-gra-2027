@@ -38,6 +38,11 @@ const BASE_STEP := 16.0
 const BASE_LOAD := 900.0
 const BASE_UNLOAD := 1400.0
 const APPLY_BUDGET_US := 4000
+const CLEAR_CELL := 16.0
+const CLEAR_MAX := 3.2
+const CLEAR_KINDS := [0, 1, 2, 5, 16, 17, 18, 21, 23, 24, 28]
+
+var _clear_zones: Dictionary = {}
 
 
 func load_region(dir: String) -> bool:
@@ -247,14 +252,66 @@ func _chunk_dist(k: Vector2i, p: Vector2) -> float:
 	return q.distance_to(p)
 
 
+func add_clear_zone(c: Vector2, dir: Vector2, hl: float, hw: float) -> void:
+	var k := Vector2i(floori(c.x / CLEAR_CELL), floori(c.y / CLEAR_CELL))
+	if not _clear_zones.has(k):
+		_clear_zones[k] = []
+	_clear_zones[k].append([c, dir, hl, hw])
+
+
+func clear_shift(p: Vector2, r: float) -> Vector2:
+	return _clear_shift(p, r, _clear_zones)
+
+
+static func _clear_shift(p: Vector2, r: float, zones: Dictionary) -> Vector2:
+	var q := p
+	var k := Vector2i(floori(p.x / CLEAR_CELL), floori(p.y / CLEAR_CELL))
+	for sweep in 2:
+		var moved := false
+		for dx in range(-1, 2):
+			for dz in range(-1, 2):
+				for z in zones.get(k + Vector2i(dx, dz), []):
+					var d: Vector2 = z[1]
+					var rel: Vector2 = q - z[0]
+					if absf(rel.dot(d)) > float(z[2]) + r:
+						continue
+					var n := Vector2(-d.y, d.x)
+					var lat := rel.dot(n)
+					var need := float(z[3]) + r - absf(lat)
+					if need > 0.0:
+						q += n * (need + 0.02) * (1.0 if lat >= 0.0 else -1.0)
+						moved = true
+		if not moved:
+			break
+	return q - p
+
+
+static func _clear_items(items: Array, origin: Array, zones: Dictionary, r: float, kinds: Array) -> Array:
+	var out := []
+	var o := Vector2(float(origin[0]), float(origin[1]))
+	for it in items:
+		if not kinds.is_empty() and not kinds.has(int(it[3])):
+			out.append(it)
+			continue
+		var sh := _clear_shift(Vector2(float(it[0]), float(it[1])) + o, r, zones)
+		if sh == Vector2.ZERO:
+			out.append(it)
+		elif sh.length() < CLEAR_MAX:
+			var c: Array = (it as Array).duplicate()
+			c[0] = float(c[0]) + sh.x
+			c[1] = float(c[1]) + sh.y
+			out.append(c)
+	return out
+
+
 func _request(k: Vector2i) -> void:
 	var path := region_dir.path_join("chunks/c_%d_%d.json.gz" % [k.x, k.y])
 	if not FileAccess.file_exists(path):
 		path = path.trim_suffix(".gz")
-	_pending[k] = WorkerThreadPool.add_task(_build_task.bind(k, path, _patch_ctx, keep_src), false, "chunk")
+	_pending[k] = WorkerThreadPool.add_task(_build_task.bind(k, path, _patch_ctx, keep_src, _clear_zones), false, "chunk")
 
 
-func _build_task(k: Vector2i, path: String, ctx: Dictionary, with_src: bool) -> void:
+func _build_task(k: Vector2i, path: String, ctx: Dictionary, with_src: bool, zones: Dictionary) -> void:
 	var t0 := Prof.t()
 	var txt := ""
 	var data = null
@@ -270,6 +327,10 @@ func _build_task(k: Vector2i, path: String, ctx: Dictionary, with_src: bool) -> 
 	if data is Dictionary:
 		var src_data: Dictionary = data
 		data = MapEdits.patch_chunk(k, src_data, ctx)
+		if not zones.is_empty():
+			data = (data as Dictionary).duplicate()
+			data["trees"] = _clear_items(data.get("trees", []), data["origin"], zones, 0.35, [])
+			data["props"] = _clear_items(data.get("props", []), data["origin"], zones, 0.3, CLEAR_KINDS)
 		built = ChunkBuilder.build(data)
 		built["origin"] = data["origin"]
 		if with_src:

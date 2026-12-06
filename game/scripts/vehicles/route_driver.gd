@@ -133,9 +133,184 @@ func _build_junctions() -> void:
 		d += 1.5
 
 
+func _match_lanes() -> Array:
+	var net := traffic.net
+	var hits := []
+	var d := 0.0
+	while d < total_len:
+		var p := point_at(d)
+		var h := (point_at(d + 1.5) - point_at(d - 1.5)).normalized()
+		var rd := traffic.streamer.nearest_road(Vector3(p.x, 0.0, p.y), 5.0)
+		if not rd.is_empty() and net.is_drivable(int(rd["index"])):
+			var dot := (rd["dir"] as Vector2).dot(h)
+			var lane := int(rd["index"]) * 2 + (0 if dot > 0.0 else 1)
+			if absf(dot) > 0.8 and net.lane_allowed(lane):
+				if hits.is_empty() or hits[hits.size() - 1][0] != lane:
+					hits.append([lane, 0])
+				hits[hits.size() - 1][1] += 1
+		d += 2.0
+	var out := []
+	for h in hits:
+		if float(h[1]) * 2.0 >= minf(net.edge_len[int(h[0]) >> 1] * 0.5, 12.0) and (out.is_empty() or out[out.size() - 1] != h[0]):
+			out.append(h[0])
+	return out
+
+
+func _bridge(from: int, targets: Array) -> Array:
+	var net := traffic.net
+	var cost := {}
+	var came := {}
+	var heap: Array = []
+	var done := {}
+	var best := INF
+	var pick := -1
+	var cur := from
+	var g0 := 0.0
+	while done.size() < 2500:
+		for nxt in net.continuations(cur):
+			if net.trapped.has(nxt) or done.has(nxt):
+				continue
+			var g: float = g0 + net.edge_len[nxt >> 1]
+			if not net.is_stub(cur) and not net.is_stub(nxt):
+				g += minf(float(net.turns.turn(cur, [], nxt, TurnPaths.BUS)["cost"]), 8.0) * 25.0
+			if g < float(cost.get(nxt, INF)):
+				cost[nxt] = g
+				came[nxt] = cur
+				RoadNetwork._heap_push(heap, [g, nxt])
+		while not heap.is_empty() and done.has(heap[0][1]):
+			RoadNetwork._heap_pop(heap)
+		if heap.is_empty() or float(heap[0][0]) >= best:
+			break
+		var top: Array = RoadNetwork._heap_pop(heap)
+		g0 = top[0]
+		cur = top[1]
+		done[cur] = true
+		var k := targets.find(cur)
+		if k >= 0 and g0 + 90.0 * k < best:
+			best = g0 + 90.0 * k
+			pick = k
+	if pick < 0:
+		return []
+	var leg := [targets[pick]]
+	var c: int = came[targets[pick]]
+	while c != from and leg.size() < 400:
+		leg.push_front(c)
+		c = came[c]
+	return [pick, leg]
+
+
+func _lane_path(seq: Array) -> PackedVector2Array:
+	var net := traffic.net
+	var body := []
+	for i in seq.size():
+		if not net.is_stub(seq[i]):
+			body.append(i)
+	var out := PackedVector2Array()
+	if body.size() < 3:
+		return out
+	var cuts := []
+	for bi in body.size():
+		var i: int = body[bi]
+		var j: int = body[(bi + 1) % body.size()]
+		var via := []
+		var k := (i + 1) % seq.size()
+		while k != j:
+			via.append(seq[k])
+			k = (k + 1) % seq.size()
+		cuts.append(net.turns.turn(seq[i], via, seq[j], TurnPaths.BUS))
+	for bi in body.size():
+		var pts := net.lane_points(seq[body[bi]])
+		var prev: Dictionary = cuts[posmod(bi - 1, body.size())]
+		var tr: Dictionary = cuts[bi]
+		out.append_array(RoadNetwork.sub_line(pts, float(prev["b"]), RoadNetwork.line_length(pts) - float(tr["a"])))
+		out.append_array(tr["pts"])
+	out.append(out[0])
+	return out
+
+
+func _round_path() -> void:
+	if traffic.net.turns == null or traffic.streamer == null:
+		return
+	var want := _match_lanes()
+	if want.size() < 3:
+		return
+	var seq := [want[0]]
+	var w := 1
+	while w < want.size():
+		var leg := _bridge(seq[seq.size() - 1], want.slice(w, w + 12))
+		if leg.is_empty():
+			w += 12
+			continue
+		w += int(leg[0]) + 1
+		seq.append_array(leg[1])
+	var home := _bridge(seq[seq.size() - 1], [want[0]])
+	if home.is_empty():
+		return
+	seq.append_array(home[1])
+	seq.pop_back()
+	var fresh := _lane_path(seq)
+	if fresh.size() < 3:
+		return
+	var marks := []
+	for s in stops:
+		marks.append(point_at(float(s["d"])))
+	path = PackedVector2Array([fresh[0]])
+	for p in fresh:
+		if p.distance_to(path[path.size() - 1]) > 0.2:
+			path.append(p)
+	path.append(path[0])
+	cum.resize(path.size())
+	cum[0] = 0.0
+	for i in range(1, path.size()):
+		cum[i] = cum[i - 1] + path[i].distance_to(path[i - 1])
+	total_len = cum[cum.size() - 1]
+	_place_stops(marks)
+	_reserve_room()
+	if vehicle.is_inside_tree() and vehicle.linear_velocity.length() < 1.0:
+		progress = 0.0
+		vehicle.global_transform = start_position()
+
+
+func _reserve_room() -> void:
+	var wb := vehicle.cg_to_front + vehicle.cg_to_rear
+	var back := vehicle.length * 0.5 - vehicle.cg_to_rear
+	var mid := (vehicle.length - 2.0 * back) * 0.5
+	var d := 0.0
+	while d < total_len:
+		var t := (point_at(d + 0.9) - point_at(d - 0.9)).normalized()
+		var bend := absf(t.angle_to((point_at(d + wb + 0.9) - point_at(d + wb - 0.9)).normalized()))
+		if bend > 0.12:
+			traffic.streamer.add_clear_zone(point_at(d) + t * mid, t, vehicle.length * 0.5 + 0.2, vehicle.width * 0.5 + 0.35)
+		d += 1.0
+
+
+func _place_stops(marks: Array) -> void:
+	var kept := []
+	var from := 0.0
+	for j in stops.size():
+		var best := INF
+		var at := 0.0
+		var d := from
+		while d < total_len:
+			var dd := point_at(d).distance_to(marks[j])
+			if dd < best - 0.5:
+				best = dd
+				at = d
+			elif best < 6.0 and dd > 30.0:
+				break
+			d += 1.0
+		if best < 14.0:
+			stops[j]["d"] = at
+			kept.append(stops[j])
+			from = at + 5.0
+	if kept.size() >= 2:
+		stops = kept
+
+
 func attach_traffic(tm: TrafficManager) -> void:
 	traffic = tm
 	tm.register_routed(vehicle)
+	_round_path()
 	_build_junctions()
 	signal_stops.clear()
 	var net := tm.net
@@ -268,32 +443,20 @@ func _bus_ai_step(delta: float) -> void:
 	var rear := Vector2(vehicle.global_position.x, vehicle.global_position.z) - fwd * vehicle.cg_to_rear
 	progress = _project(rear, progress)
 	var spd := vehicle.speed()
-	var look := 4.0 + wb * 0.5 + absf(spd) * 0.55
-	var aim := point_at(progress + look)
-	var boff := _bypass_offset(progress + look)
-	if boff > 0.0:
-		var dd := (point_at(progress + look + 1.0) - aim).normalized()
-		aim += Vector2(dd.y, -dd.x) * boff
-	var to_t := aim - rear
-	var alpha := fwd.angle_to(to_t)
-	var delta_cmd := atan(2.0 * wb * sin(alpha) / maxf(to_t.length(), 1.0))
-	var steer_cmd := clampf(delta_cmd / vehicle.steer_max, -1.0, 1.0)
+	var steer_cmd := _steer_to_path(rear, fwd, wb, spd)
 
 	if _recover_t > 0.0:
 		_recover_t -= delta
 		vehicle.auto_reverse = true
-		vehicle.set_controls(0.0, 0.6, _recover_steer, false)
+		if traffic == null or traffic.free_behind(vehicle, 1.6):
+			vehicle.set_controls(0.0, 0.5 if spd > -2.4 else 0.0, _recover_steer, false)
+		else:
+			vehicle.set_controls(0.6 if spd < -0.2 else 0.0, 0.0, _recover_steer, true)
 		if _recover_t <= 0.0:
 			vehicle.auto_reverse = false
 		return
 
-	var curve := 0.0
-	for k in [12.0, 24.0, 36.0]:
-		var a := point_at(progress + k - 6.0)
-		var b := point_at(progress + k)
-		var c := point_at(progress + k + 6.0)
-		curve = maxf(curve, absf((b - a).angle_to(c - b)))
-	var want := cruise_speed * clampf(1.0 - curve * 1.6, 0.35, 1.0)
+	var want := _curve_speed(spd)
 
 	if next_stop < stops.size():
 		var sd: float = stops[next_stop]["d"]
@@ -389,6 +552,43 @@ func _bus_ai_step(delta: float) -> void:
 			blocked_by = hit["collider"]
 		elif _hold_blk != null and is_instance_valid(_hold_blk):
 			blocked_by = _hold_blk
+
+
+func _line_at(d: float) -> Vector2:
+	var off := _bypass_offset(d)
+	var p := point_at(d)
+	if off <= 0.0:
+		return p
+	var t := (point_at(d + 0.5) - point_at(d - 0.5)).normalized()
+	return p + Vector2(t.y, -t.x) * off
+
+
+func _steer_to_path(rear: Vector2, fwd: Vector2, wb: float, spd: float) -> float:
+	var v := absf(spd)
+	var s := progress + v * 0.06
+	var ahead := s + 1.2 + v * 0.15
+	var h0 := _line_at(s + 0.9) - _line_at(s - 0.9)
+	var h1 := _line_at(ahead + 0.9) - _line_at(ahead - 0.9)
+	var t := h0.normalized()
+	var e := (rear - _line_at(progress)).dot(Vector2(-t.y, t.x))
+	return TrafficDriver.steer_law(vehicle, e, fwd.angle_to(t), h0.angle_to(h1) / (ahead - s), 2.2 / (1.6 + wb * 0.25 + v * 0.32))
+
+
+func _curve_speed(spd: float) -> float:
+	var out := cruise_speed * cruise_speed
+	var reach := clampf(spd * spd / 4.0 + 8.0, 12.0, 44.0)
+	var k := -1.0
+	var prev := point_at(progress + k - 2.0)
+	var cur := point_at(progress + k)
+	while k < reach:
+		var nxt := point_at(progress + k + 2.0)
+		var ang := absf((cur - prev).angle_to(nxt - cur))
+		if ang > 0.01:
+			out = minf(out, 1.8 * 2.0 / ang + 4.0 * maxf(k - 1.5, 0.0))
+		prev = cur
+		cur = nxt
+		k += 2.0
+	return sqrt(out)
 
 
 func _junction_limit(spd: float, delta: float) -> float:

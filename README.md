@@ -43,9 +43,11 @@ tools/.venv/Scripts/python -I tools/osm/extract_villages.py --pbf tools/osm/cach
 4. Region:
 
 ```
-tools/.venv/Scripts/python -I tools/osm/build_region.py --src tools/osm/cache/south/main.json --buildings tools/osm/cache/south/buildings.json --signals tools/osm/cache/south/signals.json --lod1 tools/osm/cache/gugik/lod1_podlasie_south.json.gz --landmarks tools/osm/cache/south/landmarks.json --villages tools/osm/cache/south/villages.json --out game/data/worlds/normal --region podlasie_south --bbox 52.70,22.93,53.24,23.72 --spawn 53.13162,23.15907 --stage-cache
+tools/.venv/Scripts/python -I tools/osm/build_region.py --src tools/osm/cache/south/main.json --buildings tools/osm/cache/south/buildings.json --signals tools/osm/cache/south/signals.json --lod1 tools/osm/cache/gugik/lod1_podlasie_south.json.gz --landmarks tools/osm/cache/south/landmarks.json --villages tools/osm/cache/south/villages.json --parkdetail tools/osm/cache/south/parkdetail.json --plazas tools/osm/cache/south/plazas.json --fields --water tools/osm/cache/south/water.json --out game/data/worlds/normal --region podlasie_south --bbox 52.70,22.93,53.24,23.72 --spawn 53.13162,23.15907 --stage-cache
 tools/.venv/Scripts/python -I tools/osm/preview.py game/data/worlds/normal/podlasie_south podglad.png
 ```
+
+Przycinanie ulic w miastach (`cityprune.py`) i dogęszczanie zabudowy są włączone domyślnie; `--no-cityprune` / `--no-cityfill` wyłączają je do porównań. Pełny build `podlasie_south` trwa ok. 46 min + teren.
 
 `build_region.py` zapisuje też `walks.json.gz`, graf pieszych: linie chodników 1,25 m od krawężnika, ścieżki OSM (footway, path, pedestrian, living_street, cycleway) i ścieżki w parkach, przejścia przy skrzyżowaniach (przy sygnalizacji w miejscu zebry) oraz przejścia z OSM (`footway=crossing`) w środku kwartału. Przejścia na drogach primary/secondary/tertiary, przy rondach i oznaczone w OSM dostają zebrę w warstwie `marks`. Krawędź: `[a, b, rodzaj (0 chodnik, 1 ścieżka, 2 przejście), szerokość x10, punkty]`, przejście ma jeszcze `[krawędź drogi, węzeł skrzyżowania lub -1, zebra]`.
 

@@ -10,12 +10,14 @@ import math
 import os
 import random
 import sys
+import time
 
 import numpy as np
 import shapely
 from PIL import Image, ImageDraw, ImageFilter
 from shapely import constrained_delaunay_triangles, prepare
 from shapely.geometry import LineString, MultiPolygon, Point, Polygon, box
+from shapely.affinity import translate
 from shapely.geometry.polygon import orient
 from shapely.ops import nearest_points, polygonize, substring, unary_union
 from shapely.strtree import STRtree
@@ -23,6 +25,9 @@ from shapely.strtree import STRtree
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from geo import to_real
 import roadfix
+import pathfix
+import fencefix
+import roadside
 from walk_graph import build_walks, crossing_mark, lines_of, write_walks
 from warp import BASE, Warp, centers_from_places
 
@@ -1163,7 +1168,8 @@ def chord_frame(g, L, t, ww):
     return pa.x, pa.y, pb.x, pb.y, math.atan2(pb.y - pa.y, pb.x - pa.x), cl
 
 
-def gen_buildings(lots, edges, zone_fn, hints, land, rng, jr, lod1=None, reserved=()):
+def gen_buildings(lots, edges, zone_fn, hints, land, rng, jr, lod1=None, reserved=(), cityfill=False, game_centers=(), walks=None):
+    t_start = time.time()
     lot_list = as_polys(lots)
     lot_tree = STRtree(lot_list)
     for lp in lot_list:
@@ -1215,10 +1221,25 @@ def gen_buildings(lots, edges, zone_fn, hints, land, rng, jr, lod1=None, reserve
             return rng.uniform(lo, hi) * (0.85 + cf * 0.3)
         return rng.uniform(lo, hi)
 
-    def place(poly, kind, h):
+    def town_core(x, z):
+        for gx, gz, rg, ck in game_centers:
+            if ck == "town" and math.hypot(x - gx, z - gz) < 0.6 * rg:
+                return True
+        return False
+
+    def core_kind(kind, x, z):
+        if kind == "blok" and town_core(x, z):
+            hk_, _ = hints.near(x, z, 10.0)
+            lk_ = lod1.kind_near(x, z, 10.0) if lod1 is not None else None
+            if hk_ != "blok" and lk_ != "blok":
+                return "house"
+        return kind
+
+    def place(poly, kind, h, margin=None, tag=None):
         if not lots.contains(poly):
             return False
-        margin = 0.0 if kind == "kamienica" else 1.2
+        if margin is None:
+            margin = 0.0 if kind == "kamienica" else 1.2
         if not occ.free(poly, margin):
             return False
         occ.add(poly)
@@ -1231,6 +1252,8 @@ def gen_buildings(lots, edges, zone_fn, hints, land, rng, jr, lod1=None, reserve
             ring = list(reversed(ring))
         out.append({"ring": ring, "tris": [ring[0], ring[1], ring[2], ring[0], ring[2], ring[3]],
                     "h": h, "k": kind, "c": (poly.centroid.x, poly.centroid.y), "m": meas[0]})
+        if tag:
+            out[-1].update(tag)
         return True
 
     def ray_span(ox, oz, nx, nz, hw, polys, ptree):
@@ -1286,8 +1309,19 @@ def gen_buildings(lots, edges, zone_fn, hints, land, rng, jr, lod1=None, reserve
                 p1 = g.interpolate(min(L, t + 1.0))
                 ang0 = math.atan2(p1.y - p0.y, p1.x - p0.x)
                 nx0, nz0 = -math.sin(ang0) * side, math.cos(ang0) * side
-                kind, cf = pick_kind(p0.x + nx0 * (hw + 8.0), p0.y + nz0 * (hw + 8.0))
+                kx, kz = p0.x + nx0 * (hw + 8.0), p0.y + nz0 * (hw + 8.0)
+                kind, cf = pick_kind(kx, kz)
+                row = False
                 tp = TEMPLATES[kind]
+                if cityfill:
+                    kind = core_kind(kind, kx, kz)
+                    tp = TEMPLATES[kind]
+                    if kind == "house":
+                        row = town_core(kx, kz)
+                        if row:
+                            tp = dict(tp, front=(8, 13), gap=(0.0, 0.3), setback=(0.2, 0.8), depth=(9, 12))
+                        elif zone_fn(kx, kz)[1] == "urban":
+                            tp = dict(tp, front=(8, 12), gap=(1.0, 3.0))
                 w = rng.uniform(*tp["front"])
                 setback = rng.uniform(*tp["setback"])
                 depth = rng.uniform(*tp["depth"])
@@ -1322,7 +1356,7 @@ def gen_buildings(lots, edges, zone_fn, hints, land, rng, jr, lod1=None, reserve
                         continue
                     off = front + setback + d * 0.5
                     cx, cz = (ax + bx) * 0.5 + nx * off, (az + bz) * 0.5 + nz * off
-                    if place(rect(cx, cz, cl, d, ang), kind, height(kind, cf, cx, cz)):
+                    if place(rect(cx, cz, cl, d, ang), kind, height(kind, cf, cx, cz), 0.0 if row else None, {"row": True} if row else None):
                         t += ww + rng.uniform(*tp["gap"])
                         placed = True
                         break
@@ -1331,7 +1365,7 @@ def gen_buildings(lots, edges, zone_fn, hints, land, rng, jr, lod1=None, reserve
     ed_lines = [(LineString(e["pts"]), e["w"]) for e in edges if not e.get("rb")]
     ed_tree = STRtree([ln_ for ln_, _ in ed_lines]) if ed_lines else None
     for lot in as_polys(lots):
-        if lot.area < 900 or ed_tree is None:
+        if lot.area < (350 if cityfill else 900) or ed_tree is None:
             continue
         mrr = lot.minimum_rotated_rectangle
         cs = list(mrr.exterior.coords)
@@ -1342,7 +1376,15 @@ def gen_buildings(lots, edges, zone_fn, hints, land, rng, jr, lod1=None, reserve
         minx, minz, maxx, maxz = lot.bounds
         rad = math.hypot(maxx - minx, maxz - minz) * 0.5
         kind0, _ = pick_kind(cx0, cz0)
+        dense = False
+        if cityfill:
+            kind0 = core_kind(kind0, cx0, cz0)
+            dense = kind0 == "house" and zone_fn(cx0, cz0)[1] == "urban"
         step_u, step_v = (34.0, 30.0) if kind0 == "blok" else (16.0, 15.0) if kind0 in ("house", "farm") else (30.0, 28.0)
+        if cityfill and kind0 in ("blok", "shop", "hall"):
+            step_u, step_v = step_u * 0.75, step_v * 0.75
+        if dense:
+            step_u, step_v = 10.0, 10.0
         u = -rad
         while u < rad:
             v = -rad
@@ -1353,6 +1395,8 @@ def gen_buildings(lots, edges, zone_fn, hints, land, rng, jr, lod1=None, reserve
                     kind, cf = pick_kind(x, z)
                     if kind == "kamienica":
                         kind = "blok"
+                    if cityfill:
+                        kind = core_kind(kind, x, z)
                     pt = Point(x, z)
                     ln_, wd_ = ed_lines[int(ed_tree.query_nearest(pt)[0])]
                     dist = ln_.distance(pt)
@@ -1360,7 +1404,7 @@ def gen_buildings(lots, edges, zone_fn, hints, land, rng, jr, lod1=None, reserve
                     if dist - wd_ * 0.5 > 30.0:
                         v += step_v
                         continue
-                    if rng.random() < (0.85 if kind != "farm" else 0.35):
+                    if rng.random() < (0.85 if kind != "farm" else 0.35) or (dense and kind == "house" and rng.random() < 0.7):
                         tt = ln_.project(pt)
                         q0 = ln_.interpolate(max(0.0, tt - 1.0))
                         q1 = ln_.interpolate(min(ln_.length, tt + 1.0))
@@ -1370,7 +1414,136 @@ def gen_buildings(lots, edges, zone_fn, hints, land, rng, jr, lod1=None, reserve
                         place(rect(x, z, w, d, ang_road), kind, height(kind, cf, x, z))
                 v += step_v
             u += step_u
+    if cityfill and ed_tree is not None:
+        fill_gaps(out, lot_list, ed_lines, ed_tree, zone_fn, reserved, walks, rng, place, meas, pick_kind, core_kind, height)
+    if cityfill and ed_tree is not None and out:
+        add_sheds(out, lot_list, ed_lines, ed_tree, zone_fn, reserved, rng, place, meas)
+    print("gen_buildings seconds", round(time.time() - t_start, 1), "buildings", len(out), flush=True)
     return out
+
+
+def fill_gaps(out, lot_list, ed_lines, ed_tree, zone_fn, reserved, walks, rng, place, meas, pick_kind, core_kind, height):
+    ban = [Polygon(r_).buffer(6.0, join_style="mitre") for r_ in reserved]
+    if walks is not None and not walks.is_empty:
+        ban.append(walks.buffer(1.5, quad_segs=2))
+    ban = unary_union(ban) if ban else Polygon()
+    prepare(ban)
+    ctree = STRtree([Point(b["c"]) for b in out]) if out else None
+    for lot in lot_list:
+        if lot.area < 150.0 or zone_fn(lot.centroid.x, lot.centroid.y)[1] != "urban":
+            continue
+        mine = [out[i] for i in ctree.query(lot).tolist() if lot.contains(Point(out[i]["c"]))] if ctree is not None else []
+        built = sum(Polygon(b["ring"]).area for b in mine)
+        cap = 0.6 * lot.area
+        free = lot.buffer(-0.5, join_style="mitre").difference(ban)
+        if mine:
+            free = free.difference(unary_union([Polygon(b["ring"]).buffer(0.8, join_style="mitre") for b in mine]))
+        cand = []
+        for fp in as_polys(free.buffer(-2.0, join_style="mitre")):
+            if fp.area < 16.0:
+                continue
+            minx, minz, maxx, maxz = fp.bounds
+            gx = minx + 2.0
+            while gx < maxx:
+                gz = minz + 2.0
+                while gz < maxz:
+                    x, z = gx + rng.uniform(-0.8, 0.8), gz + rng.uniform(-0.8, 0.8)
+                    pt = Point(x, z)
+                    if fp.contains(pt):
+                        ln_, wd_ = ed_lines[int(ed_tree.query_nearest(pt)[0])]
+                        dc = ln_.distance(pt) - wd_ * 0.5
+                        if dc <= 25.0:
+                            cand.append((dc + rng.uniform(0.0, 1.5), x, z, ln_))
+                    gz += 4.5
+                gx += 4.5
+        cand.sort(key=lambda q: q[0])
+        for _, x, z, ln_ in cand:
+            if built >= cap:
+                break
+            kind, cf = pick_kind(x, z)
+            if kind == "kamienica":
+                kind = "blok"
+            kind = core_kind(kind, x, z)
+            tp = TEMPLATES[kind]
+            tt = ln_.project(Point(x, z))
+            q0 = ln_.interpolate(max(0.0, tt - 1.0))
+            q1 = ln_.interpolate(min(ln_.length, tt + 1.0))
+            ang = math.atan2(q1.y - q0.y, q1.x - q0.x)
+            w = rng.uniform(*tp["front"])
+            d = rng.uniform(*tp["depth"])
+            done = False
+            for sc in (1.0, 0.8, 0.65, 0.55):
+                if min(w, d) * sc < (10.0 if kind == "hall" else 5.0):
+                    break
+                for rot in (0.0, math.pi * 0.5):
+                    poly = rect(x, z, w * sc, d * sc, ang + rot)
+                    if ban.intersects(poly):
+                        continue
+                    meas[0] = False
+                    if place(poly, kind, height(kind, cf, x, z), 0.7, {"fill": True}):
+                        built += poly.area
+                        done = True
+                        break
+                if done:
+                    break
+
+
+def add_sheds(out, lot_list, ed_lines, ed_tree, zone_fn, reserved, rng, place, meas):
+    res_polys = [Polygon(r_) for r_ in reserved]
+    res_tree = STRtree(res_polys) if reserved else None
+    ctree = STRtree([Point(b["c"]) for b in out])
+    for lot in lot_list:
+        if lot.area < 300:
+            continue
+        mine = [out[i] for i in ctree.query(lot).tolist() if lot.contains(Point(out[i]["c"]))]
+        if not any(b["k"] in ("house", "farm") for b in mine):
+            continue
+        blocked = []
+        near = []
+        if res_tree is not None:
+            for ri in res_tree.query(lot).tolist():
+                blocked.append(res_polys[ri].buffer(6.0, join_style="mitre"))
+        for b in mine:
+            bp = Polygon(b["ring"])
+            if b["k"] not in ("house", "farm", "barn"):
+                blocked.append(bp.buffer(6.0, join_style="mitre"))
+                continue
+            blocked.append(bp.buffer(1.5, join_style="mitre"))
+            if b["k"] == "barn":
+                continue
+            near.append(bp.buffer(20.0, quad_segs=3))
+            ln_, _ = ed_lines[int(ed_tree.query_nearest(bp.centroid)[0])]
+            q = ln_.interpolate(ln_.project(bp.centroid))
+            dx, dz = q.x - bp.centroid.x, q.y - bp.centroid.y
+            dl = math.hypot(dx, dz)
+            if dl < 0.1:
+                continue
+            front = unary_union([bp, translate(bp, dx, dz)]).convex_hull
+            blocked.append(front.buffer(3.0, join_style="mitre"))
+        free = lot.buffer(-2.0, join_style="mitre").intersection(unary_union(near)).difference(unary_union(blocked))
+        for fp in as_polys(free):
+            if fp.area < 50.0 or zone_fn(fp.centroid.x, fp.centroid.y)[1] != "urban":
+                continue
+            n = int(fp.area / rng.uniform(150.0, 250.0) + 0.5)
+            minx, minz, maxx, maxz = fp.bounds
+            tries = 0
+            while n > 0 and tries < 40:
+                tries += 1
+                x, z = rng.uniform(minx, maxx), rng.uniform(minz, maxz)
+                pt = Point(x, z)
+                if not fp.contains(pt):
+                    continue
+                ln_, _ = ed_lines[int(ed_tree.query_nearest(pt)[0])]
+                tt = ln_.project(pt)
+                q0 = ln_.interpolate(max(0.0, tt - 1.0))
+                q1 = ln_.interpolate(min(ln_.length, tt + 1.0))
+                ang = math.atan2(q1.y - q0.y, q1.x - q0.x)
+                poly = rect(x, z, rng.uniform(3.5, 6.0), rng.uniform(4.5, 7.0), ang)
+                if not fp.contains(poly):
+                    continue
+                meas[0] = False
+                if place(poly, "barn", rng.uniform(3.0, 4.0), None, {"shed": True}):
+                    n -= 1
 
 
 VILLAGE_CLASSES = ("primary", "secondary", "tertiary", "unclassified", "residential")
@@ -2316,17 +2489,51 @@ def _fit_piece(piece, rings, ixs, reach):
     return LineString(coords), int(ends[0] is not None) + int(ends[1] is not None)
 
 
+def _park_spine(p, anchors):
+    mrr = p.minimum_rotated_rectangle
+    if mrr.geom_type != "Polygon":
+        return None
+    cs = list(mrr.exterior.coords)
+    s0 = math.hypot(cs[1][0] - cs[0][0], cs[1][1] - cs[0][1])
+    s1 = math.hypot(cs[2][0] - cs[1][0], cs[2][1] - cs[1][1])
+    if s0 >= s1:
+        a, b = ((cs[0][0] + cs[3][0]) * 0.5, (cs[0][1] + cs[3][1]) * 0.5), ((cs[1][0] + cs[2][0]) * 0.5, (cs[1][1] + cs[2][1]) * 0.5)
+    else:
+        a, b = ((cs[0][0] + cs[1][0]) * 0.5, (cs[0][1] + cs[1][1]) * 0.5), ((cs[2][0] + cs[3][0]) * 0.5, (cs[2][1] + cs[3][1]) * 0.5)
+    seg = LineString([a, b]).intersection(p.buffer(-1.2))
+    parts = [q for q in lines_of(seg) if q.length >= 20.0]
+    if not parts:
+        return None
+    piece = max(parts, key=lambda q: q.length)
+    ends = [_anchor_end(anchors, Point(piece.coords[0]), 25.0), _anchor_end(anchors, Point(piece.coords[-1]), 25.0)]
+    if ends[0] is None and ends[1] is None:
+        return None
+    coords = list(piece.coords)
+    if ends[0] is not None:
+        coords.insert(0, (ends[0].x, ends[0].y))
+    if ends[1] is not None:
+        coords.append((ends[1].x, ends[1].y))
+    return LineString(coords)
+
+
 def park_paths(parks, rng, skip=None, anchors=()):
     paths = []
     lines = []
     st = {"parks": 0, "skipped": 0, "pieces": 0, "kept": 0, "isolated": 0}
     for p in as_polys(parks):
-        if p.area < 900.0:
+        if p.area < 250.0:
             continue
         if skip is not None and skip(p):
             st["skipped"] += 1
             continue
         st["parks"] += 1
+        if p.area < 900.0:
+            sp = _park_spine(p, anchors)
+            if sp is not None:
+                st["spine"] = st.get("spine", 0) + 1
+                lines.append(sp)
+                paths.append(sp.buffer(1.1, cap_style="flat"))
+            continue
         rings = []
         for q in as_polys(p.buffer(-7.0)):
             if q.area > 150.0:
@@ -2344,7 +2551,13 @@ def park_paths(parks, rng, skip=None, anchors=()):
         st["pieces"] += len(pieces)
         st["kept"] += len(fitted)
         if not any(n_ for _, n_ in res):
-            st["isolated"] += 1
+            sp = _park_spine(p, anchors)
+            if sp is not None:
+                st["spine"] = st.get("spine", 0) + 1
+                lines.append(sp)
+                paths.append(sp.buffer(1.1, cap_style="flat"))
+            else:
+                st["isolated"] += 1
             continue
         for ring in rings:
             lines.append(ring)
@@ -2719,10 +2932,10 @@ def fit_sections(xs, zs, yaws, half, checks):
     return ok, xs, zs
 
 
-def _plot_cells(polys, fenced, tile=192.0, margin=26.0, step=2.0):
+def _plot_cells(polys, fenced, skip=(), tile=192.0, margin=26.0, step=2.0):
     px, pz, own = [], [], []
     for i, p in enumerate(polys):
-        if p.is_empty:
+        if p.is_empty or i in skip:
             continue
         ring = p.exterior
         k = max(4, int(math.ceil(ring.length / step)))
@@ -2764,8 +2977,8 @@ def _plot_cells(polys, fenced, tile=192.0, margin=26.0, step=2.0):
     return cells
 
 
-def house_plots(polys, fenced, offsets, forbid, urban_ix, others_ix):
-    cells = _plot_cells(polys, fenced)
+def house_plots(polys, fenced, offsets, forbid, urban_ix, others_ix, skip=()):
+    cells = _plot_cells(polys, fenced, skip)
     out = {}
 
     def one(i):
@@ -2975,7 +3188,7 @@ def gen_extra(edges, nodes, deg, jr, wmax, land, urban, sidewalks, band, walk_pa
         poly = Polygon(ring)
         all_polys.append(poly if poly.is_valid else max(as_polys(poly.buffer(0)), key=lambda q: q.area, default=Polygon()))
         if k in ("house", "farm"):
-            if not b.get("v") and rng.random() < 0.7 and poly.area >= 25.0:
+            if not b.get("v") and not b.get("row") and rng.random() < 0.7 and poly.area >= 25.0:
                 offsets[bi] = rng.uniform(4.0, 6.0)
                 fenced.append(bi)
             if rng.random() < 0.3:
@@ -3022,9 +3235,12 @@ def gen_extra(edges, nodes, deg, jr, wmax, land, urban, sidewalks, band, walk_pa
     print("extra buildings", len(buildings), flush=True)
 
     ytrees = []
+    gardens = Polygon()
     if fenced:
         forbid = [(road_ix, 0.5), (side_ix, 0.2), (water_ix, 0.6)] + [(ix, 0.2) for ix in plaza_ix]
-        plots = house_plots(all_polys, fenced, offsets, forbid, urban_ix_c, STRtree(np.array(all_polys, dtype=object)))
+        shed_ids = {bi for bi, b in enumerate(buildings) if b.get("shed")}
+        plots = house_plots(all_polys, fenced, offsets, forbid, urban_ix_c, STRtree(np.array(all_polys, dtype=object)), shed_ids)
+        gardens = unary_union(list(plots.values())) if plots else Polygon()
         order = sorted(plots)
         rtree = STRtree([plots[i].exterior for i in order])
         fx_l, fz_l, fy_l, fid_l = [], [], [], []
@@ -3303,7 +3519,7 @@ def gen_extra(edges, nodes, deg, jr, wmax, land, urban, sidewalks, band, walk_pa
             a = np.array(pts)
             emit(GRASS, a[:, 0], a[:, 1], nrng.uniform(-math.pi, math.pi, len(a)))
     print("extra", {EXTRA_NAMES[k]: v for k, v in sorted(counts.items())}, flush=True)
-    return hard, soft, cem_zone, ytrees
+    return hard, soft, cem_zone, ytrees, gardens
 
 
 class Zone:
@@ -3929,6 +4145,8 @@ def main():
     ap.add_argument("--parkdetail", default="")
     ap.add_argument("--plazas", default="")
     ap.add_argument("--fields", action="store_true")
+    ap.add_argument("--cityfill", action=argparse.BooleanOptionalAction, default=True)
+    ap.add_argument("--cityprune", action=argparse.BooleanOptionalAction, default=True)
     ap.add_argument("--water", default="")
     ap.add_argument("--walk-stage", action="store_true", help="stop after writing walks.json.gz")
     ap.add_argument("--walk-only", action="store_true", help="rebuild walks.json.gz from the cached walk inputs")
@@ -4003,7 +4221,7 @@ def main():
         nodes, edges = build_graph(roads)
         land = collect_land(water_mod.strip_water(elements) if args.water else elements, mapper, play)
         if args.water:
-            land = water_mod.build_land(land, args.water, mapper, play)
+            land = water_mod.build_land(land, args.water, mapper, play, edges, walks)
         if args.stage_cache:
             with open(stage_path, "wb") as f:
                 pickle.dump((nodes, edges, land, walks), f)
@@ -4032,6 +4250,13 @@ def main():
     if plz is not None:
         edges = plz.prune_roads(edges)
     nodes, edges = roadfix.fix_network(nodes, edges, play, {k_: v_[0] for k_, v_ in ROAD_SPEC.items()}, ring_nodes)
+    lod1 = None
+    if args.cityprune:
+        import cityprune
+        lod1 = load_lod1(args.lod1, mapper, play)
+        nodes, edges, _ = cityprune.prune(nodes, edges, play, centers, warp, ring_nodes, lod1, land["water"],
+                                          plz.zone if plz is not None else None,
+                                          [land["urban"], land["industrial"], land["commercial"]])
     islands_g = unary_union([Point(ix, iz).buffer(ir - iw * 0.5, quad_segs=16) for ix, iz, ir, iw in islands]) if islands else Polygon()
 
     deg = {}
@@ -4124,7 +4349,8 @@ def main():
     hints = load_hints(args.buildings, mapper, play)
     print("building hints", len(hints.pts), flush=True)
     rng = random.Random(args.seed)
-    lod1 = load_lod1(args.lod1, mapper, play)
+    if lod1 is None:
+        lod1 = load_lod1(args.lod1, mapper, play)
     pdet = load_parkdetail(args.parkdetail, mapper, play)
     lm_avoid = garden_blockers(pdet)
     if plz is not None:
@@ -4143,7 +4369,8 @@ def main():
                                        plz.lm_ids if plz is not None else ())
     if plz is not None:
         lm_plots, lm_meta = plz_lm + lm_plots, plz_meta + lm_meta
-    buildings = lm_plots + plz_b + gen_buildings(lots, edges, zone_fn, hints, land, rng, jr, lod1, [b["ring"] for b in lm_plots + plz_b])
+    buildings = lm_plots + plz_b + gen_buildings(lots, edges, zone_fn, hints, land, rng, jr, lod1, [b["ring"] for b in lm_plots + plz_b],
+                                                           args.cityfill, game_centers, walk_union)
     vprops, vtrees, plots_union = [], [], Polygon()
     if lod1 is not None:
         city_zones = [(gx_, gz_, float(c_.g(np.array([1.25 * c_.rt]))[0]))
@@ -4167,6 +4394,22 @@ def main():
     osm_parks = collect_parks(elements, mapper, play)
     osm_parks = osm_parks.difference(roads_union.intersection(osm_parks.buffer(SIDEWALK + 2.0)).buffer(SIDEWALK)).difference(water)
     cemeteries = collect_cemeteries(elements, mapper, play)
+    pf_feats = [(f_[0], f_[1]) for f_ in pdet["fountains"]] + list(pdet["statues"]) if pdet is not None else []
+    pf_ctx = pathfix.Ctx([(LineString(ed_["pts"]), ed_["w"]) for ed_ in edges], list(as_index(water).parts),
+                         [Polygon(b_["ring"]) for b_ in buildings], pf_feats,
+                         list(as_index(plz.zone).parts) if plz is not None else [], play, list(as_index(sidewalks).parts))
+    walks, wb_props = pathfix.prune(walks, pf_ctx)
+    walks = pathfix.entrance_paths(walks, buildings, list(as_index(sidewalks).parts), list(as_index(water).parts))
+    del pf_ctx
+    if walks:
+        walk_union = unary_union([LineString(w_["pts"]).buffer(w_["w"] * 0.5, quad_segs=3) for w_ in walks])
+        roads_w = roads_union.intersection(walk_union.buffer(2.0, quad_segs=2))
+        walk_union = walk_union.difference(roads_w.buffer(0.3)).difference(water).intersection(play)
+    else:
+        walk_union = Polygon()
+    sidewalks, sw_st = pathfix.filter_sidewalks(sidewalks.difference(vp_disc), [b_["c"] for b_ in buildings], zone_fn)
+    sidewalks = sidewalks.union(vp_disc)
+    print("sidewalk filter", sw_st, flush=True)
     all_parks = unary_union([osm_parks, pocket_parks(lots, bfoot, rng)]).difference(bfoot.buffer(1.0))
     if plz is not None:
         all_parks = all_parks.difference(plz.zone)
@@ -4179,7 +4422,8 @@ def main():
     def skip_gen(p):
         if wtree_ is None:
             return False
-        return sum(wl_[i].intersection(p).length for i in wtree_.query(p, predicate="intersects")) >= 20.0
+        have = sum(wl_[i].intersection(p).length for i in wtree_.query(p, predicate="intersects"))
+        return have >= 20.0 and have >= p.area / 100.0
 
     if pdet is not None:
         gzone = all_parks.buffer(2.5, quad_segs=2)
@@ -4190,11 +4434,20 @@ def main():
         if plz is not None:
             gravel = gravel.difference(plz.zone)
         flower = unary_union(pdet["flowers"]).intersection(play) if pdet["flowers"] else Polygon()
-        flower = flower.difference(bfoot.buffer(0.3, quad_segs=2)).difference(roads_union).difference(water)
+        flower = fencefix.clip_flowers(flower, fencefix.footprint(buildings, bfoot)).difference(roads_union).difference(water)
         flower = flower.difference(islands_g)
         pd_trees = osm_trees(pdet, random.Random(args.seed + 19))
     side_band = sidewalks
     ppaths, park_lines = park_paths(all_parks, rng, skip_gen, [as_index(side_band), as_index(walk_union)])
+    fe_bench = []
+    if pdet is not None:
+        fe_new, fe_bench = pathfix.feature_paths(
+            [tuple(f_) for f_ in pdet["fountains"]] + [(s_[0], s_[1], 0.8) for s_ in pdet["statues"]], all_parks,
+            [LineString(w_["pts"]) for w_ in walks] + list(park_lines), list(as_index(side_band).parts),
+            [Polygon(b_["ring"]) for b_ in buildings], list(as_index(water).parts))
+        if fe_new:
+            ppaths = ppaths.union(unary_union([l_.buffer(1.1, cap_style="flat") for l_ in fe_new]))
+            park_lines = list(park_lines) + fe_new
     walk_union = walk_union.union(ppaths).difference(bfoot.buffer(0.8, quad_segs=2)).difference(islands_g)
     sidewalks = sidewalks.union(walk_union.difference(gravel_cut.buffer(0.05, quad_segs=2))).difference(rail_union)
     if plz is not None:
@@ -4271,6 +4524,16 @@ def main():
         land["crop_fill"] = fields_mod.crop_fills(f_strips)
         land["field"] = unary_union([q_ for _, _, q_ in f_strips]).buffer(1.0, quad_segs=1) if f_strips else Polygon()
     props = gen_props(edges, jr, sidewalks, all_parks, walk_union, rng)
+    fz_ix = [as_index(g_) for g_ in (walk_union, sidewalks, bfoot, roads_union, water_vis, gravel, flower) if not g_.is_empty]
+
+    def fz_block(x_, z_, r_):
+        pt_ = Point(x_, z_)
+        return any(len(ix_.tree.query(pt_, predicate="dwithin", distance=r_)) > 0 for ix_ in fz_ix if ix_.tree is not None)
+
+    fz_lines = [LineString(w_["pts"]) for w_ in walks] + list(park_lines)
+    props += pathfix.furnish(fz_lines, all_parks, fz_block, props, random.Random(args.seed + 29))
+    props += wb_props
+    props += [b_ for b_ in fe_bench if not any(p_[3] == 0 and math.hypot(p_[0] - b_[0], p_[1] - b_[1]) < 8.0 for p_ in props)]
     no_go = [Zone.roads(edges, nodes, wmax, deg, 1.0, bays), Near(as_index(rail_union), 0.8), as_index(water_vis)]
     trees = clean_items(trees, no_go, "trees")
     if pd_block:
@@ -4287,7 +4550,7 @@ def main():
     del decor
     roads03 = Zone.roads(edges, nodes, wmax, deg, 0.3, bays)
     plaza_geoms = [plz.zone, extra_layers.get("plaza")] if plz is not None else []
-    xhard, xsoft, cem_zone, ytrees = gen_extra(edges, nodes, deg, jr, wmax, land, urban, sidewalks, side_band, walk_union, bfoot,
+    xhard, xsoft, cem_zone, ytrees, gardens = gen_extra(edges, nodes, deg, jr, wmax, land, urban, sidewalks, side_band, walk_union, bfoot,
                                                buildings, cemeteries, roads_union, water_vis, roads03, args.seed, plaza_geoms)
     del side_band
     vcheck = [(as_index(roads_union), 0.4), (as_index(sidewalks), 0.05), (as_index(water_vis), 0.5), (as_index(bfoot), 0.3)]
@@ -4315,6 +4578,8 @@ def main():
         trees, props = plz.finish(trees, props)
     trees, props = clearance_filter(trees, props, water_vis, roads_union, [tuple(nodes[i]) for i, c in deg.items() if c >= 3],
                                     decks)
+    props, trees = fencefix.finish(props, trees, cemeteries, [walk_union, gravel], vcheck, vcheck[1][0],
+                                   fencefix.footprint(buildings, bfoot), (marsh_open, land.get("bog")), args.seed)
     print("trees", len(trees), "props", len(props), flush=True)
     if pdet is not None:
         print("park detail kept", {k_: sum(1 for p_ in pd_props if p_[3] == k_) for k_ in (HEDGE, FOUNTAIN, STATUE)}, flush=True)
@@ -4369,11 +4634,16 @@ def main():
             out.setdefault((int(math.floor(it[0] / CHUNK)), int(math.floor(it[1] / CHUNK))), []).append(it)
         return out
 
+    side_hook = roadside.make_hook(edges)
+    chunk_hooks.append(side_hook)
     prop_b = bucket(props)
     tree_b = bucket(trees)
     play_c = Clip(play)
+    splat_urban = splat_class(urban, 1.5, 150.0, 350.0)
+    if args.cityfill and not gardens.is_empty:
+        splat_urban = splat_urban.difference(gardens.difference(bfoot.buffer(1.0, quad_segs=2)).difference(sidewalks))
     clips = {k: Clip(g) for k, g in (("field", land["field"]), ("woods", land["forest"].union(land["wetland"])),
-                                     ("urban", splat_class(urban, 1.5, 150.0, 350.0)), ("water", water), ("rail", rail_union), ("road", roads_union),
+                                     ("urban", splat_urban), ("water", water), ("rail", rail_union), ("road", roads_union),
                                      ("sidewalk", sidewalks), ("curb", curbs), ("marks", marks_union),
                                      ("gravel", gravel), ("flower", flower))}
     for name_, g_ in extra_layers.items():
@@ -4429,7 +4699,7 @@ def main():
             with open(os.path.join(chunk_dir, "c_%d_%d.json.gz" % (cx, cz)), "wb") as f:
                 f.write(gzip.compress(raw, 9, mtime=0))
             chunk_list.append([cx, cz])
-    print("chunks", len(chunk_list), flush=True)
+    print("chunks", len(chunk_list), "roadside", side_hook.stat, flush=True)
 
     mm = minimap_png(os.path.join(out_dir, "minimap.png"), play.bounds, land, urban, roads_union, buildings, water)
     region = {

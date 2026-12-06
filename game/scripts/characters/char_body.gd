@@ -133,6 +133,15 @@ var _nph := PackedFloat32Array()
 var _g_lin := 0.0
 var _style_w := 0.0
 var _rate_mul := 1.0
+var _ride := false
+var _r_kind := ""
+var _r_seat := Vector2.ZERO
+var _r_bars := Vector3.ZERO
+var _r_feet := Vector3.ZERO
+var _r_lean := 0.0
+var _r_crank_r := 0.17
+var _r_down := 0.0
+var _r_think := 0.0
 
 
 func setup(l: CharLook) -> void:
@@ -186,6 +195,105 @@ func hand_r() -> BoneAttachment3D:
 		_hand_r.bone_name = "Hand.R"
 		skel.add_child(_hand_r)
 	return _hand_r
+
+
+func is_riding() -> bool:
+	return _ride
+
+
+func set_ride(cfg: Dictionary) -> void:
+	_ride = true
+	_r_kind = String(cfg["kind"])
+	var seat: Array = cfg["seat"]
+	var bars: Array = cfg["bars"]
+	var feet: Array = cfg["feet"]
+	_r_seat = Vector2(float(seat[0]), float(seat[1]))
+	_r_bars = Vector3(float(bars[0]), float(bars[1]), float(bars[2]))
+	_r_feet = Vector3(float(feet[0]), float(feet[1]), float(feet[2]))
+	_r_lean = float(cfg["lean"])
+	_r_crank_r = float(cfg.get("crank", 0.17))
+	_r_down = 0.0
+	_g = Gesture.NONE
+	_g_lin = 0.0
+	_aim = false
+	_aim_w = 0.0
+	_ride_pose(0.0, 0.0)
+
+
+func clear_ride() -> void:
+	_ride = false
+	_pose_snap = true
+	_vis_init = false
+	_has_prev = false
+
+
+func ride_tick(dt: float, crank: float, speed: float, steer: float) -> void:
+	if not _ride or skel == null or _rag or not is_inside_tree() or not is_visible_in_tree():
+		return
+	_refresh_view(get_viewport())
+	var gp := global_position
+	if absf(gp.x - _view_c.x) > _view_half.x or absf(gp.z - _view_c.z) > _view_half.y:
+		return
+	_time += dt
+	_r_think -= dt
+	if _r_think <= 0.0:
+		_r_think = 0.22 + _rng.randf() * 0.12
+		if auto_attention:
+			_attend()
+	_update_look(dt, 0.0)
+	_r_down = move_toward(_r_down, 1.0 if absf(speed) < 0.8 else 0.0, dt * 4.0)
+	_ride_pose(crank, steer)
+
+
+func _ride_pose(crank: float, steer: float) -> void:
+	var s := _s
+	var lean := _r_lean
+	var br := sin(_time * 1.4 + _nph[2]) * 0.012
+	skel.set_bone_pose_position(CharMesh.HIPS, Vector3(0.0, _r_seat.x, _r_seat.y))
+	skel.set_bone_pose_rotation(CharMesh.HIPS, Quaternion.from_euler(Vector3(-lean * 0.3, 0.0, 0.0)))
+	skel.set_bone_pose_rotation(CharMesh.SPINE, Quaternion.from_euler(Vector3(-lean * 0.35, 0.0, -steer * 0.04)))
+	skel.set_bone_pose_rotation(CharMesh.CHEST, Quaternion.from_euler(Vector3(-lean * 0.35 + br, 0.0, -steer * 0.04)))
+	skel.set_bone_pose_rotation(CharMesh.NECK, Quaternion.from_euler(Vector3(lean * 0.45 + _look_pitch * 0.3, _look_yaw * 0.3, 0.0)))
+	skel.set_bone_pose_rotation(CharMesh.HEAD, Quaternion.from_euler(Vector3(lean * 0.45 + _look_pitch * 0.55, _look_yaw * 0.45, 0.0)))
+	skel.set_bone_pose_rotation(CharMesh.CLAV_L, Quaternion.IDENTITY)
+	skel.set_bone_pose_rotation(CharMesh.CLAV_R, Quaternion.IDENTITY)
+	var ang := -steer * 0.45
+	var bx := Vector3(cos(ang), 0.0, -sin(ang)) * _r_bars.z
+	var bc := Vector3(0.0, _r_bars.x, _r_bars.y)
+	_ik(CharMesh.UARM_L, bc - bx, Vector3(-0.8, -0.2, 0.6), Quaternion.IDENTITY, true)
+	_ik(CharMesh.UARM_R, bc + bx, Vector3(0.8, -0.2, 0.6), Quaternion.IDENTITY, true)
+	var ankle := Vector3(0.0, 0.075 * s, 0.0)
+	for side in 2:
+		var left := side == 0
+		var sg := -1.0 if left else 1.0
+		var fp := Vector3(sg * _r_feet.z, _r_feet.x, _r_feet.y)
+		if _r_kind == "pedal":
+			var th := crank + (PI if left else 0.0)
+			fp = Vector3(sg * _r_feet.z, _r_feet.x - sin(th) * _r_crank_r, _r_feet.y - cos(th) * _r_crank_r)
+		if left and _r_down > 0.0:
+			var gd := Vector3(sg * (_r_feet.z + 0.12), 0.0, _r_feet.y - 0.1)
+			fp = fp.lerp(gd, smoothstep(0.0, 1.0, _r_down))
+		_ik(CharMesh.ULEG_L if left else CharMesh.ULEG_R, fp + ankle, Vector3(sg * 0.25, 0.0, -1.0), Quaternion.IDENTITY, false)
+
+
+func _ik(root: int, target: Vector3, pole: Vector3, end_q: Quaternion, follow: bool) -> void:
+	var pg := skel.get_bone_global_pose(CharMesh.PARENT[root])
+	var p0 := pg.origin + pg.basis * _rest[root]
+	var l1 := _rest[root + 1].length()
+	var l2 := _rest[root + 2].length()
+	var d := target - p0
+	var dir := d.normalized() if d.length() > 0.001 else Vector3.DOWN
+	var dist := clampf(d.length(), absf(l1 - l2) + 0.01, l1 + l2 - 0.005)
+	var cos_a := clampf((l1 * l1 + dist * dist - l2 * l2) / (2.0 * l1 * dist), -1.0, 1.0)
+	var pl := pole - dir * pole.dot(dir)
+	pl = pl.normalized() if pl.length() > 0.001 else Vector3.BACK
+	var knee := p0 + dir * (l1 * cos_a) + pl * (l1 * sqrt(1.0 - cos_a * cos_a))
+	var tip := p0 + dir * dist
+	var g1 := Quaternion(Vector3.DOWN, (knee - p0).normalized())
+	var g2 := Quaternion(Vector3.DOWN, (tip - knee).normalized())
+	skel.set_bone_pose_rotation(root, pg.basis.get_rotation_quaternion().inverse() * g1)
+	skel.set_bone_pose_rotation(root + 1, g1.inverse() * g2)
+	skel.set_bone_pose_rotation(root + 2, g2.inverse() * (g2 if follow else end_q))
 
 
 func is_down() -> bool:
@@ -294,6 +402,7 @@ func ragdoll(push: Vector3, hit_y := 1.0, lift := 0.0, kill := true, getup_delay
 		return
 	if skel == null:
 		return
+	_ride = false
 	_getup_t = -1.0
 	_down = true
 	_down_t = 0.0
@@ -418,6 +527,8 @@ func _body_step(delta: float) -> void:
 			_down_t += delta
 			if _down_t >= _getup_after:
 				_begin_getup()
+		return
+	if _ride:
 		return
 	if not is_visible_in_tree():
 		_has_prev = false
@@ -718,25 +829,7 @@ func _animate(dt: float) -> void:
 		_kick[ua] = Vector3(fa * 1.4, 0, -sa * 1.0)
 		_kick[ua + 1] = Vector3(-va * 0.8 + fa * 1.0, 0, 0)
 		_kick[ua + 2] = Vector3(-va * 0.6 + fa * 0.8, 0, 0)
-	_look_t -= dt
-	if _look_t <= 0.0 and _look_on:
-		_look_on = false
-		_look_auto = true
-	var ty := 0.0
-	var tp := 0.0
-	if _look_on:
-		if _look_node and is_instance_valid(_look_node):
-			_look_pt = _look_node.global_position + Vector3.UP * 1.45 * CharLook.VIS
-		elif _look_node:
-			_look_node = null
-			_look_on = false
-		var loc := global_basis.inverse() * (_look_pt - (global_position + Vector3.UP * 1.6 * _s))
-		ty = clampf(atan2(-loc.x, -loc.z), -1.45, 1.45)
-		tp = clampf(atan2(loc.y, Vector2(loc.x, loc.z).length()), -0.6, 0.45)
-	var hk := 1.0 - exp(-(4.5 + fear * 6.0) * dt)
-	_look_yaw = lerpf(_look_yaw, ty, hk)
-	_look_pitch = lerpf(_look_pitch, tp, hk)
-	_look_yaw_c = lerpf(_look_yaw_c, ty, 1.0 - exp(-1.8 * dt))
+	_update_look(dt, fear)
 	var lead := clampf(_lead, -1.0, 1.0)
 	_eul[CharMesh.SPINE].y += _look_yaw_c * 0.1 + lead * 0.15
 	_eul[CharMesh.CHEST].y += _look_yaw_c * 0.18 + lead * 0.15
@@ -788,6 +881,28 @@ func _animate(dt: float) -> void:
 		if w > 0.5 and _g in [Gesture.CROSS_ARMS, Gesture.HANDS_HIPS, Gesture.STRETCH, Gesture.WATCH]:
 			_g_out = true
 	_write(dt)
+
+
+func _update_look(dt: float, fear: float) -> void:
+	_look_t -= dt
+	if _look_t <= 0.0 and _look_on:
+		_look_on = false
+		_look_auto = true
+	var ty := 0.0
+	var tp := 0.0
+	if _look_on:
+		if _look_node and is_instance_valid(_look_node):
+			_look_pt = _look_node.global_position + Vector3.UP * 1.45 * CharLook.VIS
+		elif _look_node:
+			_look_node = null
+			_look_on = false
+		var loc := global_basis.inverse() * (_look_pt - (global_position + Vector3.UP * 1.6 * _s))
+		ty = clampf(atan2(-loc.x, -loc.z), -1.45, 1.45)
+		tp = clampf(atan2(loc.y, Vector2(loc.x, loc.z).length()), -0.6, 0.45)
+	var hk := 1.0 - exp(-(4.5 + fear * 6.0) * dt)
+	_look_yaw = lerpf(_look_yaw, ty, hk)
+	_look_pitch = lerpf(_look_pitch, tp, hk)
+	_look_yaw_c = lerpf(_look_yaw_c, ty, 1.0 - exp(-1.8 * dt))
 
 
 func _g_w_of(left: bool) -> float:

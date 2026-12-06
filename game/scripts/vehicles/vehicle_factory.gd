@@ -2,72 +2,94 @@ class_name VehicleFactory
 extends RefCounted
 
 
-static func prewarm() -> void:
-	var ref := Vehicle.new()
-	var cols: Array[Color] = []
-	for c in TrafficManager.CAR_COLORS:
-		for k in 3:
-			cols.append((c as Color).darkened(float(k) * 0.05))
-	for c in cols:
-		for variant in 2:
-			ProcTex.car(c, variant)
-			VehicleBody.mesh("car", c, variant, ref.length, ref.roof_height, ref.wheel_radius * 0.85)
-	var pc := police_car()
-	ProcTex.car(pc.body_color, pc.variant)
-	VehicleBody.mesh("car", pc.body_color, pc.variant, pc.length, pc.roof_height, pc.wheel_radius * 0.85)
-	pc.free()
-	ref.free()
+static func prewarm() -> float:
+	var t0 := Time.get_ticks_usec()
+	VehicleBody.material()
+	for id in VehicleModels.ids():
+		var sp := VehicleModels.spec(id)
+		var livs: Array = [""]
+		livs.append_array(sp["liv"])
+		var n: int = sp["opts"].size()
+		for lv in livs:
+			for o in n + 1:
+				VehicleBody.mesh(id, lv, o)
+	return float(Time.get_ticks_usec() - t0) / 1000.0
 
 
-static func car(color: Color, variant: int = 0) -> Vehicle:
+static func _apply(v: Vehicle, id: String, s: Dictionary) -> void:
+	v.model = id
+	v.kind = s["kind"]
+	v.length = s["L"]
+	v.width = s["W"]
+	v.body_height = s["body_h"]
+	v.roof_height = s["roof"]
+	v.track = s["track"]
+	v.cg_to_front = s["cgf"]
+	v.cg_to_rear = s["cgr"]
+	v.cg_height = s["cgh"]
+	v.wheel_radius = s["wr"]
+	v.bottom = s["bottom"]
+	var p: Dictionary = s["phys"]
+	for k in p:
+		v.set(k, p[k])
+	v.ai_vmax = s["ai_vmax"]
+	v.engine_cyl = s["engine"]["cyl"]
+	v.engine_sound = s["engine"]["sound"]
+	v.uses_fuel = s["uses_fuel"]
+	v.two_wheel = s["two_wheel"]
+	v.heavy = s["heavy"]
+	v.stiff_k = s["stiff_k"]
+	v.part_hp_k = s["part_hp_k"]
+	v.crash_k = s["crash_k"]
+	v.beam_width = s["beam"][0]
+	v.beam_reach = s["beam"][1]
+
+
+static func make(model_id: String, rng: RandomNumberGenerator, livery := "", color := Color(0, 0, 0, 0), opt := -1) -> Vehicle:
+	var s := VehicleModels.spec(model_id)
 	var v := Vehicle.new()
-	v.body_color = color
-	v.variant = variant
+	_apply(v, model_id, s)
+	var lv := VehicleModels.livery(livery)
+	v.livery = livery
+	if color.a > 0.0:
+		v.body_color = color
+	elif lv.has("paint"):
+		v.body_color = lv["paint"]
+	else:
+		v.body_color = VehicleModels.pick_color(s, rng)
+	v.paint2 = VehicleModels.pick_paint2(s, rng, livery)
+	v.wear = VehicleModels.pick_wear(s, rng)
+	if lv.has("paint"):
+		v.wear = Vector4(v.wear.x * 0.4, 0.0, 0.0, v.wear.w)
+	v.variant = VehicleModels.pick_opt(s, rng) if opt < 0 else opt
+	v.police = lv.get("police", false)
 	return v
 
 
-static func police_car() -> Vehicle:
-	var v := Vehicle.new()
-	v.body_color = Color(0.86, 0.88, 0.9)
-	v.variant = 2
-	v.police = true
+static func car(color: Color, variant: int = 0) -> Vehicle:
+	if variant == 2:
+		return police_car("sedan")
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	return make("wagon" if variant == 1 else "sedan", rng, "", color)
+
+
+static func police_car(model: String = "") -> Vehicle:
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	var id := model
+	if id == "":
+		var r := rng.randf()
+		id = "sedan" if r < 0.5 else ("wagon" if r < 0.75 else ("suv" if r < 0.9 else "van_small"))
+	var v := make(id, rng, "police", Color(0, 0, 0, 0), 0)
 	v.max_hp = 850.0
-	v.peak_torque = 300.0
-	v.tire_mu = 1.36
-	v.brake_torque_force = 17000.0
+	v.peak_torque *= 4.0 / 3.0
+	v.tire_mu += 0.08
+	v.brake_torque_force += 2000.0
 	return v
 
 
 static func city_bus(color: Color) -> Vehicle:
-	var v := Vehicle.new()
-	v.kind = "bus"
-	v.body_color = color
-	v.length = 12.0
-	v.width = 2.55
-	v.body_height = 3.0
-	v.roof_height = 3.0
-	v.track = 2.1
-	v.cg_to_front = 3.2
-	v.cg_to_rear = 2.8
-	v.cg_height = 1.25
-	v.vehicle_mass = 11000.0
-	v.tire_mu = 1.05
-	v.yaw_inertia_k = 1.0
-	v.cornering_drag = 0.1
-	v.brake_torque_force = 90000.0
-	v.handbrake_force = 30000.0
-	v.steer_max = 0.78
-	v.steer_rate = 1.9
-	v.steer_return = 3.5
-	v.drag_coef = 3.0
-	v.wheel_radius = 0.5
-	v.final_drive = 5.5
-	v.gears = PackedFloat32Array([4.5, 2.6, 1.6, 1.1])
-	v.reverse_ratio = 4.5
-	v.idle_rpm = 600.0
-	v.peak_torque = 1150.0
-	v.peak_rpm = 1500.0
-	v.redline = 2600.0
-	v.shift_time = 0.4
-	v.max_hp = 2200.0
-	return v
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	return make("bus", rng, "", color, 0)

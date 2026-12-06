@@ -375,6 +375,10 @@ func eject_driver(v: Vehicle, by: Player) -> void:
 	var drv := v.driver
 	if drv == null or drv is Player:
 		return
+	if v.two_wheel and drv is TrafficDriver:
+		Wanted.crime_at(0.35, v.global_position)
+		v.knock_rider(3.0, by.global_position)
+		return
 	if drv.has_method("release"):
 		drv.call("release")
 	var spot := v.exit_point(1)

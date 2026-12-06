@@ -11,8 +11,6 @@ var _orig := PackedVector3Array()
 var _orig_n := PackedVector3Array()
 var _verts := PackedVector3Array()
 var _cols := PackedColorArray()
-var _img: Image
-var _tex: ImageTexture
 var _seed := 0
 
 
@@ -28,8 +26,6 @@ func reset() -> void:
 	_orig_n = PackedVector3Array()
 	_verts = PackedVector3Array()
 	_cols = PackedColorArray()
-	_img = null
-	_tex = null
 	_col_pts = PackedVector2Array()
 	vehicle.restore_collision()
 	if vehicle.parts:
@@ -57,14 +53,15 @@ func _stiff(zone: int, d: float, along: float) -> float:
 			var ax := minf(absf(along + vehicle.cg_to_front), absf(along - vehicle.cg_to_rear))
 			if ax < 0.45:
 				k *= 1.6
-	return k * (2.0 if vehicle.kind == "bus" else 1.0)
+	return k * vehicle.stiff_k
 
 
-func dent(local: Vector3, dv: float, body: MeshInstance3D, sprite: Sprite3D) -> void:
+func dent(local: Vector3, dv: float, body: MeshInstance3D) -> void:
+	if vehicle.two_wheel:
+		return
 	var energy := (dv - 3.0) * (dv - 3.0) * 0.008
 	if energy < 0.02:
 		return
-	var bus := vehicle.kind == "bus"
 	var hw := vehicle.width * 0.5
 	var hl := vehicle.length * 0.5
 	var side := absf(local.x) / hw > absf(local.z) / hl
@@ -84,7 +81,7 @@ func dent(local: Vector3, dv: float, body: MeshInstance3D, sprite: Sprite3D) -> 
 		dir = Vector2(0.0, -signf(local.z))
 		p = Vector2(clampf(local.x, -hw, hw), signf(local.z) * hl)
 		zone = FRONT if local.z < 0.0 else REAR
-		limit = vehicle.length * (0.12 if bus else 0.3)
+		limit = vehicle.length * (0.12 if vehicle.heavy else 0.3)
 		along = p.x
 	var bi := _bin(zone, along)
 	var prev := _bins[zone][bi]
@@ -106,7 +103,6 @@ func dent(local: Vector3, dv: float, body: MeshInstance3D, sprite: Sprite3D) -> 
 		bins[b] = maxf(bins[b], target * falloff(absf(c - along), radius))
 	_bins[zone] = bins
 	_dent_mesh(p, dir, target, radius, body)
-	_dent_sprite(p, dir, target, radius, sprite)
 	_dent_parts(p, dir, prev, target, radius, dv, side)
 	_dent_collision(p, dir, target, radius)
 	if vehicle.systems:
@@ -219,70 +215,6 @@ func _dent_mesh(p: Vector2, dir: Vector2, target: float, radius: float, body: Me
 	var m := ArrayMesh.new()
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	body.mesh = m
-
-
-func _dent_sprite(p: Vector2, dir: Vector2, target: float, radius: float, sprite: Sprite3D) -> void:
-	if _img == null:
-		var src := sprite.texture.get_image()
-		if src == null:
-			return
-		_img = src.duplicate() as Image
-		if _img.is_compressed():
-			_img.decompress()
-		_img.clear_mipmaps()
-		_img.convert(Image.FORMAT_RGBA8)
-	var iw := _img.get_width()
-	var ih := _img.get_height()
-	var ps := sprite.pixel_size
-	var perp := Vector2(-dir.y, dir.x)
-	var band := ps * 3.0 + 0.05
-	var reach := target + band + 0.45
-	var rng := RandomNumberGenerator.new()
-	rng.seed = _seed + int(target * 1000.0)
-	var x0 := 0
-	var x1 := iw
-	var y0 := 0
-	var y1 := ih
-	if absf(dir.x) > 0.5:
-		var edge_u := (p.x + dir.x * reach) / ps + iw * 0.5
-		var pu := p.x / ps + iw * 0.5
-		x0 = clampi(int(floor(minf(edge_u, pu))) - 1, 0, iw)
-		x1 = clampi(int(ceil(maxf(edge_u, pu))) + 1, 0, iw)
-	else:
-		var edge_v := (p.y + dir.y * reach) / ps + ih * 0.5
-		var pv := p.y / ps + ih * 0.5
-		y0 = clampi(int(floor(minf(edge_v, pv))) - 1, 0, ih)
-		y1 = clampi(int(ceil(maxf(edge_v, pv))) + 1, 0, ih)
-	for y in range(y0, y1):
-		for x in range(x0, x1):
-			var c := _img.get_pixel(x, y)
-			if c.a <= 0.0:
-				continue
-			var q := Vector2((x + 0.5 - iw * 0.5) * ps, (y + 0.5 - ih * 0.5) * ps)
-			var rel := q - p
-			var s := rel.dot(dir)
-			var w := falloff(absf(rel.dot(perp)), radius)
-			if w <= 0.0:
-				continue
-			var plane := target * w
-			var jag := rng.randf_range(-1.0, 1.0) * ps * 1.2 * w
-			if s < plane + jag:
-				_img.set_pixel(x, y, Color(0, 0, 0, 0))
-			elif s < plane + band:
-				var r := rng.randf()
-				if r < 0.18:
-					_img.set_pixel(x, y, c.lerp(Color(0.75, 0.74, 0.72), 0.55))
-				else:
-					_img.set_pixel(x, y, c.darkened(rng.randf_range(0.3, 0.65)))
-			elif s < plane + band + 0.45 * w and rng.randf() < 0.22 * w:
-				_img.set_pixel(x, y, c.darkened(rng.randf_range(0.1, 0.3)))
-	var mip := _img.duplicate() as Image
-	mip.generate_mipmaps()
-	if _tex == null:
-		_tex = ImageTexture.create_from_image(mip)
-	else:
-		_tex.update(mip)
-	sprite.texture = _tex
 
 
 func _dent_parts(p: Vector2, dir: Vector2, prev: float, target: float, radius: float, dv: float, side: bool) -> void:

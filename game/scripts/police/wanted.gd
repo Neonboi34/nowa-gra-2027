@@ -24,6 +24,8 @@ var _cop_cd := 0.0
 var _car_cd := 0.0
 var _block_cd := 0.0
 var _clean_t := 0.0
+var _foot_chk := 0.0
+var _foot_t := 0.0
 var _primed := false
 var _rng := RandomNumberGenerator.new()
 
@@ -175,7 +177,7 @@ func _wanted_step(delta: float) -> void:
 	_update_siren()
 	if st < 1:
 		return
-	_spawn_foot(st)
+	_spawn_foot(st, delta)
 	_spawn_cars(st)
 	if st >= 4 and _block_cd <= 0.0:
 		_block_cd = 40.0
@@ -199,9 +201,19 @@ func _cleanup_fighters() -> void:
 		var d := f.global_position.distance_to(pp)
 		var gone := d > 150.0
 		if not gone and d > vh:
-			gone = (not f.alive and f.down_t > 40.0) or (f.alive and not f.hostile())
+			gone = (not f.alive and f.down_t > 40.0) or (f.alive and (not f.hostile() or f.abandoned))
 		if gone:
 			f.queue_free()
+	var homes := _crewed_cars()
+	var far := maxf(vh + 4.0, 45.0)
+	for n in get_tree().get_nodes_in_group("police_cars"):
+		var v := n as Vehicle
+		if v.driver != null or v == player.vehicle or v == player.riding or homes.has(v.get_instance_id()):
+			continue
+		var drv := PoliceDriver.on_car(v)
+		if drv != null and drv.deployed and v.global_position.distance_to(pp) > far:
+			drv.release()
+			v.queue_free()
 
 
 func _update_siren() -> void:
@@ -226,8 +238,13 @@ func _cop_loadout(st: int) -> Array:
 	return [WeaponDefs.PISTOL, 70.0, 0.0]
 
 
-func _spawn_foot(st: int) -> void:
-	if _cop_cd > 0.0 or player.current_speed() > 9.0:
+func _spawn_foot(st: int, delta: float) -> void:
+	_foot_chk -= delta
+	if _foot_chk > 0.0:
+		return
+	_foot_chk = 0.5
+	if player.vehicle != null or player.riding != null:
+		_foot_t = 0.0
 		return
 	var pp := player.target_position()
 	var count := 0
@@ -235,6 +252,21 @@ func _spawn_foot(st: int) -> void:
 		var f := n as Fighter
 		if f.alive and f.team == "police" and f.global_position.distance_to(pp) < 90.0:
 			count += 1
+	var active_cars := 0
+	var deployed_cars := 0
+	for n in get_tree().get_nodes_in_group("police_cars"):
+		var v := n as Vehicle
+		var drv := PoliceDriver.on_car(v)
+		if v.wrecked or drv == null or v.global_position.distance_to(pp) > 220.0:
+			continue
+		if drv.deployed:
+			deployed_cars += 1
+		elif drv.active():
+			active_cars += 1
+	_foot_t = 0.0 if count > 0 or active_cars + deployed_cars > 0 else _foot_t + 0.5
+	var surge := st >= 4 and deployed_cars > 0
+	if _cop_cd > 0.0 or player.current_speed() > 9.0 or not (_foot_t > 10.0 or surge):
+		return
 	if count >= mini(st + 1, 6):
 		return
 	_cop_cd = 2.5
@@ -251,9 +283,11 @@ func _spawn_cars(st: int) -> void:
 		return
 	var pp := player.target_position()
 	var count := 0
+	var crewed := _crewed_cars()
 	for n in get_tree().get_nodes_in_group("police_cars"):
 		var v := n as Vehicle
-		if v.wrecked or not (v.driver is PoliceDriver) or not (v.driver as PoliceDriver).active():
+		var driving := v.driver is PoliceDriver and (v.driver as PoliceDriver).active()
+		if v.wrecked or not (driving or (v.driver == null and crewed.has(v.get_instance_id()))):
 			continue
 		if v.global_position.distance_to(pp) < 220.0:
 			count += 1
@@ -263,8 +297,18 @@ func _spawn_cars(st: int) -> void:
 	traffic.spawn_police(player)
 
 
+func _crewed_cars() -> Dictionary:
+	var out := {}
+	for n in get_tree().get_nodes_in_group("fighters"):
+		var f := n as Fighter
+		if f.alive and f.team == "police" and is_instance_valid(f.home_car):
+			out[f.home_car.get_instance_id()] = true
+	return out
+
+
 func deploy(v: Vehicle) -> void:
 	var n := 4 if stars() >= 4 else 2
+	var driver_set := false
 	var f := -v.global_transform.basis.z
 	var s := v.global_transform.basis.x
 	var pp := player.global_position
@@ -276,6 +320,9 @@ func deploy(v: Vehicle) -> void:
 			continue
 		var lo := _cop_loadout(stars())
 		var cop := combat.spawn_fighter("police", spot, int(lo[0]), float(lo[1]), float(lo[2]))
+		cop.home_car = v
+		cop.home_driver = not driver_set
+		driver_set = true
 		if k == 0:
 			cop.say(Fighter.ARREST_LINES[_rng.randi() % Fighter.ARREST_LINES.size()], 1.6)
 	v.driver = null

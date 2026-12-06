@@ -22,7 +22,7 @@ void vertex() {
 }
 
 void fragment() {
-	float along = 1.0 - UV.y;
+	float along = clamp(1.0 - UV.y, 0.0, 1.0);
 	float half_w = mix(0.2, 0.5, along);
 	float x = abs(UV.x - 0.5);
 	float side = 1.0 - smoothstep(half_w * 0.45, half_w, x);

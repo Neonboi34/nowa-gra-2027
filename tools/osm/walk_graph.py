@@ -62,6 +62,23 @@ def _frame(g, d):
     return p.x, p.y, ux / ln, uz / ln
 
 
+TWIN_GAP = 14.0
+
+
+def _drop_twin_arms(plans, jr):
+    arms = defaultdict(list)
+    for p in plans:
+        if p["rn"] >= 0:
+            arms[p["ei"]].append(p)
+    drop = set()
+    for ps in arms.values():
+        if len(ps) != 2 or abs(ps[0]["s"] - ps[1]["s"]) >= TWIN_GAP or all(p["painted"] for p in ps):
+            continue
+        keep = max(ps, key=lambda p: (p["painted"], p["sig"] >= 0, p["zebra"], jr[p["rn"]]))
+        drop.update(id(p) for p in ps if p is not keep)
+    return [p for p in plans if id(p) not in drop]
+
+
 def _plan_crossings(nodes, edges, jr, deg, signals, ring_nodes, osm_crossings):
     sig_of = {}
     for si, s in enumerate(signals):
@@ -116,6 +133,7 @@ def _plan_crossings(nodes, edges, jr, deg, signals, ring_nodes, osm_crossings):
             s_a = d if e["a"] == n else L - d
             marked = sig >= 0 or e["cls"] in MAIN or n in ring_nodes
             plans.append({"ei": ei, "rn": n, "s": s_a, "sig": sig, "zebra": marked, "painted": sig >= 0})
+    plans = _drop_twin_arms(plans, jr)
     by_edge = defaultdict(list)
     for p in plans:
         by_edge[p["ei"]].append(p)
@@ -161,30 +179,87 @@ def _plan_crossings(nodes, edges, jr, deg, signals, ring_nodes, osm_crossings):
     return plans + extra, lines
 
 
-def _crossing_lines(plans, lines, edges, curb_tree, curb_parts):
+ZEB_HALF = 1.75
+ZEB_FILL = 0.95
+
+
+def _zebra_fit(x, z, ux, uz, hw, roads_union):
+    rx, rz = -uz, ux
+    half = hw - 0.3
+    na, nb = 9, 5
+    xs, zs = [], []
+    for i in range(na):
+        a = -half + 2.0 * half * i / (na - 1)
+        for j in range(nb):
+            b = -ZEB_HALF + 2.0 * ZEB_HALF * j / (nb - 1)
+            xs.append(x + rx * a + ux * b)
+            zs.append(z + rz * a + uz * b)
+    return float(np.mean(shapely.contains_xy(roads_union, np.array(xs), np.array(zs))))
+
+
+def _probe(p, g, s, edges, curb_tree, curb_parts):
+    x, z, ux, uz = _frame(g, s)
+    rx, rz = -uz, ux
+    hw = edges[p["ei"]]["w"] * 0.5
+    reach = hw + WALK_OFF + 2.7
+    probe = LineString([(x - rx * reach, z - rz * reach), (x + rx * reach, z + rz * reach)])
+    lo, hi = None, None
+    for j in curb_tree.query(probe):
+        hit = curb_parts[int(j)].intersection(probe)
+        for q in shapely.get_parts(shapely.extract_unique_points(hit)):
+            t = (q.x - x) * rx + (q.y - z) * rz
+            if abs(t) < hw + WALK_OFF - 0.6:
+                continue
+            if t > 0 and (hi is None or t < hi):
+                hi = t
+            if t < 0 and (lo is None or t > lo):
+                lo = t
+    if lo is None or hi is None:
+        return None
+    return x, z, ux, uz, hw, lo - 0.05, hi + 0.05
+
+
+def _crossing_lines(plans, lines, edges, curb_tree, curb_parts, roads_union=None):
     out = []
+    if roads_union is not None:
+        shapely.prepare(roads_union)
     for p in plans:
         g = lines[p["ei"]]
-        x, z, ux, uz = _frame(g, p["s"])
+        L = g.length
+        check = roads_union is not None and p["zebra"] and not p["painted"]
+        offs = [0.0]
+        if check:
+            away = 1.0
+            if p["rn"] >= 0:
+                away = 1.0 if edges[p["ei"]]["a"] == p["rn"] else -1.0
+            for k in range(1, 9):
+                if p["rn"] >= 0:
+                    offs.append(away * k)
+                else:
+                    offs += [k, -k]
+        got = None
+        first = None
+        for off in offs:
+            s = p["s"] + off
+            if s < 0.5 or s > L - 0.5:
+                continue
+            r = _probe(p, g, s, edges, curb_tree, curb_parts)
+            if r is None:
+                continue
+            if first is None:
+                first = (s, r)
+            if not check or _zebra_fit(r[0], r[1], r[2], r[3], r[4], roads_union) >= ZEB_FILL:
+                got = (s, r)
+                break
+        if got is None:
+            if first is None:
+                continue
+            got = first
+            if check:
+                p["zebra"] = False
+        s, (x, z, ux, uz, hw, lo, hi) = got
         rx, rz = -uz, ux
-        hw = edges[p["ei"]]["w"] * 0.5
-        reach = hw + WALK_OFF + 2.7
-        probe = LineString([(x - rx * reach, z - rz * reach), (x + rx * reach, z + rz * reach)])
-        lo, hi = None, None
-        for j in curb_tree.query(probe):
-            hit = curb_parts[int(j)].intersection(probe)
-            for q in shapely.get_parts(shapely.extract_unique_points(hit)):
-                t = (q.x - x) * rx + (q.y - z) * rz
-                if abs(t) < hw + WALK_OFF - 0.6:
-                    continue
-                if t > 0 and (hi is None or t < hi):
-                    hi = t
-                if t < 0 and (lo is None or t > lo):
-                    lo = t
-        if lo is None or hi is None:
-            continue
-        lo -= 0.05
-        hi += 0.05
+        p["s"] = s
         p.update(x=x, z=z, ux=ux, uz=uz, hw=hw)
         p["line"] = LineString([(x + rx * lo, z + rz * lo), (x + rx * hi, z + rz * hi)])
         out.append(p)
@@ -415,7 +490,7 @@ def _join_components(nodes, edges, no_cross, big=3000.0):
             if comp[j] == c or edges[j]["k"] == CROSSING:
                 continue
             d = lines[j].distance(p)
-            if d > JOIN_R or (c in best and best[c][0] <= d):
+            if d > JOIN_R or d < 0.02 or (c in best and best[c][0] <= d):
                 continue
             q = lines[j].interpolate(lines[j].project(p))
             dx, dz = q.x - p.x, q.y - p.y
@@ -519,7 +594,7 @@ def build_walks(nodes, edges, jr, deg, signals, ring_nodes, roads_union, roads_u
     log("walk curb bridges", len(curb_bridges), "m", round(sum(g.length for g in curb_bridges)))
     log("walk curb lines", len(curb_parts), "km", round(sum(g.length for g in curb_parts) / 1000.0, 1))
     plans, road_lines = _plan_crossings(nodes, edges, jr, deg, signals, ring_nodes, osm_crossings)
-    crossings = _crossing_lines(plans, road_lines, edges, STRtree(curb_parts), curb_parts)
+    crossings = _crossing_lines(plans, road_lines, edges, STRtree(curb_parts), curb_parts, roads_union)
     log("walk crossings", len(crossings), "of", len(plans), "zebra", sum(1 for c in crossings if c["zebra"]),
         "mid-block", sum(1 for c in crossings if c["rn"] < 0))
     src = [(LineString(w["pts"]), w["w"]) for w in walks if len(w["pts"]) >= 2]

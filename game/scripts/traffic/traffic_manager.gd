@@ -3,11 +3,6 @@ extends Node3D
 
 signal car_spawned(v: Vehicle)
 
-const CAR_COLORS := [
-	Color(0.62, 0.1, 0.1), Color(0.15, 0.25, 0.5), Color(0.85, 0.85, 0.82), Color(0.12, 0.12, 0.13),
-	Color(0.35, 0.45, 0.3), Color(0.75, 0.6, 0.2), Color(0.5, 0.52, 0.56), Color(0.4, 0.2, 0.35),
-	Color(0.9, 0.9, 0.9), Color(0.2, 0.2, 0.22), Color(0.55, 0.12, 0.08), Color(0.18, 0.35, 0.55),
-]
 const LAMP_COLORS := [Color(0.25, 1.0, 0.35), Color(1.0, 0.78, 0.1), Color(1.0, 0.15, 0.1)]
 
 var streamer: WorldStreamer
@@ -34,6 +29,8 @@ var deadlock_nudges := 0
 var offscreen_despawns := 0
 
 var _rng := RandomNumberGenerator.new()
+var _mix := TrafficMix.new()
+var _patrols: Array = []
 var _tick := 0.0
 var _obs_tick := 0.0
 var _seed := 1
@@ -62,6 +59,8 @@ func setup(s: WorldStreamer, focus_node: Node3D, cam: Camera3D) -> void:
 	focus = focus_node
 	camera = cam
 	net.setup(s.roads)
+	net.turns.start_warm(s.roads)
+	_mix.setup(s.region)
 	_rng.seed = 7027
 	_pole_mesh = CylinderMesh.new()
 	_pole_mesh.top_radius = 0.08
@@ -78,6 +77,11 @@ func setup(s: WorldStreamer, focus_node: Node3D, cam: Camera3D) -> void:
 	_pole_shape.radius = 0.15
 	_pole_shape.height = 3.4
 	_build_boxes()
+
+
+func _exit_tree() -> void:
+	if net.turns != null:
+		net.turns.stop_warm()
 
 
 func _physics_process(delta: float) -> void:
@@ -112,6 +116,7 @@ func _traffic_step(delta: float) -> void:
 		_res_t = 0.5
 		_resolve_deadlocks(0.5)
 	_paint_lamps()
+	net.turns.step_warm()
 
 
 func _focus_pos() -> Vector2:
@@ -153,7 +158,7 @@ func density_at(p: Vector2) -> float:
 func _off_road(p: Vector2, push: Vector2) -> Vector2:
 	for i in 10:
 		var rd := streamer.nearest_road(Vector3(p.x, 0, p.y), 16.0)
-		if rd.is_empty() or float(rd["dist"]) > float(rd["edge"]["w"]) * 0.5 + 0.45:
+		if (rd.is_empty() or float(rd["dist"]) > float(rd["edge"]["w"]) * 0.5 + 0.8) and streamer.clear_shift(p, 0.25) == Vector2.ZERO:
 			return p
 		p += push * 0.5
 	return Vector2(INF, INF)
@@ -200,6 +205,7 @@ func _refresh_near(fp: Vector2) -> void:
 			for i in range(pts.size() - 1):
 				if pts[i].distance_to(fp) < 150.0:
 					road_m += pts[i].distance_to(pts[i + 1])
+	net.turns.request_warm(_near)
 	var k := density_at(fp) * (1.0 - 0.45 * Atmosphere.night) * (1.0 - 0.15 * Atmosphere.rain)
 	_target = clampi(int(road_m / 45.0 * k), 3, max_cars)
 
@@ -223,6 +229,8 @@ func _spawn_some() -> void:
 		if spawned >= 3 or active + spawned >= target:
 			break
 		var ei: int = near[_rng.randi() % near.size()]
+		if not net.turns.ready(ei) and active * 3 > target:
+			continue
 		var lane := ei * 2 + (_rng.randi() & 1)
 		if not net.lane_allowed(lane) or net.trapped.has(lane):
 			lane ^= 1
@@ -240,8 +248,8 @@ func _spawn_some() -> void:
 			continue
 		if _occupied(p, 28.0):
 			continue
-		_spawn_car(lane, d, p, (sub[sub.size() - 1] - p).normalized())
-		spawned += 1
+		if _spawn_car(lane, d, p, (sub[sub.size() - 1] - p).normalized()):
+			spawned += 1
 
 
 func _occupied(p: Vector2, r: float) -> bool:
@@ -251,23 +259,66 @@ func _occupied(p: Vector2, r: float) -> bool:
 	return false
 
 
-func _spawn_car(lane: int, d: float, p: Vector2, dir: Vector2) -> void:
+func _patrol_ok() -> bool:
+	if Wanted.inst != null and Wanted.inst.level > 0.0:
+		return false
+	var alive := []
+	for c in _patrols:
+		if is_instance_valid(c):
+			alive.append(c)
+	_patrols = alive
+	return _patrols.size() < 2
+
+
+func _spawn_car(lane: int, d: float, p: Vector2, dir: Vector2) -> bool:
+	var e: Dictionary = net.edges[lane >> 1]
+	var lane_w := float(e["w"]) if int(e.get("ow", 0)) != 0 else float(e["w"]) * 0.5
+	var area := _mix.area_at(p)
+	var town := _mix.town_at(p)
+	var riders := LookPool.available(LookPool.Mode.RANDOM)
+	var pk: Dictionary = {}
+	for i in 8:
+		pk = _mix.pick(area, String(e["cls"]), lane_w, Atmosphere.night, riders, _rng, town)
+		if pk["role"] != "police" or _patrol_ok():
+			break
+	if pk["role"] == "police" and not _patrol_ok():
+		pk = {"model": "hatch", "livery": "", "role": "traffic"}
+	var police: bool = pk["role"] == "police"
+	var model: String = pk["model"] if not police else "sedan"
+	if _occupied(p, 28.0 + float(VehicleModels.spec(model)["L"]) * 0.5):
+		return false
 	_seed += 1
-	var car := VehicleFactory.car(CAR_COLORS[_rng.randi() % CAR_COLORS.size()], 1 if _rng.randf() < 0.3 else 0)
-	car.name = "Traffic%d" % _seed
+	var car: Vehicle
+	if police:
+		car = VehicleFactory.police_car()
+		car.name = "Patrol%d" % _seed
+	else:
+		car = VehicleFactory.make(model, _rng, pk["livery"])
+		car.name = "Traffic%d" % _seed
 	add_child(car)
 	car.global_transform = Transform3D(Basis(Vector3.UP, atan2(-dir.x, -dir.y)), Terrain.at2(p))
 	car.surface_query = streamer.surface_at
-	var drv := TrafficDriver.new()
+	var drv: TrafficDriver
+	if police:
+		var pd := PoliceDriver.new()
+		pd.target = focus as Player
+		drv = pd
+		_patrols.append(car)
+	else:
+		drv = TrafficDriver.new()
 	drv.name = "Driver"
 	car.add_child(drv)
 	drv.setup(car, net, self, lane, d, _seed * 7919)
+	if pk["role"] == "ambulance_call":
+		car.siren = true
+		drv.aggression *= 1.3
 	car.driver = drv
-	var v0 := minf(net.speed_of(lane >> 1) * 0.6, 8.0)
+	var v0 := minf(minf(net.speed_of(lane >> 1) * 0.6, 8.0), car.ai_vmax)
 	car.linear_velocity = Vector3(dir.x, 0, dir.y) * v0
 	cars.append(car)
 	obstacles.append(car)
 	car_spawned.emit(car)
+	return true
 
 
 func spawn_police(target: Player) -> Vehicle:
@@ -465,7 +516,7 @@ func driver_of(v: Variant) -> Object:
 	return null
 
 
-func free_behind(v: Vehicle) -> bool:
+func free_behind(v: Vehicle, depth := 5.0) -> bool:
 	if _back_q == null:
 		_back_shape = BoxShape3D.new()
 		_back_q = PhysicsShapeQueryParameters3D.new()
@@ -473,8 +524,8 @@ func free_behind(v: Vehicle) -> bool:
 		_back_q.collision_mask = 1 | 2
 	var f3 := v.forward()
 	var f := Vector2(f3.x, f3.z).normalized()
-	var c := Vector2(v.global_position.x, v.global_position.z) - f * (v.length * 0.5 + 2.7)
-	_back_shape.size = Vector3(v.width + 0.3, 1.0, 5.0)
+	var c := Vector2(v.global_position.x, v.global_position.z) - f * (v.length * 0.5 + 0.2 + depth * 0.5)
+	_back_shape.size = Vector3(v.width + 0.3, 1.0, depth)
 	_back_q.transform = Transform3D(Basis(Vector3.UP, atan2(-f.x, -f.y)), Terrain.at2(c, 0.8))
 	_back_q.exclude = [v.get_rid()]
 	return v.get_world_3d().direct_space_state.intersect_shape(_back_q, 1).is_empty()

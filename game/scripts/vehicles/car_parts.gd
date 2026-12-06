@@ -8,6 +8,7 @@ const REACH := 1.6
 
 static var _rubber: StandardMaterial3D
 static var _trim: StandardMaterial3D
+static var _chrome: StandardMaterial3D
 static var _glass: StandardMaterial3D
 static var _red_glass: StandardMaterial3D
 static var _shard_mesh: BoxMesh
@@ -20,11 +21,13 @@ var heads_left := 2
 var bend := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
 var _paint: StandardMaterial3D
 var _sparks: Array = []
+var extras: Array = []
 
 
 func setup(v: Vehicle) -> void:
 	vehicle = v
 	_shared()
+	var sp := VehicleModels.spec(v.model)
 	var pk := "paint_" + v.body_color.to_html()
 	if not _cache.has(pk):
 		var pm := StandardMaterial3D.new()
@@ -32,46 +35,55 @@ func setup(v: Vehicle) -> void:
 		pm.roughness = 0.45
 		_cache[pk] = pm
 	_paint = _cache[pk]
-	var bus := v.kind == "bus"
-	var wk := "wheel_%.2f" % v.wheel_radius
-	if not _cache.has(wk):
-		var wm := CylinderMesh.new()
-		wm.top_radius = v.wheel_radius
-		wm.bottom_radius = v.wheel_radius
-		wm.height = 0.26 if bus else 0.22
-		wm.radial_segments = 10
-		wm.rings = 1
-		_cache[wk] = wm
-	var wheel: Mesh = _cache[wk]
-	var wx := v.width * 0.5 - 0.02
-	var wz := [-v.cg_to_front, -v.cg_to_front, v.cg_to_rear, v.cg_to_rear]
-	for i in 4:
-		var sx := -1.0 if i % 2 == 0 else 1.0
-		var mi := _mesh(wheel, _rubber, Vector3(sx * wx, v.wheel_radius, wz[i]))
-		mi.rotation = Vector3(0, 0, PI * 0.5)
-		parts.append({"kind": WHEEL, "node": mi, "pos": mi.position, "hp": PART_HP[WHEEL] * (1.6 if bus else 1.0), "index": i, "lie": 0.11})
-	var bk := "bumper_%.2f" % v.width
-	if not _cache.has(bk):
-		var bm := BoxMesh.new()
-		bm.size = Vector3(v.width * 0.97, 0.2, 0.2)
-		_cache[bk] = bm
-	var bumper: Mesh = _cache[bk]
-	for s in [-1.0, 1.0]:
-		var mi := _mesh(bumper, _trim, Vector3(0, v.roof_height * 0.42, s * (v.length * 0.5 - 0.02)))
-		parts.append({"kind": BUMPER, "node": mi, "pos": mi.position, "hp": PART_HP[BUMPER] * (1.8 if bus else 1.0), "lie": 0.1})
-	if not bus:
+	var hpk := v.part_hp_k
+	for ax in sp["axles"]:
+		var r: float = ax["r"]
+		var hx: float = ax["x"]
+		var pair: int = ax["pair"]
+		var wk := "wheel_%.2f_%.2f" % [r, float(ax["w"]) * (2.2 if ax["dual"] else 1.0)]
+		if not _cache.has(wk):
+			var wm := CylinderMesh.new()
+			wm.top_radius = r
+			wm.bottom_radius = r
+			wm.height = float(ax["w"]) * (2.2 if ax["dual"] else 1.0)
+			wm.radial_segments = 10
+			wm.rings = 1
+			_cache[wk] = wm
+		var wheel: Mesh = _cache[wk]
+		var sides: Array = [0.0] if hx == 0.0 else [-1.0, 1.0]
+		for si in sides.size():
+			var sx: float = sides[si]
+			var mi := _mesh(wheel, _rubber, Vector3(sx * hx, r, ax["z"]))
+			mi.rotation = Vector3(0, 0, PI * 0.5)
+			if pair < 0:
+				extras.append(mi)
+				continue
+			parts.append({"kind": WHEEL, "node": mi, "pos": mi.position, "hp": PART_HP[WHEEL] * hpk, "index": pair * 2 + si, "lie": r * 0.35, "single": hx == 0.0})
+	var bs: Dictionary = sp["bumpers"]
+	if bs["style"] != "none":
+		var bk := "bumper_%.2f" % float(bs["w"])
+		if not _cache.has(bk):
+			var bm := BoxMesh.new()
+			bm.size = Vector3(float(bs["w"]), 0.2, 0.2)
+			_cache[bk] = bm
+		var bumper: Mesh = _cache[bk]
+		for bz in bs["z"]:
+			var mi := _mesh(bumper, _chrome if bs["style"] == "chrome" else _trim, Vector3(0, bs["y"], bz))
+			parts.append({"kind": BUMPER, "node": mi, "pos": mi.position, "hp": PART_HP[BUMPER] * hpk, "lie": 0.1})
+	if not sp["mirrors"].is_empty():
 		if not _cache.has("mirror"):
 			var mm := BoxMesh.new()
 			mm.size = Vector3(0.16, 0.09, 0.13)
 			_cache["mirror"] = mm
 		var mirror: Mesh = _cache["mirror"]
-		for s in [-1.0, 1.0]:
-			var mi := _mesh(mirror, _paint, Vector3(s * (v.width * 0.5 + 0.06), v.roof_height * 0.72, -v.length * 0.18))
-			parts.append({"kind": MIRROR, "node": mi, "pos": mi.position, "hp": PART_HP[MIRROR], "lie": 0.05})
+		for mp in sp["mirrors"]:
+			var mi := _mesh(mirror, _paint, Vector3(mp[0], mp[1], mp[2]))
+			parts.append({"kind": MIRROR, "node": mi, "pos": mi.position, "hp": PART_HP[MIRROR] * hpk, "lie": 0.05})
 	for h in v.lamp_heads():
-		parts.append({"kind": HEAD, "node": h, "pos": h.position, "hp": PART_HP[HEAD], "lie": 0.03})
+		parts.append({"kind": HEAD, "node": h, "pos": h.position, "hp": PART_HP[HEAD] * hpk, "lie": 0.03})
 	for t in v.lamp_tails():
-		parts.append({"kind": TAIL, "node": t, "pos": t.position, "hp": PART_HP[TAIL], "lie": 0.03})
+		parts.append({"kind": TAIL, "node": t, "pos": t.position, "hp": PART_HP[TAIL] * hpk, "lie": 0.03})
+	heads_left = v.lamp_heads().size()
 
 
 static func _shared() -> void:
@@ -83,6 +95,10 @@ static func _shared() -> void:
 	_trim = StandardMaterial3D.new()
 	_trim.albedo_color = Color(0.17, 0.17, 0.18)
 	_trim.roughness = 0.7
+	_chrome = StandardMaterial3D.new()
+	_chrome.albedo_color = Color(0.75, 0.75, 0.78)
+	_chrome.metallic = 0.6
+	_chrome.roughness = 0.3
 	_glass = StandardMaterial3D.new()
 	_glass.albedo_color = Color(0.85, 0.9, 0.95)
 	_glass.roughness = 0.1
@@ -142,10 +158,12 @@ func rebuild() -> void:
 	for fx in _sparks:
 		(fx as Node).queue_free()
 	_sparks.clear()
+	for e in extras:
+		(e as Node).queue_free()
+	extras.clear()
 	parts.clear()
 	missing_wheels.fill(0)
 	bend.fill(0.0)
-	heads_left = 2
 	setup(vehicle)
 
 
@@ -207,8 +225,12 @@ func _detach(p: Dictionary, dv: float) -> void:
 			Debris.spawn(world, mi.mesh, mi.material_override, node.global_transform, v0, float(p["lie"]))
 			node.queue_free()
 			if kind == WHEEL:
-				missing_wheels[int(p["index"])] = 1
-				bend[int(p["index"])] = 0.0
+				var wi := int(p["index"])
+				missing_wheels[wi] = 1
+				bend[wi] = 0.0
+				if p.get("single", false):
+					missing_wheels[wi + 1] = 1
+					bend[wi + 1] = 0.0
 				_add_sparks(p["pos"])
 	vehicle.impact.emit(1.2)
 

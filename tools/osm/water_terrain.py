@@ -32,6 +32,8 @@ LEVEL_NONE = -1000.0
 DILATE = 3
 MERGE_LEVEL = 0.35
 MERGE_GAP = 0.4
+MAX_CUT = 1.2
+JOIN_BLEND = 30.0
 
 
 def load(region_dir):
@@ -235,6 +237,27 @@ class WaterModel:
                 lev = np.maximum(np.minimum(lev, target + 0.01 * dend), target)
                 r["lev"] = lev
         self.conf = n_conf
+        self.limit_cut(nxt)
+
+    def limit_cut(self, nxt):
+        rv = self.rivers
+        cut = np.concatenate([r["raw"] - r["lev"] for r in rv])
+        self.log("river cut over %.1f m: samples" % MAX_CUT, int((cut > MAX_CUT).sum()), "of", len(cut),
+                 "max %.1f" % cut.max(), flush=True)
+        for r in rv:
+            r["lev"] = np.maximum(r["lev"], np.minimum(smooth(r["raw"], 8), r["raw"]) - MAX_CUT)
+        for i, j in enumerate(nxt):
+            if j is None:
+                continue
+            a, b = rv[i], rv[j]
+            m = min(a["lev"][-1], b["lev"][0])
+            a["lev"] = a["lev"] + (m - a["lev"][-1]) * np.clip(1.0 - (a["s"][-1] - a["s"]) / JOIN_BLEND, 0.0, 1.0)
+            b["lev"] = b["lev"] + (m - b["lev"][0]) * np.clip(1.0 - b["s"] / JOIN_BLEND, 0.0, 1.0)
+        for r in rv:
+            if r["tgt"] is None:
+                continue
+            o, k = r["tgt"]
+            r["lev"] = r["lev"] + (rv[o]["lev"][k] - r["lev"][-1]) * np.clip(1.0 - (r["s"][-1] - r["s"]) / JOIN_BLEND, 0.0, 1.0)
 
     def violations(self):
         bad = 0

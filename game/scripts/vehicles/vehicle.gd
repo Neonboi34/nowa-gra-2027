@@ -52,6 +52,22 @@ signal exploded
 @export var max_hp := 700.0
 @export var police := false
 @export var fuel_capacity := 50.0
+@export var model := "sedan"
+@export var livery := ""
+@export var paint2 := Color(0.1, 0.1, 0.1)
+@export var wear := Vector4.ZERO
+@export var ai_vmax := INF
+@export var engine_cyl := 4
+@export var engine_sound := "petrol"
+@export var uses_fuel := true
+@export var two_wheel := false
+@export var heavy := false
+@export var part_hp_k := 1.0
+@export var stiff_k := 1.0
+@export var crash_k := 1.0
+@export var beam_width := 9.0
+@export var beam_reach := 18.0
+@export var bottom := 0.26
 
 var throttle := 0.0
 var brake := 0.0
@@ -60,6 +76,7 @@ var handbrake := false
 var auto_reverse := true
 var driver: Node = null
 var steer := 0.0
+var steer_cap := 0.6
 var sliding := 0.0
 var rpm := 900.0
 var gear := 1
@@ -70,7 +87,11 @@ var wheel_slip := PackedFloat32Array([0, 0, 0, 0])
 var fuel := 50.0
 var horn := false
 
-var _sprite: Sprite3D
+var rider: BikeRider
+var _spec: Dictionary
+var _eject_dv := 0.0
+var _throw: Array = []
+var _bar_kind := ""
 var _body: MeshInstance3D
 var _shift_timer := 0.0
 var _accel_long := 0.0
@@ -143,6 +164,7 @@ var _hy_age := 0
 var _tick_vel := Vector3.ZERO
 var flooded := false
 var _flood_t := 0.0
+var _soak_t := 0.0
 var _wet_drag := 0.0
 var _wd_t := 0.0
 var _sink_dy := 0.0
@@ -168,8 +190,8 @@ func _ready() -> void:
 	if police:
 		add_to_group("police_cars")
 	hp = max_hp
-	if kind == "bus":
-		fuel_capacity = maxf(fuel_capacity, 200.0)
+	_spec = VehicleModels.spec(model)
+	_eject_dv = float(_spec.get("eject_dv", 0.0))
 	fuel = fuel_capacity * randf_range(0.35, 0.95)
 	mass = vehicle_mass
 	gravity_scale = 0.0
@@ -205,23 +227,15 @@ func _ready() -> void:
 	add_child(_tilt)
 	roll = CarRoll.new()
 	roll.setup(self)
-	_sprite = Sprite3D.new()
-	var tex: Texture2D = ProcTex.bus(body_color) if kind == "bus" else ProcTex.car(body_color, variant)
-	_sprite.texture = tex
-	_sprite.pixel_size = length / float(tex.get_height() - 4)
-	_sprite.rotation_degrees = Vector3(-90, 0, 0)
-	_sprite.position = Vector3(0, roof_height, 0)
-	_sprite.shaded = true
-	_sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
-	_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	_tilt.add_child(_sprite)
 	_body = MeshInstance3D.new()
-	_body.mesh = VehicleBody.mesh(kind, body_color, variant, length, roof_height, wheel_radius * (0.6 if kind == "bus" else 0.85))
-	_body.material_override = VehicleBody.material(false)
+	_body.mesh = VehicleBody.mesh(model, livery, variant)
+	_body.material_override = VehicleBody.material()
 	_tilt.add_child(_body)
+	_apply_paint()
 	_make_underbody()
 	_make_lights()
-	if police:
+	_bar_kind = VehicleModels.bar_kind(_spec, livery, variant)
+	if _bar_kind != "":
 		_make_lightbar()
 	parts = CarParts.new()
 	parts.name = "Parts"
@@ -338,33 +352,55 @@ func lamp_broken(lamp: MeshInstance3D, _head: bool) -> void:
 
 
 func _make_lightbar() -> void:
+	var anchor: Array = _spec["anchors"].get("roof", [])
+	var cx := 0.0
+	var cz := 0.0
+	var ry := roof_height
+	var half := 0.32
+	if anchor.size() == 5:
+		cx = (float(anchor[0]) + float(anchor[2])) * 0.5
+		cz = (float(anchor[1]) + float(anchor[3])) * 0.5
+		ry = anchor[4]
+		half = clampf((float(anchor[2]) - float(anchor[0])) * 0.25, 0.32, 0.6)
+	var amber := _bar_kind == "amber"
 	var bq := BoxMesh.new()
-	bq.size = Vector3(0.55, 0.12, 0.26)
-	for sx in [-1.0, 1.0]:
+	bq.size = Vector3(0.22, 0.14, 0.22) if amber else Vector3(0.55, 0.12, 0.26)
+	for sx in ([0.0] if amber else [-1.0, 1.0]):
 		var m := StandardMaterial3D.new()
 		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		m.albedo_color = Color(0.1, 0.14, 0.3)
+		m.albedo_color = _bar_idle()
 		var mi := MeshInstance3D.new()
 		mi.mesh = bq
 		mi.material_override = m
-		mi.position = Vector3(sx * 0.32, roof_height + 0.09, 0.15)
+		mi.position = Vector3(cx + sx * half, ry + bq.size.y * 0.5 + 0.01, cz)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_tilt.add_child(mi)
 		_bar_mats.append(m)
 
 
+func _bar_idle() -> Color:
+	return Color(0.4, 0.25, 0.03) if _bar_kind == "amber" else Color(0.1, 0.14, 0.3)
+
+
 func _update_lightbar(delta: float) -> void:
 	if _bar_mats.is_empty():
 		return
+	if _bar_kind == "amber":
+		if driver == null or wrecked:
+			_bar_mats[0].albedo_color = _bar_idle()
+			return
+		_siren_t += delta
+		_bar_mats[0].albedo_color = Color(3.2, 1.9, 0.2) if int(_siren_t * 3.0) % 2 == 0 else _bar_idle()
+		return
 	if not siren or wrecked:
 		for m in _bar_mats:
-			m.albedo_color = Color(0.1, 0.14, 0.3)
+			m.albedo_color = _bar_idle()
 		return
 	_siren_t += delta
 	var step := int(_siren_t * 8.0) % 8
 	for i in _bar_mats.size():
 		var on := step < 3 and step != 1 if i == 0 else step >= 4 and step != 5 and step < 7
-		_bar_mats[i].albedo_color = Color(0.35, 0.55, 3.2) if on else Color(0.1, 0.14, 0.3)
+		_bar_mats[i].albedo_color = Color(0.35, 0.55, 3.2) if on else _bar_idle()
 
 
 func take_damage(amount: float, info: Dictionary) -> void:
@@ -421,16 +457,22 @@ func repaint(col: Color) -> void:
 		deform.reset()
 	if parts:
 		parts.rebuild()
-	var tex: Texture2D = ProcTex.bus(col) if kind == "bus" else ProcTex.car(col, variant)
-	_sprite.texture = tex
-	_body.mesh = VehicleBody.mesh(kind, col, variant, length, roof_height, wheel_radius * (0.6 if kind == "bus" else 0.85))
+	_body.mesh = VehicleBody.mesh(model, livery, variant)
+	_apply_paint()
+
+
+func _apply_paint() -> void:
+	_body.set_instance_shader_parameter("paint", Vector3(body_color.r, body_color.g, body_color.b))
+	_body.set_instance_shader_parameter("paint2", Vector3(paint2.r, paint2.g, paint2.b))
+	_body.set_instance_shader_parameter("wear", wear)
+	_body.set_instance_shader_parameter("dims", Vector4(width * 0.5, length * 0.5, 1.0 if wrecked else 0.0, 0.0))
 
 
 func _burn_fuel(delta: float) -> void:
-	if wrecked or fuel <= 0.0 or not (driver is Player):
+	if wrecked or fuel <= 0.0 or not uses_fuel or not (driver is Player):
 		return
 	var load_k := maxf(throttle, brake if gear < 0 else 0.0) * (0.35 + 0.65 * rpm / redline)
-	var rate := (0.004 + 0.05 * load_k) * (2.5 if kind == "bus" else 1.0)
+	var rate := (0.004 + 0.05 * load_k) * (2.5 if heavy else 1.0)
 	fuel = maxf(0.0, fuel - rate * delta)
 
 
@@ -443,8 +485,7 @@ func explode() -> void:
 	siren = false
 	_burn_t = 0.0
 	_wreck_t = 12.0
-	_sprite.modulate = Color(0.22, 0.2, 0.19)
-	_body.material_override = VehicleBody.material(true)
+	_apply_paint()
 	var drv := driver
 	if drv is Player:
 		(drv as Player).kill_in_vehicle()
@@ -472,6 +513,10 @@ func explode() -> void:
 
 func _update_damage(delta: float) -> void:
 	_crime_cd = maxf(0.0, _crime_cd - delta)
+	if not _throw.is_empty():
+		var pend := _throw
+		_throw = []
+		_throw_rider(float(pend[0]), pend[1] as Vector3)
 	if _crash_dmg > 0.0:
 		var src: Node = driver
 		var d := _crash_dmg
@@ -524,7 +569,8 @@ func _water_step(delta: float) -> void:
 	var p := global_position
 	var f := forward()
 	var dc := Terrain.water_depth(p.x, p.z)
-	if WaterState.vehicle_flooded(dc, body_height):
+	_soak_t = WaterState.soak_step(_soak_t, dc, body_height, 0.1)
+	if _soak_t >= WaterState.CAR_FLOOD_DELAY:
 		_start_flood()
 		return
 	var df := Terrain.water_depth(p.x + f.x * length * 0.4, p.z + f.z * length * 0.4)
@@ -569,16 +615,20 @@ func _flood_tick(delta: float) -> void:
 	_flood_t += delta
 	var p := global_position
 	var lv := Terrain.water_level(p.x, p.z)
+	var depth := Terrain.water_depth(p.x, p.z)
+	var wet := depth > WaterState.CAR_WET
 	var target := 0.0
-	if lv > Terrain.NO_WATER * 0.5:
-		target = WaterState.sink_target(lv, Terrain.height(p.x, p.z))
-	_sink_dy = move_toward(_sink_dy, target, absf(target) / WaterState.CAR_SINK_TIME * delta)
+	if wet and lv > Terrain.NO_WATER * 0.5:
+		target = WaterState.sink_target(lv, Terrain.height(p.x, p.z), depth)
+	var sink_v := maxf(absf(target), WaterState.CAR_SINK_DROP * 0.5) / WaterState.CAR_SINK_TIME
+	_sink_dy = move_toward(_sink_dy, target, (sink_v if target < _sink_dy else 3.0) * delta)
+	_wet_drag = 3.0 if wet else 0.3
 	_bub_t -= delta
 	if _bub_t <= 0.0:
 		_bub_t = 0.5
-		if _lod_k == 1 and _flood_t < 12.0:
+		if wet and _lod_k == 1 and _flood_t < 12.0:
 			Splash.burst(p.x, p.z, Splash.Kind.BUBBLE, 0.5)
-	if driver != null and _flood_t >= WaterState.CAR_EJECT_DELAY:
+	if driver != null and _flood_t >= WaterState.CAR_EJECT_DELAY and (wet or not (driver is Player)):
 		_eject_driver()
 	if _flood_t > 40.0 and driver == null and Vector2(p.x - focus.x, p.z - focus.z).length() > 90.0:
 		queue_free()
@@ -611,6 +661,47 @@ func _eject_driver() -> void:
 		Combat.inst.spawn_fighter("police", Terrain.at(spot), WeaponDefs.PISTOL, 70.0, 0.0)
 	elif Combat.inst.pedestrians:
 		Combat.inst.pedestrians.spawn_loose(Vector2(spot.x, spot.z), Vector2(global_position.x, global_position.z))
+
+
+func _throw_rider(dv: float, dir: Vector3) -> void:
+	var drv := driver
+	if drv == null or not is_instance_valid(drv):
+		return
+	var lv := Vector3(linear_velocity.x, 0.0, linear_velocity.z)
+	var push := lv * 0.8 + Vector3.UP * 2.0 + dir * dv * 0.4
+	var spot := global_position
+	clear_controls()
+	handbrake = true
+	if drv is Player:
+		(drv as Player).knock_off(push, clampf((dv - 2.0) * 3.0, 3.0, 70.0))
+		return
+	driver = null
+	if drv.has_method("release"):
+		drv.call("release")
+	var body: CharBody = null
+	if rider != null and is_instance_valid(rider):
+		body = rider.take_body()
+	if Combat.inst == null:
+		return
+	if drv is PoliceDriver:
+		Combat.inst.spawn_fighter("police", Terrain.at(spot), WeaponDefs.PISTOL, 70.0, 0.0)
+	elif Combat.inst.pedestrians:
+		var ped := Combat.inst.pedestrians.spawn_loose(Vector2(spot.x, spot.z), Vector2(spot.x, spot.z) - Vector2(dir.x, dir.z), body)
+		ped.thrown(push, dv, self)
+
+
+func knock_rider(dv: float, from: Vector3) -> void:
+	var away := global_position - from
+	away.y = 0.0
+	_throw_rider(dv, away.normalized() if away.length() > 0.01 else Vector3.ZERO)
+
+
+func _mount_rider() -> void:
+	var r := BikeRider.make(self)
+	if r == null:
+		return
+	rider = r
+	_tilt.add_child(r)
 
 
 func _make_fx(fire: bool) -> CPUParticles3D:
@@ -659,17 +750,18 @@ static var _under_mat: StandardMaterial3D
 
 
 func _make_underbody() -> void:
+	if two_wheel:
+		return
 	if _under_mat == null:
 		_under_mat = StandardMaterial3D.new()
 		_under_mat.albedo_color = Color(0.09, 0.09, 0.1)
 		_under_mat.roughness = 0.95
 	var bm := BoxMesh.new()
-	var bus := kind == "bus"
 	bm.size = Vector3(width * 0.94, 0.05, length * 0.95)
 	_under = MeshInstance3D.new()
 	_under.mesh = bm
 	_under.material_override = _under_mat
-	_under.position = Vector3(0, wheel_radius * (0.6 if bus else 0.85) + 0.03, 0)
+	_under.position = Vector3(0, bottom + 0.03, 0)
 	_under.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_tilt.add_child(_under)
 
@@ -683,10 +775,10 @@ func _make_lights() -> void:
 		_cone_mat = ShaderMaterial.new()
 		_cone_mat.shader = load("res://shaders/headlight.gdshader")
 		_lamp_shader = load("res://shaders/car_lamp.gdshader")
-	var reach := 18.0 if kind != "bus" else 22.0
+	var reach := beam_reach
 	var cone := MeshInstance3D.new()
 	var q := QuadMesh.new()
-	q.size = Vector2(9.0, reach)
+	q.size = Vector2(beam_width, reach)
 	q.orientation = PlaneMesh.FACE_Y
 	q.subdivide_width = 2
 	q.subdivide_depth = 8
@@ -702,23 +794,25 @@ func _make_lights() -> void:
 	if _lamp_mat == null:
 		_lamp_mat = ShaderMaterial.new()
 		_lamp_mat.shader = _lamp_shader
-	var lamp_mat := _lamp_mat
+	var lamps: Dictionary = _spec["lamps"]
+	var lsz: Array = lamps["size"]
 	var lq := QuadMesh.new()
-	lq.size = Vector2(0.34, 0.14)
+	lq.size = Vector2(float(lsz[0]), float(lsz[1]))
 	lq.orientation = PlaneMesh.FACE_Y
-	for sx in [-1.0, 1.0]:
+	for lp in lamps["tail"]:
 		var t := MeshInstance3D.new()
 		t.mesh = lq
-		t.material_override = lamp_mat
-		t.position = Vector3(sx * (width * 0.5 - 0.28), roof_height + 0.03, length * 0.5 - 0.1)
+		t.material_override = _lamp_mat
+		t.position = Vector3(lp[0], lp[1], lp[2])
 		t.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_tilt.add_child(t)
 		_tails.append(t)
 		_lamp_home[t] = t.position
+	for lp in lamps["head"]:
 		var h := MeshInstance3D.new()
 		h.mesh = lq
-		h.material_override = lamp_mat
-		h.position = Vector3(sx * (width * 0.5 - 0.3), roof_height + 0.03, -length * 0.5 + 0.12)
+		h.material_override = _lamp_mat
+		h.position = Vector3(lp[0], lp[1], lp[2])
 		h.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		h.set_instance_shader_parameter("lamp_col", Vector3(1.0, 0.95, 0.8))
 		_tilt.add_child(h)
@@ -742,14 +836,14 @@ func _update_lights() -> void:
 				t.set_instance_shader_parameter("lamp_col", Vector3(0.65, 0.04, 0.03))
 				t.set_instance_shader_parameter("power", 1.0 if braking else 0.0)
 	var dark := maxf(Atmosphere.night, Atmosphere.rain * 0.5)
-	var heads_ok := 2 if parts == null else parts.heads_left
+	var heads_ok := _heads.size() if parts == null else parts.heads_left
 	var beams := dark > 0.2 and driver != null and heads_ok > 0 and roll.wheels_down > 0
 	if _cone.visible != beams:
 		_cone.visible = beams
 		_cone_key = Vector3(INF, 0.0, 0.0)
 	if beams:
 		_fit_cone()
-	if beams and heads_ok == 1 and _cone.scale.x > 0.9:
+	if beams and heads_ok == 1 and _heads.size() > 1 and _cone.scale.x > 0.9:
 		var side := 1.0
 		for h in _heads:
 			if not _broken_lamps.has(h):
@@ -770,7 +864,7 @@ func _update_lights() -> void:
 		add_child(_spot)
 	if _spot:
 		_spot.visible = want_spot
-		_spot.light_energy = 6.0 if heads_ok >= 2 else 3.2
+		_spot.light_energy = 6.0 if heads_ok >= mini(2, _heads.size()) else 3.2
 
 
 func _fit_cone() -> void:
@@ -843,6 +937,10 @@ func wheel_positions() -> Array[Vector3]:
 	var f := -b.z
 	var r := b.x
 	var c := global_position + Vector3(0, 0.05, 0)
+	if two_wheel:
+		var wf := c + f * cg_to_front
+		var wr := c - f * cg_to_rear
+		return [wf, wf, wr, wr]
 	return [c + f * cg_to_front - r * track * 0.5, c + f * cg_to_front + r * track * 0.5,
 		c - f * cg_to_rear - r * track * 0.5, c - f * cg_to_rear + r * track * 0.5]
 
@@ -916,6 +1014,8 @@ func _vehicle_visuals(delta: float) -> void:
 	if not wrecked and not flooded:
 		_update_lights()
 	_update_tilt()
+	if two_wheel and driver != null and is_instance_valid(driver) and (rider == null or not is_instance_valid(rider)) and not wrecked and not flooded:
+		_mount_rider()
 
 
 func _vehicle_step(delta: float) -> void:
@@ -948,7 +1048,7 @@ func _vehicle_step(delta: float) -> void:
 			parts.hit(h[0], h[1])
 	_part_hits.clear()
 	if deform and not _dent_hit.is_empty():
-		deform.dent(_dent_hit[0], _dent_hit[1], _body, _sprite)
+		deform.dent(_dent_hit[0], _dent_hit[1], _body)
 	_dent_hit.clear()
 
 
@@ -1002,6 +1102,7 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 	var steer_lim := minf(steer_max, atan(wb * tire_mu * grip * g / v2) + slip_peak * 1.6)
 	if handbrake:
 		steer_lim = minf(steer_max, steer_lim * 1.7 + 0.06)
+	steer_cap = steer_lim
 	var target_steer := steer_input * steer_lim
 	if systems:
 		target_steer = clampf(target_steer + systems.pull, -steer_max, steer_max)
@@ -1199,6 +1300,8 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 	var push := 0.0
 	if human and roll.wheels_down < 2 and spd < 4.0 and absf(steer_input) > 0.2:
 		push = signf(steer_input) * (9.0 if roll.tipped else 5.0)
+	roll.rider = driver != null and is_instance_valid(driver)
+	roll.spd = spd
 	roll.step(dt, a_roll, _fwd_f, push)
 	if spd >= 0.25 or throttle_eff != 0.0:
 		var gs := Terrain.slope(o.x, o.z, 1.5)
@@ -1220,11 +1323,16 @@ func _impacts(state: PhysicsDirectBodyState3D, dvt: Vector3, right: Vector3) -> 
 			_impact_cool = 0.25
 			impact.emit(dv)
 			var hc := 0.5
+			var by_veh := false
 			for i in state.get_contact_count():
 				var oc := state.get_contact_collider_object(i)
 				if oc is Vehicle:
 					hc = (oc as Vehicle).roof_height * 0.45
+					by_veh = true
 					break
+			if two_wheel and driver != null and _throw.is_empty() and dv > (2.5 if by_veh else _eject_dv):
+				var away := Vector3(-dvt.x, 0.0, -dvt.z)
+				_throw = [dv, away.normalized() if away.length() > 0.01 else Vector3.ZERO]
 			hc = clampf(hc, 0.3, roof_height * 0.9)
 			var dvl := dvt.dot(right) - _side_f * state.step
 			roll.crash(dvl, hc)
@@ -1241,7 +1349,7 @@ func _impacts(state: PhysicsDirectBodyState3D, dvt: Vector3, right: Vector3) -> 
 					_dent_hit = [lp, dv]
 			if dv > 3.5:
 				var c := dv - 3.5
-				_crash_dmg += minf(c * c * 1.4 * (0.45 if kind == "bus" else 1.0), max_hp * 0.2)
+				_crash_dmg += minf(c * c * 1.4 * crash_k, max_hp * 0.2)
 			for i in state.get_contact_count():
 				var o := state.get_contact_collider_object(i)
 				if o is Vehicle:
@@ -1282,11 +1390,13 @@ func _update_skids() -> void:
 			k = maxf(k, 0.8)
 		if parts and parts.missing_wheels[i] == 1 and absf(speed()) > 1.0:
 			k = 0.9
+		if two_wheel and i % 2 == 1:
+			k = 0.0
 		if not paved:
 			k *= 0.5
 		if roll.wheels_down == 0:
 			k = 0.0
-		_skids.track(_skid_keys[i], wp[i], k, 0.24 if kind != "bus" else 0.32)
+		_skids.track(_skid_keys[i], wp[i], k, 0.12 if two_wheel else (0.32 if heavy else 0.24))
 	_update_smoke(paved)
 
 

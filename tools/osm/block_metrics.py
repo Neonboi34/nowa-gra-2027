@@ -1,11 +1,13 @@
 import argparse
 import collections
+import gzip
 import json
+import math
 import os
 
 import numpy as np
 import shapely
-from shapely.geometry import LineString, box
+from shapely.geometry import LineString, Polygon, box
 from shapely.ops import polygonize, unary_union
 
 MINOR = {"residential", "service", "unclassified", "living_street"}
@@ -31,6 +33,41 @@ def width(p):
 
 def blocks_of(lines, win):
     return [p for p in polygonize(unary_union(lines)) if p.within(win.buffer(60.0))]
+
+
+def cover(region_dir, win, half):
+    size = 256.0
+    x0, z0, x1, z1 = win.bounds
+    tris = {"road": [], "sidewalk": []}
+    blds = []
+    for cx in range(int(math.floor(x0 / size)), int(math.floor(x1 / size)) + 1):
+        for cz in range(int(math.floor(z0 / size)), int(math.floor(z1 / size)) + 1):
+            fn = os.path.join(region_dir, "chunks", "c_%d_%d.json.gz" % (cx, cz))
+            if not os.path.exists(fn):
+                continue
+            with gzip.open(fn, "rt", encoding="utf-8") as fh:
+                d = json.load(fh)
+            ox, oz = d["origin"]
+            for k in tris:
+                a = np.asarray(d["layers"].get(k, []), dtype=float).reshape(-1, 3, 2)
+                a[:, :, 0] += ox
+                a[:, :, 1] += oz
+                for t in a:
+                    if t[:, 0].max() >= x0 and t[:, 0].min() <= x1 and t[:, 1].max() >= z0 and t[:, 1].min() <= z1:
+                        pg = Polygon(t)
+                        if pg.area > 1e-6:
+                            tris[k].append(pg)
+            for b in d["buildings"]:
+                r = np.asarray(b["r"], dtype=float).reshape(-1, 2) + (ox, oz)
+                if len(r) >= 3 and win.contains(Polygon(r).centroid):
+                    blds.append(Polygon(r))
+    u = {k: unary_union(v).intersection(win) if v else Polygon() for k, v in tris.items()}
+    ub = unary_union(blds).intersection(win) if blds else Polygon()
+    total = unary_union([u["road"], u["sidewalk"], ub])
+    A = win.area
+    ha = A / 1e4
+    return ("road %.1f%% sidewalk %.1f%% buildings %.1f%% (%d, %.1f/ha) all %.1f%%" % (
+        100 * u["road"].area / A, 100 * u["sidewalk"].area / A, 100 * ub.area / A, len(blds), len(blds) / ha, 100 * total.area / A))
 
 
 def summary(ws):
@@ -75,6 +112,7 @@ def main():
     ap = argparse.ArgumentParser(description="Street density and block widths around places; optional greedy pruning simulation.")
     ap.add_argument("region_dir")
     ap.add_argument("places", nargs="+", help="name:half_size_m, e.g. 'Bielsk Podlaski:220'")
+    ap.add_argument("--cover", action="store_true", help="share of the window covered by roads, sidewalks and buildings from chunks")
     ap.add_argument("--prune", type=float, default=0.0, help="simulate pruning to this block width (m)")
     a = ap.parse_args()
     roads = json.load(open(os.path.join(a.region_dir, "roads.json"), encoding="utf-8"))
@@ -92,6 +130,8 @@ def main():
         ws = np.array([width(b) for b in blocks_of(list(G.values()), win)])
         print("%s: %.0f km/km2, blocks %d, %s, under 45 m %.0f%%" % (
             name, tot / km2 / 1000, len(ws), summary(ws), 100 * (ws < 45).mean() if len(ws) else 0))
+        if a.cover:
+            print("   cover: " + cover(a.region_dir, win, half))
         if a.prune > 0:
             alive, removed = prune(E, G, win, a.prune)
             ws2 = np.array([width(b) for b in blocks_of([G[i] for i in alive], win)])
