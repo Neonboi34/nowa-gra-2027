@@ -2,7 +2,7 @@
 
 Dokument dla kolegi, który dołącza do projektu, i dla jego Claude Code. Claude: przeczytaj go w całości przed pierwszą zmianą, potem `CLAUDE.md` (zasady) i `docs/claude-notes.md` (lekcje techniczne). Gdy coś tu się zdezaktualizuje, popraw ten plik w tym samym PR.
 
-Stan opisu: 2026-12-01.
+Stan opisu: 2026-12-06.
 
 ---
 
@@ -48,17 +48,17 @@ Top-down 2.5D open world z misjami i fabułą, w duchu pierwszych GTA. Akcja dzi
 Zanim weźmiesz coś z tej listy, **ustal to z właścicielem**: on decyduje o kolejności, a część punktów wymaga jego decyzji.
 
 **Generator mapy, według widocznego efektu** (pełny opis: `docs/knowledge/audit-podlasie-south.md`, sekcja Backlog):
-1. Miasteczka wyglądają jak drogi z kilkoma domami: za gęsta sieć ulic. Trzeba przycinać ulice zależnie od skali i podnieść gęstość pierzei.
+1. Miasteczka wyglądają jak drogi z kilkoma domami. Przycinanie ulic (`cityprune.py`) i dopełnianie zabudowy już działają; następny krok to węższe chodniki na bocznych ulicach.
 2. Centrum Białegostoku jest za rzadkie: brakuje kwartałów obrzeżnych z ciągłą pierzeją.
-3. Mokradła renderują się jak las: trzeba rozróżnić podtypy `wetland`.
-4. Wsie nie mają własnych ulic: trzeba wyciągnąć drogi lokalne wokół `place=village` i dodać typowy wygląd wsi (płoty przy poboczu, krzyże, kapliczki).
-5. Rynki (Rynek Kościuszki i rynki miasteczek) trzeba zamienić w chronione place.
+3. Mokradła: warstwa `marsh` już istnieje; do sprawdzenia dolina Narwi i styk lasu z mokradłami.
+4. Wsie: ulice wsi są w generatorze (`--village-roads`, `village_roads.py`), ale nie ma jeszcze pełnej przebudowy z nimi. Brakuje typowego wyglądu wsi (płoty przy poboczu, krzyże, kapliczki, paleta).
+5. Rynki miasteczek (Zabłudów, Bielsk Podlaski, Choroszcz) trzeba zamienić w chronione place, jak Rynek Kościuszki.
 6. Do poprawy są też: kolory bloków, styl powojennego centrum Białegostoku, proporcje i wysokości budynków na wsi, prawdziwa komunikacja z GTFS BKM.
 
 **Technika:**
 - Podpiąć warp świata (`tools/world/world_warp.py`) pod `build_region.py`. Przesunie to wszystkie współrzędne, więc regiony trzeba będzie przebudować (wymaga zgody właściciela).
 - Łączenie kawałków (np. `podlasie_south` + kolejne) w jeden streamowany świat.
-- Szablony eksportu Godota w double precision i preset eksportu z filtrami `*.json, *.json.gz, *.bin`.
+- Szablony eksportu Godota w double precision i preset eksportu z filtrami `*.json, *.json.gz, *.bin` (w toku: Codex, `feature/windows-export`).
 - Linia wzroku: przenieść obliczenia CPU na wątek roboczy, jeśli w `perf_logs` pojawią się skoki.
 - Edycje dróg trafiają do minimapy i sieci pieszych dopiero przy starcie gry (nie na żywo w edytorze).
 
