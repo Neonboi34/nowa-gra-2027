@@ -101,8 +101,8 @@ func _initialize() -> void:
 		var h: Vector2 = r["heading"]
 		var hc: Vector2 = centres["Hajnówka"]
 		var away := (pos - hc).normalized()
-		print("special pos=%s heading=%s dist_to_expected=%.1f dot=%.2f edges=%s" % [pos, h, pos.distance_to(Vector2(15432, 688)), h.dot(away), r["edges"]])
-		_check(pos.distance_to(Vector2(15432, 688)) < 60.0, "special too far from expected")
+		print("special pos=%s heading=%s dist_to_expected=%.1f dot=%.2f edges=%s" % [pos, h, pos.distance_to(hc + Vector2(7, -273)), h.dot(away), r["edges"]])
+		_check(pos.distance_to(hc + Vector2(7, -273)) < 60.0, "special too far from expected")
 		_check(h.dot(away) > 0.5, "special heading not outbound")
 
 	print("RESULT ", "PASS" if fails.is_empty() else "FAIL %d" % fails.size())
