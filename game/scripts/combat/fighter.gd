@@ -33,11 +33,14 @@ var _detour_t := 0.0
 var _detour := Vector3.ZERO
 var _stagger_t := 0.0
 var _push := Vector3.ZERO
+var _wstate := WaterState.DRY
+var _swim := false
 var body: CharBody
 var _gun: MeshInstance3D
 var _bubble: Label3D
 var _bubble_t := 0.0
 var _puddle: MeshInstance3D
+var sight_hidden := false
 var _rng := RandomNumberGenerator.new()
 
 
@@ -57,10 +60,14 @@ func _ready() -> void:
 	add_child(cs)
 	var look: CharLook
 	if team == "police":
-		look = CharLook.uniform(jacket, cap, _rng)
+		look = LookPool.take(LookPool.Mode.UNIFORM, jacket, cap)
+		if look == null:
+			look = CharLook.uniform(jacket, cap, _rng)
 	else:
-		look = CharLook.random(_rng)
-		look.jacket = jacket
+		look = LookPool.take(LookPool.Mode.TINTED, jacket)
+		if look == null:
+			look = CharLook.random(_rng)
+			look.jacket = jacket
 	body = CharBody.new()
 	body.setup(look)
 	add_child(body)
@@ -103,8 +110,14 @@ func say(text: String, t := 1.8) -> void:
 			body.play(CharBody.Gesture.POINT)
 	_bubble.text = text
 	_bubble.modulate = Color(0.75, 0.85, 1.0) if team == "police" else Color(1.0, 0.8, 0.7)
-	_bubble.visible = true
+	_bubble.visible = not sight_hidden
 	_bubble_t = t
+
+
+func set_sight_hidden(h: bool) -> void:
+	sight_hidden = h
+	body.visible = not h
+	_bubble.visible = _bubble_t > 0.0 and alive and not h
 
 
 func hostile() -> bool:
@@ -199,7 +212,7 @@ func _fighter_step(delta: float) -> void:
 		velocity = _push
 		_push = _push.move_toward(Vector3.ZERO, 14.0 * delta)
 		move_and_slide()
-		global_position.y = Terrain.height(global_position.x, global_position.z)
+		_snap_feet()
 		return
 	var c := Combat.inst
 	if c == null or c.player == null:
@@ -271,14 +284,14 @@ func _fighter_step(delta: float) -> void:
 	want.y = 0.0
 	_face(dir, delta)
 	_move(want, delta)
-	body.set_aim(not melee and (_los or calm) and dist < float(WeaponDefs.get_def(weapon)["range"]) * 1.3, weapon != WeaponDefs.PISTOL)
+	body.set_aim(not melee and not _swim and (_los or calm) and dist < float(WeaponDefs.get_def(weapon)["range"]) * 1.3, weapon != WeaponDefs.PISTOL)
 	if melee:
 		var reach := 1.25 if not in_car else 2.6
 		if dist < reach and _cd <= 0.0:
 			_cd = 0.8 if weapon == WeaponDefs.FISTS else 0.9
 			body.play(CharBody.Gesture.PUNCH if weapon == WeaponDefs.FISTS else CharBody.Gesture.SWING)
 			c.melee(self, weapon, team)
-	elif not calm and _los and dist < float(WeaponDefs.get_def(weapon)["range"]) * 1.05 and _cd <= 0.0 and _reload_t <= 0.0 and _facing_ok(dir):
+	elif not calm and not _swim and _los and dist < float(WeaponDefs.get_def(weapon)["range"]) * 1.05 and _cd <= 0.0 and _reload_t <= 0.0 and _facing_ok(dir):
 		_shoot(dir, in_car, pl)
 
 
@@ -357,9 +370,11 @@ func _move(want: Vector3, delta: float) -> void:
 	if _detour_t > 0.0:
 		_detour_t -= delta
 		want = _detour * maxf(want.length(), speed * 0.8)
+	if _wstate != WaterState.DRY:
+		want *= WaterState.speed_k(_wstate, speed)
 	velocity = want
 	move_and_slide()
-	global_position.y = Terrain.height(global_position.x, global_position.z)
+	_snap_feet()
 	if want.length() > 1.0 and get_real_velocity().length() < want.length() * 0.3:
 		_blocked_t += delta
 		if _blocked_t > 0.5 and _detour_t <= 0.0:
@@ -370,6 +385,16 @@ func _move(want: Vector3, delta: float) -> void:
 			_strafe = -_strafe
 	else:
 		_blocked_t = 0.0
+
+
+func _snap_feet() -> void:
+	var p := global_position
+	if not Terrain.has_water():
+		global_position.y = Terrain.height(p.x, p.z)
+		return
+	_wstate = WaterState.char_state(Terrain.water_depth(p.x, p.z), _wstate)
+	_swim = _wstate == WaterState.SWIM
+	global_position.y = WaterState.foot_y(p.x, p.z)
 
 
 func _on_body_settled() -> void:

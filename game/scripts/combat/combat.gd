@@ -148,6 +148,8 @@ func fire(shooter: Node3D, origin: Vector3, dir2: Vector2, w: int, accuracy: flo
 			_burst(hit_pos, Color(0.85, 0.8, 0.7), 5, 3.0)
 			if _rng.randf() < 0.25:
 				Sfx.play_at("ricochet", hit_pos, -8.0)
+		elif Terrain.has_water() and Terrain.water_depth(hit_pos.x, hit_pos.z) > 0.15:
+			Splash.burst(hit_pos.x, hit_pos.z, Splash.Kind.SPLASH, 0.5)
 		_tracer(vis, hit_pos)
 	_flash(vis)
 	Sfx.play_at(String(def["sound"]), origin, 0.0 if by_player else -3.0)
@@ -278,6 +280,8 @@ func explode(pos: Vector3, radius: float, dmg: float, source: Node) -> void:
 			v.apply_torque_impulse(Vector3(0, _rng.randf_range(-1.0, 1.0) * v.vehicle_mass * 6.0 * k, 0))
 			var info := info_base.duplicate()
 			v.take_damage(dmg * 3.5 * k, info)
+	if Terrain.has_water() and Terrain.water_depth(pos.x, pos.z) > 0.2:
+		Splash.burst(pos.x, pos.z, Splash.Kind.BIG, 1.0)
 	_explosion_fx(pos, radius)
 	Sfx.play_at("boom", pos, 4.0)
 	noise(pos, 70.0)

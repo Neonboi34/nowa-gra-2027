@@ -153,17 +153,47 @@ static func puff() -> Texture2D:
 static func wall() -> Texture2D:
 	if _cache.has("wall"):
 		return _cache["wall"]
-	var img := _new_img(32, 32)
-	img.fill(Color(0.95, 0.95, 0.95))
-	for y in 32:
-		for x in 32:
-			if y >= 30:
-				img.set_pixel(x, y, Color(0.8, 0.8, 0.8))
-	_rrect(img, 9, 8, 23, 23, 0, Color(0.55, 0.55, 0.55))
-	_rrect(img, 10, 9, 22, 22, 0, Color(0.2, 0.24, 0.3))
-	_rrect(img, 10, 9, 15, 15, 0, Color(0.3, 0.35, 0.42))
+	var n := FastNoiseLite.new()
+	n.seed = 41
+	n.frequency = 0.09
+	n.fractal_octaves = 4
+	var src := n.get_seamless_image(128, 128)
+	var img := Image.create_empty(128, 128, false, Image.FORMAT_RGBA8)
+	for y in 128:
+		for x in 128:
+			var v := lerpf(0.55, 1.0, src.get_pixel(x, y).r)
+			img.set_pixel(x, y, Color(v, v, v))
 	var tex := _finish(img)
 	_cache["wall"] = tex
+	return tex
+
+
+static func roof() -> Texture2D:
+	if _cache.has("roof"):
+		return _cache["roof"]
+	var n := FastNoiseLite.new()
+	n.seed = 77
+	n.frequency = 0.05
+	n.fractal_octaves = 3
+	var src := n.get_seamless_image(64, 64)
+	var img := Image.create_empty(64, 64, false, Image.FORMAT_RGBA8)
+	for y in 64:
+		var row := y / 8
+		var ry := y % 8
+		for x in 64:
+			var xs := x + (row % 2) * 8
+			var v := lerpf(0.8, 1.0, src.get_pixel(x, y).r)
+			var tile := fposmod(sin(float(row * 7 + (xs / 16) % 4) * 12.9898) * 43758.5453, 1.0)
+			v *= 0.93 + 0.07 * tile
+			if ry == 7:
+				v *= 0.76
+			elif ry == 6:
+				v *= 0.92
+			if xs % 16 == 0 and ry < 7:
+				v *= 0.88
+			img.set_pixel(x, y, Color(v, v, v))
+	var tex := _finish(img)
+	_cache["roof"] = tex
 	return tex
 
 

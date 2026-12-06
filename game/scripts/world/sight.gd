@@ -1,0 +1,354 @@
+class_name Sight
+extends RefCounted
+
+const RAYS := 360
+const CELL := 16.0
+const CELLS := 16
+const CHUNK := 256.0
+const MARGIN := 1.0
+const MIN_AREA := 0.5
+const SPILL := 8.0
+const INV_STEP := float(RAYS) / TAU
+
+static var chunks: Dictionary = {}
+static var by_uid: Dictionary = {}
+static var version := 0
+static var active := false
+static var eye_inside := false
+static var eye := Vector2.ZERO
+static var radius := 60.0
+static var reach := 60.0
+static var cull_cells := true
+static var fan := PackedFloat32Array()
+static var fan_hit := PackedInt64Array()
+static var seen: Dictionary = {}
+static var cs := PackedFloat32Array()
+static var sn := PackedFloat32Array()
+static var _uid := 0
+static var _stamp := 0
+
+
+static func ensure() -> void:
+	if cs.size() == RAYS:
+		return
+	cs.resize(RAYS)
+	sn.resize(RAYS)
+	fan.resize(RAYS)
+	fan_hit.resize(RAYS)
+	for i in RAYS:
+		var a := -PI + float(i) * TAU / float(RAYS)
+		cs[i] = cos(a)
+		sn[i] = sin(a)
+
+
+static func build_index(blds: Array, origin: Array) -> Dictionary:
+	if blds.is_empty():
+		return {}
+	var ox := float(origin[0])
+	var oz := float(origin[1])
+	var rings: Array = []
+	var edges := PackedFloat32Array()
+	var eb := PackedInt32Array()
+	var sv := PackedVector2Array()
+	var su := PackedVector2Array()
+	var sc := PackedColorArray()
+	var si := PackedInt32Array()
+	var cells: Array = []
+	var rcells: Array = []
+	for i in CELLS * CELLS:
+		cells.append(PackedInt32Array())
+		rcells.append(PackedInt32Array())
+	for b: Dictionary in blds:
+		var flat: Array = b["r"]
+		var n := flat.size() / 2
+		if n < 3:
+			continue
+		var loc := PackedVector2Array()
+		loc.resize(n)
+		var area := 0.0
+		for i in n:
+			loc[i] = Vector2(float(flat[i * 2]), float(flat[i * 2 + 1]))
+		for i in n:
+			var a := loc[i]
+			var c := loc[(i + 1) % n]
+			area += a.x * c.y - c.x * a.y
+		if absf(area) < MIN_AREA * 2.0:
+			continue
+		if area < 0.0:
+			loc.reverse()
+		var bid := rings.size()
+		var world := PackedVector2Array()
+		world.resize(n)
+		var lo := Vector2(INF, INF)
+		var hi := Vector2(-INF, -INF)
+		for i in n:
+			var p := loc[i]
+			world[i] = Vector2(p.x + ox, p.y + oz)
+			lo = lo.min(p)
+			hi = hi.max(p)
+		rings.append(world)
+		_add_cells(rcells, bid, lo, hi)
+		for i in n:
+			var a := loc[i]
+			var c := loc[(i + 1) % n]
+			if a.distance_squared_to(c) < 0.0001:
+				continue
+			var ei := eb.size()
+			edges.append(a.x)
+			edges.append(a.y)
+			edges.append(c.x - a.x)
+			edges.append(c.y - a.y)
+			eb.append(bid)
+			_add_cells(cells, ei, a.min(c), a.max(c))
+			var sb := sv.size()
+			var nrm := Vector2(c.y - a.y, a.x - c.x).normalized()
+			sv.append(a)
+			sv.append(c)
+			sv.append(c)
+			sv.append(a)
+			for _k in 4:
+				su.append(nrm)
+			sc.append(Color(0, 0, 0, 1))
+			sc.append(Color(0, 0, 0, 1))
+			sc.append(Color(1, 1, 1, 1))
+			sc.append(Color(1, 1, 1, 1))
+			si.append_array(PackedInt32Array([sb, sb + 1, sb + 2, sb, sb + 2, sb + 3]))
+	if rings.is_empty():
+		return {}
+	var stamp := PackedInt32Array()
+	stamp.resize(eb.size())
+	var shadow: Array = []
+	shadow.resize(Mesh.ARRAY_MAX)
+	shadow[Mesh.ARRAY_VERTEX] = sv
+	shadow[Mesh.ARRAY_TEX_UV] = su
+	shadow[Mesh.ARRAY_COLOR] = sc
+	shadow[Mesh.ARRAY_INDEX] = si
+	return {"rings": rings, "edges": edges, "eb": eb, "cells": cells, "rcells": rcells, "stamp": stamp, "org": Vector2(ox, oz), "shadow": shadow}
+
+
+static func _add_cells(grid: Array, id: int, lo: Vector2, hi: Vector2) -> void:
+	var gx0 := clampi(floori(lo.x / CELL), 0, CELLS - 1)
+	var gx1 := clampi(floori(hi.x / CELL), 0, CELLS - 1)
+	var gz0 := clampi(floori(lo.y / CELL), 0, CELLS - 1)
+	var gz1 := clampi(floori(hi.y / CELL), 0, CELLS - 1)
+	for gz in range(gz0, gz1 + 1):
+		for gx in range(gx0, gx1 + 1):
+			var k := gz * CELLS + gx
+			var l: PackedInt32Array = grid[k]
+			l.append(id)
+			grid[k] = l
+
+
+static func register(key: Vector2i, owner_id: int, index: Dictionary) -> void:
+	if index.is_empty():
+		return
+	var old: Dictionary = chunks.get(key, {})
+	if not old.is_empty():
+		by_uid.erase(old["uid"])
+	_uid += 1
+	index["uid"] = _uid
+	index["owner"] = owner_id
+	chunks[key] = index
+	by_uid[_uid] = index
+	version += 1
+
+
+static func unregister(key: Vector2i, owner_id: int) -> void:
+	var e: Dictionary = chunks.get(key, {})
+	if not e.is_empty() and int(e["owner"]) == owner_id:
+		by_uid.erase(e["uid"])
+		chunks.erase(key)
+		version += 1
+
+
+static func clear() -> void:
+	chunks.clear()
+	by_uid.clear()
+	seen.clear()
+	active = false
+	version += 1
+
+
+static func inside_building(p: Vector2) -> bool:
+	var ent: Dictionary = chunks.get(Vector2i(floori(p.x / CHUNK), floori(p.y / CHUNK)), {})
+	if ent.is_empty():
+		return false
+	var org: Vector2 = ent["org"]
+	var gx := clampi(floori((p.x - org.x) / CELL), 0, CELLS - 1)
+	var gz := clampi(floori((p.y - org.y) / CELL), 0, CELLS - 1)
+	var list: PackedInt32Array = (ent["rcells"] as Array)[gz * CELLS + gx]
+	var rings: Array = ent["rings"]
+	for bid in list:
+		if Geometry2D.is_point_in_polygon(p, rings[bid]):
+			return true
+	return false
+
+
+static func compute(e: Vector2, r: float, reach_r := -1.0) -> void:
+	ensure()
+	eye = e
+	radius = r
+	reach = maxf(reach_r, r)
+	active = true
+	fan.fill(r)
+	fan_hit.fill(-1)
+	seen.clear()
+	eye_inside = inside_building(e)
+	if eye_inside:
+		return
+	var rr := r * r
+	_stamp += 1
+	var stamp_id := _stamp
+	var ecx := floori(e.x / CELL)
+	var ecz := floori(e.y / CELL)
+	var rmax := ceili(r / CELL) + 1
+	var ckx := 1 << 40
+	var ckz := 0
+	var ent: Dictionary = {}
+	var edges := PackedFloat32Array()
+	var cells: Array = []
+	var stamps := PackedInt32Array()
+	var base := 0
+	var bx := 0.0
+	var bz := 0.0
+	for ring in range(0, rmax + 1):
+		if ring >= 2 and ring % 2 == 0 and _fan_max() <= float(ring - 1) * CELL - SPILL:
+			break
+		for n in ring * 8 if ring > 0 else 1:
+			var ox := 0
+			var oz := 0
+			if ring > 0:
+				var side := n / (ring * 2)
+				var pos := n % (ring * 2)
+				if side == 0:
+					ox = -ring + pos
+					oz = -ring
+				elif side == 1:
+					ox = ring
+					oz = -ring + pos
+				elif side == 2:
+					ox = ring - pos
+					oz = ring
+				else:
+					ox = -ring
+					oz = ring - pos
+			var gx := ecx + ox
+			var gz := ecz + oz
+			var cx0 := float(gx) * CELL - e.x
+			var cz0 := float(gz) * CELL - e.y
+			var nx := clampf(0.0, cx0, cx0 + CELL)
+			var nz := clampf(0.0, cz0, cz0 + CELL)
+			if nx * nx + nz * nz > rr:
+				continue
+			var kx := gx >> 4
+			var kz := gz >> 4
+			if kx != ckx or kz != ckz:
+				ckx = kx
+				ckz = kz
+				ent = chunks.get(Vector2i(kx, kz), {})
+				if not ent.is_empty():
+					var org: Vector2 = ent["org"]
+					edges = ent["edges"]
+					cells = ent["cells"]
+					stamps = ent["stamp"]
+					base = int(ent["uid"]) << 20
+					bx = org.x - e.x
+					bz = org.y - e.y
+			if ent.is_empty():
+				continue
+			var list: PackedInt32Array = cells[(gz & 15) * CELLS + (gx & 15)]
+			if not list.is_empty():
+				if cull_cells and ring >= 2 and _cell_hidden(cx0, cz0, sqrt(nx * nx + nz * nz)):
+					continue
+				_scan(list, edges, stamps, base, bx, bz, rr, stamp_id)
+	for i in RAYS:
+		var h := fan_hit[i]
+		if h < 0:
+			continue
+		var uid := int(h >> 20)
+		var ent2: Dictionary = by_uid.get(uid, {})
+		if ent2.is_empty():
+			continue
+		var bid := int((ent2["eb"] as PackedInt32Array)[int(h & 0xFFFFF)])
+		var skey := (uid << 20) | bid
+		if not seen.has(skey):
+			seen[skey] = (ent2["rings"] as Array)[bid]
+
+
+static func _cell_hidden(cx0: float, cz0: float, nd: float) -> bool:
+	var ccx := cx0 + CELL * 0.5
+	var ccz := cz0 + CELL * 0.5
+	var f := (atan2(ccz, ccx) + PI) * INV_STEP
+	var w := asin(minf(1.0, CELL * 0.7072 / sqrt(ccx * ccx + ccz * ccz))) * INV_STEP
+	for i in range(floori(f - w) - 1, ceili(f + w) + 2):
+		if fan[posmod(i, RAYS)] > nd:
+			return false
+	return true
+
+
+static func _fan_max() -> float:
+	var m := 0.0
+	for v in fan:
+		if v > m:
+			m = v
+	return m
+
+
+static func _scan(list: PackedInt32Array, edges: PackedFloat32Array, stamps: PackedInt32Array, base: int, bx: float, bz: float, rr: float, stamp_id: int) -> void:
+	var fn := fan
+	var fh := fan_hit
+	var c := cs
+	var s := sn
+	for ei in list:
+		if stamps[ei] == stamp_id:
+			continue
+		stamps[ei] = stamp_id
+		var o := ei * 4
+		var px := edges[o] + bx
+		var pz := edges[o + 1] + bz
+		var ex := edges[o + 2]
+		var ez := edges[o + 3]
+		var numc := px * ez - pz * ex
+		if numc >= -0.00001:
+			continue
+		if numc * numc > rr * (ex * ex + ez * ez):
+			continue
+		var fq := (atan2(pz + ez, px + ex) + PI) * INV_STEP
+		var d := (atan2(pz, px) + PI) * INV_STEP - fq
+		if d < 0.0:
+			d += float(RAYS)
+		var i0 := ceili(fq)
+		var cnt := floori(fq + d) - i0 + 1
+		if cnt <= 0:
+			continue
+		var idx := i0 % RAYS
+		var code := base + ei
+		for _j in cnt:
+			var den := c[idx] * ez - s[idx] * ex
+			if den < -0.000000001:
+				var t := numc / den
+				if t < fn[idx]:
+					fn[idx] = t
+					fh[idx] = code
+			idx += 1
+			if idx == RAYS:
+				idx = 0
+
+
+static func is_visible(p: Vector3) -> bool:
+	if not active:
+		return true
+	var dx := p.x - eye.x
+	var dz := p.z - eye.y
+	var d2 := dx * dx + dz * dz
+	if d2 < 2.25:
+		return true
+	if d2 > reach * reach:
+		return false
+	var f := (atan2(dz, dx) + PI) * INV_STEP
+	var i0 := int(f) % RAYS
+	var i1 := (i0 + 1) % RAYS
+	var m := maxf(fan[i0], fan[i1])
+	if m >= radius - 0.001:
+		return true
+	return sqrt(d2) <= m + MARGIN

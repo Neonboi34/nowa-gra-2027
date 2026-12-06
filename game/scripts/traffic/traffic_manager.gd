@@ -24,6 +24,14 @@ var despawn_dist := 240.0
 var enabled := true
 var red_runs := 0
 var despawned_stale := 0
+var routed: Array = []
+var refuser: Vehicle = null
+var box_occ: Dictionary = {}
+var slow_list: Array = []
+var deadlocks_found := 0
+var deadlocks_resolved := 0
+var deadlock_nudges := 0
+var offscreen_despawns := 0
 
 var _rng := RandomNumberGenerator.new()
 var _tick := 0.0
@@ -39,6 +47,14 @@ var _pole_mesh: CylinderMesh
 var _head_mesh: BoxMesh
 var _lamp_mesh: QuadMesh
 var _pole_mat: StandardMaterial3D
+var _pole_shape: CylinderShape3D
+var _box_info: Dictionary = {}
+var _box_grid: Dictionary = {}
+var _obs_grid: Dictionary = {}
+var _res_t := 0.0
+var _tokens: Array = []
+var _back_shape: BoxShape3D
+var _back_q: PhysicsShapeQueryParameters3D
 
 
 func setup(s: WorldStreamer, focus_node: Node3D, cam: Camera3D) -> void:
@@ -58,6 +74,10 @@ func setup(s: WorldStreamer, focus_node: Node3D, cam: Camera3D) -> void:
 	_pole_mat = StandardMaterial3D.new()
 	_pole_mat.albedo_color = Color(0.22, 0.23, 0.24)
 	_pole_mat.roughness = 0.6
+	_pole_shape = CylinderShape3D.new()
+	_pole_shape.radius = 0.15
+	_pole_shape.height = 3.4
+	_build_boxes()
 
 
 func _physics_process(delta: float) -> void:
@@ -80,12 +100,17 @@ func _traffic_step(delta: float) -> void:
 		for o in get_tree().get_nodes_in_group("traffic_obstacles"):
 			if (o as Node3D).visible:
 				obstacles.append(o)
+		_index_obstacles()
 	_tick -= delta
 	if _tick <= 0.0:
 		_tick = 0.35
 		_cleanup()
 		_spawn_some()
 		_update_lights()
+	_res_t -= delta
+	if _res_t <= 0.0:
+		_res_t = 0.5
+		_resolve_deadlocks(0.5)
 	_paint_lamps()
 
 
@@ -146,10 +171,13 @@ func _cleanup() -> void:
 			continue
 		var d := fp.distance_to(Vector2(v.global_position.x, v.global_position.z))
 		var drv := v.driver as TrafficDriver
-		var stale := drv != null and drv.wants_despawn and d > _view_radius()
+		var stale := drv != null and (drv.wants_despawn or v.health_ratio() < 0.85) and d > _view_radius()
 		if stale and d <= despawn_dist:
 			despawned_stale += 1
-		if d > despawn_dist or stale:
+		var lost := drv != null and not stale and drv.stalled_for() > 20.0 and not _on_screen(v.global_position, fp)
+		if lost:
+			offscreen_despawns += 1
+		if d > despawn_dist or stale or lost:
 			if drv:
 				release_all(drv)
 			v.queue_free()
@@ -303,12 +331,259 @@ func spawn_parked_police(pos: Vector3, yaw: float) -> Vehicle:
 	return car
 
 
-func reserve(node: int, drv: TrafficDriver, h: Vector2, minor: bool, patience := 0.0) -> bool:
+func _on_screen(p: Vector3, fp: Vector2) -> bool:
+	if camera == null:
+		return Vector2(p.x, p.z).distance_to(fp) < _view_radius() + 15.0
+	var rect := camera.get_viewport().get_visible_rect()
+	for o in [Vector2.ZERO, Vector2(15, 0), Vector2(-15, 0), Vector2(0, 15), Vector2(0, -15), Vector2(11, 11), Vector2(-11, 11), Vector2(11, -11), Vector2(-11, -11)]:
+		var q := Vector3(p.x + o.x, p.y, p.z + o.y)
+		if not camera.is_position_behind(q) and rect.has_point(camera.unproject_position(q)):
+			return true
+	return false
+
+
+func register_routed(v: Vehicle) -> void:
+	if not routed.has(v):
+		routed.append(v)
+
+
+func _build_boxes() -> void:
+	_box_info.clear()
+	_box_grid.clear()
+	for root in net.cluster_members:
+		var members: Array = net.cluster_members[root]
+		var c := Vector2.ZERO
+		for m in members:
+			c += net.nodes[m]
+		c /= float(members.size())
+		var r := 0.0
+		for m in members:
+			r = maxf(r, net.nodes[m].distance_to(c) + net.jr[m])
+		_box_info[root] = [c, r]
+		var key := Vector2i(floori(c.x / 64.0), floori(c.y / 64.0))
+		if not _box_grid.has(key):
+			_box_grid[key] = []
+		_box_grid[key].append(root)
+
+
+func box_info(root: int) -> Array:
+	return _box_info.get(root, [net.nodes[root], 8.0])
+
+
+func box_of(p: Vector2) -> int:
+	var cx := floori(p.x / 64.0)
+	var cy := floori(p.y / 64.0)
+	for ix in range(cx - 1, cx + 2):
+		for iy in range(cy - 1, cy + 2):
+			var lst: Array = _box_grid.get(Vector2i(ix, iy), [])
+			for root in lst:
+				var info: Array = _box_info[root]
+				if p.distance_squared_to(info[0]) < info[1] * info[1]:
+					return root
+	return -1
+
+
+func _index_obstacles() -> void:
+	_obs_grid.clear()
+	slow_list = []
+	box_occ = {}
+	for o in obstacles:
+		if not is_instance_valid(o):
+			continue
+		var p3: Vector3 = (o as Node3D).global_position
+		var key := Vector2i(floori(p3.x / 48.0), floori(p3.z / 48.0))
+		var cell: Array = _obs_grid.get(key, [])
+		if cell.is_empty():
+			_obs_grid[key] = cell
+		cell.append(o)
+		if o is Vehicle:
+			var v := o as Vehicle
+			if absf(v.speed()) < 3.0:
+				var p := Vector2(p3.x, p3.z)
+				var f3 := v.forward()
+				var fd := Vector2(f3.x, f3.z).normalized() * maxf(v.length * 0.5 - v.width * 0.5, 0.0)
+				slow_list.append([p - fd, p + fd, v])
+				var root := box_of(p)
+				if root >= 0:
+					if not box_occ.has(root):
+						box_occ[root] = []
+					box_occ[root].append(v)
+
+
+func near_obstacles(p: Vector2, r: float) -> Array:
+	var out := []
+	for ix in range(floori((p.x - r) / 48.0), floori((p.x + r) / 48.0) + 1):
+		for iy in range(floori((p.y - r) / 48.0), floori((p.y + r) / 48.0) + 1):
+			var cell: Array = _obs_grid.get(Vector2i(ix, iy), [])
+			if not cell.is_empty():
+				out.append_array(cell)
+	return out
+
+
+func box_conflict(node: int, samples: PackedVector2Array, half_w: float, me: Vehicle) -> Vehicle:
+	var occ: Array = box_occ.get(node, [])
+	for v in occ:
+		if v == me or not is_instance_valid(v):
+			continue
+		var ov := v as Vehicle
+		var f3 := ov.forward()
+		var f := Vector2(f3.x, f3.z).normalized()
+		var c := Vector2(ov.global_position.x, ov.global_position.z)
+		var hl := maxf(ov.length * 0.5 - ov.width * 0.5, 0.0)
+		var lim := half_w + ov.width * 0.5 + 0.8
+		var a := c - f * hl
+		var b := c + f * hl
+		for sp in samples:
+			if Geometry2D.get_closest_point_to_segment(sp, a, b).distance_to(sp) < lim:
+				return ov
+	return null
+
+
+func room_blocked(samples: PackedVector2Array, half_w: float, me: Vehicle) -> Vehicle:
+	for e in slow_list:
+		var vo: Variant = e[2]
+		if not is_instance_valid(vo) or vo == me:
+			continue
+		var v := vo as Vehicle
+		if v.driver == null:
+			continue
+		var a: Vector2 = e[0]
+		var b: Vector2 = e[1]
+		var lim := half_w + v.width * 0.5 + 0.4
+		for sp in samples:
+			if Geometry2D.get_closest_point_to_segment(sp, a, b).distance_to(sp) < lim:
+				return v
+	return null
+
+
+func driver_of(v: Variant) -> Object:
+	if not is_instance_valid(v) or not (v is Vehicle):
+		return null
+	var d: Object = (v as Vehicle).driver
+	if d is TrafficDriver or d is RouteDriver:
+		return d
+	return null
+
+
+func free_behind(v: Vehicle) -> bool:
+	if _back_q == null:
+		_back_shape = BoxShape3D.new()
+		_back_q = PhysicsShapeQueryParameters3D.new()
+		_back_q.shape = _back_shape
+		_back_q.collision_mask = 1 | 2
+	var f3 := v.forward()
+	var f := Vector2(f3.x, f3.z).normalized()
+	var c := Vector2(v.global_position.x, v.global_position.z) - f * (v.length * 0.5 + 2.7)
+	_back_shape.size = Vector3(v.width + 0.3, 1.0, 5.0)
+	_back_q.transform = Transform3D(Basis(Vector3.UP, atan2(-f.x, -f.y)), Terrain.at2(c, 0.8))
+	_back_q.exclude = [v.get_rid()]
+	return v.get_world_3d().direct_space_state.intersect_shape(_back_q, 1).is_empty()
+
+
+func in_box(v: Vehicle) -> bool:
+	var root := box_of(Vector2(v.global_position.x, v.global_position.z))
+	return root >= 0 and box_occ.has(root) and (box_occ[root] as Array).has(v)
+
+
+func _resolve_deadlocks(dt: float) -> void:
+	var live := []
+	for tk in _tokens:
+		var holder: Object = tk["holder"] if is_instance_valid(tk["holder"]) else null
+		if holder == null or not is_instance_valid(holder) or holder.vehicle == null:
+			continue
+		var hp := Vector2(holder.vehicle.global_position.x, holder.vehicle.global_position.z)
+		if hp.distance_to(tk["last"]) < 0.15:
+			tk["still"] += dt
+		else:
+			tk["still"] = 0.0
+		tk["last"] = hp
+		if tk["still"] >= 3.0 and not tk["rev"]:
+			tk["rev"] = true
+			tk["end"] = float(tk["end"]) + 4.0
+			holder.grant_pass(tk["ids"], 4.0)
+			for m in tk["members"]:
+				if m != holder and is_instance_valid(m) and m.vehicle != null and free_behind(m.vehicle):
+					m.request_reverse(1.8)
+		if time > float(tk["end"]):
+			if hp.distance_to(tk["start"]) >= 4.0:
+				deadlocks_resolved += 1
+			continue
+		live.append(tk)
+	_tokens = live
+	var pool: Array = []
+	for c in cars:
+		if is_instance_valid(c):
+			pool.append(c)
+	for c in routed:
+		if is_instance_valid(c):
+			pool.append(c)
+	for c in pool:
+		var d: Object = driver_of(c)
+		if d == null or d.stopped_t < 4.0 or d.pass_active() or d.blocked_by == null:
+			continue
+		var members: Array = [d]
+		var cur: Object = d
+		var cycle := false
+		for step in 6:
+			var nd: Object = driver_of(cur.blocked_by)
+			if nd == null or nd.stopped_t < 4.0:
+				break
+			if nd == d:
+				cycle = true
+				break
+			if members.has(nd):
+				break
+			members.append(nd)
+			cur = nd
+			if nd.blocked_by == null:
+				break
+		if cycle:
+			_break_cycle(members)
+		elif d.stopped_t > 15.0:
+			var tail: Object = members[members.size() - 1]
+			var tb: Variant = tail.blocked_by
+			var tail_free: bool = tb == null or not is_instance_valid(tb) or absf((tb as Vehicle).speed()) > 1.0
+			if tail.stopped_t > 15.0 and tail_free and not tail.hold_red and not tail.pass_active():
+				deadlock_nudges += 1
+				tail.grant_pass([], 5.0)
+
+
+func _break_cycle(members: Array) -> void:
+	for m in members:
+		if m.pass_active():
+			return
+	deadlocks_found += 1
+	var holder: Object = null
+	for m in members:
+		if m.vehicle != null and in_box(m.vehicle):
+			holder = m
+			break
+	if holder == null:
+		for m in members:
+			if m is RouteDriver:
+				holder = m
+				break
+	if holder == null:
+		var best := -1.0
+		for m in members:
+			if m.stopped_t > best:
+				best = m.stopped_t
+				holder = m
+	var ids := []
+	for m in members:
+		if m != holder and m.vehicle != null:
+			ids.append(m.vehicle.get_instance_id())
+	holder.grant_pass(ids, 5.0)
+	var hp := Vector2(holder.vehicle.global_position.x, holder.vehicle.global_position.z)
+	_tokens.append({"holder": holder, "members": members, "ids": ids, "end": time + 5.0, "start": hp, "last": hp, "still": 0.0, "rev": false})
+
+
+func reserve(node: int, drv: Object, h: Vector2, minor: bool, patience := 0.0) -> bool:
 	var np := net.nodes[node]
 	var holders: Array = reservations.get(node, [])
 	var alive := []
 	for hd in holders:
-		var od: TrafficDriver = hd[0]
+		var od: Object = hd[0]
 		if not is_instance_valid(od) or not od.enabled or od.vehicle == null:
 			continue
 		var op := Vector2(od.vehicle.global_position.x, od.vehicle.global_position.z)
@@ -321,6 +596,7 @@ func reserve(node: int, drv: TrafficDriver, h: Vector2, minor: bool, patience :=
 			return true
 		var oh: Vector2 = hd[1]
 		if oh.dot(h) < 0.85:
+			refuser = hd[0].vehicle
 			return false
 	if minor and not clear_to_cross(node, drv, h):
 		return false
@@ -331,16 +607,16 @@ func reserve(node: int, drv: TrafficDriver, h: Vector2, minor: bool, patience :=
 	return true
 
 
-func _car_on_right(node: int, drv: TrafficDriver, h: Vector2) -> bool:
+func _car_on_right(node: int, drv: Object, h: Vector2) -> bool:
 	var np := net.nodes[node]
 	var right := Vector2(-h.y, h.x)
-	for c in cars:
+	for c in cars + routed:
 		if not is_instance_valid(c):
 			continue
-		var od := (c as Vehicle).driver as TrafficDriver
+		var od: Object = driver_of(c)
 		if od == null or od == drv or not od.enabled:
 			continue
-		var a := od.approach_to(node)
+		var a: Array = od.approach_to(node)
 		if a.is_empty() or bool(a[1]) or bool(a[2]):
 			continue
 		var dist: float = a[0]
@@ -354,7 +630,7 @@ func _car_on_right(node: int, drv: TrafficDriver, h: Vector2) -> bool:
 	return false
 
 
-func clear_to_cross(node: int, drv: TrafficDriver, h: Vector2) -> bool:
+func clear_to_cross(node: int, drv: Object, h: Vector2) -> bool:
 	var np := net.nodes[node]
 	for o in obstacles:
 		if not is_instance_valid(o) or not (o is Vehicle) or o == drv.vehicle:
@@ -371,18 +647,19 @@ func clear_to_cross(node: int, drv: TrafficDriver, h: Vector2) -> bool:
 		if vel.normalized().dot(h) > 0.85:
 			continue
 		if dist / vel.length() < 4.5:
+			refuser = v
 			return false
 	return true
 
 
-func release(node: int, drv: TrafficDriver) -> void:
+func release(node: int, drv: Object) -> void:
 	var holders: Array = reservations.get(node, [])
 	for i in range(holders.size() - 1, -1, -1):
 		if holders[i][0] == drv:
 			holders.remove_at(i)
 
 
-func release_all(drv: TrafficDriver) -> void:
+func release_all(drv: Object) -> void:
 	for node in reservations.keys():
 		release(node, drv)
 
@@ -429,6 +706,14 @@ func _build_light(si: int) -> Node3D:
 		pm.material_override = _pole_mat
 		pm.position = Vector3(0, 1.7, 0)
 		pole.add_child(pm)
+		var body := StaticBody3D.new()
+		body.collision_layer = 1
+		body.collision_mask = 0
+		var cs := CollisionShape3D.new()
+		cs.shape = _pole_shape
+		cs.position = Vector3(0, 1.7, 0)
+		body.add_child(cs)
+		pole.add_child(body)
 		var hm := MeshInstance3D.new()
 		hm.mesh = _head_mesh
 		hm.material_override = _pole_mat

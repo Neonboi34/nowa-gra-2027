@@ -2,20 +2,31 @@ class_name WorldStreamer
 extends Node3D
 
 signal region_loaded
+signal edits_changed
 
 @export var load_radius := 330.0
 @export var unload_radius := 480.0
+
+const REVEAL_WAIT_MS := 1500
 
 var region: Dictionary = {}
 var region_dir := ""
 var chunk_size := 256.0
 var bounds := Rect2()
 var roads: Dictionary = {}
+var roads_base: Dictionary = {}
+var edits: MapEdits
+var keep_src := false
 
+var _patch_ctx: Dictionary = {"empty": true}
+var _rerun: Dictionary = {}
+var _src: Dictionary = {}
 var _available: Dictionary = {}
 var _loaded: Dictionary = {}
 var _pending: Dictionary = {}
 var _ready_queue: Array = []
+var _stage_queue: Array = []
+var _unrevealed: Array = []
 var _mutex := Mutex.new()
 var _road_grid: Dictionary = {}
 var _edge_box: Array = []
@@ -26,10 +37,12 @@ const BASE_TILE := 512.0
 const BASE_STEP := 16.0
 const BASE_LOAD := 900.0
 const BASE_UNLOAD := 1400.0
+const APPLY_BUDGET_US := 4000
 
 
 func load_region(dir: String) -> bool:
 	region_dir = dir
+	_prewarm_gfx()
 	var txt := FileAccess.get_file_as_string(dir.path_join("region.json"))
 	if txt.is_empty():
 		push_error("Region not found: " + dir)
@@ -42,12 +55,37 @@ func load_region(dir: String) -> bool:
 	for c in region["chunks"]:
 		_available[Vector2i(int(c[0]), int(c[1]))] = true
 	var rtxt := FileAccess.get_file_as_string(dir.path_join("roads.json"))
-	roads = JSON.parse_string(rtxt) if not rtxt.is_empty() else {"nodes": [], "edges": []}
+	roads_base = JSON.parse_string(rtxt) if not rtxt.is_empty() else {"nodes": [], "edges": []}
+	edits = MapEdits.load_for(dir)
+	roads = edits.apply_roads(roads_base)
+	_patch_ctx = edits.make_ctx(roads_base, roads)
+	for k in _patch_ctx.get("chunks", []):
+		_available[k] = true
+	var sp := edits.spawn_point()
+	if sp.size() == 2:
+		region["spawn"] = sp
 	_index_roads()
 	_make_base()
 	_make_borders()
+	var gates := GateManager.new()
+	gates.name = "Gates"
+	add_child(gates)
 	region_loaded.emit()
 	return true
+
+
+func _prewarm_gfx() -> void:
+	for layer in Mats.LAYER_COLORS:
+		Mats.ground(layer)
+	Mats.walls()
+	Mats.roofs()
+	Mats.ground_terrain()
+	for kind in 3:
+		TreeMeshes.mesh(kind)
+		TreeMeshes.material(kind)
+	for kind in PropMeshes.COUNT:
+		PropMeshes.mesh(kind)
+		PropMeshes.material(kind)
 
 
 func _make_base() -> void:
@@ -199,6 +237,7 @@ func _update_focus_step(pos: Vector3) -> void:
 		if _chunk_dist(k, p) > unload_radius:
 			_loaded[k].queue_free()
 			_loaded.erase(k)
+			_src.erase(k)
 			Prof.event("unload chunk %d,%d" % [k.x, k.y])
 
 
@@ -212,21 +251,29 @@ func _request(k: Vector2i) -> void:
 	var path := region_dir.path_join("chunks/c_%d_%d.json.gz" % [k.x, k.y])
 	if not FileAccess.file_exists(path):
 		path = path.trim_suffix(".gz")
-	_pending[k] = WorkerThreadPool.add_task(_build_task.bind(k, path), false, "chunk")
+	_pending[k] = WorkerThreadPool.add_task(_build_task.bind(k, path, _patch_ctx, keep_src), false, "chunk")
 
 
-func _build_task(k: Vector2i, path: String) -> void:
+func _build_task(k: Vector2i, path: String, ctx: Dictionary, with_src: bool) -> void:
 	var t0 := Prof.t()
 	var txt := ""
-	if path.ends_with(".gz"):
+	var data = null
+	if not FileAccess.file_exists(path):
+		data = MapEdits.empty_chunk(k)
+	elif path.ends_with(".gz"):
 		txt = FileAccess.get_file_as_bytes(path).decompress_dynamic(-1, FileAccess.COMPRESSION_GZIP).get_string_from_utf8()
+		data = JSON.parse_string(txt)
 	else:
 		txt = FileAccess.get_file_as_string(path)
-	var data = JSON.parse_string(txt)
+		data = JSON.parse_string(txt)
 	var built := {}
 	if data is Dictionary:
+		var src_data: Dictionary = data
+		data = MapEdits.patch_chunk(k, src_data, ctx)
 		built = ChunkBuilder.build(data)
 		built["origin"] = data["origin"]
+		if with_src:
+			built["src"] = {"buildings": src_data.get("buildings", []), "props": src_data.get("props", []), "trees": src_data.get("trees", [])}
 		WorldChunk.prepare(built)
 	Prof.add_async(&"chunk_build", t0)
 	_mutex.lock()
@@ -241,28 +288,151 @@ func _process(_delta: float) -> void:
 
 
 func _apply_step(_delta: float) -> void:
+	var t_end := Time.get_ticks_usec() + APPLY_BUDGET_US
+	while true:
+		if not _stage_queue.is_empty():
+			_run_stage()
+		elif not _begin_next():
+			break
+		if Time.get_ticks_usec() >= t_end:
+			break
+	_reveal_step()
+
+
+func _reveal_step() -> void:
+	var now := Time.get_ticks_msec()
+	var i := _unrevealed.size() - 1
+	while i >= 0:
+		var o: Variant = _unrevealed[i]
+		if not is_instance_valid(o):
+			_unrevealed.remove_at(i)
+			i -= 1
+			continue
+		var c := o as WorldChunk
+		if c == null or _loaded.get(c.key) != c:
+			_unrevealed.remove_at(i)
+		elif c.applied:
+			if not c.has_meta("reveal_t"):
+				c.set_meta("reveal_t", now)
+			if _neighbours_applied(c.key) or now - int(c.get_meta("reveal_t")) > REVEAL_WAIT_MS:
+				c.visible = true
+				_unrevealed.remove_at(i)
+		i -= 1
+
+
+func _neighbours_applied(k: Vector2i) -> bool:
+	for dx in range(-1, 2):
+		for dz in range(-1, 2):
+			if dx == 0 and dz == 0:
+				continue
+			var nk := k + Vector2i(dx, dz)
+			if _pending.has(nk):
+				return false
+			var o: WorldChunk = _loaded.get(nk, null)
+			if o != null and not o.applied:
+				return false
+	return true
+
+
+func _take_ready() -> Array:
+	var item: Array = []
 	_mutex.lock()
-	var item: Array = _ready_queue.pop_front() if not _ready_queue.is_empty() else []
+	for i in _ready_queue.size():
+		var k: Vector2i = _ready_queue[i][0]
+		if not _pending.has(k) or WorkerThreadPool.is_task_completed(_pending[k]):
+			item = _ready_queue[i]
+			_ready_queue.remove_at(i)
+			break
 	_mutex.unlock()
+	return item
+
+
+func _begin_next() -> bool:
+	var item := _take_ready()
 	if item.is_empty():
-		return
+		return false
 	var k: Vector2i = item[0]
 	var built: Dictionary = item[1]
 	if _pending.has(k):
 		WorkerThreadPool.wait_for_task_completion(_pending[k])
 		_pending.erase(k)
+	if _rerun.has(k):
+		_rerun.erase(k)
+		_request(k)
+		return true
 	if built.is_empty():
-		return
+		return true
+	if _loaded.has(k):
+		var old: WorldChunk = _loaded[k]
+		remove_child(old)
+		old.queue_free()
 	var chunk := WorldChunk.new()
 	chunk.key = k
 	chunk.name = "Chunk_%d_%d" % [k.x, k.y]
 	chunk.position = Vector3(built["origin"][0], 0, built["origin"][1])
-	var ta := Prof.t()
+	var ta := Time.get_ticks_usec()
+	chunk.visible = false
 	add_child(chunk)
-	chunk.apply(built)
+	chunk.apply_stage(built, 0)
 	_loaded[k] = chunk
-	if Prof.on:
-		Prof.event("apply chunk %d,%d %.1f ms" % [k.x, k.y, float(Time.get_ticks_usec() - ta) / 1000.0])
+	_unrevealed.append(chunk)
+	if built.has("src"):
+		_src[k] = built["src"]
+	_stage_queue.push_front([chunk, built, 1, Time.get_ticks_usec() - ta])
+	return true
+
+
+func _run_stage() -> void:
+	var item: Array = _stage_queue.pop_front()
+	var chunk: WorldChunk = item[0]
+	if not is_instance_valid(chunk) or _loaded.get(chunk.key) != chunk:
+		return
+	var stage: int = item[2]
+	var ta := Time.get_ticks_usec()
+	chunk.apply_stage(item[1], stage)
+	var spent: int = int(item[3]) + Time.get_ticks_usec() - ta
+	if stage + 1 < WorldChunk.STAGES:
+		_stage_queue.push_front([chunk, item[1], stage + 1, spent])
+	elif Prof.on:
+		Prof.event("apply chunk %d,%d %.1f ms" % [chunk.key.x, chunk.key.y, float(spent) / 1000.0])
+
+
+func reload_edits() -> void:
+	roads = edits.apply_roads(roads_base)
+	_patch_ctx = edits.make_ctx(roads_base, roads)
+	for k in _patch_ctx.get("chunks", []):
+		_available[k] = true
+	_road_grid.clear()
+	_edge_box.clear()
+	_index_roads()
+	edits_changed.emit()
+
+
+func rebuild_chunks(keys: Array) -> void:
+	for key in keys:
+		var k: Vector2i = key
+		if not _loaded.has(k) and not _pending.has(k):
+			continue
+		if _pending.has(k):
+			_rerun[k] = true
+		else:
+			_request(k)
+
+
+func chunk_source(k: Vector2i) -> Dictionary:
+	return _src.get(k, {})
+
+
+func loaded_keys() -> Array:
+	return _loaded.keys()
+
+
+func overlay_polylines() -> Array:
+	var out: Array = []
+	for e in roads["edges"]:
+		if e.get("ov", false):
+			out.append(MapEdits._pack(e["pts"]))
+	return out
 
 
 func loaded_count() -> int:

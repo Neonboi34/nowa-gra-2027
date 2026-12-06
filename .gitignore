@@ -5,3 +5,6 @@ game/.godot/
 export/
 __pycache__/
 perf_logs/
+tools/refs/cache/
+tools/world/cache/
+debug_snaps/

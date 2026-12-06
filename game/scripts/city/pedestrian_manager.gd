@@ -4,6 +4,7 @@ extends Node3D
 const CROSS_PEN := 10.0
 const SKIRT_OFFS := [0.0, 0.8, 1.6, 2.4, 3.2, -0.8, -1.6]
 const PLANS_PER_FRAME := 3
+const PLAN_BUDGET_US := 1500
 
 var streamer: WorldStreamer
 var traffic: TrafficManager
@@ -19,6 +20,7 @@ var peds: Array = []
 
 var _rng := RandomNumberGenerator.new()
 var _tick := 0.0
+var _clean_t := 0.0
 var _near: Array = []
 var _near_at := Vector2(INF, INF)
 var _near_t := -INF
@@ -39,6 +41,7 @@ func setup(s: WorldStreamer, t: TrafficManager, focus_node: Node3D, cam: Camera3
 	focus = focus_node
 	camera = cam
 	_rng.seed = 2718
+	LookPool.prime(LookPool.Mode.RANDOM)
 	net_ok = net.load_dir(streamer.region_dir)
 	if not net_ok:
 		push_warning("No walk network in " + streamer.region_dir)
@@ -91,7 +94,15 @@ func _peds_step(delta: float) -> void:
 		var ped := p as Pedestrian
 		if not is_instance_valid(ped):
 			continue
-		ped.tick(delta)
+		var step := delta
+		if ped.sight_hidden and ped.state == Pedestrian.State.WALK:
+			ped.sight_acc += delta
+			ped.sight_n += 1
+			if ped.sight_n % 4 != 0:
+				continue
+			step = ped.sight_acc
+			ped.sight_acc = 0.0
+		ped.tick(step)
 		if ped.state != Pedestrian.State.DOWN and ped.state != Pedestrian.State.KNOCKED:
 			_vehicle_check(ped, cars, check_avoid)
 
@@ -108,8 +119,11 @@ func _peds_spawn_step(delta: float) -> void:
 		return
 	_tick -= delta
 	if _tick <= 0.0:
-		_tick = 0.4
-		_cleanup()
+		_tick = 0.134
+		_clean_t -= 0.134
+		if _clean_t <= 0.0:
+			_clean_t = 0.4
+			_cleanup()
 		_spawn_some()
 
 
@@ -122,6 +136,7 @@ func request_plan(ped: Pedestrian, keep_goal: bool, avoid := -1) -> void:
 
 func _run_plans() -> void:
 	var budget := PLANS_PER_FRAME
+	var t_end := Time.get_ticks_usec() + PLAN_BUDGET_US
 	while budget > 0 and not _plan_queue.is_empty():
 		var item: Array = _plan_queue.pop_front()
 		if not is_instance_valid(item[0]):
@@ -132,6 +147,8 @@ func _run_plans() -> void:
 			continue
 		budget -= 1
 		_plan(ped, bool(item[1]), int(item[2]))
+		if Time.get_ticks_usec() >= t_end:
+			break
 
 
 func _plan(ped: Pedestrian, keep_goal: bool, avoid: int) -> void:
@@ -345,12 +362,13 @@ func _skirt_free(samples: Array, off: float, near: Array) -> bool:
 func _scan_cars() -> Array:
 	_cars.clear()
 	var moving := []
-	for v in get_tree().get_nodes_in_group("vehicles"):
-		var veh := v as Vehicle
+	for veh in Vehicle.all:
 		var vel := Vector2(veh.linear_velocity.x, veh.linear_velocity.z)
-		var entry := [veh, Vector2(veh.global_position.x, veh.global_position.z), vel]
+		var speed := vel.length()
+		var reach := veh.length * 0.5 + speed * 1.8 + 2.0
+		var entry := [veh, Vector2(veh.global_position.x, veh.global_position.z), vel, reach * reach]
 		_cars.append(entry)
-		if vel.length() > 2.0:
+		if speed > 2.0:
 			moving.append(entry)
 	return moving
 
@@ -359,13 +377,12 @@ func _vehicle_check(ped: Pedestrian, cars: Array, avoid: bool) -> void:
 	var pp := ped.pos2()
 	var crossing := ped.state == Pedestrian.State.WALK and ped.mode == Pedestrian.Mode.MOVE and ped.cur_kind == PedNetwork.CROSSING
 	for c in cars:
-		var veh: Vehicle = c[0]
 		var cp: Vector2 = c[1]
-		var cv: Vector2 = c[2]
 		var rel := pp - cp
-		var reach := veh.length * 0.5 + cv.length() * 1.8 + 2.0
-		if rel.length_squared() > reach * reach:
+		if rel.length_squared() > float(c[3]):
 			continue
+		var veh: Vehicle = c[0]
+		var cv: Vector2 = c[2]
 		var local := veh.global_transform.affine_inverse() * ped.global_position
 		if absf(local.x) < veh.width * 0.5 + 0.3 and absf(local.z) < veh.length * 0.5 + 0.3:
 			_hit(ped, veh, cv)
@@ -514,12 +531,12 @@ func _spawn_some() -> void:
 	for p in peds:
 		if is_instance_valid(p) and (p as Pedestrian).state != Pedestrian.State.DOWN:
 			alive += 1
-	if alive >= _target or _near.is_empty():
+	if alive >= _target or _near.is_empty() or not LookPool.available(LookPool.Mode.RANDOM):
 		return
 	var vr := _view_radius()
 	var made := 0
 	for attempt in 16:
-		if made >= 3 or alive + made >= _target:
+		if made >= 1 or alive + made >= _target:
 			break
 		var ei: int = _near[_rng.randi() % _near.size()]
 		var ln := net.e_len[ei]

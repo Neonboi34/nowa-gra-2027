@@ -40,6 +40,9 @@ var lat := 0.0
 var lat_target := 0.0
 
 var body: CharBody
+var sight_hidden := false
+var sight_acc := 0.0
+var sight_n := 0
 var _puddle: MeshInstance3D
 var _away := Vector2.ZERO
 var _phone: Label3D
@@ -60,6 +63,8 @@ var _check_t := 0.0
 var _look_t := 0.0
 var _look_side := -1.0
 var _anchor := Vector2.ZERO
+var _wstate := WaterState.DRY
+var _water_k := 1.0
 var _idle_phone := false
 
 
@@ -68,7 +73,8 @@ func _ready() -> void:
 	add_to_group("pedestrians")
 	_rng.randomize()
 	body = CharBody.new()
-	body.setup(CharLook.random(_rng))
+	var pooled := LookPool.take(LookPool.Mode.RANDOM)
+	body.setup(pooled if pooled else CharLook.random(_rng))
 	add_child(body)
 	body.settled.connect(_on_settled)
 	body.got_up.connect(_on_got_up)
@@ -470,6 +476,11 @@ func _face(dir: Vector2, delta: float) -> void:
 
 func _tick_escape(delta: float) -> void:
 	timer -= delta
+	if Terrain.has_water():
+		_wstate = WaterState.char_state(Terrain.water_depth(global_position.x, global_position.z), _wstate)
+		_water_k = WaterState.speed_k(_wstate, 5.2)
+	else:
+		_water_k = 1.0
 	var top := (5.2 if state == State.FLEE else 4.2) * (1.0 - maxf(body.look.age - 0.6, 0.0) * 1.2)
 	_run_spd = move_toward(_run_spd, top, 7.0 * delta)
 	_steer_t -= delta
@@ -485,8 +496,8 @@ func _tick_escape(delta: float) -> void:
 		_run_spd *= 0.3
 		_steer_t = 0.0
 	else:
-		global_position += Vector3(step.x, 0, step.y)
-	global_position.y = Terrain.height(global_position.x, global_position.z)
+		global_position += Vector3(step.x, 0, step.y) * _water_k
+	global_position.y = WaterState.foot_y(global_position.x, global_position.z)
 	rotation.y = atan2(-_run_dir.x, -_run_dir.y)
 	if timer <= 0.0:
 		_run_dir = Vector2.ZERO
@@ -506,17 +517,25 @@ func _ray_hit(a: Vector2, b: Vector2) -> bool:
 	return not space.intersect_ray(q).is_empty()
 
 
+func _dir_blocked(p: Vector2, d: Vector2, dist: float) -> bool:
+	if _wstate != WaterState.SWIM and Terrain.has_water():
+		var e := p + d * dist
+		if Terrain.water_depth(e.x, e.y) > WaterState.SWIM_IN:
+			return true
+	return _ray_hit(p, p + d * dist)
+
+
 func _free_dir(want: Vector2, dist: float) -> Vector2:
 	var p := pos2()
 	if want.length() < 0.1:
 		want = Vector2.from_angle(_rng.randf() * TAU)
 	want = want.normalized()
-	if not _ray_hit(p, p + want * dist):
+	if not _dir_blocked(p, want, dist):
 		return want
 	for a in [0.45, 0.9, 1.35, 1.8, 2.3, 2.8]:
 		for sgn in [_steer_side, -_steer_side]:
 			var d := want.rotated(a * sgn)
-			if not _ray_hit(p, p + d * dist):
+			if not _dir_blocked(p, d, dist):
 				_steer_side = sgn
 				return d
 	return -want

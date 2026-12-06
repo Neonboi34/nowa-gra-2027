@@ -96,6 +96,17 @@ func _add_near(c: Vector2, data: Dictionary, r0: float, r1: float) -> void:
 		return
 
 
+func sight_nodes() -> Array[Node3D]:
+	var out: Array[Node3D] = []
+	for k in _nodes:
+		out.append(_nodes[k] as Node3D)
+	for d: Dictionary in _drops:
+		var n := d["node"] as Node3D
+		if is_instance_valid(n):
+			out.append(n)
+	return out
+
+
 func drop_cash(pos: Vector3, amount: int) -> void:
 	_drop({"type": "cash", "n": amount}, pos)
 

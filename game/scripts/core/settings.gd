@@ -10,6 +10,8 @@ static var fullscreen := false
 static var vsync := true
 static var show_help := true
 static var outline := true
+static var look := true
+static var sight := true
 
 
 static func load_all() -> void:
@@ -19,6 +21,8 @@ static func load_all() -> void:
 		fullscreen = bool(cf.get_value("video", "fullscreen", fullscreen))
 		vsync = bool(cf.get_value("video", "vsync", vsync))
 		outline = bool(cf.get_value("video", "outline", outline))
+		look = bool(cf.get_value("video", "look", look))
+		sight = bool(cf.get_value("video", "sight", sight))
 		volume = clampf(float(cf.get_value("audio", "volume", volume)), 0.0, 1.0)
 		show_help = bool(cf.get_value("ui", "show_help", show_help))
 	if not PIXEL_PRESETS.has(pixel):
@@ -32,12 +36,19 @@ static func save_all() -> void:
 	cf.set_value("video", "fullscreen", fullscreen)
 	cf.set_value("video", "vsync", vsync)
 	cf.set_value("video", "outline", outline)
+	cf.set_value("video", "look", look)
+	cf.set_value("video", "sight", sight)
 	cf.set_value("audio", "volume", volume)
 	cf.set_value("ui", "show_help", show_help)
 	cf.save(PATH)
 
 
+static func apply_look() -> void:
+	RenderingServer.global_shader_parameter_set("look", 1.0 if look else 0.0)
+
+
 static func apply() -> void:
+	apply_look()
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(volume, 0.0001)))
 	AudioServer.set_bus_mute(0, volume <= 0.001)
 	var mode := DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen else DisplayServer.WINDOW_MODE_WINDOWED

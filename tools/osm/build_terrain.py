@@ -12,6 +12,7 @@ import urllib.request
 import numpy as np
 import shapely
 from PIL import Image, ImageDraw, ImageFilter
+from scipy import ndimage
 from shapely.geometry import LineString, Polygon
 from shapely.ops import unary_union
 
@@ -21,6 +22,11 @@ from warp import BASE, Warp, centers_from_places
 
 TILE_URL = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
 ZOOM = 12
+TERRARIUM_SIGMA = 180.0
+NMT_SHEET_CELL = 5.0
+NMT_MIN_COVER = 0.35
+SRC_GUGIK = "GUGiK NMT (geoportal.gov.pl)"
+SRC_TERRARIUM = "Terrain Tiles (AWS Open Data, Mapzen terrarium): SRTM, EU-DEM and other sources"
 
 
 def load_warp(src):
@@ -41,12 +47,17 @@ def load_warp(src):
 
 def local_scale_vec(warp, x, z):
     best = np.full(x.shape, BASE)
+    extra = np.zeros(x.shape)
     for c in warp.centers:
         r = np.hypot(x - c.x, z - c.z)
         t = np.clip((r - c.rc) / (c.rt - c.rc), 0.0, 1.0)
         sm = t * t * (3 - 2 * t)
-        best = np.maximum(best, c.s + (BASE - c.s) * sm)
-    return best
+        v = c.s + (BASE - c.s) * sm
+        if c.kind == "plaza":
+            extra += v - BASE
+        else:
+            best = np.maximum(best, v)
+    return best + extra
 
 
 def inv_warp(warp, gx, gz):
@@ -143,6 +154,88 @@ def fetch_mosaic(cache, lat, lon, margin_px=64):
     return mos, x0 * 256, y0 * 256
 
 
+def load_nmt(nmt_dir, res, emin, nmin, emax, nmax):
+    index_path = os.path.join(nmt_dir, "index.json")
+    if not os.path.exists(index_path):
+        return None
+    with open(index_path, encoding="utf-8") as f:
+        index = json.load(f)
+    f5 = int(round(res / NMT_SHEET_CELL))
+    if abs(f5 * NMT_SHEET_CELL - res) > 1e-6 or f5 < 1:
+        raise SystemExit("--nmt-res must be a multiple of %.0f m" % NMT_SHEET_CELL)
+    sel = [v for v in index.values()
+           if v["bounds"][2] > emin and v["bounds"][0] < emax and v["bounds"][3] > nmin and v["bounds"][1] < nmax]
+    if not sel:
+        return None
+    emin = max(emin, min(v["bounds"][0] for v in sel))
+    emax = min(emax, max(v["bounds"][2] for v in sel))
+    nmin = max(nmin, min(v["bounds"][1] for v in sel))
+    nmax = min(nmax, max(v["bounds"][3] for v in sel))
+    e_left = math.floor(emin / res) * res
+    n_top = math.ceil(nmax / res) * res
+    wc = int(math.ceil((emax - e_left) / res))
+    hr = int(math.ceil((n_top - nmin) / res))
+    acc = np.zeros((hr, wc), dtype=np.float32)
+    cnt = np.zeros((hr, wc), dtype=np.float32)
+    for v in sel:
+        d = np.load(os.path.join(nmt_dir, v["npz"]))
+        g = d["h"]
+        gc0 = int(round((float(d["e0"]) - e_left) / NMT_SHEET_CELL))
+        gr0 = int(round((n_top - float(d["n0"])) / NMT_SHEET_CELL))
+        cs, rs = max(0, -gc0), max(0, -gr0)
+        ce, re_ = min(g.shape[1], wc * f5 - gc0), min(g.shape[0], hr * f5 - gr0)
+        if ce <= cs or re_ <= rs:
+            continue
+        g = g[rs:re_, cs:ce]
+        gc0 += cs
+        gr0 += rs
+        lc, lr = gc0 % f5, gr0 % f5
+        tr = int(math.ceil((g.shape[0] + lr) / f5)) * f5
+        tc = int(math.ceil((g.shape[1] + lc) / f5)) * f5
+        pad = np.full((tr, tc), np.nan, dtype=np.float32)
+        pad[lr:lr + g.shape[0], lc:lc + g.shape[1]] = g
+        blk = pad.reshape(tr // f5, f5, tc // f5, f5)
+        ok = ~np.isnan(blk)
+        r0, c0 = gr0 // f5, gc0 // f5
+        acc[r0:r0 + tr // f5, c0:c0 + tc // f5] += np.where(ok, blk, 0.0).sum(axis=(1, 3), dtype=np.float32)
+        cnt[r0:r0 + tr // f5, c0:c0 + tc // f5] += ok.sum(axis=(1, 3)).astype(np.float32)
+    good = cnt >= NMT_MIN_COVER * f5 * f5
+    mos = np.where(good, acc / np.maximum(cnt, 1.0), np.nan)
+    print("nmt sheets", len(sel), "mosaic", wc, "x", hr, "at", res, "m, valid %.1f%%" % (100.0 * good.mean()), flush=True)
+    return mos, e_left, n_top
+
+
+def nmt_heights(nmt_dir, res, sigma, rx, rz):
+    e = rx + geo.ORIGIN_E
+    n = geo.ORIGIN_N - rz
+    m = 3.0 * sigma + 2.0 * res
+    got = load_nmt(nmt_dir, res, float(e.min()) - m, float(n.min()) - m, float(e.max()) + m, float(n.max()) + m)
+    out = np.full(rx.shape, np.nan)
+    if got is None:
+        return out
+    mos, e_left, n_top = got
+    valid = ~np.isnan(mos)
+    sp = sigma / res
+    num = gauss(np.where(valid, mos, 0.0).astype(np.float64), sp)
+    den = gauss(valid.astype(np.float64), sp)
+    del valid
+    hs = np.where(den >= NMT_MIN_COVER, num / np.maximum(den, 1e-9), np.nan)
+    del num, den, mos
+    cx = (e - e_left) / res - 0.5
+    cy = (n_top - n) / res - 0.5
+    inside = (cx >= 0) & (cy >= 0) & (cx <= hs.shape[1] - 1.001) & (cy <= hs.shape[0] - 1.001)
+    out[inside] = bilinear(hs, cx[inside], cy[inside])
+    return out
+
+
+def terrarium_heights(cache, lat, lon, sigma):
+    mos, mx0, my0 = fetch_mosaic(cache, lat, lon)
+    m_per_px = 156543.03392 * math.cos(math.radians(float(lat.mean()))) / (2 ** ZOOM)
+    mos_s = gauss(mos, sigma / m_per_px)
+    px, py = merc_px(lat, lon, ZOOM)
+    return bilinear(mos_s, px - mx0, py - my0)
+
+
 def box_blur(a, r, axis):
     if r < 1:
         return a
@@ -195,6 +288,162 @@ def water_mask(region_dir, gox, goz, cell, w, h):
     return inside, near
 
 
+BANK_RES = 0.5
+BANK_MARGIN = 5
+BANK_TILE = 96
+BANK_FAR = 99.0
+IN_BASE = 0.08
+IN_SET = 3.0
+IN_SLOPE = 0.35
+DEPTH_CAP = 1.0
+OUT_BASE = 0.2
+OUT_SLOPE = 0.08
+OUT_REACH = 4.0
+DRY_MIN = 0.75
+DRY_MAX = 3.0
+BRIDGE_FALL = 1.0
+ROAD_FALL = 7.0
+
+
+def water_triangles(region_dir):
+    out = []
+    for fn in glob.glob(os.path.join(region_dir, "chunks", "c_*.json.gz")):
+        with gzip.open(fn, "rt", encoding="utf-8") as f:
+            d = json.load(f)
+        ox, oz = d["origin"]
+        flat = d.get("layers", {}).get("water", [])
+        n = len(flat) // 6 * 6
+        if n:
+            a = np.asarray(flat[:n], dtype=np.float64).reshape(-1, 6)
+            a[:, 0::2] += ox
+            a[:, 1::2] += oz
+            out.append(a)
+    return np.concatenate(out) if out else np.zeros((0, 6))
+
+
+def signed_distance_grid(tris, gox, goz, cell, w, hh):
+    s = int(round(cell / BANK_RES))
+    sd = np.full((hh, w), BANK_FAR, dtype=np.float32)
+    dry = []
+    if len(tris) == 0:
+        return sd, np.zeros((0, 2))
+    tx = (tris[:, 0::2] - gox) / cell
+    tz = (tris[:, 1::2] - goz) / cell
+    tx0, tx1, tz0, tz1 = tx.min(1), tx.max(1), tz.min(1), tz.max(1)
+    for vz0 in range(0, hh, BANK_TILE):
+        for vx0 in range(0, w, BANK_TILE):
+            vx1, vz1 = min(w, vx0 + BANK_TILE), min(hh, vz0 + BANK_TILE)
+            a0x, a0z = max(0, vx0 - BANK_MARGIN), max(0, vz0 - BANK_MARGIN)
+            a1x, a1z = min(w, vx1 + BANK_MARGIN), min(hh, vz1 + BANK_MARGIN)
+            sel = np.flatnonzero((tx1 >= a0x) & (tx0 <= a1x - 1) & (tz1 >= a0z) & (tz0 <= a1z - 1))
+            if len(sel) == 0:
+                continue
+            pw, ph = (a1x - a0x - 1) * s + 1, (a1z - a0z - 1) * s + 1
+            img = Image.new("L", (pw, ph), 0)
+            dr = ImageDraw.Draw(img)
+            for k in sel:
+                dr.polygon([((tx[k, m] - a0x) * s, (tz[k, m] - a0z) * s) for m in range(3)], fill=255)
+            mask = np.asarray(img) > 0
+            if not mask.any():
+                continue
+            if mask.all():
+                sdp = np.full(mask.shape, BANK_FAR, dtype=np.float32)
+            else:
+                din = ndimage.distance_transform_edt(mask)
+                dout = ndimage.distance_transform_edt(~mask)
+                sdp = np.where(mask, (din - 0.5) * BANK_RES, -(dout - 0.5) * BANK_RES).astype(np.float32)
+            r0, c0 = (vz0 - a0z) * s, (vx0 - a0x) * s
+            sd[vz0:vz1, vx0:vx1] = sdp[r0:(vz1 - a0z - 1) * s + 1:s, c0:(vx1 - a0x - 1) * s + 1:s]
+            band = (sdp > DRY_MIN) & (sdp < DRY_MAX)
+            band[:, :c0] = False
+            band[:r0, :] = False
+            band[:, (vx1 - a0x) * s:] = False
+            band[(vz1 - a0z) * s:, :] = False
+            band[1::2, :] = False
+            band[:, 1::2] = False
+            rr, cc = np.nonzero(band)
+            if len(rr):
+                dry.append(np.stack([a0x + cc / s, a0z + rr / s], 1))
+    return sd, (np.concatenate(dry) if dry else np.zeros((0, 2)))
+
+
+def terrain_tri(h, fx, fz):
+    hh, ww = h.shape
+    fx = np.clip(fx, 0.0, ww - 1.0001)
+    fz = np.clip(fz, 0.0, hh - 1.0001)
+    ix = fx.astype(int)
+    iz = fz.astype(int)
+    tx = fx - ix
+    tz = fz - iz
+    h00, h10, h01, h11 = h[iz, ix], h[iz, ix + 1], h[iz + 1, ix], h[iz + 1, ix + 1]
+    low = tx + tz <= 1.0
+    val = np.where(low, h00 + (h10 - h00) * tx + (h01 - h00) * tz, h11 + (h01 - h11) * (1 - tx) + (h10 - h11) * (1 - tz))
+    return val, ix, iz, low
+
+
+def shape_banks(h, level, sd, dry_pts, gox, goz, cell, lines=None, widths=None):
+    hh, ww = h.shape
+    valid = (level > -500.0) & np.isfinite(level)
+    if not valid.any():
+        return h
+    dist, idx = ndimage.distance_transform_edt(~valid, return_indices=True)
+    lf = level[idx[0], idx[1]].astype(np.float64)
+    ok = dist <= 8.0
+    h = h.astype(np.float64).copy()
+    cand = ok & (sd > -OUT_REACH) & (sd < BANK_FAR * 0.5)
+    ci = np.flatnonzero(cand.ravel())
+    protect = np.zeros(hh * ww, dtype=bool)
+    if lines and len(ci):
+        pts = shapely.points(gox + (ci % ww) * cell, goz + (ci // ww) * cell)
+        tree = shapely.STRtree(lines)
+        reach = max(widths) * 0.5 + 1.5
+        ip, il = tree.query_nearest(pts, max_distance=reach, all_matches=False)
+        dd = shapely.distance(pts[ip], np.array(lines, dtype=object)[il])
+        near = dd <= np.array(widths)[il] * 0.5 + 1.5
+        protect[ci[ip[near]]] = True
+    protect = protect.reshape(hh, ww)
+    act = cand & ~protect
+    sdf = sd.astype(np.float64)
+    depth = np.clip(IN_BASE + IN_SLOPE * sdf, IN_BASE, DEPTH_CAP)
+    tgt_in = lf - depth
+    lower = act & (sdf > 0.0) & (h > tgt_in)
+    setin = act & (sdf > 0.0) & (sdf <= IN_SET) & (h < tgt_in) & (lf - h < 2.5)
+    need = lf + OUT_BASE + OUT_SLOPE * (-sdf)
+    raise_ = act & (sdf <= 0.0) & (h < need) & (lf - h < 2.0)
+    lift = (h - tgt_in)[lower]
+    h = np.where(lower | setin, tgt_in, h)
+    h = np.where(raise_, need, h)
+    nfix = 0
+    ndry0 = ndry1 = 0
+    if len(dry_pts):
+        fx = (dry_pts[:, 0]).copy()
+        fz = (dry_pts[:, 1]).copy()
+        lp = lf[np.clip(np.rint(fz).astype(int), 0, hh - 1), np.clip(np.rint(fx).astype(int), 0, ww - 1)]
+        okp = ok[np.clip(np.rint(fz).astype(int), 0, hh - 1), np.clip(np.rint(fx).astype(int), 0, ww - 1)]
+        fx, fz, lp = fx[okp], fz[okp], lp[okp]
+        for it in range(4):
+            val, ix, iz, low = terrain_tri(h, fx, fz)
+            bad = val > lp - 0.04
+            if it == 0:
+                ndry0 = int(bad.sum())
+            if not bad.any():
+                break
+            ix, iz, low, lpb = ix[bad], iz[bad], low[bad], lp[bad]
+            vx = np.where(low[:, None], np.stack([ix, ix + 1, ix], 1), np.stack([ix + 1, ix, ix + 1], 1))
+            vz = np.where(low[:, None], np.stack([iz, iz, iz + 1], 1), np.stack([iz + 1, iz + 1, iz], 1))
+            for k in range(3):
+                free = ~protect[vz[:, k], vx[:, k]]
+                tg = lpb[free] - IN_BASE - 0.05 * (it + 1)
+                np.minimum.at(h, (vz[free, k], vx[free, k]), tg)
+                nfix += int(free.sum())
+        val, _, _, _ = terrain_tri(h, fx, fz)
+        ndry1 = int((val > lp - 0.04).sum())
+    print("banks: candidates", int(cand.sum()), "protected", int((cand & protect).sum()), "lowered", int(lower.sum()),
+          "raised", int(raise_.sum()), "lower lift p50/p95/max %.2f/%.2f/%.2f" % ((float(np.median(lift)), float(np.percentile(lift, 95)), float(lift.max())) if lift.size else (0, 0, 0)),
+          "dry samples", len(dry_pts), "dry before/after fix", ndry0, ndry1, flush=True)
+    return h
+
+
 def grid_xy(ox, oz, cell, w, h):
     xs = ox + np.arange(w) * cell
     zs = oz + np.arange(h) * cell
@@ -237,7 +486,7 @@ def limit_slope(h, cell, smax, iters=200):
     return h
 
 
-def road_profiles(roads, hgrid, ox, oz, cell, max_grade, step=2.0):
+def road_profiles(roads, hgrid, ox, oz, cell, max_grade, step=2.0, wm=None):
     nodes = roads["nodes"]
     node_h = [float(sample_grid(hgrid, ox, oz, cell, np.array([n[0]]), np.array([n[1]]))[0]) for n in nodes]
     deg = {}
@@ -265,6 +514,16 @@ def road_profiles(roads, hgrid, ox, oz, cell, max_grade, step=2.0):
         d = np.linspace(0.0, ln, n)
         pts = shapely.get_coordinates(shapely.line_interpolate_point(g, d))
         hp = sample_grid(hgrid, ox, oz, cell, pts[:, 0], pts[:, 1])
+        fl = None
+        if wm is not None:
+            ov = wm.over_water(pts[:, 0], pts[:, 1])
+            if ov.any():
+                good = ~ov
+                if good.sum() >= 2:
+                    ix = np.arange(n)
+                    hp[ov] = np.interp(ix[ov], ix[good], hp[good])
+                lv = wm.level_at(pts[:, 0], pts[:, 1], ox, oz, cell)
+                fl = np.where(ov & (lv > -999.0), lv + 0.8, -np.inf)
         k = max(1, int(round(12.0 / step)))
         if n > 2 * k + 1:
             hp = np.convolve(np.pad(hp, k, mode="edge"), np.ones(2 * k + 1) / (2 * k + 1), mode="valid")
@@ -273,19 +532,23 @@ def road_profiles(roads, hgrid, ox, oz, cell, max_grade, step=2.0):
         base = ha + (hb - ha) * t
         dev = hp - (hp[0] + (hp[-1] - hp[0]) * t)
         hp = base + dev
+        if fl is not None:
+            hp = np.maximum(hp, fl)
         for _ in range(4):
             hp[1:] = np.minimum(hp[1:], hp[:-1] + max_grade * step)
             hp[1:] = np.maximum(hp[1:], hp[:-1] - max_grade * step)
             hp[:-1] = np.minimum(hp[:-1], hp[1:] + max_grade * step)
             hp[:-1] = np.maximum(hp[:-1], hp[1:] - max_grade * step)
             hp[0], hp[-1] = ha, hb
+            if fl is not None:
+                hp = np.maximum(hp, fl)
         lines.append(g)
         profs.append((d, hp))
         widths.append(float(ed["w"]))
     return lines, profs, widths
 
 
-def burn_roads(h, gx, gz, lines, profs, widths, cell, falloff=7.0):
+def burn_roads(h, gx, gz, lines, profs, widths, cell, falloff=7.0, fall=None):
     tree = shapely.STRtree(lines)
     maxw = max(widths) if widths else 0.0
     ox, oz = float(gx[0, 0]), float(gz[0, 0])
@@ -312,9 +575,10 @@ def burn_roads(h, gx, gz, lines, profs, widths, cell, falloff=7.0):
         d, hp = profs[idx_l[grp[0]]]
         hr[grp] = np.interp(proj[grp], d, hp)
     half = np.array(widths)[idx_l] * 0.5 + 1.0
-    t = np.clip((dist - half) / falloff, 0.0, 1.0)
-    wgt = 1.0 - t * t * (3 - 2 * t)
     gi = cand[idx_p]
+    fo = falloff if fall is None else fall.ravel()[gi]
+    t = np.clip((dist - half) / fo, 0.0, 1.0)
+    wgt = 1.0 - t * t * (3 - 2 * t)
     out[gi] = out[gi] * (1 - wgt) + hr * wgt
     return out.reshape(h.shape)
 
@@ -325,7 +589,10 @@ def main():
     ap.add_argument("--region-dir", required=True)
     ap.add_argument("--cell", type=float, default=4.0)
     ap.add_argument("--vscale", type=float, default=0.3)
-    ap.add_argument("--real-sigma", type=float, default=180.0)
+    ap.add_argument("--real-sigma", type=float, default=None)
+    ap.add_argument("--dem", choices=("gugik", "terrarium"), default="gugik")
+    ap.add_argument("--nmt-dir", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "cache", "gugik", "nmt5"))
+    ap.add_argument("--nmt-res", type=float, default=10.0)
     ap.add_argument("--game-sigma", type=float, default=14.0)
     ap.add_argument("--max-slope", type=float, default=0.07)
     ap.add_argument("--road-grade", type=float, default=0.05)
@@ -360,11 +627,20 @@ def main():
     print("latlon max error %.3f m" % max(np.abs(chk[0] - rx).max(), np.abs(chk[1] - rz).max()),
           "lat %.4f..%.4f lon %.4f..%.4f" % (lat.min(), lat.max(), lon.min(), lon.max()), flush=True)
     cache = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cache", "dem")
-    mos, mx0, my0 = fetch_mosaic(cache, lat, lon)
-    m_per_px = 156543.03392 * math.cos(math.radians(float(lat.mean()))) / (2 ** ZOOM)
-    mos_s = gauss(mos, args.real_sigma / m_per_px)
-    px, py = merc_px(lat, lon, ZOOM)
-    hreal = bilinear(mos_s, px - mx0, py - my0).reshape(ch, cw)
+    n_fallback = 0
+    if args.dem == "gugik":
+        sigma = args.real_sigma if args.real_sigma is not None else 50.0
+        hflat = nmt_heights(args.nmt_dir, args.nmt_res, sigma, rx, rz)
+        miss = np.isnan(hflat)
+        n_fallback = int(miss.sum())
+        print("dem points", hflat.size, "from gugik", hflat.size - n_fallback, "fallback terrarium", n_fallback, flush=True)
+        if n_fallback:
+            hflat[miss] = terrarium_heights(cache, lat[miss], lon[miss], TERRARIUM_SIGMA)
+    else:
+        sigma = args.real_sigma if args.real_sigma is not None else TERRARIUM_SIGMA
+        hflat = terrarium_heights(cache, lat, lon, sigma)
+        n_fallback = hflat.size
+    hreal = hflat.reshape(ch, cw)
     if seam.any():
         good = (~seam).astype(float)
         num = gauss(hreal * good, 2.0)
@@ -383,7 +659,19 @@ def main():
     h = gauss(h, 6.0 / cell)
     slope_stats(h, cell, "limited")
 
-    inside, near = water_mask(args.region_dir, ox, oz, cell, w, hh)
+    import water_terrain as wt
+    wd = wt.load(args.region_dir)
+    wm = None
+    if wd is not None:
+        h0 = h
+        wm = wt.WaterModel(wd, lambda x, z: sample_grid(h0, ox, oz, cell, x, z), limit_slope, bilinear)
+        h, level_grid = wm.carve(h0, ox, oz, cell)
+        wm.prepare_lakes()
+        wm.stats(h, ox, oz, cell)
+        inside = None
+        slope_stats(h, cell, "carved")
+    else:
+        inside, near = water_mask(args.region_dir, ox, oz, cell, w, hh)
     if inside is not None:
         dpad = 5
         lowered = h.copy()
@@ -395,16 +683,41 @@ def main():
         h = h * (1 - wmask) + np.minimum(h, lowered) * wmask
         print("water cells", int(inside.sum()), flush=True)
 
-    lines, profs, widths = road_profiles(roads, h, ox, oz, cell, args.road_grade)
-    h = burn_roads(h, gx, gz, lines, profs, widths, cell)
+    if wm is not None:
+        lines, profs, widths = road_profiles(roads, h0, ox, oz, cell, args.road_grade, wm=wm)
+        dl, dp, dw = wm.deck_profiles(h0, ox, oz, cell, lambda x, z: sample_grid(h0, ox, oz, cell, x, z))
+        print("road profiles", len(lines), "decks", len(dl), flush=True)
+        lines, profs, widths = lines + dl, profs + dp, widths + dw
+    else:
+        lines, profs, widths = road_profiles(roads, h, ox, oz, cell, args.road_grade)
+    sd = dry_pts = None
+    if wm is not None:
+        tris = water_triangles(args.region_dir)
+        sd, dry_pts = signed_distance_grid(tris, ox, oz, cell, w, hh)
+        print("[%.0f s] signed distance grid, water triangles" % (time.time() - T0), len(tris), "dry samples", len(dry_pts), flush=True)
+    fall = None if sd is None else np.where((sd > 0.0) & (sd < BANK_FAR * 0.5), BRIDGE_FALL, ROAD_FALL)
+    h = burn_roads(h, gx, gz, lines, profs, widths, cell, fall=fall)
+    if wm is not None:
+        h = shape_banks(h, level_grid, sd, dry_pts, ox, oz, cell, lines=lines, widths=widths)
     s = slope_stats(h, cell, "final")
 
+    if args.dem == "gugik" and n_fallback == 0:
+        source = SRC_GUGIK
+    elif args.dem == "gugik" and n_fallback < rx.size:
+        source = SRC_GUGIK + ", fallback " + SRC_TERRARIUM
+    else:
+        source = SRC_TERRARIUM
     h32 = h.astype("<f4")
     with open(os.path.join(args.region_dir, "height.bin"), "wb") as f:
         f.write(h32.tobytes())
+    if wm is not None:
+        with open(os.path.join(args.region_dir, "water_level.bin"), "wb") as f:
+            f.write(level_grid.astype("<f4").tobytes())
     region["terrain"] = {"file": "height.bin", "origin": [ox, oz], "cell": cell, "w": w, "h": hh,
                          "min": round(float(h.min()), 2), "max": round(float(h.max()), 2),
-                         "source": "Terrain Tiles (AWS Open Data, Mapzen terrarium): SRTM, EU-DEM and other sources"}
+                         "source": source}
+    if wm is not None:
+        region["terrain"]["water"] = {"file": "water_level.bin"}
     with open(os.path.join(args.region_dir, "region.json"), "w", encoding="utf-8") as f:
         json.dump(region, f, separators=(",", ":"), ensure_ascii=False)
     print("terrain written", w, hh, flush=True)

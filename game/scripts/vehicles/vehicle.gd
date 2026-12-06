@@ -47,6 +47,8 @@ signal exploded
 @export var drivetrain_eff := 0.85
 @export var self_align := 0.55
 @export var drift_stability_cut := 0.65
+@export var player_grip := 1.2
+@export var spin_limit := 2.3
 @export var max_hp := 700.0
 @export var police := false
 @export var fuel_capacity := 50.0
@@ -88,6 +90,8 @@ var _spot: SpotLight3D
 var _lamp_state := -1
 static var _cone_mat: ShaderMaterial
 var _cone: MeshInstance3D
+var _cone_reach := 18.0
+var _cone_key := Vector3(INF, 0.0, 0.0)
 static var _lamp_shader: Shader
 static var _lamp_mat: ShaderMaterial
 var _beta := 0.0
@@ -129,8 +133,34 @@ var _ground_key := Vector3(INF, 0.0, 0.0)
 var _ground_b := Basis()
 var _ground_dy := 0.0
 var _lod_tick := 0
+var _tilt_pos := Vector3(INF, 0.0, 0.0)
+var _tilt_fwd := Vector3.ZERO
+var _tilt_age := 0
+var _hy_x := INF
+var _hy_z := 0.0
+var _hy := 0.0
+var _hy_age := 0
 var _tick_vel := Vector3.ZERO
+var flooded := false
+var _flood_t := 0.0
+var _wet_drag := 0.0
+var _wd_t := 0.0
+var _sink_dy := 0.0
+var _tilt_sink := 0.0
+var _splash_t := 0.0
+var _bub_t := 0.0
 static var focus := Vector3.ZERO
+static var all: Array[Vehicle] = []
+var sight_hidden := false
+
+
+func _enter_tree() -> void:
+	if not all.has(self):
+		all.append(self)
+
+
+func _exit_tree() -> void:
+	all.erase(self)
 
 
 func _ready() -> void:
@@ -216,6 +246,12 @@ func _settle_ground() -> void:
 func _ground_tilt() -> bool:
 	var p := global_position
 	var f := -global_transform.basis.z
+	_tilt_age += 1
+	if _tilt_age < 30 and p.distance_squared_to(_tilt_pos) < 0.0025 and f.distance_squared_to(_tilt_fwd) < 0.00001:
+		return false
+	_tilt_age = 0
+	_tilt_pos = p
+	_tilt_fwd = f
 	f.y = 0.0
 	f = f.normalized()
 	var r := Vector3(-f.z, 0.0, f.x)
@@ -239,11 +275,12 @@ func _update_tilt(force := false) -> void:
 		return
 	var moved := _ground_tilt()
 	var key := Vector4(roll.phi, roll.lean, roll.pitch, roll.cg_now)
-	if not force and not moved and key.is_equal_approx(_tilt_key):
+	if not force and not moved and key.is_equal_approx(_tilt_key) and is_equal_approx(_sink_dy, _tilt_sink):
 		return
 	_tilt_key = key
+	_tilt_sink = _sink_dy
 	var b := roll.visual_basis()
-	_tilt.transform = Transform3D(_ground_b * b, _ground_b * roll.visual_origin(b) + Vector3(0.0, _ground_dy, 0.0))
+	_tilt.transform = Transform3D(_ground_b * b, _ground_b * roll.visual_origin(b) + Vector3(0.0, _ground_dy + _sink_dy, 0.0))
 
 
 func lamp_heads() -> Array[MeshInstance3D]:
@@ -276,7 +313,7 @@ func lamp_is_broken(lamp: MeshInstance3D) -> bool:
 
 
 func engine_running() -> bool:
-	return not wrecked and fuel > 0.0 and (systems == null or systems.alive())
+	return not wrecked and not flooded and fuel > 0.0 and (systems == null or systems.alive())
 
 
 func _restore_lamps() -> void:
@@ -331,7 +368,7 @@ func _update_lightbar(delta: float) -> void:
 
 
 func take_damage(amount: float, info: Dictionary) -> void:
-	if wrecked:
+	if wrecked or flooded:
 		return
 	var crash: bool = info.get("kind", "") == "crash"
 	hp = maxf(hp - amount, 1.0) if crash else hp - amount
@@ -362,7 +399,7 @@ func fuel_ratio() -> float:
 
 
 func repair() -> void:
-	if wrecked:
+	if wrecked or flooded:
 		return
 	hp = max_hp
 	_burn_t = 0.0
@@ -461,7 +498,7 @@ func _update_damage(delta: float) -> void:
 		_wreck_t -= delta
 	var r := health_ratio()
 	var eng := 1.0 if systems == null else minf(systems.hp[CarSystems.ENGINE], 1.0 if not systems.steaming() else 0.45)
-	var smoking := ((r < 0.4 or eng < 0.5) and not wrecked) or (wrecked and _wreck_t > -60.0)
+	var smoking := (((r < 0.4 or eng < 0.5) and not wrecked) or (wrecked and _wreck_t > -60.0)) and not flooded
 	var burning := (_burn_t > 0.0 and not wrecked) or (wrecked and _wreck_t > 0.0)
 	if smoking and _dmg_smoke == null:
 		_dmg_smoke = _make_fx(false)
@@ -472,6 +509,108 @@ func _update_damage(delta: float) -> void:
 		_dmg_fire = _make_fx(true)
 	if _dmg_fire:
 		_dmg_fire.emitting = burning
+
+
+func _water_step(delta: float) -> void:
+	if wrecked or not Terrain.has_water():
+		return
+	if flooded:
+		_flood_tick(delta)
+		return
+	_wd_t -= delta
+	if _wd_t > 0.0:
+		return
+	_wd_t = 0.1
+	var p := global_position
+	var f := forward()
+	var dc := Terrain.water_depth(p.x, p.z)
+	if WaterState.vehicle_flooded(dc, body_height):
+		_start_flood()
+		return
+	var df := Terrain.water_depth(p.x + f.x * length * 0.4, p.z + f.z * length * 0.4)
+	_wet_drag = WaterState.vehicle_drag(maxf(dc, df), body_height)
+	if _wet_drag <= 0.0 or _lod_k != 1 or absf(speed()) < 2.0:
+		return
+	_splash_t -= 0.1
+	if _splash_t > 0.0:
+		return
+	_splash_t = 0.18
+	var k := clampf(absf(speed()) / 16.0, 0.0, 1.0)
+	var wp := wheel_positions()
+	for i in 2:
+		if Terrain.water_depth(wp[i].x, wp[i].z) > 0.1:
+			Splash.burst(wp[i].x, wp[i].z, Splash.Kind.SPLASH, k)
+
+
+func _start_flood() -> void:
+	flooded = true
+	_flood_t = 0.0
+	_wet_drag = 3.0
+	_explode_pending = false
+	_burn_t = 0.0
+	siren = false
+	horn = false
+	if systems:
+		systems.damage(CarSystems.ENGINE, 2.0)
+	_cone.visible = false
+	for t in _tails:
+		t.set_instance_shader_parameter("power", 0.0)
+	for h in _heads:
+		h.visible = false
+	if _spot:
+		_spot.visible = false
+	clear_controls()
+	var p := global_position
+	Splash.burst(p.x, p.z, Splash.Kind.BIG, 1.0)
+	Splash.burst(p.x, p.z, Splash.Kind.RIPPLE, 1.0)
+
+
+func _flood_tick(delta: float) -> void:
+	_flood_t += delta
+	var p := global_position
+	var lv := Terrain.water_level(p.x, p.z)
+	var target := 0.0
+	if lv > Terrain.NO_WATER * 0.5:
+		target = WaterState.sink_target(lv, Terrain.height(p.x, p.z))
+	_sink_dy = move_toward(_sink_dy, target, absf(target) / WaterState.CAR_SINK_TIME * delta)
+	_bub_t -= delta
+	if _bub_t <= 0.0:
+		_bub_t = 0.5
+		if _lod_k == 1 and _flood_t < 12.0:
+			Splash.burst(p.x, p.z, Splash.Kind.BUBBLE, 0.5)
+	if driver != null and _flood_t >= WaterState.CAR_EJECT_DELAY:
+		_eject_driver()
+	if _flood_t > 40.0 and driver == null and Vector2(p.x - focus.x, p.z - focus.z).length() > 90.0:
+		queue_free()
+
+
+func _water_exit_side() -> int:
+	var a := exit_point(-1)
+	var b := exit_point(1)
+	return -1 if Terrain.water_depth(a.x, a.z) <= Terrain.water_depth(b.x, b.z) else 1
+
+
+func _eject_driver() -> void:
+	var drv := driver
+	driver = null
+	clear_controls()
+	var spot := exit_point(_water_exit_side())
+	Splash.burst(spot.x, spot.z, Splash.Kind.BIG, 0.6)
+	var pl: Player = null
+	if Combat.inst and is_instance_valid(Combat.inst.player):
+		pl = Combat.inst.player
+	if pl != null and (pl.vehicle == self or pl.riding == self):
+		pl.water_eject(self, spot)
+	if drv == null or not is_instance_valid(drv) or drv is Player:
+		return
+	if drv.has_method("release"):
+		drv.call("release")
+	if Combat.inst == null:
+		return
+	if drv is PoliceDriver:
+		Combat.inst.spawn_fighter("police", Terrain.at(spot), WeaponDefs.PISTOL, 70.0, 0.0)
+	elif Combat.inst.pedestrians:
+		Combat.inst.pedestrians.spawn_loose(Vector2(spot.x, spot.z), Vector2(global_position.x, global_position.z))
 
 
 func _make_fx(fire: bool) -> CPUParticles3D:
@@ -549,10 +688,14 @@ func _make_lights() -> void:
 	var q := QuadMesh.new()
 	q.size = Vector2(9.0, reach)
 	q.orientation = PlaneMesh.FACE_Y
+	q.subdivide_width = 2
+	q.subdivide_depth = 8
 	cone.mesh = q
 	cone.material_override = _cone_mat
 	cone.position = Vector3(0, 0.3, -(length * 0.5 + reach * 0.5 - 0.3))
 	cone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	cone.extra_cull_margin = 4.0
+	_cone_reach = reach
 	cone.visible = false
 	add_child(cone)
 	_cone = cone
@@ -603,6 +746,9 @@ func _update_lights() -> void:
 	var beams := dark > 0.2 and driver != null and heads_ok > 0 and roll.wheels_down > 0
 	if _cone.visible != beams:
 		_cone.visible = beams
+		_cone_key = Vector3(INF, 0.0, 0.0)
+	if beams:
+		_fit_cone()
 	if beams and heads_ok == 1 and _cone.scale.x > 0.9:
 		var side := 1.0
 		for h in _heads:
@@ -627,6 +773,32 @@ func _update_lights() -> void:
 		_spot.light_energy = 6.0 if heads_ok >= 2 else 3.2
 
 
+func _fit_cone() -> void:
+	var p := global_position
+	var f := -global_transform.basis.z
+	f.y = 0.0
+	f = f.normalized()
+	var key := Vector3(p.x, p.z, f.x * 7.0 + f.z * 13.0)
+	if key.distance_squared_to(_cone_key) < 0.09:
+		return
+	_cone_key = key
+	var r := Vector3(-f.z, 0.0, f.x)
+	var base := global_transform * _cone.position
+	var reach := _cone_reach * _cone.scale.z
+	var off := r * _cone.position.x
+	var hs := PackedFloat32Array()
+	for i in 5:
+		var k := float(i) / 4.0
+		var c := base + off + f * reach * (k - 0.5)
+		var hw := 4.5 * _cone.scale.x * lerpf(0.4, 1.0, k)
+		var h := Terrain.height(c.x, c.z)
+		h = maxf(h, Terrain.height(c.x + r.x * hw, c.z + r.z * hw))
+		h = maxf(h, Terrain.height(c.x - r.x * hw, c.z - r.z * hw))
+		hs.append(maxf(h - p.y + 0.2 - _cone.position.y, -1.5))
+	_cone.set_instance_shader_parameter("h0", hs[0])
+	_cone.set_instance_shader_parameter("hgt", Vector4(hs[1], hs[2], hs[3], hs[4]))
+
+
 func forward() -> Vector3:
 	return -global_transform.basis.z
 
@@ -640,6 +812,11 @@ func set_controls(t: float, b: float, s: float, hb: bool) -> void:
 		t = 0.0
 		b = 1.0
 		hb = true
+	if flooded:
+		t = 0.0
+		b = 0.0
+		s = 0.0
+		hb = false
 	throttle = clampf(t, 0.0, 1.0)
 	brake = clampf(b, 0.0, 1.0)
 	steer_input = clampf(s, -1.0, 1.0)
@@ -687,7 +864,7 @@ func _torque_at(r: float) -> float:
 
 
 func _engine_k() -> float:
-	if wrecked or fuel <= 0.0:
+	if wrecked or flooded or fuel <= 0.0:
 		return 0.0
 	var r := health_ratio()
 	var k := 1.0 if r > 0.4 else lerpf(0.5, 1.0, r / 0.4)
@@ -700,11 +877,11 @@ func _tire_curve(alpha: float) -> float:
 
 
 func can_rest() -> bool:
-	return driver == null and _burn_t <= 0.0 and not _explode_pending and _crash_dmg <= 0.0 and linear_velocity.length_squared() < 0.04 and angular_velocity.length_squared() < 0.01 and roll != null and not roll.tipped and roll.resting_upright()
+	return driver == null and not flooded and _burn_t <= 0.0 and not _explode_pending and _crash_dmg <= 0.0 and linear_velocity.length_squared() < 0.04 and angular_velocity.length_squared() < 0.01 and roll != null and not roll.tipped and roll.resting_upright()
 
 
 func _resting() -> bool:
-	return freeze and not wrecked and _burn_t <= 0.0 and not _explode_pending and _crash_dmg <= 0.0 and hp > max_hp * 0.4
+	return freeze and not wrecked and not flooded and _burn_t <= 0.0 and not _explode_pending and _crash_dmg <= 0.0 and hp > max_hp * 0.4
 
 
 func _physics_process(delta: float) -> void:
@@ -715,8 +892,13 @@ func _physics_process(delta: float) -> void:
 	Prof.add(&"vehicle_phys", t0)
 
 
+func set_sight_hidden(h: bool) -> void:
+	sight_hidden = h
+	visible = not h
+
+
 func _process(delta: float) -> void:
-	if _resting():
+	if sight_hidden or _resting():
 		return
 	var t0 := Prof.t()
 	_vehicle_visuals(delta)
@@ -731,7 +913,7 @@ func _vehicle_visuals(delta: float) -> void:
 	if freeze:
 		return
 	_update_skids()
-	if not wrecked:
+	if not wrecked and not flooded:
 		_update_lights()
 	_update_tilt()
 
@@ -744,6 +926,8 @@ func _vehicle_step(delta: float) -> void:
 	if not human:
 		var d2 := Vector2(global_position.x - focus.x, global_position.z - focus.z).length_squared()
 		lk = 1 if d2 < 2025.0 else (2 if d2 < 12100.0 else 3)
+		if sight_hidden:
+			lk = 3
 	if lk != _lod_k:
 		_lod_k = lk
 		_lod_tick = get_instance_id() % lk
@@ -756,6 +940,7 @@ func _vehicle_step(delta: float) -> void:
 		_surface_timer = 0.12
 		var s: Dictionary = surface_query.call(global_position)
 		set_surface(s.get("grip", 1.0), s.get("roll", 1.0), s.get("name", "asphalt"))
+	_water_step(delta)
 	_update_damage(delta)
 	_burn_fuel(delta)
 	if parts:
@@ -768,6 +953,8 @@ func _vehicle_step(delta: float) -> void:
 
 
 func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
+	if _resting():
+		return
 	var t0 := Prof.t()
 	_vehicle_forces_step(state)
 	Prof.add(&"vehicle_forces", t0)
@@ -775,7 +962,13 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 
 func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 	var o := state.transform.origin
-	var gy := Terrain.height(o.x, o.z)
+	_hy_age += 1
+	if _hy_age > 30 or absf(o.x - _hy_x) > 0.05 or absf(o.z - _hy_z) > 0.05:
+		_hy_age = 0
+		_hy_x = o.x
+		_hy_z = o.z
+		_hy = Terrain.height(o.x, o.z)
+	var gy := _hy
 	if absf(o.y - gy) > 0.0005:
 		state.transform = Transform3D(state.transform.basis, Vector3(o.x, gy, o.z))
 	var v := state.linear_velocity
@@ -803,15 +996,15 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 	var wb := cg_to_front + cg_to_rear
 	var g := 9.81
 	var wet_grip := 1.0 - Atmosphere.wetness * (0.17 if surface_name == "asphalt" else 0.22)
-	var grip := surface_grip * wet_grip
+	var human := driver is Player
+	var grip := surface_grip * wet_grip * (player_grip if human else 1.0)
 	var v2 := maxf(vlong_body * vlong_body, 1.0)
-	var steer_lim := minf(steer_max, atan(wb * tire_mu * grip * g / v2) + slip_peak * 1.4)
+	var steer_lim := minf(steer_max, atan(wb * tire_mu * grip * g / v2) + slip_peak * 1.6)
 	if handbrake:
-		steer_lim = steer_max
+		steer_lim = minf(steer_max, steer_lim * 1.7 + 0.06)
 	var target_steer := steer_input * steer_lim
 	if systems:
 		target_steer = clampf(target_steer + systems.pull, -steer_max, steer_max)
-	var human := driver is Player
 	var vel_n := v.normalized() if spd > 0.5 else fwd
 	_beta = atan2(vel_n.dot(right), maxf(vel_n.dot(fwd), 0.05)) if spd > 3.0 and vlong_body > 0.0 else 0.0
 	if human and absf(_beta) > 0.08:
@@ -820,9 +1013,11 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 			target_steer = align
 		elif signf(steer_input) == signf(align):
 			target_steer = clampf(target_steer + align * 0.5, -steer_max, steer_max)
+	if flooded:
+		target_steer = 0.0
 	var rate := steer_rate if absf(target_steer) > absf(steer) else steer_return
 	if human:
-		rate /= 1.0 + absf(vlong_body) / 30.0
+		rate /= 1.0 + absf(vlong_body) / 50.0
 	if systems:
 		rate *= systems.steer_rate_k()
 	steer = move_toward(steer, target_steer, rate * dt)
@@ -956,6 +1151,9 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 		_tc = move_toward(_tc, 1.0, 2.0 * dt)
 
 	state.apply_central_force((-v * spd * drag_coef) * fk)
+	if _wet_drag > 0.0:
+		state.apply_central_force((-v * vehicle_mass * _wet_drag) * fk)
+		state.apply_torque(Vector3(0, -state.angular_velocity.y * inertia.y * _wet_drag, 0) * fk)
 	if parts and spd > 2.0:
 		var wob := parts.axle_bend(true) + parts.axle_bend(false)
 		if wob > 0.02:
@@ -978,6 +1176,11 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 		if driver is Player and throttle_eff > 0.5:
 			stab *= 1.0 - drift_stability_cut * clampf(absf(_beta) / 0.35, 0.0, 1.0)
 		state.apply_torque((Vector3(0, -err * inertia.y * stab, 0)) * fk)
+	if human and not tipped and spd > 1.5:
+		var wy := state.angular_velocity.y
+		var lim := spin_limit * (1.0 if handbrake else 1.25)
+		if absf(wy) > lim:
+			state.apply_torque((Vector3(0, -signf(wy) * (absf(wy) - lim) * inertia.y * 6.0, 0)) * fk)
 	var scrub_long := 0.0
 	if spd > 2.0 and not tipped:
 		var scrub := minf(absf(_accel_lat) * cornering_drag + total_slide * slide_drag * spd, 9.0)

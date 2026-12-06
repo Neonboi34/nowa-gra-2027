@@ -16,6 +16,9 @@ var wants_despawn := false
 var rng := RandomNumberGenerator.new()
 var aggression := 1.0
 var reason := ""
+var blocked_by: Node3D = null
+var stopped_t := 0.0
+var hold_red := false
 var _seg := 0
 var _curve_t := 0.0
 var _curve_want := INF
@@ -39,6 +42,10 @@ var _evade_target := 0.0
 var _evade_t := 0.0
 var _yield_v := INF
 var _yield_t := 0.0
+var _yield_to: Node3D = null
+var _still_anchor := Vector2(INF, INF)
+var _hold_blk: Node3D = null
+var _pass_until := 0.0
 static var _probe_shape: BoxShape3D
 static var _probe: PhysicsShapeQueryParameters3D
 
@@ -72,6 +79,28 @@ func _append(pts: PackedVector2Array) -> void:
 		var c := 0.0 if path.is_empty() else cum[cum.size() - 1] + path[path.size() - 1].distance_to(p)
 		path.append(p)
 		cum.append(c)
+
+
+func pass_active() -> bool:
+	return manager != null and _pass_until > manager.time
+
+
+func grant_pass(ids: Array, secs: float) -> void:
+	_pass_until = manager.time + secs
+	for id in ids:
+		_ignore[id] = _pass_until
+	_lead_gap = INF
+	_lead_obj = null
+	_yield_t = 0.0
+
+
+func request_reverse(secs: float) -> void:
+	_recover_t = secs
+	_recover_steer = 0.0
+
+
+func stalled_for() -> float:
+	return _no_progress_t
 
 
 func total_len() -> float:
@@ -315,6 +344,8 @@ func _traffic_ai_step(delta: float) -> void:
 			_curve_want = minf(_curve_want, sqrt(lim * lim + 2.0 * 3.0 * maxf(k - front_off, 0.0)))
 	var want := _curve_want
 
+	hold_red = false
+	_hold_blk = null
 	var ev := _event_limit(spd, front_off, delta)
 	reason = "free"
 	if ev < want:
@@ -348,6 +379,8 @@ func _traffic_ai_step(delta: float) -> void:
 			reason = "lead %.1f" % _lead_gap
 		want = minf(want, v_allow)
 
+	if pass_active():
+		want = minf(want, 3.0)
 	_yield_t -= delta
 	if _yield_t > 0.0 and _yield_v < want:
 		want = _yield_v
@@ -369,6 +402,21 @@ func _traffic_ai_step(delta: float) -> void:
 		t = 0.0
 		b = 0.4
 	vehicle.set_controls(t, b, steer_cmd, false)
+
+	var p2 := Vector2(vehicle.global_position.x, vehicle.global_position.z)
+	if p2.distance_to(_still_anchor) > 4.0:
+		_still_anchor = p2
+		stopped_t = 0.0
+	else:
+		stopped_t += delta
+	blocked_by = null
+	if (absf(spd) < 0.5 or stopped_t > 1.0) and want < 3.5:
+		if _hold_blk != null and is_instance_valid(_hold_blk):
+			blocked_by = _hold_blk
+		elif _yield_t > 0.0 and _yield_v <= want + 0.1 and is_instance_valid(_yield_to):
+			blocked_by = _yield_to
+		elif _lead_gap < INF and is_instance_valid(_lead_obj) and _lead_obj is Vehicle:
+			blocked_by = _lead_obj
 
 	if want > 1.5 and absf(spd) < 0.3 and _lead_gap == INF:
 		_stuck_t += delta
@@ -433,22 +481,34 @@ func _event_limit(spd: float, front_off: float, delta: float) -> float:
 		var stop := false
 		var sig: int = e["sig"]
 		var box_full := _lead_gap < dist + 9.0 and _lead_speed < 1.5
-		if box_full and dist < 16.0:
+		var held := false
+		if dist < 25.0 and dist > spd * spd / 8.0 + 0.5 and not pass_active():
+			held = _junction_hold(e, delta)
+		if (box_full and dist < 16.0) or held:
 			stop = true
+			if e["reserved"]:
+				manager.release(int(e["node"]), self)
+				e["reserved"] = false
 		elif sig >= 0:
 			var st := net.signal_state(sig, int(e["lane"]), manager.time)
 			if st == 2:
 				stop = true
+				hold_red = true
 			elif st == 1 and dist > spd * spd / 8.0 + 1.0:
 				stop = true
+				hold_red = true
 			elif float(e.get("turn", 0.0)) < -0.5 and dist < 10.0:
+				manager.refuser = null
 				if not manager.clear_to_cross(int(e["node"]), self, net.lane_end_dir(int(e["lane"]))):
 					stop = true
-		elif dist < 14.0:
+					_hold_blk = manager.refuser
+		elif dist < 14.0 and not pass_active():
 			var h := net.lane_end_dir(int(e["lane"]))
 			if not e["reserved"]:
+				manager.refuser = null
 				e["reserved"] = manager.reserve(int(e["node"]), self, h, bool(e["minor"]), float(e["wait"]))
 			if not e["reserved"]:
+				_hold_blk = manager.refuser
 				e["wait"] = float(e["wait"]) + delta
 				if float(e["wait"]) > 10.0:
 					e["reserved"] = true
@@ -465,6 +525,64 @@ func _event_limit(spd: float, front_off: float, delta: float) -> float:
 				manager.red_runs += 1
 		i += 1
 	return limit
+
+
+func _junction_hold(e: Dictionary, delta: float) -> bool:
+	e["chk"] = float(e.get("chk", 0.0)) - delta
+	if float(e["chk"]) > 0.0:
+		return e.get("blk") != null and is_instance_valid(e["blk"]) and _hold_note(e)
+	e["chk"] = 0.2 + rng.randf() * 0.05
+	if not e.has("room_pts"):
+		_event_samples(e)
+	e["blk"] = null
+	var half_w := vehicle.width * 0.5
+	var blk: Vehicle = null
+	if float(e.get("room_wait", 0.0)) < 12.0:
+		blk = manager.room_blocked(e["room_pts"], half_w, vehicle)
+		if blk != null:
+			e["room_wait"] = float(e.get("room_wait", 0.0)) + 0.2
+	if blk == null and float(e.get("box_wait", 0.0)) < 10.0:
+		blk = manager.box_conflict(int(e["node"]), e["box_pts"], half_w, vehicle)
+		if blk != null:
+			e["box_wait"] = float(e.get("box_wait", 0.0)) + 0.2
+	e["blk"] = blk
+	return blk != null and _hold_note(e)
+
+
+func _hold_note(e: Dictionary) -> bool:
+	_hold_blk = e["blk"] if is_instance_valid(e["blk"]) else null
+	return true
+
+
+func _event_samples(e: Dictionary) -> void:
+	var info := manager.box_info(int(e["node"]))
+	var c: Vector2 = info[0]
+	var r: float = float(info[1]) + 1.5
+	var d0: float = e["d"]
+	var lim := minf(d0 + 70.0, total_len())
+	var d := d0
+	var inside := false
+	while d < lim:
+		var dd := point_at(d).distance_to(c)
+		if dd < r:
+			inside = true
+		elif inside:
+			break
+		d += 2.0
+	if not inside:
+		d = minf(d0 + 10.0, total_len())
+	var box := PackedVector2Array()
+	var k := d0
+	while k < d:
+		box.append(point_at(k))
+		k += 2.0
+	e["box_pts"] = box
+	var room := PackedVector2Array()
+	k = d
+	while k <= d + vehicle.length + 2.5:
+		room.append(point_at(k))
+		k += 2.5
+	e["room_pts"] = room
 
 
 func debug_text() -> String:
@@ -487,7 +605,7 @@ func _scan_lead(front_off: float) -> void:
 	_lead_obj = null
 	var my_pos := vehicle.global_position
 	var fwd := heading()
-	for o in manager.obstacles:
+	for o in manager.near_obstacles(Vector2(my_pos.x, my_pos.z), 54.0):
 		if o == vehicle or not is_instance_valid(o):
 			continue
 		if float(_ignore.get(o.get_instance_id(), -1.0)) > manager.time:
@@ -542,16 +660,13 @@ func _predict_conflicts(spd: float) -> void:
 	var f3 := me.forward()
 	var mf := Vector2(f3.x, f3.z).normalized()
 	var mine := []
-	for k in 6:
-		var t := 0.3 * float(k + 1)
-		var md := progress + me.cg_to_rear + mv * t
-		var mc := point_at(md)
-		mine.append([t, mc, (point_at(md + 1.0) - mc).normalized()])
 	var ml := me.length * 0.5 - me.width * 0.5
-	for o in manager.obstacles:
+	for o in manager.near_obstacles(mp, 36.0):
 		if not is_instance_valid(o) or not (o is Vehicle) or o == me:
 			continue
 		var ov := o as Vehicle
+		if float(_ignore.get(ov.get_instance_id(), -1.0)) > manager.time:
+			continue
 		var op := Vector2(ov.global_position.x, ov.global_position.z)
 		var rel := op - mp
 		if rel.length_squared() > 1225.0:
@@ -564,10 +679,16 @@ func _predict_conflicts(spd: float) -> void:
 		var ofw := Vector2(of3.x, of3.z).normalized()
 		if ofw.dot(mf) > 0.8 and absf(rel.cross(mf)) < 2.5:
 			continue
-		var odrv := ov.driver as TrafficDriver
-		var on_path := odrv != null and odrv.enabled and odrv.path.size() >= 2
+		var odrv: Object = manager.driver_of(ov)
+		var on_path: bool = odrv != null and odrv.enabled and odrv.path.size() >= 2
 		if on_path and odrv is PoliceDriver and (odrv as PoliceDriver).active():
 			on_path = false
+		if mine.is_empty():
+			for k in 6:
+				var tk := 0.3 * float(k + 1)
+				var md := progress + me.cg_to_rear + mv * tk
+				var mcc := point_at(md)
+				mine.append([tk, mcc, (point_at(md + 1.0) - mcc).normalized()])
 		var ol := ov.length * 0.5 - ov.width * 0.5
 		var ospd := maxf(ov.speed(), 0.0)
 		for smp in mine:
@@ -577,7 +698,7 @@ func _predict_conflicts(spd: float) -> void:
 			var oc: Vector2
 			var odir: Vector2
 			if on_path:
-				var od := odrv.progress + ov.cg_to_rear + ospd * t
+				var od: float = odrv.progress + ov.cg_to_rear + ospd * t
 				oc = odrv.point_at(od)
 				odir = (odrv.point_at(od + 1.0) - oc).normalized()
 			else:
@@ -590,7 +711,7 @@ func _predict_conflicts(spd: float) -> void:
 				return
 
 
-func _on_conflict(ov: Vehicle, odrv: TrafficDriver, mc: Vector2, mdir: Vector2, mine: Vector2, theirs: Vector2, need: float, mv: float) -> void:
+func _on_conflict(ov: Vehicle, odrv: Object, mc: Vector2, mdir: Vector2, mine: Vector2, theirs: Vector2, need: float, mv: float) -> void:
 	var me := vehicle
 	var mp := Vector2(me.global_position.x, me.global_position.z)
 	var op := Vector2(ov.global_position.x, ov.global_position.z)
@@ -599,7 +720,7 @@ func _on_conflict(ov: Vehicle, odrv: TrafficDriver, mc: Vector2, mdir: Vector2, 
 	var i_yield := true
 	if odrv != null:
 		var my_minor := on_minor_approach()
-		var their_minor := odrv.on_minor_approach()
+		var their_minor: bool = odrv.on_minor_approach()
 		if my_minor != their_minor:
 			i_yield = my_minor
 		else:
@@ -609,7 +730,10 @@ func _on_conflict(ov: Vehicle, odrv: TrafficDriver, mc: Vector2, mdir: Vector2, 
 				i_yield = my_eta > their_eta
 			else:
 				i_yield = me.get_instance_id() > ov.get_instance_id()
+	if i_yield and odrv != null and absf(ov.speed()) < 1.0 and manager.in_box(me) and not manager.in_box(ov):
+		i_yield = false
 	if i_yield:
+		_yield_to = ov
 		var gap := maxf(mp.distance_to(mine) - me.length * 0.5 - 2.5, 0.0)
 		_yield_v = sqrt(2.0 * 4.5 * gap)
 		_yield_t = 0.45

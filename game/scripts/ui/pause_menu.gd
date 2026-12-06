@@ -4,7 +4,7 @@ extends CanvasLayer
 signal pixel_changed(h: int)
 signal outline_changed(on: bool)
 
-const CONTROLS := "WASD / arrows: move, drive (S brakes and reverses)\nShift: run   Space: dodge / handbrake\nF / Enter: enter or exit a vehicle (jump out while moving)\nH: horn   G: board or leave the bus\nMouse: aim   LMB / Ctrl: fire   RMB: aim   R: reload\nQ / E or 1-7: switch weapons\nWheel or +/-: zoom   M: map\nF5: quick save   F9: quick load   F7: outlines   F8: pixel filter\nT: +1 hour   Y: toggle rain   F3: debug\nEsc: this menu"
+const CONTROLS := "WASD / arrows: move, drive (S brakes and reverses)\nShift: run   Space: dodge / handbrake\nF / Enter: enter or exit a vehicle (jump out while moving)\nH: horn   G: board or leave the bus\nMouse: aim   LMB / Ctrl: fire   RMB: aim   R: reload\nQ / E or 1-7: switch weapons\nWheel or +/-: zoom   M: map\nF5: quick save   F9: quick load   F6: readable look   F7: outlines   F8: pixel filter   F10: line of sight\nT: +1 hour   Y: toggle rain   F3: debug\nEsc: this menu"
 
 var open := false
 var _root: Control
@@ -61,8 +61,14 @@ func _main() -> void:
 	UiKit.button(box, "Settings", _settings)
 	UiKit.button(box, "Controls", _controls)
 	UiKit.button(box, "Credits", _credits)
+	UiKit.button(box, "Map Editor", _open_editor)
 	UiKit.button(box, "Quit to desktop", func() -> void: get_tree().quit())
 	first.grab_focus.call_deferred()
+
+
+func _open_editor() -> void:
+	get_tree().paused = false
+	get_tree().change_scene_to_file("res://scenes/map_editor.tscn")
 
 
 func _settings() -> void:
@@ -85,6 +91,19 @@ func _settings() -> void:
 		Settings.save_all()
 		outline_changed.emit(on))
 	UiKit.row(box, "Outlines", ol)
+	var lk := CheckButton.new()
+	lk.button_pressed = Settings.look
+	lk.toggled.connect(func(on: bool) -> void:
+		Settings.look = on
+		Settings.save_all()
+		Settings.apply_look())
+	UiKit.row(box, "Readable look", lk)
+	var ls := CheckButton.new()
+	ls.button_pressed = Settings.sight
+	ls.toggled.connect(func(on: bool) -> void:
+		Settings.sight = on
+		Settings.save_all())
+	UiKit.row(box, "Line of sight", ls)
 	var vol := HSlider.new()
 	vol.min_value = 0.0
 	vol.max_value = 1.0
@@ -134,7 +153,7 @@ func _credits() -> void:
 	UiKit.title(box, "CREDITS")
 	UiKit.label(box, "Nowa Gra 2027", 24)
 	UiKit.label(box, "Map data (c) OpenStreetMap contributors, ODbL.\nhttps://www.openstreetmap.org/copyright", 18)
-	UiKit.label(box, "Elevation: Terrain Tiles (Tilezen / AWS Open Data) from SRTM (NASA) and EU-DEM.\nEU-DEM: produced using Copernicus data and information funded by the European Union.", 16)
+	UiKit.label(box, "Elevation and 3D buildings: GUGiK (geoportal.gov.pl).\nFallback elevation: Terrain Tiles (AWS Open Data), incl. EU-DEM produced using Copernicus data and information funded by the European Union.", 16)
 	UiKit.label(box, "Made with Godot Engine (MIT license).\nhttps://godotengine.org/license", 18)
 	UiKit.label(box, "Physics: Jolt Physics (MIT license).", 18)
 	UiKit.button(box, "Back", _main).grab_focus.call_deferred()

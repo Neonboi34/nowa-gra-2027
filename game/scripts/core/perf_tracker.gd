@@ -5,7 +5,7 @@ static var inst: PerfTracker
 
 const SECTIONS: Array[StringName] = [&"stream_focus", &"chunk_apply", &"traffic", &"traffic_ai", &"police_ai",
 	&"bus_ai", &"vehicle_phys", &"vehicle_forces", &"debris", &"peds_phys", &"peds_spawn", &"parking", &"player",
-	&"fighters", &"combat", &"wanted", &"pickups", &"atmosphere", &"camera", &"engine_audio", &"hud", &"minimap"]
+	&"fighters", &"combat", &"wanted", &"pickups", &"atmosphere", &"camera", &"engine_audio", &"hud", &"minimap", &"sight"]
 const MONITORS := [
 	["process_ms", Performance.TIME_PROCESS, 1000.0],
 	["physics_ms", Performance.TIME_PHYSICS_PROCESS, 1000.0],
@@ -31,9 +31,11 @@ const HIST_N := 1000
 const KEEP_SESSIONS := 30
 const SUMMARY_EVERY := 30.0
 const WORST_KEEP := 15
+const RESUME_SKIP := 0.5
 
 var dir := ""
 var marks := 0
+var recent: PackedStringArray = PackedStringArray()
 
 var _gauges: Array = []
 var _csv: FileAccess
@@ -65,6 +67,7 @@ var _worst: Array = []
 var _peaks: Dictionary = {}
 var _mark_list: PackedStringArray = PackedStringArray()
 var _spike_count := 0
+var _skip_t := 0.0
 
 var _w_t := 0.0
 var _w_frames := 0
@@ -159,7 +162,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	var t := _elapsed()
 	var txt := "MARK %d at %.1f s  %s" % [marks, t, _gauge_text()]
 	_mark_list.append(txt)
-	_log.store_line("[%8.2f] %s" % [t, txt])
+	_note("[%8.2f] %s" % [t, txt])
 	_log.flush()
 	_w_mark = "M%d" % marks
 	if Hud.inst:
@@ -181,6 +184,12 @@ func _process(_delta: float) -> void:
 	_seen += 1
 	if _seen <= 2:
 		_startup_ms += ms
+		return
+	if get_tree().paused:
+		_skip_t = RESUME_SKIP
+		return
+	if _skip_t > 0.0:
+		_skip_t -= ms / 1000.0
 		return
 	_frames += 1
 	_sum_ms += ms
@@ -211,7 +220,7 @@ func _process(_delta: float) -> void:
 	if ms > maxf(SPIKE_MS, _ema * 2.5) and _frames > 30:
 		_log_spike(t, ms, steps, acc, calls, events)
 	elif not events.is_empty():
-		_log.store_line("[%8.2f] %.1f ms  %s" % [t, ms, ", ".join(events)])
+		_note("[%8.2f] %.1f ms  %s" % [t, ms, ", ".join(events)])
 	_ema = lerpf(_ema, minf(ms, _ema * 3.0), 0.05)
 	_w_t += ms / 1000.0
 	if _w_t >= WINDOW:
@@ -237,7 +246,7 @@ func _log_spike(t: float, ms: float, steps: int, acc: Dictionary, calls: Diction
 		t, ms, steps, tracked, maxf(0.0, ms - tracked), ", ".join(parts), _gauge_text()]
 	if not events.is_empty():
 		line += "\n    events: " + ", ".join(events)
-	_log.store_line(line)
+	_note(line)
 	var top := String(keys[0]) if not keys.is_empty() else "untracked"
 	if not keys.is_empty() and float(acc[keys[0]]) / 1000.0 < (ms - tracked):
 		top = "untracked (engine/render/physics)"
@@ -245,6 +254,20 @@ func _log_spike(t: float, ms: float, steps: int, acc: Dictionary, calls: Diction
 	_worst.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) > float(b[0]))
 	if _worst.size() > WORST_KEEP:
 		_worst.resize(WORST_KEEP)
+
+
+func gauge_values() -> Dictionary:
+	var out := {}
+	for g in _gauges:
+		out[g[0]] = _gauge_value(g[1])
+	return out
+
+
+func _note(line: String) -> void:
+	_log.store_line(line)
+	recent.append(line)
+	if recent.size() > 40:
+		recent = recent.slice(recent.size() - 40)
 
 
 func _gauge_text() -> String:
