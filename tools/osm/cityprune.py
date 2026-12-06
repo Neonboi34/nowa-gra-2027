@@ -153,6 +153,7 @@ def prune(nodes, edges, play, centers, warp, ring_nodes, lod1, water, protect=No
     discs = town_discs(centers, warp)
     in_town = in_discs(discs, mx, mz)
     scope = (es >= SCOPE_MIN) | in_town
+    scope &= np.array([not e.get("vs") for e in E], dtype=bool)
     es_d = np.where(in_town, np.maximum(es, DENSITY_SCALE), es)
     ring = set(ring_nodes)
     ow_cleared = 0
