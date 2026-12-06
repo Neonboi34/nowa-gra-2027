@@ -1,6 +1,8 @@
 import math
 from collections import defaultdict
 
+import numpy as np
+
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import substring
 from shapely.strtree import STRtree
@@ -13,6 +15,15 @@ ACUTE = math.radians(40.0)
 GOOD = math.radians(65.0)
 BOUNDARY_KEEP = 45.0
 MIN_ARM = 12.0
+RELAX_STEP = 2.0
+RELAX_HOLD = 2.0
+RELAX_PASSES = 30
+OWNER_KEEP = ((14335.0, -1200.0, 120.0),)
+
+
+def near_owner_spot(pts):
+    g = LineString(pts)
+    return any(g.distance(Point(kx, kz)) < kr for kx, kz, kr in OWNER_KEEP)
 
 
 def _r2(v):
@@ -418,6 +429,25 @@ def _edge_tree_cached(net):
     return ent[1], ent[2], ent[3]
 
 
+def relax_pts(pts, step=RELAX_STEP, hold=RELAX_HOLD, passes=RELAX_PASSES):
+    g = LineString(pts)
+    L = g.length
+    m = int(round(L / step))
+    if m < 6:
+        return pts
+    P = np.array([g.interpolate(L * k / m).coords[0] for k in range(m + 1)], dtype=float)
+    nf = max(1, int(math.ceil(hold / (L / m)))) if hold > 0 else 1
+    free = np.arange(nf, m + 1 - nf)
+    if len(free) < 2:
+        return pts
+    for _ in range(passes):
+        for k in (0.5, -0.53):
+            lap = (P[free - 1] + P[free + 1]) * 0.5 - P[free]
+            P[free] += k * lap
+    out = LineString(P.tolist()).simplify(0.08)
+    return [list(c) for c in out.coords]
+
+
 def _apply_rotation(net, ei, n, dth, s0, plateau):
     new = _rotate_arm(net, ei, n, dth, s0, plateau)
     if not new:
@@ -430,12 +460,14 @@ def _apply_rotation(net, ei, n, dth, s0, plateau):
     pts[-1] = list(net.nodes[e["b"]])
     net.edges[ei] = dict(e, pts=pts)
     net._gen += 1
+    net.rotated.add(ei)
     return True
 
 
 def fix_angles(net):
     stats = {"acute": 0, "straight": 0}
     net._gen = 0
+    net.rotated = set()
     _TREE.pop(id(net), None)
     for n in sorted(net.inc.keys()):
         d = net.deg(n)
@@ -502,6 +534,18 @@ def fix_angles(net):
             for arm, rot in ((a, dev * 0.5), (b, -dev * 0.5)):
                 if _apply_rotation(net, arm["ei"], n, rot, s0 * 0.8 + 4.0, plateau):
                     stats["straight"] += 1
+    stats["relaxed"] = 0
+    for ei in sorted(net.rotated):
+        e = net.edges[ei]
+        if e is None or near_owner_spot(e["pts"]):
+            continue
+        pts = relax_pts(e["pts"])
+        if pts is not e["pts"]:
+            pts[0] = list(e["pts"][0])
+            pts[-1] = list(e["pts"][-1])
+            net.edges[ei] = dict(e, pts=[[_r2(x), _r2(z)] for x, z in pts])
+            stats["relaxed"] += 1
+    net._gen += 1
     return stats
 
 

@@ -14,6 +14,7 @@ var focus: Node3D
 var camera: Camera3D
 var max_peds := 60
 var spawn_max := 140.0
+const PATH_SHARE := 0.4
 var despawn_dist := 185.0
 var enabled := true
 var peds: Array = []
@@ -691,7 +692,7 @@ func _refresh_near(fp: Vector2) -> void:
 		if pts[pts.size() / 2].distance_to(fp) > spawn_max + 20.0:
 			continue
 		_near.append(ei)
-		metres += net.e_len[ei]
+		metres += net.e_len[ei] * (PATH_SHARE if net.e_kind[ei] == PedNetwork.PATH else 1.0)
 	var k := traffic.density_at(fp) * (1.0 - 0.6 * Atmosphere.night) * (1.0 - 0.5 * Atmosphere.rain)
 	_target = clampi(int(metres / 60.0 * k), 0, max_peds)
 
@@ -715,6 +716,8 @@ func _spawn_some() -> void:
 		var ei: int = _near[_rng.randi() % _near.size()]
 		var ln := net.e_len[ei]
 		if ln < 4.0:
+			continue
+		if net.e_kind[ei] == PedNetwork.PATH and _rng.randf() > PATH_SHARE:
 			continue
 		var d := _rng.randf_range(0.5, ln - 0.5)
 		var p := RoadNetwork.sub_line(net.e_pts[ei], d, d + 0.3)[0]
