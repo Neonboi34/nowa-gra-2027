@@ -1,0 +1,58 @@
+shader_type spatial;
+render_mode cull_disabled;
+
+uniform float step_rate = 7.0;
+uniform vec3 stem_col = vec3(0.3, 0.44, 0.19);
+uniform float sway = 0.1;
+uniform float base_dark = 0.45;
+uniform float tip_light = 1.4;
+
+global uniform float wetness;
+
+const vec3 PAL[16] = vec3[16](
+	vec3(0.9, 0.9, 0.84), vec3(0.9, 0.78, 0.2), vec3(0.35, 0.45, 0.9), vec3(0.82, 0.18, 0.15),
+	vec3(0.72, 0.5, 0.8), vec3(0.92, 0.55, 0.22), vec3(0.95, 0.85, 0.4), vec3(0.85, 0.45, 0.6),
+	vec3(0.85, 0.85, 0.8), vec3(0.5, 0.38, 0.24), vec3(0.28, 0.08, 0.14), vec3(0.62, 0.3, 0.7),
+	vec3(0.88, 0.6, 0.7), vec3(0.95, 0.8, 0.1), vec3(0.95, 0.95, 0.9), vec3(0.1, 0.19, 0.15)
+);
+
+varying float vh;
+varying float vtint;
+varying float vpal;
+varying float vbright;
+
+void vertex() {
+	vh = UV.x;
+	vtint = UV.y;
+	vbright = INSTANCE_CUSTOM.z;
+	vpal = UV2.y < 0.0 ? INSTANCE_CUSTOM.w : UV2.y;
+	if (abs(UV2.x - INSTANCE_CUSTOM.x) > 0.5) {
+		VERTEX = vec3(0.0);
+	} else {
+		VERTEX.x += INSTANCE_CUSTOM.y * vh * 0.3;
+		vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+		float tq = floor(TIME * step_rate) / step_rate;
+		float gust = sin(dot(wp.xz, vec2(0.09, 0.06)) + tq * 0.8) + sin(dot(wp.xz, vec2(-0.04, 0.11)) - tq * 0.55);
+		float amp = (0.5 + gust * 0.3) * sway * vh * vh;
+		vec3 off = vec3(0.85, 0.0, 0.5) * amp;
+		VERTEX += inverse(mat3(MODEL_MATRIX)) * off;
+	}
+}
+
+void fragment() {
+	vec3 base;
+	float g;
+	if (vtint > 1.5) {
+		base = PAL[clamp(int(vpal + 0.5), 0, 15)];
+		g = mix(0.85, 1.1, smoothstep(0.0, 1.0, vh));
+	} else {
+		base = mix(stem_col, COLOR.rgb, vtint);
+		g = mix(base_dark, tip_light, smoothstep(0.0, 1.0, vh));
+	}
+	vec3 col = base * g * vbright;
+	ALBEDO = col * (1.0 - 0.2 * clamp(wetness, 0.0, 1.0));
+	ROUGHNESS = 1.0;
+	SPECULAR = 0.05;
+	vec3 up = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+	NORMAL = normalize(mix(up, NORMAL, clamp(COLOR.a, 0.0, 1.0)));
+}

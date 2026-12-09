@@ -46,7 +46,7 @@ static func prepare(built: Dictionary) -> void:
 		shm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, sidx["shadow"])
 		sidx["shadow_mesh"] = shm
 		sidx.erase("shadow")
-	for group in ["trees", "props"]:
+	for group in ["trees", "props", "power_instances"]:
 		var src: Dictionary = built.get(group, {})
 		var mms := {}
 		for kind in src:
@@ -54,7 +54,7 @@ static func prepare(built: Dictionary) -> void:
 				mms[kind] = src[kind]
 				continue
 			var buf: PackedFloat32Array = src[kind]
-			if buf.is_empty():
+			if buf.is_empty() or (group == "props" and kind == PropMeshes.GRASS and built.has("greenery")):
 				continue
 			var mm := MultiMesh.new()
 			mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -63,9 +63,25 @@ static func prepare(built: Dictionary) -> void:
 			mm.buffer = buf
 			mms[kind] = mm
 		built[group] = mms
+	if built.has("greenery"):
+		var groups: Array = []
+		for gi in GreeneryBuilder.TILES * GreeneryBuilder.TILES:
+			groups.append([])
+		for tile: Dictionary in built["greenery"]["tiles"]:
+			var gm := MultiMesh.new()
+			gm.transform_format = MultiMesh.TRANSFORM_3D
+			gm.use_colors = true
+			gm.use_custom_data = true
+			var gbuf: PackedFloat32Array = tile["buf"]
+			gm.instance_count = gbuf.size() / 20
+			gm.buffer = gbuf
+			tile["mm"] = gm
+			tile.erase("buf")
+			groups[int(tile["tz"]) * GreeneryBuilder.TILES + int(tile["tx"])].append(tile)
+		built["greenery"]["groups"] = groups
 
 
-const STAGES := 5
+const STAGES := 5 + GreeneryBuilder.TILES * GreeneryBuilder.TILES
 
 
 func apply(built: Dictionary) -> void:
@@ -92,9 +108,23 @@ func apply_stage(built: Dictionary, stage: int) -> void:
 				_add_trunk_collision(trees["cols"])
 		3:
 			_apply_trees(built)
-		_:
+		4:
 			_apply_props(built)
-			applied = true
+			Breakables.attach(self, built)
+			var power_instances: Dictionary = built.get("power_instances", {})
+			for kind: int in power_instances:
+				_multi(power_instances[kind], PowerMeshes.mesh(kind), PowerMeshes.material())
+			var power_cables: ArrayMesh = built.get("power_cables")
+			if power_cables != null:
+				var cables := MeshInstance3D.new()
+				cables.mesh = power_cables
+				cables.material_override = PowerMeshes.material()
+				cables.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				add_child(cables)
+		_:
+			_apply_greenery(built, stage - 5)
+			if stage == STAGES - 1:
+				applied = true
 
 
 func _apply_visuals(built: Dictionary) -> void:
@@ -183,6 +213,16 @@ func _apply_props(built: Dictionary) -> void:
 		if kind == PropMeshes.POOL:
 			mmi.add_to_group("light_pools")
 			mmi.visible = Atmosphere.lights_on
+
+
+func _apply_greenery(built: Dictionary, group: int) -> void:
+	if not built.has("greenery"):
+		return
+	var groups: Array = built["greenery"]["groups"]
+	for tile: Dictionary in groups[group]:
+		var mmi := _multi(tile["mm"], GreenMeshes.mesh(int(tile["type"])), GreenMeshes.material())
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mmi.visibility_range_end = GreeneryBuilder.VIS_END
 
 
 func _apply_gates(buf: PackedFloat32Array) -> void:

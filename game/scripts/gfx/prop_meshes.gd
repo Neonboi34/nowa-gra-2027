@@ -7,10 +7,12 @@ enum { BENCH, STREET_LAMP, PARK_LAMP, LAMP_HEAD, PARK_HEAD, POOL, BIN, LITTER, F
 	PLAYGROUND, HAY_BALE, WOODPILE, POLE_CONCRETE, POLE_WOOD, SIGN_WARN, SIGN_PRIO, SIGN_ROUND, SIGN_BLUE, PALLET, CRATES,
 	HEDGE, FOUNTAIN, FOUNTAIN_WATER, STATUE, URN,
 	CAFE_TOP, CAFE_BASE, PLANTER, PLANTER_TREE, PLANTER_FLOWERS, RACK, BOLLARD, ORNATE_LAMP, ORNATE_HEAD, INFO_BOARD,
-	CULVERT_WALL, CULVERT_WING, CULVERT_PIPE, RAILING, GATE_WOOD_L, GATE_WOOD_R, GATE_METAL_L, GATE_METAL_R, VERGE_PICKET, CROSS_LATIN, CROSS_ORTHO, COUNT }
+	CULVERT_WALL, CULVERT_WING, CULVERT_PIPE, RAILING, GATE_WOOD_L, GATE_WOOD_R, GATE_METAL_L, GATE_METAL_R, VERGE_PICKET, CROSS_LATIN, CROSS_ORTHO,
+	VEG_BED, VEG_PLANTS, GREENHOUSE, WASH_LINE, WASH_CLOTHES_A, WASH_CLOTHES_B, DOGHOUSE, GARDEN_TABLE, GARDEN_CHAIR, GARDEN_PARASOL,
+	BARREL, COMPOST, SWING, SWING_CANOPY, TRAMPOLINE, TRAMPOLINE_PAD, DECO_GNOME, DECO_BIRDBATH, DECO_POTS, COUNT }
 
 const FLAT_UP := [TUFT, WILD_HEADS, FLOWER_HEADS, GRASS]
-const SMALL := [GRASS, BAG_ONE, BAG_PILE, CANDLE, PLAYGROUND, GRAVE_SLAB, GRAVE_CROSS, GRAVE_FRAME, GRAVE_TOMB, ORNATE_HEAD]
+const SMALL := [GRASS, BAG_ONE, BAG_PILE, CANDLE, PLAYGROUND, GRAVE_SLAB, GRAVE_CROSS, GRAVE_FRAME, GRAVE_TOMB, ORNATE_HEAD, VEG_BED, VEG_PLANTS]
 
 const POLE_COL := Color(0.24, 0.25, 0.27)
 const WOOD := Color(0.45, 0.3, 0.18)
@@ -699,3 +701,207 @@ static func _build_extra(st: SurfaceTool, kind: int) -> void:
 			_box(st, Vector3(0, 1.85, 0.05), Vector3(1.2, 0.08, 0.01), Color(0.35, 0.38, 0.45))
 			_box(st, Vector3(0, 1.55, 0.05), Vector3(1.2, 0.3, 0.01), Color(0.7, 0.72, 0.68))
 			_box(st, Vector3(0, 2.22, 0), Vector3(1.8, 0.06, 0.12), dk * 1.2)
+		VEG_BED:
+			_box(st, Vector3(0, -0.04, 0), Vector3(5.0, 0.2, 3.0), Color(0.36, 0.26, 0.17))
+			for r in 5:
+				_box(st, Vector3(0, 0.09, -1.2 + float(r) * 0.6), Vector3(4.8, 0.12, 0.34), Color(0.3, 0.21, 0.14))
+		VEG_PLANTS:
+			for r in 5:
+				for i in 8:
+					if (r == 4 and i > 4) or (r == 2 and i % 4 == 3):
+						continue
+					var px := -2.15 + float(i) * 0.61
+					var ph := 0.2 + 0.07 * float((i * 3 + r * 5) % 4)
+					var pg := 0.88 + 0.12 * float((i + r) % 3) * 0.5
+					_cyl(st, Vector3(px, 0.14, -1.2 + float(r) * 0.6), 0.2 + 0.03 * float(r % 2), 0.12, ph, Color(0.62, 0.85, 0.5) * pg, 5)
+		GREENHOUSE:
+			var foil := Color(0.88, 0.92, 0.88)
+			var rib := Color(0.68, 0.74, 0.68)
+			var gseg := 8
+			var arc: Array[Vector2] = []
+			for i in gseg + 1:
+				var ga := PI * float(i) / float(gseg)
+				arc.append(Vector2(cos(ga) * 1.5, sin(ga) * 1.6))
+			for i in gseg:
+				var p0 := arc[i]
+				var p1 := arc[i + 1]
+				var gm := PI * (float(i) + 0.5) / float(gseg)
+				var nrm := Vector3(0, sin(gm), cos(gm))
+				var sh := 0.94 + 0.06 * float(i % 2)
+				var q0 := Vector3(-3, p0.y, p0.x)
+				var q1 := Vector3(3, p0.y, p0.x)
+				var q2 := Vector3(3, p1.y, p1.x)
+				var q3 := Vector3(-3, p1.y, p1.x)
+				_tri(st, q0, q1, q2, foil * sh, nrm)
+				_tri(st, q0, q2, q3, foil * sh, nrm)
+				for ex in [-3.0, 3.0]:
+					_tri(st, Vector3(ex, 0, 0), Vector3(ex, p0.y, p0.x), Vector3(ex, p1.y, p1.x), foil * 0.9, Vector3(signf(ex), 0, 0))
+				for k in 7:
+					var rx := -3.0 + float(k)
+					var r0 := p0 * 1.02
+					var r1 := p1 * 1.02
+					_tri(st, Vector3(rx - 0.04, r0.y, r0.x), Vector3(rx + 0.04, r0.y, r0.x), Vector3(rx + 0.04, r1.y, r1.x), rib, nrm)
+					_tri(st, Vector3(rx - 0.04, r0.y, r0.x), Vector3(rx + 0.04, r1.y, r1.x), Vector3(rx - 0.04, r1.y, r1.x), rib, nrm)
+			for sz in [-1.5, 1.5]:
+				_box(st, Vector3(0, 0.05, sz), Vector3(6.0, 0.1, 0.12), Color(0.35, 0.27, 0.2))
+			_box(st, Vector3(3.02, 0.6, 0), Vector3(0.03, 1.2, 0.7), Color(0.6, 0.68, 0.6))
+		WASH_LINE:
+			var pc := Color(0.55, 0.57, 0.58)
+			for sx in [-2.0, 2.0]:
+				_box(st, Vector3(sx, 1.05, 0), Vector3(0.07, 2.1, 0.07), pc)
+				_box(st, Vector3(sx, 1.95, 0), Vector3(0.08, 0.06, 0.9), pc)
+			for sz in [-0.35, 0.35]:
+				_box(st, Vector3(0, 1.9, sz), Vector3(4.0, 0.012, 0.012), Color(0.88, 0.88, 0.85))
+		WASH_CLOTHES_A:
+			_cloth(st, -1.35, -0.35, 0.95, 0.85, Color(0.9, 0.9, 0.86))
+			_cloth(st, -0.45, -0.35, 0.5, 0.7, Color(0.78, 0.2, 0.18))
+			_cloth(st, 0.2, -0.35, 0.5, 0.62, Color(0.92, 0.78, 0.2))
+			_cloth(st, 0.85, -0.35, 0.16, 0.8, Color(0.22, 0.32, 0.6))
+			_cloth(st, 1.07, -0.35, 0.16, 0.8, Color(0.22, 0.32, 0.6))
+			_cloth(st, 1.6, -0.35, 0.12, 0.2, Color(0.9, 0.9, 0.9))
+			_cloth(st, -1.0, 0.35, 0.6, 0.9, Color(0.35, 0.58, 0.45))
+			_cloth(st, -0.2, 0.35, 0.45, 0.55, Color(0.85, 0.85, 0.9))
+			_cloth(st, 0.45, 0.35, 0.45, 0.55, Color(0.85, 0.5, 0.6))
+			_cloth(st, 1.2, 0.35, 0.8, 0.5, Color(0.95, 0.95, 0.95))
+		WASH_CLOTHES_B:
+			_cloth(st, -1.4, -0.35, 0.7, 1.0, Color(0.4, 0.55, 0.75))
+			_cloth(st, -0.6, -0.35, 0.45, 0.6, Color(0.9, 0.9, 0.9))
+			_cloth(st, -0.05, -0.35, 0.45, 0.6, Color(0.9, 0.9, 0.9))
+			_cloth(st, 0.55, -0.35, 0.9, 0.8, Color(0.82, 0.74, 0.55))
+			_cloth(st, 1.35, -0.35, 0.5, 0.45, Color(0.7, 0.18, 0.2))
+			_cloth(st, -1.2, 0.35, 0.16, 0.8, Color(0.3, 0.3, 0.34))
+			_cloth(st, -0.98, 0.35, 0.16, 0.8, Color(0.3, 0.3, 0.34))
+			_cloth(st, -0.4, 0.35, 0.5, 0.65, Color(0.95, 0.8, 0.3))
+			_cloth(st, 0.3, 0.35, 0.5, 0.65, Color(0.3, 0.6, 0.55))
+			_cloth(st, 0.95, 0.35, 0.5, 0.65, Color(0.9, 0.9, 0.86))
+			_cloth(st, 1.6, 0.35, 0.12, 0.2, Color(0.8, 0.3, 0.3))
+		DOGHOUSE:
+			var dw := Color(0.76, 0.6, 0.4)
+			_box(st, Vector3(0, 0.3, 0), Vector3(1.0, 0.6, 0.78), dw)
+			_gable(st, Vector3(0, 0.6, 0), 1.0, 0.3, 0.92, dw * 0.7)
+			_box(st, Vector3(0.505, 0.24, 0), Vector3(0.02, 0.4, 0.34), Color(0.1, 0.07, 0.05))
+			_box(st, Vector3(0.505, 0.46, 0), Vector3(0.02, 0.06, 0.24), Color(0.1, 0.07, 0.05))
+			_cyl(st, Vector3(0.95, 0, 0.3), 0.12, 0.1, 0.06, Color(0.5, 0.52, 0.55), 8)
+			_box(st, Vector3(1.0, 0.012, -0.1), Vector3(0.9, 0.015, 0.02), Color(0.4, 0.4, 0.42))
+			_cyl(st, Vector3(1.45, 0, -0.1), 0.025, 0.025, 0.25, Color(0.4, 0.4, 0.42), 4)
+		GARDEN_TABLE:
+			var tc := Color(0.95, 0.95, 0.93)
+			_cyl(st, Vector3.ZERO, 0.05, 0.05, 0.7, tc * 0.9, 6)
+			_cyl(st, Vector3(0, 0.7, 0), 0.52, 0.52, 0.04, tc, 10)
+			_box(st, Vector3(0, 0.02, 0), Vector3(0.7, 0.03, 0.06), tc * 0.85)
+			_box(st, Vector3(0, 0.02, 0), Vector3(0.06, 0.03, 0.7), tc * 0.85)
+		GARDEN_CHAIR:
+			var cc := Color(0.95, 0.95, 0.93)
+			_box(st, Vector3(0, 0.44, 0), Vector3(0.44, 0.05, 0.44), cc)
+			_box(st, Vector3(0, 0.72, -0.2), Vector3(0.44, 0.5, 0.05), cc * 0.95)
+			for lx in [-0.18, 0.18]:
+				for lz in [-0.18, 0.18]:
+					_box(st, Vector3(lx, 0.21, lz), Vector3(0.04, 0.42, 0.04), cc * 0.85)
+		GARDEN_PARASOL:
+			_cyl(st, Vector3.ZERO, 0.025, 0.025, 2.3, Color(0.55, 0.55, 0.55), 5)
+			for i in 8:
+				var a0 := TAU * float(i) / 8.0
+				var a1 := TAU * float(i + 1) / 8.0
+				var am := (a0 + a1) * 0.5
+				var p0 := Vector3(cos(a0) * 1.15, 2.05, sin(a0) * 1.15)
+				var p1 := Vector3(cos(a1) * 1.15, 2.05, sin(a1) * 1.15)
+				var shade := 1.0 if i % 2 == 0 else 0.88
+				_tri(st, Vector3(0, 2.4, 0), p0, p1, Color(shade, shade, shade), Vector3(cos(am), 0.6, sin(am)))
+				_tri(st, Vector3(0, 2.3, 0), p0, p1, Color(0.6, 0.6, 0.6), Vector3(-cos(am), -0.6, -sin(am)))
+		BARREL:
+			var bw := Color(0.95, 0.95, 0.95)
+			_cyl(st, Vector3.ZERO, 0.4, 0.37, 0.95, bw, 10)
+			for hy in [0.18, 0.74]:
+				_cyl(st, Vector3(0, hy, 0), 0.41, 0.405, 0.05, Color(0.45, 0.46, 0.48), 10)
+			_cyl(st, Vector3(0, 0.95, 0), 0.38, 0.37, 0.03, bw * 0.8, 10)
+			_box(st, Vector3(0, 0.22, 0.43), Vector3(0.07, 0.07, 0.1), Color(0.5, 0.5, 0.52))
+		COMPOST:
+			var cw := Color(0.72, 0.58, 0.4)
+			for px in [-0.55, 0.55]:
+				for pz in [-0.55, 0.55]:
+					_box(st, Vector3(px, 0.47, pz), Vector3(0.08, 0.95, 0.08), cw * 0.8)
+			for ly in [0.15, 0.33, 0.51, 0.69, 0.87]:
+				_box(st, Vector3(0, ly, -0.55), Vector3(1.1, 0.14, 0.03), cw)
+				for sx in [-0.55, 0.55]:
+					_box(st, Vector3(sx, ly, 0), Vector3(0.03, 0.14, 1.1), cw * 0.92)
+				if ly < 0.6:
+					_box(st, Vector3(0, ly, 0.55), Vector3(1.1, 0.14, 0.03), cw * 0.96)
+			_cyl(st, Vector3(0, 0.55, 0), 0.5, 0.45, 0.2, Color(0.24, 0.18, 0.12), 6)
+			_cyl(st, Vector3(0, 0.75, 0), 0.45, 0.2, 0.2, Color(0.3, 0.26, 0.14), 6)
+		SWING:
+			var fm := Color(0.24, 0.4, 0.3)
+			_box(st, Vector3(0, 2.05, 0), Vector3(2.4, 0.06, 0.06), fm)
+			for sx in [-1.1, 1.1]:
+				_strut(st, Vector3(sx, 0.0, -0.7), Vector3(sx, 2.05, 0.0), 0.06, fm)
+				_strut(st, Vector3(sx, 0.0, 0.7), Vector3(sx, 2.05, 0.0), 0.06, fm)
+			for sx in [-0.7, 0.7]:
+				_box(st, Vector3(sx, 1.25, 0.05), Vector3(0.015, 1.5, 0.015), Color(0.7, 0.7, 0.72))
+			_box(st, Vector3(0, 0.5, 0.05), Vector3(1.5, 0.06, 0.48), Color(0.78, 0.64, 0.44))
+			_box(st, Vector3(0, 0.85, -0.18), Vector3(1.5, 0.42, 0.05), Color(0.74, 0.6, 0.42))
+			for sx in [-0.75, 0.75]:
+				_box(st, Vector3(sx, 0.66, 0.05), Vector3(0.05, 0.05, 0.4), Color(0.7, 0.56, 0.4))
+		SWING_CANOPY:
+			var cn := [Vector3(-1.3, 2.15, -0.8), Vector3(-1.3, 2.3, 0.0), Vector3(-1.3, 2.15, 0.8), Vector3(1.3, 2.15, 0.8), Vector3(1.3, 2.3, 0.0), Vector3(1.3, 2.15, -0.8)]
+			_tri(st, cn[0], cn[5], cn[4], Color(1, 1, 1), Vector3(0, 1, -0.3))
+			_tri(st, cn[0], cn[4], cn[1], Color(1, 1, 1), Vector3(0, 1, -0.3))
+			_tri(st, cn[1], cn[4], cn[3], Color(0.88, 0.88, 0.88), Vector3(0, 1, 0.3))
+			_tri(st, cn[1], cn[3], cn[2], Color(0.88, 0.88, 0.88), Vector3(0, 1, 0.3))
+			_tri(st, cn[0], cn[5], cn[4], Color(0.6, 0.6, 0.6), Vector3(0, -1, 0.3))
+			_tri(st, cn[0], cn[4], cn[1], Color(0.6, 0.6, 0.6), Vector3(0, -1, 0.3))
+			_tri(st, cn[1], cn[4], cn[3], Color(0.6, 0.6, 0.6), Vector3(0, -1, -0.3))
+			_tri(st, cn[1], cn[3], cn[2], Color(0.6, 0.6, 0.6), Vector3(0, -1, -0.3))
+			for sz in [-0.8, 0.8]:
+				_box(st, Vector3(0, 2.12, sz), Vector3(2.6, 0.08, 0.03), Color(0.95, 0.95, 0.95))
+		TRAMPOLINE:
+			var tm := Color(0.28, 0.29, 0.32)
+			var tops: Array[Vector3] = []
+			for i in 6:
+				var ta := TAU * float(i) / 6.0
+				var tp := Vector3(cos(ta) * 1.45, 0.0, sin(ta) * 1.45)
+				_box(st, Vector3(cos(ta) * 1.35, 0.4, sin(ta) * 1.35), Vector3(0.06, 0.8, 0.06), tm)
+				_box(st, tp + Vector3(0, 1.5, 0), Vector3(0.04, 1.3, 0.04), tm)
+				tops.append(tp + Vector3(0, 2.15, 0))
+			for i in 6:
+				_strut(st, tops[i], tops[(i + 1) % 6], 0.025, tm)
+			_annulus(st, 0.86, 0.0, 1.3, Color(0.07, 0.07, 0.09), 12)
+		TRAMPOLINE_PAD:
+			_annulus(st, 0.9, 1.25, 1.5, Color.WHITE, 12)
+			_wall(st, 0.76, 0.9, 1.5, Color.WHITE * 0.9, 12, true)
+		DECO_GNOME:
+			_cyl(st, Vector3.ZERO, 0.13, 0.11, 0.05, Color(0.6, 0.6, 0.58), 6)
+			_cyl(st, Vector3(0, 0.05, 0), 0.11, 0.09, 0.28, Color(0.25, 0.4, 0.7), 6)
+			_box(st, Vector3(0, 0.4, 0), Vector3(0.1, 0.1, 0.1), Color(0.9, 0.72, 0.6))
+			_box(st, Vector3(0, 0.33, 0.05), Vector3(0.12, 0.1, 0.04), Color(0.95, 0.95, 0.95))
+			_cyl(st, Vector3(0, 0.44, 0), 0.09, 0.01, 0.3, Color(0.8, 0.12, 0.1), 6)
+		DECO_BIRDBATH:
+			_cyl(st, Vector3.ZERO, 0.22, 0.2, 0.08, stone * 0.85, 8)
+			_cyl(st, Vector3(0, 0.08, 0), 0.1, 0.08, 0.62, stone, 8)
+			_cyl(st, Vector3(0, 0.7, 0), 0.1, 0.38, 0.14, stone * 0.95, 10)
+			_annulus(st, 0.82, 0.0, 0.32, Color(0.4, 0.55, 0.62), 10)
+		DECO_POTS:
+			var pt := Color(0.72, 0.4, 0.26)
+			var fl: Array[Color] = [Color(0.85, 0.2, 0.22), Color(0.95, 0.78, 0.2), Color(0.85, 0.4, 0.6)]
+			var pots: Array[Vector3] = [Vector3(-0.25, 0.2, 0.0), Vector3(0.05, 0.25, 0.18), Vector3(0.28, 0.18, -0.1)]
+			for i in 3:
+				var pp := pots[i]
+				_cyl(st, Vector3(pp.x, 0, pp.z), pp.y * 0.55, pp.y * 0.75, pp.y, pt, 8)
+				_cyl(st, Vector3(pp.x, pp.y, pp.z), pp.y * 0.78, pp.y * 0.78, 0.03, pt * 0.85, 8)
+				_cyl(st, Vector3(pp.x, pp.y + 0.03, pp.z), pp.y * 0.65, 0.3 * pp.y, 0.1, Color(0.3, 0.5, 0.22), 6)
+				_box(st, Vector3(pp.x, pp.y + 0.16, pp.z), Vector3(0.1, 0.07, 0.1), fl[i])
+
+
+static func _cloth(st: SurfaceTool, x: float, z: float, w: float, h: float, col: Color) -> void:
+	_box(st, Vector3(x, 1.9 - h * 0.5 - 0.01, z), Vector3(w, h, 0.02), col)
+
+
+static func _strut(st: SurfaceTool, a: Vector3, b: Vector3, t: float, col: Color) -> void:
+	var d := (b - a).normalized()
+	var ref := Vector3.RIGHT if absf(d.x) < 0.9 else Vector3.UP
+	var u := d.cross(ref).normalized() * t * 0.5
+	var v := d.cross(u).normalized() * t * 0.5
+	var c: Array[Vector3] = [a - u - v, a + u - v, a + u + v, a - u + v, b - u - v, b + u - v, b + u + v, b - u + v]
+	var mid := (a + b) * 0.5
+	for f in [[0, 1, 2, 3], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]]:
+		var fc: Vector3 = (c[f[0]] + c[f[1]] + c[f[2]] + c[f[3]]) * 0.25
+		_tri(st, c[f[0]], c[f[1]], c[f[2]], col, fc - mid)
+		_tri(st, c[f[0]], c[f[2]], c[f[3]], col, fc - mid)

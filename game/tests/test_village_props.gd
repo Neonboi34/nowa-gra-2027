@@ -76,9 +76,11 @@ func _init() -> void:
 	_check(green.g > green.r and green.g > green.b, "colour 2 is green")
 	_check(blue.b > blue.r * 1.5 and blue.b > blue.g, "colour 3 is blue")
 	_check(brown.r > brown.g and brown.g > brown.b and brown.r < 0.5, "colour 0 is brown")
-	var faces: PackedVector3Array = built["faces"]
+	var faces: PackedVector3Array = built["faces"].duplicate()
+	for entry: Dictionary in built["props"].get("breakables", []):
+		faces.append_array(entry["faces"])
 	var base_faces: PackedVector3Array = base["faces"]
-	_check(faces.size() - base_faces.size() == 30 * 4, "picket runs give 4 collision boxes (3 merged sections + 3 singles)")
+	_check(faces.size() - base_faces.size() == 30 * 6, "breakable picket sections give one collision box each")
 	var cols: PackedVector3Array = built["trees"]["cols"]
 	_check(cols.size() == 3, "crosses and shrine have circular colliders")
 
