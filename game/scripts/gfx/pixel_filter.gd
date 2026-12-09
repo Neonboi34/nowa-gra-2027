@@ -6,10 +6,14 @@ var target_height := 360
 var _rect: ColorRect
 var _mat: ShaderMaterial
 var _block := 3.0
+var _anchor := Vector3.ZERO
+var _anchored := false
+var _phase := Vector2.ZERO
 
 
 func _ready() -> void:
 	layer = 0
+	process_priority = 1
 	_mat = ShaderMaterial.new()
 	_mat.shader = load("res://shaders/pixel_screen.gdshader") as Shader
 	_rect = ColorRect.new()
@@ -42,6 +46,7 @@ func cycle() -> String:
 func _resize() -> void:
 	var on := target_height > 0
 	_rect.visible = on
+	_reset_grid()
 	var vp := get_viewport()
 	var msaa := Viewport.MSAA_2X
 	var scale := 1.0
@@ -49,8 +54,8 @@ func _resize() -> void:
 		var h := float(vp.get_visible_rect().size.y)
 		_block = float(maxi(1, roundi(h / float(target_height))))
 		_mat.set_shader_parameter("block", _block)
-		msaa = Viewport.MSAA_DISABLED
 		scale = clampf(2.0 / _block, 0.5, 1.0)
+		msaa = Viewport.MSAA_DISABLED
 	_apply_viewport.call_deferred(msaa, scale)
 
 
@@ -64,11 +69,48 @@ func _apply_viewport(msaa: Viewport.MSAA, scale: float) -> void:
 		vp.scaling_3d_scale = scale
 
 
+func _reset_grid() -> void:
+	_anchored = false
+	_phase = Vector2.ZERO
+	if is_instance_valid(camera):
+		camera.h_offset = 0.0
+		camera.v_offset = 0.0
+	_mat.set_shader_parameter("grid_offset", Vector2.ZERO)
+	_mat.set_shader_parameter("dither_phase", Vector2.ZERO)
+
+
+func _exit_tree() -> void:
+	if is_instance_valid(camera):
+		camera.h_offset = 0.0
+		camera.v_offset = 0.0
+
+
 func _process(_delta: float) -> void:
-	if not _rect.visible or camera == null or not is_instance_valid(camera):
+	if not _rect.visible or not is_instance_valid(camera):
 		return
 	var size := get_viewport().get_visible_rect().size
+	if size.x <= 0.0 or size.y <= 0.0:
+		return
 	var cp := camera.global_position
-	var m_per_px := 2.0 * maxf(cp.y, 0.01) * tan(deg_to_rad(camera.fov) * 0.5) / size.y
-	var off := Vector2(cp.x, cp.z) / m_per_px - size * 0.5
-	_mat.set_shader_parameter("grid_offset", Vector2(fposmod(off.x, _block), fposmod(off.y, _block)))
+	var axes := camera.global_basis.orthonormalized()
+	var ground := Terrain.height(cp.x, cp.z)
+	if camera is TopDownCamera:
+		ground = (camera as TopDownCamera).focus_height()
+	var depth := maxf((cp.y - ground) / maxf(axes.z.y, 0.01), camera.near)
+	var fov_axis := size.y if camera.keep_aspect == Camera3D.KEEP_HEIGHT else size.x
+	var meters_per_pixel := 2.0 * depth * tan(deg_to_rad(camera.fov) * 0.5) / fov_axis
+	var step := meters_per_pixel * _block
+	var focus := cp - axes.z * depth
+	if not _anchored or focus.distance_squared_to(_anchor) > 64.0 * 64.0:
+		_anchor = focus
+		_anchored = true
+	var travel := focus - _anchor
+	var plane := Vector2(travel.dot(axes.x), -travel.dot(axes.y))
+	var cells := (plane / step).round()
+	var remainder := plane - cells * step
+	_anchor = focus - axes.x * remainder.x + axes.y * remainder.y
+	camera.h_offset = -remainder.x
+	camera.v_offset = remainder.y
+	_phase = (_phase + cells).posmod(4.0)
+	_mat.set_shader_parameter("grid_offset", remainder / meters_per_pixel)
+	_mat.set_shader_parameter("dither_phase", _phase)
