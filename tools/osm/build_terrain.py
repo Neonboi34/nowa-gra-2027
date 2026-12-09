@@ -523,7 +523,27 @@ def limit_slope(h, cell, smax, iters=200):
     return h
 
 
-def road_profiles(roads, hgrid, ox, oz, cell, max_grade, step=2.0, wm=None):
+def limit_slope_var(h, cell, smax, iters=200):
+    lim = smax * cell
+    dl = lim * math.sqrt(2.0)
+    for _ in range(iters):
+        prev = h
+        m = h.copy()
+        m[1:, :] = np.minimum(m[1:, :], h[:-1, :] + lim[1:, :])
+        m[:-1, :] = np.minimum(m[:-1, :], h[1:, :] + lim[:-1, :])
+        m[:, 1:] = np.minimum(m[:, 1:], h[:, :-1] + lim[:, 1:])
+        m[:, :-1] = np.minimum(m[:, :-1], h[:, 1:] + lim[:, :-1])
+        m[1:, 1:] = np.minimum(m[1:, 1:], h[:-1, :-1] + dl[1:, 1:])
+        m[:-1, :-1] = np.minimum(m[:-1, :-1], h[1:, 1:] + dl[:-1, :-1])
+        m[1:, :-1] = np.minimum(m[1:, :-1], h[:-1, 1:] + dl[1:, :-1])
+        m[:-1, 1:] = np.minimum(m[:-1, 1:], h[1:, :-1] + dl[:-1, 1:])
+        h = m
+        if np.abs(h - prev).max() < 1e-4:
+            break
+    return h
+
+
+def road_profiles(roads, hgrid, ox, oz, cell, max_grade, step=2.0, wm=None, grades=None):
     nodes = roads["nodes"]
     node_h = [float(sample_grid(hgrid, ox, oz, cell, np.array([n[0]]), np.array([n[1]]))[0]) for n in nodes]
     deg = {}
@@ -532,21 +552,23 @@ def road_profiles(roads, hgrid, ox, oz, cell, max_grade, step=2.0, wm=None):
             deg[ed[k]] = deg.get(ed[k], 0) + 1
     for _ in range(3):
         acc = {}
-        for ed in roads["edges"]:
+        for ei, ed in enumerate(roads["edges"]):
             ln = LineString(ed["pts"]).length
+            eg = max_grade if grades is None else grades[ei]
             for k, o in (("a", "b"), ("b", "a")):
-                acc.setdefault(ed[k], []).append((node_h[ed[o]], ln))
+                acc.setdefault(ed[k], []).append((node_h[ed[o]], ln, eg))
         new = list(node_h)
         for i, lst in acc.items():
-            lo = max(hh - max_grade * ln for hh, ln in lst)
-            hi = min(hh + max_grade * ln for hh, ln in lst)
+            lo = max(hh - eg * ln for hh, ln, eg in lst)
+            hi = min(hh + eg * ln for hh, ln, eg in lst)
             if lo <= hi:
                 new[i] = min(max(node_h[i], lo), hi)
         node_h = new
     lines, profs, widths = [], [], []
-    for ed in roads["edges"]:
+    for ei, ed in enumerate(roads["edges"]):
         g = LineString(ed["pts"])
         ln = g.length
+        max_grade_e = max_grade if grades is None else grades[ei]
         n = max(2, int(math.ceil(ln / step)) + 1)
         d = np.linspace(0.0, ln, n)
         pts = shapely.get_coordinates(shapely.line_interpolate_point(g, d))
@@ -572,10 +594,10 @@ def road_profiles(roads, hgrid, ox, oz, cell, max_grade, step=2.0, wm=None):
         if fl is not None:
             hp = np.maximum(hp, fl)
         for _ in range(4):
-            hp[1:] = np.minimum(hp[1:], hp[:-1] + max_grade * step)
-            hp[1:] = np.maximum(hp[1:], hp[:-1] - max_grade * step)
-            hp[:-1] = np.minimum(hp[:-1], hp[1:] + max_grade * step)
-            hp[:-1] = np.maximum(hp[:-1], hp[1:] - max_grade * step)
+            hp[1:] = np.minimum(hp[1:], hp[:-1] + max_grade_e * step)
+            hp[1:] = np.maximum(hp[1:], hp[:-1] - max_grade_e * step)
+            hp[:-1] = np.minimum(hp[:-1], hp[1:] + max_grade_e * step)
+            hp[:-1] = np.maximum(hp[:-1], hp[1:] - max_grade_e * step)
             hp[0], hp[-1] = ha, hb
             if fl is not None:
                 hp = np.maximum(hp, fl)
@@ -633,6 +655,7 @@ def main():
     ap.add_argument("--game-sigma", type=float, default=14.0)
     ap.add_argument("--max-slope", type=float, default=0.07)
     ap.add_argument("--road-grade", type=float, default=0.05)
+    ap.add_argument("--relief-config", default=str(RELIEF_CONFIG))
     ap.add_argument("--preview", default="")
     ap.add_argument("--zoom", type=int, default=12)
     args = ap.parse_args()
@@ -684,6 +707,13 @@ def main():
         den = gauss(good, 2.0)
         hreal = np.where(seam, num / np.maximum(den, 1e-6), hreal)
     print("real height %.1f..%.1f m" % (hreal.min(), hreal.max()), flush=True)
+    relief = relief_field(args.relief_config, rx, rz)
+    if relief is not None:
+        relief = relief.reshape(ch, cw)
+        rbase = gauss(hreal, RELIEF_BASE_SIGMA / (cell * cc))
+        hreal = rbase + (hreal - rbase) * relief
+        print("relief zone: hit %.1f%% max factor %.2f real height %.1f..%.1f m" % (
+            100.0 * float((relief > 1).mean()), float(relief.max()), hreal.min(), hreal.max()), flush=True)
 
     gx, gz = grid_xy(ox, oz, cell, w, hh)
     hreal_f = bilinear(hreal, (gx - ox) / (cell * cc), (gz - oz) / (cell * cc))
@@ -692,7 +722,12 @@ def main():
     slope_stats(h, cell, "raw")
     h = gauss(h, args.game_sigma / cell)
     slope_stats(h, cell, "smoothed")
-    h = limit_slope(h, cell, args.max_slope)
+    if relief is None:
+        h = limit_slope(h, cell, args.max_slope)
+    else:
+        rfine = bilinear(relief, (gx - ox) / (cell * cc), (gz - oz) / (cell * cc))
+        smax = np.minimum(args.max_slope * rfine, max(0.25, args.max_slope))
+        h = limit_slope_var(h, cell, smax)
     h = gauss(h, 6.0 / cell)
     slope_stats(h, cell, "limited")
 
@@ -720,13 +755,23 @@ def main():
         h = h * (1 - wmask) + np.minimum(h, lowered) * wmask
         print("water cells", int(inside.sum()), flush=True)
 
+    grades = None
+    if relief is not None:
+        rmax = float(relief.max())
+        grades = []
+        for ed in roads["edges"]:
+            mx, mz = ed["pts"][len(ed["pts"]) // 2]
+            f = float(sample_grid(rfine, ox, oz, cell, np.array([mx]), np.array([mz]))[0])
+            t = min(max((f - 1.0) / (rmax - 1.0), 0.0), 1.0)
+            cg = RELIEF_ROAD_GRADES.get(ed.get("cls", ""), 0.10)
+            grades.append(args.road_grade + (max(cg, args.road_grade) - args.road_grade) * t)
     if wm is not None:
-        lines, profs, widths = road_profiles(roads, h0, ox, oz, cell, args.road_grade, wm=wm)
+        lines, profs, widths = road_profiles(roads, h0, ox, oz, cell, args.road_grade, wm=wm, grades=grades)
         dl, dp, dw = wm.deck_profiles(h0, ox, oz, cell, lambda x, z: sample_grid(h0, ox, oz, cell, x, z))
         print("road profiles", len(lines), "decks", len(dl), flush=True)
         lines, profs, widths = lines + dl, profs + dp, widths + dw
     else:
-        lines, profs, widths = road_profiles(roads, h, ox, oz, cell, args.road_grade)
+        lines, profs, widths = road_profiles(roads, h, ox, oz, cell, args.road_grade, grades=grades)
     sd = dry_pts = None
     if wm is not None:
         tris = water_triangles(args.region_dir)
