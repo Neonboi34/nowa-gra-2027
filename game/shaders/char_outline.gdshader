@@ -5,9 +5,12 @@ uniform vec3 color : source_color = vec3(1.0);
 uniform float thickness = 0.0013;
 uniform float opacity = 0.55;
 uniform float push = 0.3;
-instance uniform float outline_a = 1.0;
+instance uniform float outline_a : instance_index(0) = 1.0;
+instance uniform vec4 entry_plane : instance_index(1) = vec4(0.0, 0.0, 0.0, 1.0);
+varying float entry_distance;
 
 void vertex() {
+	entry_distance = dot(entry_plane, vec4(VERTEX, 1.0));
 	vec4 vp = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
 	vp.xyz += normalize(vp.xyz) * push;
 	vec4 clip = PROJECTION_MATRIX * vp;
@@ -21,6 +24,9 @@ void vertex() {
 }
 
 void fragment() {
+	if (entry_distance < 0.0) {
+		discard;
+	}
 	ALBEDO = color;
 	ALPHA = opacity * outline_a;
 }

@@ -340,7 +340,8 @@ func _home_ready(max_d: float) -> bool:
 		home_car = null
 		return false
 	var c := home_car
-	return not c.wrecked and not c.flooded and c.driver == null and c.roll.wheels_down > 0 and c.global_position.distance_to(global_position) <= max_d
+	return not c.wrecked and not c.flooded and c.driver == null and not is_instance_valid(c.entry_user) \
+		and c.roll.wheels_down > 0 and c.global_position.distance_to(global_position) <= max_d
 
 
 func _board_walk(delta: float, pace: float) -> void:

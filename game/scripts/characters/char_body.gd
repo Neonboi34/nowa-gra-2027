@@ -16,7 +16,7 @@ const FAST := [Gesture.PUNCH, Gesture.SWING, Gesture.THROW, Gesture.ROLL]
 const BLEND_IN := 0.45
 const GETUP_A := 0.85
 const GETUP_B := 0.95
-const RATE := [20.0, 12.0, 10.0, 8.0, 7.0, 8.0, 10.0, 11.0, 12.0, 8.0, 10.0, 11.0, 12.0, 22.0, 22.0, 22.0, 22.0, 22.0, 22.0]
+const RATE := [44.0, 12.0, 10.0, 8.0, 7.0, 8.0, 10.0, 11.0, 12.0, 8.0, 10.0, 11.0, 12.0, 44.0, 44.0, 44.0, 44.0, 44.0, 44.0]
 const FREQ := [0.0, 15.0, 13.0, 12.0, 11.0, 13.0, 11.5, 12.5, 15.0, 13.0, 11.5, 12.5, 15.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 const ZETA := [1.0, 0.7, 0.62, 0.55, 0.5, 0.6, 0.48, 0.42, 0.36, 0.6, 0.48, 0.42, 0.36, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
 const P_CROSS_L := [Vector3(0.35, -1.0, -0.1), Vector3(1.7, 0, 0)]
@@ -119,7 +119,6 @@ var _tq: Array[Quaternion] = []
 var _av := PackedVector3Array()
 var _kick := PackedVector3Array()
 var _gs := 1.0
-var _ls := 1.0
 var _hips_cur := Vector3.ZERO
 var _pose_snap := true
 var _vis_yaw := 0.0
@@ -149,7 +148,6 @@ func setup(l: CharLook) -> void:
 	_s = l.body_scale()
 	var real := l.height / 1.75
 	_gs = real * pow(CharLook.VIS, CharLook.GAIT_CAD)
-	_ls = real * pow(CharLook.VIS, CharLook.GAIT_AMP)
 	_av.resize(CharMesh.COUNT)
 	_kick.resize(CharMesh.COUNT)
 	_jp = CharMesh.joints(l)
@@ -187,6 +185,55 @@ func _enter_tree() -> void:
 func _exit_tree() -> void:
 	all.erase(self)
 	downed.erase(self)
+
+
+var _entry_active := false
+var _entry_grip := Vector3.ZERO
+var _entry_reach := 0.0
+var _entry_mount := 0.0
+var _entry_side := -1.0
+var _entry_bike := false
+var _entry_pull := 0.0
+var _entry_duck := 0.0
+var _entry_roof := INF
+var _entry_step_height := 0.0
+var _entry_clip_normal := Vector3.ZERO
+var _entry_clip_point := Vector3.ZERO
+var _entry_previous_material: Material
+
+
+func entry_pose(grip: Vector3, reach: float, mount: float, side: float, bike: bool, pull: float,
+		duck := 0.0, roof := INF, step_height := 0.0) -> void:
+	_entry_active = true
+	_entry_grip = grip
+	_entry_reach = reach
+	_entry_mount = mount
+	_entry_side = side
+	_entry_bike = bike
+	_entry_pull = pull
+	_entry_duck = duck
+	_entry_roof = roof
+	_entry_step_height = step_height
+
+
+func set_entry_clip(normal: Vector3, point: Vector3) -> void:
+	_entry_clip_normal = normal
+	_entry_clip_point = point
+	var mesh := skel.get_node("Mesh") as MeshInstance3D
+	if normal == Vector3.ZERO:
+		if _entry_previous_material != null:
+			mesh.material_override = _entry_previous_material
+			mesh.set_instance_shader_parameter("entry_plane", Vector4(0, 0, 0, 1))
+			_entry_previous_material = null
+	elif _entry_previous_material == null:
+		_entry_previous_material = mesh.material_override
+		mesh.material_override = CharMesh.entry_material()
+
+
+func clear_entry_pose() -> void:
+	_entry_active = false
+	if _entry_previous_material != null:
+		set_entry_clip(Vector3.ZERO, Vector3.ZERO)
 
 
 func hand_r() -> BoneAttachment3D:
@@ -276,9 +323,16 @@ func _ride_pose(crank: float, steer: float) -> void:
 		_ik(CharMesh.ULEG_L if left else CharMesh.ULEG_R, fp + ankle, Vector3(sg * 0.25, 0.0, -1.0), Quaternion.IDENTITY, false)
 
 
-func _ik(root: int, target: Vector3, pole: Vector3, end_q: Quaternion, follow: bool) -> void:
+func _ik(root: int, target: Vector3, pole: Vector3, end_q: Quaternion, follow: bool, weight := 1.0) -> void:
 	var pg := skel.get_bone_global_pose(CharMesh.PARENT[root])
-	var p0 := pg.origin + pg.basis * _rest[root]
+	var pose := _limb_pose(root, target, pole, pg, end_q, follow)
+	for i in 3:
+		var q := pose[i] if weight >= 1.0 else skel.get_bone_pose_rotation(root + i).slerp(pose[i], weight)
+		skel.set_bone_pose_rotation(root + i, q)
+
+
+func _limb_pose(root: int, target: Vector3, pole: Vector3, parent: Transform3D, end_q: Quaternion, follow := false) -> Array[Quaternion]:
+	var p0 := parent * _rest[root]
 	var l1 := _rest[root + 1].length()
 	var l2 := _rest[root + 2].length()
 	var d := target - p0
@@ -289,11 +343,10 @@ func _ik(root: int, target: Vector3, pole: Vector3, end_q: Quaternion, follow: b
 	pl = pl.normalized() if pl.length() > 0.001 else Vector3.BACK
 	var knee := p0 + dir * (l1 * cos_a) + pl * (l1 * sqrt(1.0 - cos_a * cos_a))
 	var tip := p0 + dir * dist
-	var g1 := Quaternion(Vector3.DOWN, (knee - p0).normalized())
-	var g2 := Quaternion(Vector3.DOWN, (tip - knee).normalized())
-	skel.set_bone_pose_rotation(root, pg.basis.get_rotation_quaternion().inverse() * g1)
-	skel.set_bone_pose_rotation(root + 1, g1.inverse() * g2)
-	skel.set_bone_pose_rotation(root + 2, g2.inverse() * (g2 if follow else end_q))
+	var g1 := Quaternion(_rest[root + 1] / l1, (knee - p0).normalized())
+	var g2 := Quaternion(_rest[root + 2] / l2, (tip - knee).normalized())
+	return [parent.basis.get_rotation_quaternion().inverse() * g1, g1.inverse() * g2,
+		Quaternion.IDENTITY if follow else g2.inverse() * end_q]
 
 
 func is_down() -> bool:
@@ -675,9 +728,44 @@ func _nz(i: int, f: float) -> float:
 	return sin(_time * f + _nph[i]) * 0.6 + sin(_time * f * 2.31 + _nph[i + 1]) * 0.4
 
 
-func _bump(p: float, c: float, wdt: float) -> float:
-	var d := absf(angle_difference(p, c))
-	return exp(-(d * d) / (wdt * wdt))
+func _gait_legs(direction: Vector3, step: float, weight: float, run: float) -> void:
+	var pelvis := Transform3D(Basis(_tq[CharMesh.HIPS]), _rest[CharMesh.HIPS] + _hip_off)
+	var stance := lerpf(0.61, 0.35, run)
+	var travel := 2.0 * step * stance
+	var toe_off := lerpf(0.37, 0.55, run)
+	var landing := lerpf(0.18, 0.07, run)
+	for side in 2:
+		var sign_x := -1.0 if side == 0 else 1.0
+		var root := CharMesh.ULEG_L if side == 0 else CharMesh.ULEG_R
+		var phase := fposmod(_phase / TAU + side * 0.5, 1.0)
+		var along: float
+		var lift := 0.0
+		var pitch: float
+		if phase < stance:
+			var progress := phase / stance
+			along = travel * (0.53 - progress)
+			pitch = landing * (1.0 - smoothstep(0.0, 0.24, progress))
+			pitch -= toe_off * smoothstep(0.60, 1.0, progress)
+		else:
+			var swing := (phase - stance) / (1.0 - stance)
+			# The foot finishes pushing back before it starts to swing forward.
+			var overshoot := sin(TAU * swing) * (1.0 - stance) / (TAU * stance)
+			along = travel * (smoothstep(0.0, 1.0, swing) - 0.47 - overshoot)
+			var arc := sin(PI * pow(swing, lerpf(1.0, 0.73, run)))
+			lift = lerpf(0.065, 0.34, run) * _s * arc * arc
+			pitch = lerpf(-toe_off, landing, smoothstep(0.08, 0.78, swing))
+		pitch *= weight * -direction.z
+		var toe_yaw := Quaternion(Vector3.UP, -sign_x * lerpf(0.09, 0.025, weight))
+		var foot := toe_yaw * Quaternion(Vector3.RIGHT, pitch)
+		# Raise the ankle around the edge of the sole as the shoe rolls.
+		var sole := (0.19 if pitch < 0.0 else 0.08) * absf(sin(pitch)) * _s
+		var ankle := _jp[root + 2] + direction * (along * weight)
+		ankle.x += sign_x * 0.018 * _s
+		ankle.y += lift * weight + sole
+		var pole := Vector3.FORWARD.lerp(direction, weight * 0.45) + Vector3.RIGHT * sign_x * 0.17
+		var pose := _limb_pose(root, ankle, pole, pelvis, foot)
+		for i in 3:
+			_tq[root + i] = pose[i]
 
 
 func _update_vis_yaw(dt: float) -> void:
@@ -737,7 +825,7 @@ func _animate(dt: float) -> void:
 	_update_vis_yaw(dt)
 	var spd := Vector2(_vel.x, _vel.z).length()
 	_walk = lerpf(_walk, clampf((spd - 0.12) / 0.8, 0.0, 1.0), 1.0 - exp(-7.0 * dt))
-	_run = lerpf(_run, clampf((spd - 2.4) / 2.6, 0.0, 1.0), 1.0 - exp(-4.0 * dt))
+	_run = lerpf(_run, smoothstep(2.5, 5.2, spd), 1.0 - exp(-6.0 * dt))
 	var turn_step := clampf((absf(_lead) - 0.3) * 2.5, 0.0, 1.0) * (1.0 - _walk)
 	var w := maxf(_walk, turn_step * 0.55)
 	var r := _run
@@ -746,12 +834,7 @@ func _animate(dt: float) -> void:
 	var step := _gs * clampf(0.42 + 0.2 * eff, 0.5, 1.45) * look.stride * (1.0 + joy * 0.06 - fear * 0.1 - sad * 0.15)
 	var prate := eff / (2.0 * step) * TAU if eff > 0.05 else 0.0
 	_phase = fposmod(_phase + prate * dt, TAU)
-	var leg_len := 0.86 * _ls
-	var amp := asin(clampf(step / (2.0 * leg_len), 0.0, 0.75)) * w * lerpf(0.86, 0.9, _run)
 	var lv := global_basis.inverse() * _vel
-	var md := Vector2(lv.x, lv.z)
-	md = md / md.length() if md.length() > 0.25 else Vector2(0, -1)
-	var ax := Vector3(-md.y, 0, md.x)
 	var elder := maxf(look.age - 0.6, 0.0)
 	var crouch := fear * 0.2 + elder * 0.08
 	for i in CharMesh.COUNT:
@@ -761,34 +844,19 @@ func _animate(dt: float) -> void:
 		_ws_timer = _rng.randf_range(3.5, 10.0) / maxf(look.energy * (0.7 + look.nervous * 0.6), 0.3)
 		_ws_t = (-1.0 if _ws_t > 0.0 else 1.0) * _rng.randf_range(0.5, 1.0)
 	_ws = lerpf(_ws, _ws_t * idle, 1.0 - exp(-1.4 * dt))
-	var bob := lerpf(0.045, 0.05, r) * _s * look.bounce * w * (1.0 + joy * 0.4 + anger * 0.2 - sad * 0.3)
-	var hy := -bob * 0.5 * (1.0 + cos(2.0 * _phase - r * 2.2))
+	var bob := lerpf(0.026, 0.075, r) * _s * look.bounce * w * (1.0 + joy * 0.4 + anger * 0.2 - sad * 0.3)
+	var bob_phase := 2.0 * _phase - r * 1.65
+	var hy := -lerpf(0.018, 0.035, r) * _s * w - bob * 0.5 * (1.0 + cos(bob_phase))
 	var hx := -0.022 * _s * sin(_phase) * w * (1.0 - r * 0.6) + _ws * 0.035 * _s + _nz(0, 0.35) * 0.006 * _s * idle
 	var hroll := -0.06 * sin(_phase) * w * (1.0 - r * 0.5) + _ws * 0.05
-	_hip_off = Vector3(hx, hy - crouch * 0.2 * _s - elder * 0.03 * _s - absf(_ws) * 0.006 * _s, 0)
-	_eul[CharMesh.HIPS] = Vector3(-0.05 * r, -cos(_phase) * 0.12 * w * (1.0 + float(look.fem) * 0.4), hroll)
-	for side in 2:
-		var left := side == 0
-		var p := fposmod(_phase + (0.0 if left else PI), TAU)
-		var hip := cos(p) * amp + r * 0.12 * w + crouch
-		var knee := (lerpf(0.28, 0.6, r) * _bump(p, 0.1 * TAU, 0.07 * TAU) + lerpf(1.15, 1.95, r) * _bump(p, lerpf(0.72, 0.66, r) * TAU, 0.12 * TAU)) * w
-		knee += 0.06 + crouch * 2.0
-		var foot := (0.22 * _bump(p, 0.0, 0.06 * TAU) - lerpf(0.4, 0.55, r) * _bump(p, 0.6 * TAU, 0.08 * TAU) + 0.12 * _bump(p, 0.82 * TAU, 0.1 * TAU)) * w
-		var free := maxf(0.0, _ws if left else -_ws)
-		knee += free * 0.3
-		hip += free * 0.1
-		var sgn := -1.0 if left else 1.0
-		var turnout := -sgn * (0.06 + free * 0.14) * idle
-		var ul := CharMesh.ULEG_L if left else CharMesh.ULEG_R
-		_eul[ul] = ax * (hip - crouch) + Vector3(crouch, turnout, -hx / leg_len - hroll + sgn * 0.015)
-		_eul[ul + 1] = Vector3(-knee, 0, 0)
-		_eul[ul + 2] = Vector3(foot - (hip - crouch) * ax.x - crouch + knee, 0, 0)
-	var lean := r * 0.18 + fear * 0.32 - look.posture * 0.07 + elder * 0.35 - anger * 0.03 + sad * 0.14
+	_hip_off = Vector3(hx, hy - crouch * 0.2 * _s - elder * 0.03 * _s - absf(_ws) * 0.016 * _s, 0)
+	_eul[CharMesh.HIPS] = Vector3(-0.07 * r, -sin(_phase + 0.65) * 0.13 * w * (1.0 + float(look.fem) * 0.4), hroll)
+	var lean := r * 0.27 + fear * 0.32 - look.posture * 0.07 + elder * 0.35 - anger * 0.03 + sad * 0.14
 	lean += clampf(-_acc.z * 0.02, -0.12, 0.18) + _sp.y
 	var roll := clampf(_turn * spd * 0.03, -0.22, 0.22) - _sp.x
 	var br := sin(_time * TAU * 0.23 * (1.0 + fear * 1.2 + r * 1.5) + _nph[2])
 	var br_amp := 0.02 + r * 0.02 + fear * 0.012
-	var twist := cos(_phase) * w
+	var twist := sin(_phase + 0.65) * w
 	_eul[CharMesh.SPINE] = Vector3(-lean * 0.4, twist * 0.1, roll * 0.4 - hroll * 1.1)
 	_eul[CharMesh.CHEST] = Vector3(-lean * 0.45 + br * br_amp + anger * 0.08 + look.posture * 0.04, twist * 0.2, roll * 0.4 - _ws * 0.025 + hroll * 0.3)
 	var gaze := lean * 0.8 - sad * 0.35 - fear * 0.12 + joy * 0.08
@@ -796,7 +864,7 @@ func _animate(dt: float) -> void:
 	_eul[CharMesh.HEAD] = Vector3(gaze * 0.45 + anger * 0.1 + _nz(8, 0.55) * 0.035, -twist * 0.06 + _nz(10, 0.7) * 0.06 * idle,
 		-roll * 0.3 + sin(_phase) * 0.035 * w * joy)
 	var arm_amp := lerpf(0.4, 0.85, r) * w * look.arm_swing * (1.0 + anger * 0.25 + joy * 0.25 - fear * 0.5 - sad * 0.45 - elder * 0.4)
-	var lagp := _phase + 0.1
+	var lagp := _phase + 0.45
 	var a_l := -cos(lagp) * arm_amp
 	var a_r := cos(lagp) * arm_amp
 	var raise := fear * 0.2 + anger * 0.05 + br * 0.012 * (1.0 + fear) - sad * 0.05
@@ -804,7 +872,7 @@ func _animate(dt: float) -> void:
 	_eul[CharMesh.CLAV_L] = Vector3(0, -prot - a_l * 0.15, -raise)
 	_eul[CharMesh.CLAV_R] = Vector3(0, prot + a_r * 0.15, raise)
 	var outw := 0.07 + look.belly * 0.1 + anger * 0.16 - fear * 0.04 + (0.0 if look.fem else 0.02)
-	var elbow := 0.28 + lerpf(0.1, 1.3, r) * w + fear * 0.75 + anger * 0.15
+	var elbow := 0.22 + lerpf(0.12, 1.02, r) * w + fear * 0.55 + anger * 0.15
 	var sway := _nz(12, 0.45) * 0.03 * idle
 	_eul[CharMesh.UARM_L] = Vector3(a_l + 0.05 + fear * 0.35 + sway, -0.12, -outw - absf(a_l) * 0.07)
 	_eul[CharMesh.UARM_R] = Vector3(a_r + 0.05 + fear * 0.35 - sway, 0.12, outw + absf(a_r) * 0.07)
@@ -813,7 +881,7 @@ func _animate(dt: float) -> void:
 	_eul[CharMesh.HAND_L] = Vector3(0.12 + r * 0.2 - a_l * 0.15, 0, 0)
 	_eul[CharMesh.HAND_R] = Vector3(0.12 + r * 0.2 - a_r * 0.15, 0, 0)
 	var th := prate * 2.0
-	var va := clampf(bob * 0.5 * cos(2.0 * _phase - r * 2.2) * th * th, -12.0, 12.0)
+	var va := clampf(bob * 0.5 * cos(bob_phase) * th * th, -12.0, 12.0)
 	var fa := clampf(_acc.z, -10.0, 10.0)
 	var sa := clampf(_acc.x, -10.0, 10.0)
 	for i in CharMesh.COUNT:
@@ -839,6 +907,9 @@ func _animate(dt: float) -> void:
 	_eul[CharMesh.HEAD].x += _look_pitch * 0.55
 	for i in CharMesh.COUNT:
 		_tq[i] = Quaternion.from_euler(_eul[i])
+	var direction := global_basis.inverse() * _vel
+	direction.y = 0.0
+	_gait_legs(direction.normalized() if spd > 0.25 else Vector3.FORWARD, step, w, r)
 	var style := look.arms
 	var st := 1.0 if style != CharLook.Arms.FREE else 0.0
 	st *= (1.0 - r) * (1.0 - clampf(fear * 1.6, 0.0, 1.0))
@@ -880,7 +951,131 @@ func _animate(dt: float) -> void:
 		_idle_t = 0.0
 		if w > 0.5 and _g in [Gesture.CROSS_ARMS, Gesture.HANDS_HIPS, Gesture.STRETCH, Gesture.WATCH]:
 			_g_out = true
+	if _entry_active:
+		_animate_entry_pose()
 	_write(dt)
+	if _entry_active:
+		if not _entry_bike:
+			_set_entry_clearance()
+			_entry_feet_ik()
+			_entry_tuck_hands()
+		if _entry_reach > 0.0:
+			_entry_hand_ik()
+		if _entry_clip_normal != Vector3.ZERO:
+			var mesh := skel.get_node("Mesh") as MeshInstance3D
+			var local := mesh.global_basis.transposed() * _entry_clip_normal
+			var offset := _entry_clip_normal.dot(mesh.global_position - _entry_clip_point)
+			mesh.set_instance_shader_parameter("entry_plane", Vector4(local.x, local.y, local.z, offset))
+
+
+func _animate_entry_pose() -> void:
+	var seat := _entry_mount
+	var weight := smoothstep(0.0, 0.28, seat)
+	var step := sin(seat * PI)
+	var duck := weight * 0.32 if _entry_bike else _entry_duck
+	var reach_down := _entry_reach * (1.0 - smoothstep(0.68, 1.95, to_local(_entry_grip).y)) * (1.0 - duck)
+	var leg := CharMesh.ULEG_R if _entry_side < 0.0 else CharMesh.ULEG_L
+	var other := CharMesh.ULEG_L if _entry_side < 0.0 else CharMesh.ULEG_R
+	_hip_off.y -= (duck * 0.49 + _entry_pull * 0.09 + reach_down * 0.38) * _s
+	_layer(CharMesh.SPINE, Vector3(-0.61 * reach_down + 0.12 * _entry_pull, 0, 0), _entry_reach)
+	_layer(CharMesh.CHEST, Vector3(-0.50 * reach_down + 0.15 * _entry_pull, 0, 0), _entry_reach)
+	if _entry_bike:
+		_layer(CharMesh.HIPS, Vector3(-0.12, 0, _entry_side * 0.09 * step), weight)
+		_layer(CharMesh.SPINE, Vector3(-0.44, 0, 0), weight)
+	else:
+		# Hinge at the pelvis while the knees bend. The neck stays in line with the folded torso.
+		_layer(CharMesh.HIPS, Vector3(-0.98, 0, _entry_side * 0.06), duck)
+		_layer(CharMesh.SPINE, Vector3(-0.62, 0, 0), duck)
+		_layer(CharMesh.CHEST, Vector3(-0.21, 0, 0), duck)
+		_layer(CharMesh.NECK, Vector3(-0.14, 0, 0), duck)
+		_layer(CharMesh.HEAD, Vector3(0.06, 0, 0), duck)
+	if _entry_bike:
+		_layer(leg, Vector3(0.72 + 0.56 * step, 0, -_entry_side * step * 0.89), weight)
+		_layer(leg + 1, Vector3(-0.92 - 0.54 * step, 0, 0), weight)
+		var follow := smoothstep(0.44, 0.97, seat)
+		_layer(other, Vector3(0.76 * follow, 0, 0), weight)
+		_layer(other + 1, Vector3(-1.05 * follow, 0, 0), weight)
+	else:
+		var tuck := smoothstep(0.16, 0.74, duck)
+		_layer(CharMesh.UARM_L, Vector3(0.40, 0.0, -0.08), tuck)
+		_layer(CharMesh.UARM_R, Vector3(0.44, 0.0, 0.08), tuck)
+		_layer(CharMesh.LARM_L, Vector3(1.46, 0.0, 0.0), tuck)
+		_layer(CharMesh.LARM_R, Vector3(1.55, 0.0, 0.0), tuck)
+
+
+func _set_entry_clearance() -> void:
+	# Leave room for the head mesh above its bone and for the shoulders below the door frame.
+	var influence := maxf(smoothstep(0.55, 1.0, _entry_duck), smoothstep(0.0, 0.10, _entry_mount))
+	if influence <= 0.0:
+		return
+	var high := -INF
+	for bone: int in [CharMesh.HEAD, CharMesh.NECK, CharMesh.CLAV_L, CharMesh.CLAV_R, CharMesh.UARM_L, CharMesh.UARM_R]:
+		var radius := 0.23 if bone == CharMesh.HEAD else 0.11
+		var point := skel.get_bone_global_pose(bone).origin + Vector3.UP * radius * _s
+		high = maxf(high, skel.to_global(point).y)
+	var trim := maxf(high - _entry_roof, 0.0) * influence
+	if trim > 0.0:
+		var hips := skel.get_bone_pose_position(CharMesh.HIPS)
+		hips.y = maxf(hips.y - trim, 0.30 * _s)
+		skel.set_bone_pose_position(CharMesh.HIPS, hips)
+
+
+func _entry_feet_ik() -> void:
+	var weight := maxf(_entry_reach, smoothstep(0.0, 0.38, _entry_duck))
+	if weight <= 0.0:
+		return
+	for leg: int in [CharMesh.ULEG_L, CharMesh.ULEG_R]:
+		var lead := (leg == CharMesh.ULEG_R) == (_entry_side < 0.0)
+		var transfer := smoothstep(0.0, 0.58, _entry_mount) if lead else smoothstep(0.42, 0.94, _entry_mount)
+		var ankle := _jp[leg + 2]
+		ankle.z += (0.10 - 0.44 * transfer) * _s
+		ankle.y += sin(PI * transfer) * 0.16 * _s + transfer * _entry_step_height
+		var side := -1.0 if leg == CharMesh.ULEG_L else 1.0
+		var knee := Vector3(side * 0.22, 0.0, -1.0).lerp(
+			Vector3(side * 0.86, -0.62, -0.32), smoothstep(0.16, 0.64, transfer))
+		_ik(leg, ankle, knee, Quaternion.IDENTITY, false, weight)
+
+
+func _entry_tuck_hands() -> void:
+	var weight := smoothstep(0.12, 0.76, _entry_duck)
+	if weight <= 0.0:
+		return
+	var chest := skel.get_bone_global_pose(CharMesh.CHEST).origin
+	for arm: int in [CharMesh.UARM_L, CharMesh.UARM_R]:
+		var side := -1.0 if arm == CharMesh.UARM_L else 1.0
+		var hand := chest + Vector3(side * 0.23, -0.10, -0.06) * _s
+		hand.y = maxf(hand.y, 0.16 * _s)
+		_ik(arm, hand, Vector3(side, -0.25, 0.6), Quaternion.IDENTITY, true, weight)
+
+
+func pose_dragged_from_seat(push: Vector3, sill: Vector3) -> void:
+	var direction := push.normalized()
+	global_rotation.y = atan2(-direction.x, -direction.z)
+	global_position.y = maxf(global_position.y, sill.y - 0.42)
+	skel.set_bone_pose_position(CharMesh.HIPS, _rest[CharMesh.HIPS] - Vector3.UP * 0.40 * _s)
+	skel.set_bone_pose_rotation(CharMesh.SPINE, Quaternion(Vector3.RIGHT, -0.60))
+	skel.set_bone_pose_rotation(CharMesh.CHEST, Quaternion(Vector3.RIGHT, -0.29))
+	skel.set_bone_pose_rotation(CharMesh.ULEG_L, Quaternion(Vector3.RIGHT, 1.28))
+	skel.set_bone_pose_rotation(CharMesh.ULEG_R, Quaternion(Vector3.RIGHT, 0.77))
+	skel.set_bone_pose_rotation(CharMesh.LLEG_L, Quaternion(Vector3.RIGHT, -1.08))
+	skel.set_bone_pose_rotation(CharMesh.LLEG_R, Quaternion(Vector3.RIGHT, -0.88))
+	skel.set_bone_pose_rotation(CharMesh.UARM_L, Quaternion(Vector3.RIGHT, 0.7))
+	skel.set_bone_pose_rotation(CharMesh.UARM_R, Quaternion(Vector3.RIGHT, 0.9))
+
+
+func _entry_hand_ik() -> void:
+	var grip := skel.to_local(_entry_grip)
+	# Facing into the cabin, the handle lies toward the front of the vehicle.
+	var lead := CharMesh.UARM_L if _entry_side < 0.0 else CharMesh.UARM_R
+	var follow := CharMesh.UARM_R if _entry_side < 0.0 else CharMesh.UARM_L
+	for arm: int in [lead, follow]:
+		var sign_x := -1.0 if arm == CharMesh.UARM_L else 1.0
+		var second := arm == follow
+		var w := _entry_reach * (_entry_pull * 0.8 if second else 1.0)
+		if w <= 0.001:
+			continue
+		var target := grip + Vector3(sign_x * 0.18, -0.07, 0.03) if second else grip
+		_ik(arm, target, Vector3(sign_x * 0.75, -1.0, 0.25), Quaternion.IDENTITY, true, w)
 
 
 func _update_look(dt: float, fear: float) -> void:
@@ -1121,7 +1316,7 @@ func _write(dt: float) -> void:
 			else:
 				_q[i] = _q[i].slerp(_tq[i], 1.0 - exp(-float(RATE[i]) * _rate_mul * dt))
 			skel.set_bone_pose_rotation(i, _q[i])
-		_hips_cur = hips if _pose_snap else _hips_cur.lerp(hips, 1.0 - exp(-18.0 * _rate_mul * dt))
+		_hips_cur = hips if _pose_snap else _hips_cur.lerp(hips, 1.0 - exp(-44.0 * _rate_mul * dt))
 		skel.set_bone_pose_position(CharMesh.HIPS, _hips_cur)
 		_pose_snap = false
 		return

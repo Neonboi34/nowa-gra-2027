@@ -376,18 +376,19 @@ func _draw_vehicle_bars(vp: Vector2) -> void:
 		return
 	var x := vp.x - 300.0
 	var y := vp.y - 132.0
-	_text(Vector2(x, y + 9), "FUEL", 12, Color(1, 1, 1, 0.8))
-	var fr := v.fuel_ratio()
-	var fcol := Color(0.95, 0.6, 0.15) if fr > 0.15 else (Color(1.0, 0.2, 0.15) if fmod(_star_blink, 0.6) < 0.3 else Color(0.5, 0.1, 0.1))
-	_bar(Vector2(x + 44, y), 232.0, 9.0, fr, fcol)
-	_text(Vector2(x, y + 25), "CAR", 12, Color(1, 1, 1, 0.8))
+	if v.uses_fuel:
+		_text(Vector2(x, y + 9), "FUEL", 12, Color(1, 1, 1, 0.8))
+		var fr := v.fuel_ratio()
+		var fcol := Color(0.95, 0.6, 0.15) if fr > 0.15 else (Color(1.0, 0.2, 0.15) if fmod(_star_blink, 0.6) < 0.3 else Color(0.5, 0.1, 0.1))
+		_bar(Vector2(x + 44, y), 232.0, 9.0, fr, fcol)
+	_text(Vector2(x, y + 25), "BIKE" if v.kind == "bike" else ("SCOOTER" if v.model == "scooter" else "CAR"), 12, Color(1, 1, 1, 0.8))
 	var hr := v.health_ratio()
 	_bar(Vector2(x + 44, y + 16), 232.0, 9.0, hr, Color(0.35, 0.8, 0.35).lerp(Color(0.9, 0.2, 0.1), 1.0 - hr))
 	if v.systems:
 		var warn := v.systems.warnings()
 		if not warn.is_empty():
 			_text(Vector2(x, y + 41), warn, 11, Color(1.0, 0.55, 0.3, 0.9))
-	if v.fuel <= 0.0:
+	if v.uses_fuel and v.fuel <= 0.0:
 		_text_center(Vector2(vp.x * 0.5, vp.y * 0.64), "Out of fuel", 22, Color(1.0, 0.5, 0.3))
 	elif v.systems and not v.systems.alive():
 		_text_center(Vector2(vp.x * 0.5, vp.y * 0.64), "Engine destroyed", 22, Color(1.0, 0.5, 0.3))

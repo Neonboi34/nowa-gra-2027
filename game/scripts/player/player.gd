@@ -31,6 +31,21 @@ var _last_push := Vector3.ZERO
 var _gun: MeshInstance3D
 var _audio: EngineAudio
 var _busy := false
+var _entry_requested := false
+var _entry_car: Vehicle
+var _entry_side := -1.0
+var _entry_path: Array[Vector3] = []
+var _entry_timeout := 0.0
+var _entry_time := -1.0
+var _entry_taken := false
+var _entry_had_driver := false
+var _entry_reversing := false
+var _entry_cancel_requested := false
+var _entry_move_armed := false
+var _entry_yaw := 0.0
+
+const ENTRY_MAX_SPEED := 1.8
+const DOOR_SWING := 1.16
 var _shape: CollisionShape3D
 var _facing := Vector2(0, -1)
 var _aim_dir := Vector2(0, -1)
@@ -83,7 +98,7 @@ func _ready() -> void:
 
 func _refresh_gun() -> void:
 	var w := inventory.current
-	_gun.visible = (WeaponDefs.kind_of(w) == WeaponDefs.Kind.GUN or w == WeaponDefs.BAT) and water_state != WaterState.SWIM
+	_gun.visible = not is_instance_valid(_entry_car) and (WeaponDefs.kind_of(w) == WeaponDefs.Kind.GUN or w == WeaponDefs.BAT) and water_state != WaterState.SWIM
 	var bm := _gun.mesh as BoxMesh
 	match w:
 		WeaponDefs.PISTOL:
@@ -116,6 +131,7 @@ func _on_body_settled() -> void:
 
 
 func _knockdown(push: Vector3, lift: float, ignore: PhysicsBody3D) -> void:
+	_cancel_entry()
 	_roll_t = 0.0
 	_knock = Vector3.ZERO
 	velocity = Vector3.ZERO
@@ -135,10 +151,18 @@ func rolling() -> bool:
 	return _roll_t > 0.0
 
 
+func _input(event: InputEvent) -> void:
+	if not is_instance_valid(_entry_car):
+		return
+	if event.is_action_pressed("enter_vehicle") or event.is_action_pressed("dodge"):
+		_entry_cancel_requested = true
+		get_viewport().set_input_as_handled()
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if dead:
 		return
-	if event.is_action_pressed("board_bus") and not _busy and vehicle == null:
+	if event.is_action_pressed("board_bus") and not _busy and vehicle == null and not is_instance_valid(_entry_car):
 		if riding:
 			_alight()
 		else:
@@ -148,7 +172,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if vehicle:
 			_exit_vehicle()
 		else:
-			_try_enter()
+			_entry_requested = true
 		return
 	if event.is_action_pressed("weapon_next"):
 		inventory.cycle(1)
@@ -179,6 +203,17 @@ func _player_step(delta: float) -> void:
 		hp = minf(hp + 4.0 * delta, max_hp * 0.25)
 	if _busy:
 		return
+	if _entry_requested:
+		_entry_requested = false
+		if is_instance_valid(_entry_car):
+			_entry_cancel_requested = true
+		elif vehicle == null and riding == null:
+			_try_enter()
+	if is_instance_valid(_entry_car):
+		_step_entry(delta)
+		return
+	if _entry_time >= 0.0 or not _entry_path.is_empty():
+		_cancel_entry()
 	_update_aim(delta)
 	_update_target(delta)
 	_update_body()
@@ -247,9 +282,14 @@ func _update_target(delta: float) -> void:
 		var best := 1.1
 		for o in CharBody.all:
 			var b := o as CharBody
-			if b == null or b == body or b.dead or b.is_riding() or not b.is_visible_in_tree():
+			if b == null or b == body or b.dead or not b.is_visible_in_tree():
 				continue
 			var p := b.global_position
+			if b.is_riding():
+				var rider := b.get_parent() as BikeRider
+				if not is_instance_valid(rider) or rider.vehicle.driver == self:
+					continue
+				p = rider.chest_position()
 			var dd := Vector2(p.x - aim_point.x, p.z - aim_point.z).length()
 			if dd < best:
 				best = dd
@@ -313,9 +353,7 @@ func water_eject(v: Vehicle, spot: Vector3) -> void:
 		v.driver = null
 		vehicle = null
 		_update_horn(0.0, false)
-		if _audio:
-			_audio.queue_free()
-			_audio = null
+		_stop_engine_audio()
 	elif riding == v:
 		riding = null
 	else:
@@ -406,7 +444,10 @@ func _attack_on_foot() -> void:
 		Combat.inst.throw_grenade(self, muzzle + Vector3(0, 0.3, 0), aim_point)
 	else:
 		body.recoil(0.15 + float(def["knock"]) * 0.06)
-		Combat.inst.fire(self, muzzle, _aim_dir, w, 1.0, "player", _muzzle_vis())
+		var aim_at := Vector3.INF
+		if is_instance_valid(target) and target.is_riding() and target.get_parent() is BikeRider:
+			aim_at = (target.get_parent() as BikeRider).chest_position()
+		Combat.inst.fire(self, muzzle, _aim_dir, w, 1.0, "player", _muzzle_vis(), aim_at)
 
 
 func _vehicle_fire() -> void:
@@ -527,6 +568,7 @@ func place_at(pos: Vector3) -> void:
 
 
 func _leave_vehicle_now() -> void:
+	_cancel_entry()
 	_tumble_t = 0.0
 	if vehicle:
 		var v := vehicle
@@ -536,9 +578,7 @@ func _leave_vehicle_now() -> void:
 		v.handbrake = true
 		v.driver = null
 		vehicle = null
-		if _audio:
-			_audio.queue_free()
-			_audio = null
+		_stop_engine_audio()
 		var spot := v.exit_point(-1)
 		global_position = Terrain.at(spot)
 		vehicle_changed.emit(null)
@@ -549,34 +589,269 @@ func _leave_vehicle_now() -> void:
 		vehicle_changed.emit(null)
 
 
+func _entry_available(v: Vehicle) -> bool:
+	return is_instance_valid(v) and not v.is_queued_for_deletion() and not v.wrecked and not v.flooded and not v.is_tipped() \
+		and not (v.driver is Player) and v.linear_velocity.length() <= ENTRY_MAX_SPEED \
+		and (not is_instance_valid(v.entry_user) or v.entry_user == self)
+
+
 func _try_enter() -> void:
-	if water_state == WaterState.SWIM:
+	if water_state == WaterState.SWIM or body.is_down() or _roll_t > 0.0:
 		return
-	var best: Vehicle = null
 	var best_d := enter_range
-	for v in get_tree().get_nodes_in_group("vehicles"):
-		var veh := v as Vehicle
-		if veh.wrecked or veh.flooded:
+	for node in get_tree().get_nodes_in_group("vehicles"):
+		var v := node as Vehicle
+		if not _entry_available(v) or absf(v.global_position.y - global_position.y) > 2.0:
 			continue
-		var d := _dist_to_vehicle(veh)
-		if d < best_d:
-			best_d = d
-			best = veh
-	if best == null:
+		var distance := _dist_to_vehicle(v)
+		if distance >= best_d:
+			continue
+		var side := v.entry_side(global_position)
+		var path := _find_entry_path(v, side)
+		if path.is_empty() and v.two_wheel:
+			side = -side
+			path = _find_entry_path(v, side)
+		if path.is_empty():
+			continue
+		best_d = distance
+		_entry_car = v
+		_entry_side = side
+		_entry_path = path
+	if not is_instance_valid(_entry_car):
 		return
+	_entry_move_armed = Input.get_vector("move_left", "move_right", "move_up", "move_down").length() < 0.2
+	_entry_timeout = 7.0
+	_entry_time = -1.0
+	aiming = false
+	target = null
+	body.set_aim(false)
+	body.clear_look()
+	body.stop_gesture()
+	_refresh_gun()
+
+
+func _find_entry_path(v: Vehicle, side: float) -> Array[Vector3]:
+	var stand := v.entry_stand(side)
+	if _blocked(v.to_global(stand)):
+		return []
+	if _entry_segment_clear(global_position, v.to_global(stand)):
+		return [stand]
+	# Route around either bumper using clearance for the player's capsule.
+	var start_side := -1.0 if v.to_local(global_position).x < 0.0 else 1.0
+	var edge := v.width * 0.5 + 0.62
+	var best: Array[Vector3] = []
+	var best_length := INF
+	for end_sign: float in [-1.0, 1.0]:
+		var z := end_sign * (v.length * 0.5 + 0.65)
+		var near := Vector3(start_side * edge, 0.0, z)
+		var far := Vector3(side * edge, 0.0, z)
+		var route: Array[Vector3] = [far, stand]
+		if start_side != side and not _entry_segment_clear(global_position, v.to_global(far)):
+			route.push_front(near)
+		var length := 0.0
+		var from := global_position
+		for point in route:
+			var to := v.to_global(point)
+			if not _entry_segment_clear(from, to):
+				length = INF
+				break
+			length += from.distance_to(to)
+			from = to
+		if length < best_length:
+			best_length = length
+			best = route
+	return best
+
+
+func _entry_segment_clear(from: Vector3, to: Vector3) -> bool:
+	var start := Terrain.at(from, 0.95)
+	var motion := Terrain.at(to, 0.95) - start
+	if motion.length_squared() < 0.0025:
+		return true
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = _shape.shape
+	query.transform.origin = start
+	query.motion = motion
+	query.collision_mask = 1 | 2
+	query.exclude = [get_rid()]
+	return get_world_3d().direct_space_state.cast_motion(query)[0] >= 0.999
+
+
+func _entry_door_clear(v: Vehicle) -> bool:
+	if not v.has_entry_door():
+		return true
+	var space := get_world_3d().direct_space_state
+	var query := PhysicsRayQueryParameters3D.new()
+	query.exclude = [v.get_rid(), get_rid()]
+	query.collision_mask = 1 | 2
+	var hinge := v.to_global(v.entry_sill(_entry_side))
+	for height: float in [0.20, 0.65]:
+		for angle: float in [0.3, 0.6, 0.9, DOOR_SWING]:
+			query.from = Vector3(hinge.x, hinge.y + height, hinge.z)
+			var edge := v.entry_grip(angle, _entry_side) + v.global_basis.x * _entry_side * 0.13
+			query.to = Vector3(edge.x, query.from.y, edge.z)
+			if not space.intersect_ray(query).is_empty():
+				return false
+	return true
+
+
+func _step_entry(delta: float) -> void:
+	var v := _entry_car
+	if not _entry_available(v) or _tumble_t > 0.0 or water_state == WaterState.SWIM:
+		_cancel_entry()
+		return
+	var moving := Input.get_vector("move_left", "move_right", "move_up", "move_down").length() > 0.25
+	if _entry_cancel_requested or (moving and _entry_move_armed) or Input.is_action_just_pressed("dodge"):
+		if _entry_time < 0.0:
+			_cancel_entry()
+			return
+		_entry_reversing = true
+		_entry_cancel_requested = false
+	_entry_move_armed = _entry_move_armed or not moving
+	if _entry_time >= 0.0:
+		_animate_entry(v, delta)
+		return
+	_entry_timeout -= delta
+	if _entry_timeout <= 0.0:
+		_cancel_entry()
+		return
+	var target_point := v.to_global(_entry_path[0])
+	var direction := target_point - global_position
+	direction.y = 0.0
+	if direction.length() <= (0.18 if _entry_path.size() > 1 else 0.10):
+		_entry_path.pop_front()
+		if _entry_path.is_empty():
+			if _entry_door_clear(v):
+				_entry_time = 0.0
+				_entry_taken = false
+				_entry_had_driver = is_instance_valid(v.driver)
+				_entry_yaw = rotation.y
+				v.entry_user = self
+				if v.two_wheel:
+					v.freeze = false
+				v.clear_controls()
+				velocity = Vector3.ZERO
+			else:
+				_cancel_entry()
+		return
+	velocity = direction.limit_length(walk_speed * delta) / delta
+	rotation.y = atan2(-direction.x, -direction.z)
+	move_and_slide()
+	_snap_ground()
+	if Terrain.has_water():
+		_update_water(delta)
+
+
+func _animate_entry(v: Vehicle, delta: float) -> void:
+	var door := v.has_entry_door()
+	var occupied := is_instance_valid(v.driver)
+	var impact := 0.96 if door else 0.36
+	var pull_end := 1.19 if door else 0.60
+	var mount_start := pull_end if _entry_had_driver else (0.78 if door else 0.23)
+	var mount_end := mount_start + (1.02 if door else 0.72)
+	var previous := _entry_time
+	_entry_time = maxf(0.0, _entry_time + delta * (-2.8 if _entry_reversing else 1.0))
+	if _entry_time == 0.0 and _entry_reversing:
+		_cancel_entry()
+		return
+	var t := _entry_time
+	var crouch := smoothstep(mount_start, mount_start + 0.30, t) if door else 0.0
+	var mount := smoothstep(mount_start + (0.39 if door else 0.0), mount_end, t)
+	var shut := smoothstep(mount_end - 0.04, mount_end + 0.24, t)
+	var open := smoothstep(0.31, 0.73, t)
+	var angle := DOOR_SWING * open * (1.0 - shut)
+	v.set_entry_door(angle)
+	var stand := v.to_global(v.entry_stand(_entry_side))
+	var sill := v.to_global(v.entry_sill(_entry_side))
+	var ground := Terrain.at(stand)
+	var seat := sill - v.global_basis.x * (_entry_side * (0.36 if door else 0.0))
+	seat.y = ground.y + (maxf(sill.y - ground.y, 0.0) * 0.22 if door else sin(mount * PI) * 0.16)
+	var recoil := sin(smoothstep(impact - 0.16, pull_end, t) * PI) if _entry_had_driver else 0.0
+	var clearance_step := Vector3.ZERO
+	if door:
+		# Make room for the swinging edge while keeping the handle in front of the shoulder.
+		clearance_step = (v.global_basis.x * (_entry_side * 0.18) - v.global_basis.z * 0.18) * open * (1.0 - crouch)
+	global_position = ground.lerp(seat, mount) + clearance_step + v.global_basis.x * (_entry_side * recoil * 0.16)
+	var face := (sill - stand).normalized()
+	var face_yaw := atan2(-face.x, -face.z)
+	var grip := v.entry_grip(angle, _entry_side)
+	if door:
+		var hand_dir := grip - global_position
+		var hand_yaw := atan2(-hand_dir.x, -hand_dir.z)
+		var track_handle := open * (1.0 - crouch) * (1.0 - smoothstep(0.74, 0.96, t))
+		face_yaw += clampf(angle_difference(face_yaw, hand_yaw), -1.12, 1.12) * track_handle
+	if door:
+		var inward := -v.global_basis.x * _entry_side
+		face_yaw = lerp_angle(face_yaw, atan2(-inward.x, -inward.z), crouch)
+	var turn_to_seat := smoothstep(0.92, 1.0, mount) if door else smoothstep(0.58, 0.97, mount)
+	rotation.y = lerp_angle(lerp_angle(_entry_yaw, face_yaw, smoothstep(0.0, 0.24, t)),
+		v.global_rotation.y, turn_to_seat)
+	var grab := 0.0
+	if _entry_had_driver and not (_entry_reversing and _entry_taken):
+		var occupant := v.entry_driver_position(_entry_side)
+		if door:
+			occupant.y += 0.84
+		grab = smoothstep(0.74 if door else 0.12, impact, t) * (1.0 - smoothstep(impact, pull_end, t))
+		grip = grip.lerp(occupant, grab)
+	var reach := smoothstep(0.02, 0.29 if door else 0.21, t) * (1.0 - (crouch if door else smoothstep(0.32, 0.95, mount)))
+	if door:
+		var limit := v.entry_roof_height(_entry_side) - 0.055
+		body.entry_pose(grip, reach, mount, _entry_side, false, grab, crouch, limit, maxf(sill.y - global_position.y, 0.0))
+		# The opaque cabin hides limbs as they pass the doorway, including behind the windshield.
+		var outward := v.global_basis.x * _entry_side
+		body.set_entry_clip(outward if crouch > 0.30 else Vector3.ZERO, sill + outward * 0.02)
+		body.visible = mount < 0.96
+	else:
+		body.entry_pose(grip, reach, mount, _entry_side, true, grab)
+	if _entry_reversing:
+		return
+	if door and previous < 0.31 and t >= 0.31:
+		Sfx.play_at("door_latch", stand, -8.0)
+	if occupied and not _entry_taken and t >= impact:
+		_entry_taken = true
+		if not door:
+			Sfx.play_at("punch", grip, -8.0)
+		if Combat.inst:
+			Combat.inst.eject_driver(v, self, _entry_side)
+		else:
+			if v.driver.has_method("release"):
+				v.driver.call("release")
+			v.driver = null
+	if t >= mount_end + (0.24 if door else 0.0):
+		if door:
+			Sfx.play_at("door_close", stand, -7.0)
+		_cancel_entry(false)
+		_finish_enter(v)
+
+
+func _cancel_entry(restore_position := true) -> void:
+	_entry_requested = false
+	_entry_cancel_requested = false
+	_entry_reversing = false
+	if _entry_time >= 0.0:
+		if is_instance_valid(_entry_car) and _entry_car.entry_user == self:
+			if restore_position:
+				global_position = Terrain.at(_entry_car.to_global(_entry_car.entry_stand(_entry_side)))
+			_entry_car.set_entry_door(0.0)
+			_entry_car.entry_user = null
+			_entry_car.clear_controls()
+			_entry_car.handbrake = _entry_car.driver == null
+		body.visible = true
+		body.clear_entry_pose()
+	_entry_time = -1.0
+	_entry_path.clear()
+	_entry_car = null
+	_refresh_gun()
+	velocity = Vector3.ZERO
+
+
+func _finish_enter(best: Vehicle) -> void:
 	if best.police:
 		best.siren = false
 		Wanted.crime_at(0.6, best.global_position)
 	var alarm := best.get_node_or_null("Alarm") as CarAlarm
-	if alarm and best.driver == null and alarm.on_entry():
+	if alarm and not _entry_taken and best.driver == null and alarm.on_entry():
 		Wanted.crime_at(0.35, best.global_position)
-	if best.driver and not (best.driver is Player):
-		if best.kind == "bus" and best.driver is RouteDriver:
-			best.driver.call("release")
-		elif Combat.inst:
-			Combat.inst.eject_driver(best, self)
-		elif best.driver.has_method("release"):
-			best.driver.call("release")
 	best.driver = self
 	best.auto_reverse = true
 	best.freeze = false
@@ -584,11 +859,12 @@ func _try_enter() -> void:
 	vehicle = best
 	visible = false
 	_set_collisions(false)
-	_audio = EngineAudio.new()
-	_audio.vehicle = best
-	if best.kind == "bus":
-		_audio.cylinders = 6
-	best.add_child(_audio)
+	if DisplayServer.get_name() != "headless":
+		_audio = EngineAudio.new()
+		_audio.vehicle = best
+		if best.kind == "bus":
+			_audio.cylinders = 6
+		best.add_child(_audio)
 	vehicle_changed.emit(vehicle)
 
 
@@ -648,6 +924,13 @@ func _dist_to_vehicle(v: Vehicle) -> float:
 	return Vector2(dx, dz).length()
 
 
+func _stop_engine_audio() -> void:
+	if is_instance_valid(_audio):
+		_audio.stop()
+		_audio.queue_free()
+	_audio = null
+
+
 func _update_horn(delta: float, on: bool) -> void:
 	if vehicle:
 		vehicle.horn = on
@@ -699,9 +982,7 @@ func _bail_out() -> void:
 	v.driver = null
 	vehicle = null
 	_update_horn(0.0, false)
-	if _audio:
-		_audio.queue_free()
-		_audio = null
+	_stop_engine_audio()
 	global_position = Terrain.at(spot)
 	visible = true
 	vehicle_changed.emit(null)
@@ -727,9 +1008,7 @@ func knock_off(push: Vector3, dmg: float) -> void:
 	v.driver = null
 	vehicle = null
 	_update_horn(0.0, false)
-	if _audio:
-		_audio.queue_free()
-		_audio = null
+	_stop_engine_audio()
 	_busy = true
 	velocity = Vector3.ZERO
 	global_position = Terrain.at(v.global_position)
@@ -761,9 +1040,7 @@ func _exit_vehicle() -> void:
 	v.driver = null
 	vehicle = null
 	_update_horn(0.0, false)
-	if _audio:
-		_audio.queue_free()
-		_audio = null
+	_stop_engine_audio()
 	velocity = Vector3.ZERO
 	global_position = Terrain.at(spot)
 	visible = true

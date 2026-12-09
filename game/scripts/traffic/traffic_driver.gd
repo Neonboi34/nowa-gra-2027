@@ -148,22 +148,22 @@ func _extend() -> void:
 			break
 		var via: Array = plan["via"]
 		var nxt: int = plan["to"]
-		var tr: Dictionary = plan["turn"]
-		if float(tr["a"]) > maxf(room, 0.0):
-			tr = net.turns.turn(last_lane, via, nxt, _cls, maxf(room, 0.0))
+		var turn_path: Dictionary = plan["turn"]
+		if float(turn_path["a"]) > maxf(room, 0.0):
+			turn_path = net.turns.turn(last_lane, via, nxt, _cls, maxf(room, 0.0))
 		if not events.is_empty() and int(events[events.size() - 1]["lane"]) == last_lane:
 			events[events.size() - 1]["turn"] = net.lane_end_dir(last_lane).angle_to(net.lane_start_dir(nxt))
 		var da := net.lane_end_dir(last_lane)
 		var npts := net.lane_points(nxt)
 		var junction_speed := 7.0 + 4.0 * maxf(da.dot(net.lane_start_dir(nxt)), 0.0)
-		_trim_tail(float(tr["a"]))
+		_trim_tail(float(turn_path["a"]))
 		var d0 := total_len()
 		limits.append([d0, junction_speed])
-		_append(tr["pts"])
+		_append(turn_path["pts"])
 		_via_events(via, d0)
 		limits.append([total_len(), net.speed_of(nxt >> 1)])
 		lane_marks.append([total_len(), nxt])
-		_append(RoadNetwork.sub_line(npts, float(tr["b"]), RoadNetwork.line_length(npts)))
+		_append(RoadNetwork.sub_line(npts, float(turn_path["b"]), RoadNetwork.line_length(npts)))
 		last_lane = nxt
 		_add_event_for(nxt)
 
@@ -190,24 +190,24 @@ func _pick_turn() -> Dictionary:
 			cur = nn
 		if cur < 0:
 			continue
-		var tr := net.turns.turn(last_lane, via, cur, _cls)
-		var cost := float(tr["cost"])
-		if cost < 3.0 and _cls >= 2 and not _turn_clear(tr):
+		var turn_path := net.turns.turn(last_lane, via, cur, _cls)
+		var cost := float(turn_path["cost"])
+		if cost < 3.0 and _cls >= 2 and not _turn_clear(turn_path):
 			cost += 3.0
 		if cost < best_cost:
 			best_cost = cost
-			best = {"via": via, "to": cur, "turn": tr}
+			best = {"via": via, "to": cur, "turn": turn_path}
 		if best_cost < 0.3:
 			break
 	return best
 
 
-func _turn_clear(tr: Dictionary) -> bool:
-	var pts: PackedVector2Array = tr["pts"]
+func _turn_clear(turn_path: Dictionary) -> bool:
+	var pts: PackedVector2Array = turn_path["pts"]
 	var p := pts[pts.size() >> 1]
 	if not vehicle.is_inside_tree() or manager == null or not manager.streamer.is_area_loaded(Vector3(p.x, 0.0, p.y)):
 		return true
-	return net.turns.clear_of(tr, _cls, vehicle.get_world_3d().direct_space_state)
+	return net.turns.clear_of(turn_path, _cls, vehicle.get_world_3d().direct_space_state)
 
 
 func _trim_tail(a: float) -> void:
@@ -340,7 +340,7 @@ func point_at(dist: float) -> Vector2:
 	var lo := 0
 	var hi := cum.size() - 1
 	while hi - lo > 1:
-		var mid := (lo + hi) / 2
+		var mid := lo + ((hi - lo) >> 1)
 		if cum[mid] <= dist:
 			lo = mid
 		else:

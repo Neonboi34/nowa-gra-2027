@@ -26,7 +26,6 @@ const TROUSERS := [
 const SHOES := [Color(0.08, 0.07, 0.07), Color(0.3, 0.2, 0.12), Color(0.85, 0.85, 0.82), Color(0.2, 0.2, 0.24)]
 const VIS := 1.6
 const GAIT_CAD := 0.5
-const GAIT_AMP := 0.75
 
 var height := 1.75
 var fem := false
