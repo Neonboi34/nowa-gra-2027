@@ -4571,7 +4571,8 @@ def main():
     ap.add_argument("--pins", default=None, help="directory of pinned spots, default tools/osm/pins when it exists, empty = off")
     ap.add_argument("--fields", action="store_true")
     ap.add_argument("--cityfill", action=argparse.BooleanOptionalAction, default=True)
-    ap.add_argument("--sites", action=argparse.BooleanOptionalAction, default=True)
+    ap.add_argument("--sites", action=argparse.BooleanOptionalAction, default=False)
+    ap.add_argument("--roadclean", action=argparse.BooleanOptionalAction, default=False)
     ap.add_argument("--site-source", default="", help="local extract_sites.py output")
     ap.add_argument("--cityprune", action=argparse.BooleanOptionalAction, default=True)
     ap.add_argument("--water", default="")
@@ -4675,7 +4676,8 @@ def main():
         nodes, edges = build_graph(roads)
         land = collect_land(water_mod.strip_water(elements) if args.water else elements, mapper, play)
         if args.water:
-            land = water_mod.build_land(land, args.water, mapper, play, edges, walks)
+            import cityprune as cp_water
+            land = water_mod.build_land(land, args.water, mapper, play, edges, walks, cp_water.town_discs(centers, warp))
         if args.stage_cache:
             with open(stage_path, "wb") as f:
                 pickle.dump((nodes, edges, land, walks) if rb_allow is None else (nodes, edges, land, walks, rb_allow), f)
@@ -4693,10 +4695,13 @@ def main():
         rb_centres = [c_ for c_ in rb_centres if tuple(c_) in rb_allow]
     if lod1 is None:
         lod1 = load_lod1(args.lod1, mapper, play)
-    road_context = roadclean.Context(play, {k: v[0] for k, v in ROAD_SPEC.items()}, land,
-                                    plz.zone if plz is not None else None, args.landmarks, lod1,
-                                    elements, mapper, to_real, pin_set.zone(play) if pin_set is not None else None)
-    nodes, edges, islands, ring_nodes = roadclean.roundabouts(nodes, edges, rb_centres, road_context, make_roundabouts)
+    if args.roadclean:
+        road_context = roadclean.Context(play, {k: v[0] for k, v in ROAD_SPEC.items()}, land,
+                                        plz.zone if plz is not None else None, args.landmarks, lod1,
+                                        elements, mapper, to_real, pin_set.zone(play) if pin_set is not None else None)
+        nodes, edges, islands, ring_nodes = roadclean.roundabouts(nodes, edges, rb_centres, road_context, make_roundabouts)
+    else:
+        nodes, edges, islands, ring_nodes = make_roundabouts(nodes, edges, rb_centres)
     nodes = [[r2(x), r2(z)] for x, z in nodes]
     for ed in edges:
         ed["pts"] = [[r2(x), r2(z)] for x, z in ed["pts"]]
@@ -4718,7 +4723,8 @@ def main():
         nodes, edges, _ = cityprune.prune(nodes, edges, play, centers, warp, ring_nodes, lod1, land["water"],
                                           plz.zone if plz is not None else None,
                                           [land["urban"], land["industrial"], land["commercial"]])
-    nodes, edges = roadclean.clean(nodes, edges, ring_nodes, road_context)
+    if args.roadclean:
+        nodes, edges = roadclean.clean(nodes, edges, ring_nodes, road_context)
     if pin_set is not None:
         edges = pin_set.prune_roads(play, edges)
         nodes, edges, islands = pin_set.splice_roads(play, nodes, edges, islands, ring_nodes)
@@ -4735,7 +4741,10 @@ def main():
     for i, c in deg.items():
         if c >= 3:
             jr[i] = r2(wmax[i] * 0.5 + 0.8)
-    road_parts = roadclean.taper_surfaces(nodes, edges, road_context)
+    if args.roadclean:
+        road_parts = roadclean.taper_surfaces(nodes, edges, road_context)
+    else:
+        road_parts = [LineString(ed["pts"]).buffer(ed["w"] * 0.5, quad_segs=4, cap_style="flat") for ed in edges]
     road_parts += [Point(nodes[i]).buffer(wmax[i] * 0.5, quad_segs=6) for i, c in deg.items() if c >= 2]
     roads_union = unary_union(road_parts)
     roads_union = roads_union.buffer(1.2, quad_segs=3).buffer(-1.2, quad_segs=3)
@@ -4985,7 +4994,7 @@ def main():
         water_vis = water_vis.difference(islands_g)
     if args.water:
         marsh_open = water_mod.finish(sys.modules[__name__], land, roads_union, sidewalks, bfoot, urban, edges, decks,
-                                      islands_g, play, game_centers, out_dir, args.seed, extra_layers, chunk_hooks)
+                                      islands_g, play, game_centers, out_dir, args.seed, extra_layers, chunk_hooks, rails)
     roads_s =roads_union.intersection(sidewalks.buffer(1.0, quad_segs=2))
     curbs = roads_s.buffer(0.3, quad_segs=3).difference(roads_s).intersection(sidewalks.buffer(0.05))
     curbs = curbs.union(islands_g.difference(islands_g.buffer(-0.45)))

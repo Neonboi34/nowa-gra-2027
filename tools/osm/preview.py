@@ -151,7 +151,7 @@ def main():
                     fill=(255, 140, 0) if b[5] == 0 else (255, 0, 255), width=2)
         for wp in c.get("wprops", []):
             x, z = (wp[0] + ox - minx) * S, (wp[1] + oz - minz) * S
-            dr.ellipse([x - 1.5, z - 1.5, x + 1.5, z + 1.5], fill=[(150, 170, 60), (245, 245, 245), (110, 70, 40)][wp[3]])
+            dr.ellipse([x - 1.5, z - 1.5, x + 1.5, z + 1.5], fill=[(150, 170, 60), (245, 245, 245), (110, 70, 40), (140, 140, 135)][wp[3]])
     for c in chunks:
         ox, oz = c["origin"]
         scales = c.get("site_scales", [])
