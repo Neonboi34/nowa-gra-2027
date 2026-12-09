@@ -31,6 +31,7 @@ import fencefix
 import power
 import sites
 import roadside
+import parking as parking_plan
 import pins as pins_mod
 from walk_graph import build_walks, crossing_mark, lines_of, write_walks
 from warp import BASE, Warp, centers_from_places
@@ -43,12 +44,12 @@ MINOR_STREETS = ("residential", "unclassified")
 
 ROAD_SPEC = {
     "motorway": (0, 20.0), "trunk": (1, 14.0), "primary": (2, 10.0), "secondary": (3, 8.0),
-    "tertiary": (4, 7.0), "residential": (5, 5.5), "unclassified": (6, 5.5),
+    "tertiary": (4, 7.0), "residential": (5, 5.5), "unclassified": (6, 5.5), "living_street": (6, 4.8),
     "motorway_link": (8, 6.0), "trunk_link": (8, 6.0), "primary_link": (8, 5.5), "secondary_link": (8, 5.0),
 }
-WALK_SPEC = {"pedestrian": (9, 4.0), "living_street": (9, 3.2), "footway": (10, 2.2), "path": (10, 1.8),
+WALK_SPEC = {"pedestrian": (9, 4.0), "footway": (10, 2.2), "path": (10, 1.8),
              "cycleway": (10, 2.0)}
-CITY_ONLY = {"residential": 1.0 / 12.0, "motorway_link": 1.0 / 12.0,
+CITY_ONLY = {"residential": 1.0 / 12.0, "living_street": 1.0 / 12.0, "motorway_link": 1.0 / 12.0,
              "trunk_link": 1.0 / 12.0, "primary_link": 1.0 / 12.0, "secondary_link": 1.0 / 12.0}
 
 LANDUSE_MAP = {
@@ -2213,7 +2214,7 @@ def yield_marks(islands, nodes, edges):
     return marks
 
 
-BAY_CLASSES = {"residential", "unclassified", "tertiary", "secondary"}
+PARKING_CLASSES = {"residential", "unclassified", "tertiary", "living_street"}
 BAY_DEPTH = 2.4
 SPOT_LEN = 5.6
 
@@ -2262,10 +2263,11 @@ def sidewalk_bands(roads_u, edges, widths):
     return unary_union(bands), unary_union(cuts)
 
 
-def parking_bays(edges, jr, roads_union, urban, avoid, rng, nodes=None, deg=None, ring_nodes=(), cross_pts=()):
-    bays = []
+def kerb_parking(edges, jr, roads_union, urban, avoid, rng, nodes, deg, ring_nodes, cross_pts):
+    strips = []
     spots = []
-    marks = []
+    spacing = random.Random()
+    spacing.setstate(rng.getstate())
     prepare(roads_union)
     prepare(urban)
     prepare(avoid)
@@ -2278,7 +2280,7 @@ def parking_bays(edges, jr, roads_union, urban, avoid, rng, nodes=None, deg=None
     edge_lines = [LineString(q["pts"]) for q in edges]
     edge_tree = STRtree(edge_lines) if edge_lines else None
     for ei, e in enumerate(edges):
-        if e["cls"] not in BAY_CLASSES or e.get("rb") or e.get("vs"):
+        if e["cls"] not in PARKING_CLASSES or e.get("rb") or e.get("vs") or e.get("turnaround"):
             continue
         g = edge_lines[ei]
         L = g.length
@@ -2327,38 +2329,60 @@ def parking_bays(edges, jr, roads_union, urban, avoid, rng, nodes=None, deg=None
                                 break
                 if ok:
                     taken_list.append(poly.buffer(1.0))
-                    bays.append(poly.buffer(0.15))
-                    ml = mid.length
-                    sdx, sdz = sub.coords[-1][0] - sub.coords[0][0], sub.coords[-1][1] - sub.coords[0][1]
-                    mdx, mdz = mid.coords[-1][0] - mid.coords[0][0], mid.coords[-1][1] - mid.coords[0][1]
-                    same = sdx * mdx + sdz * mdz > 0
+                    strips.append(parking_plan.road_strip(g, e, t, t + seg_len))
+                    e.setdefault("kerb_widening", []).append([
+                        r2(t), r2(t + seg_len), parking_plan.WIDTH_GAIN, parking_plan.TAPER_LENGTH])
                     for k in range(n):
-                        d0 = ml * (k + 0.5) / n
-                        p0 = mid.interpolate(d0)
-                        p1 = mid.interpolate(min(ml, d0 + 0.5))
-                        dx, dz = p1.x - p0.x, p1.y - p0.y
-                        dl = math.hypot(dx, dz) or 1.0
-                        dx, dz = dx / dl, dz / dl
-                        if not same:
-                            dx, dz = -dx, -dz
-                        if side < 0:
-                            dx, dz = -dx, -dz
-                        spots.append([r2(p0.x), r2(p0.y), r2(dx), r2(dz)])
-                    for k in range(n + 1):
-                        q = sub.interpolate(seg_len * k / n)
-                        q1 = sub.interpolate(min(seg_len, seg_len * k / n + 0.5))
-                        if q1.distance(q) < 0.1:
-                            q1 = q
-                            q = sub.interpolate(max(0.0, seg_len * k / n - 0.5))
-                        dx, dz = q1.x - q.x, q1.y - q.y
-                        dl = math.hypot(dx, dz) or 1.0
-                        nx, nz = -dz / dl, dx / dl
-                        base = q1 if k == n else q
-                        a = (base.x + side * nx * (e["w"] * 0.5 + 0.15), base.y + side * nz * (e["w"] * 0.5 + 0.15))
-                        b = (base.x + side * nx * (e["w"] * 0.5 + BAY_DEPTH - 0.15), base.y + side * nz * (e["w"] * 0.5 + BAY_DEPTH - 0.15))
-                        marks.append(LineString([a, b]).buffer(0.08, cap_style="flat"))
+                        d = t + (k + 0.5) * SPOT_LEN + spacing.uniform(-0.15, 0.15)
+                        spots.append((ei, g, d, side, (e["w"] + parking_plan.WIDTH_GAIN) * 0.5))
                 t += seg_len + rng.uniform(8.0, 22.0)
-    return bays, spots, marks
+    return strips, spots
+
+
+def parking_features(elements, mapper, play):
+    mapped, avoid, access = [], [], []
+    bounds = play.buffer(25)
+    seen = set()
+    for el in elements:
+        tags = el.get("tags", {})
+        lot = tags.get("amenity") == "parking" and tags.get("parking", "surface") in {"surface", "ground"}
+        playground = tags.get("leisure") == "playground"
+        driveway = tags.get("highway") == "service"
+        gate = tags.get("barrier") in ("gate", "lift_gate", "swing_gate")
+        stop = tags.get("highway") == "bus_stop"
+        if not (lot or playground or driveway or gate or stop):
+            continue
+        key = (el["type"], el["id"])
+        if key in seen:
+            continue
+        seen.add(key)
+        if el["type"] == "node":
+            point = Point(mapper.pt(*to_real(el["lat"], el["lon"])))
+            if bounds.covers(point) and (gate or stop or playground):
+                avoid.append(point.buffer(7 if stop else 4))
+        elif driveway and el["type"] == "way":
+            points = real_points(el)
+            if len(points) >= 2:
+                line = mapper.geom(LineString(points))
+                if bounds.intersects(line):
+                    access.append(line.buffer(2.2, cap_style="square"))
+        elif lot or playground:
+            if el["type"] == "relation":
+                polys = relation_polys(el)
+            else:
+                points = real_points(el)
+                polys = as_polys(Polygon(points).buffer(0)) if len(points) >= 4 and points[0] == points[-1] else []
+            for poly in polys:
+                geom = mapper.geom(poly).buffer(0)
+                if not bounds.intersects(geom):
+                    continue
+                if playground:
+                    avoid.append(geom.buffer(1))
+                if lot:
+                    surface = "parking_concrete" if tags.get("surface") in (
+                        "paving_stones", "concrete", "concrete:plates") else "parking_asphalt"
+                    mapped.append((geom.intersection(play), surface))
+    return mapped, avoid, access
 
 
 def collect_parks(elements, mapper, play):
@@ -4663,6 +4687,7 @@ def main():
     ap.add_argument("--sites", action=argparse.BooleanOptionalAction, default=True)
     ap.add_argument("--roadclean", action=argparse.BooleanOptionalAction, default=True)
     ap.add_argument("--site-source", default="", help="local extract_sites.py output")
+    ap.add_argument("--parking-source", default="", help="additional OSM geometry for parking and access")
     ap.add_argument("--cityprune", action=argparse.BooleanOptionalAction, default=True)
     ap.add_argument("--water", default="")
     ap.add_argument("--walk-stage", action="store_true", help="stop after writing walks.json.gz")
@@ -4894,19 +4919,32 @@ def main():
     urban = urban.difference(water).difference(parks).difference(islands_g.buffer(0.5)).intersection(play)
     if plz is not None:
         urban = urban.difference(plz.zone)
-    bay_avoid = unary_union([water, rail_union.buffer(2.0), islands_g.buffer(3.0)])
+    parking_elements = elements
+    if args.parking_source:
+        with open(args.parking_source, encoding="utf-8") as f:
+            parking_elements = elements + json.load(f)["elements"]
+    mapped_lots, parking_avoid, parking_access = parking_features(parking_elements, mapper, play)
+    del parking_elements
+    town_ground = unary_union([Point(x, z).buffer(r * 1.4) for x, z, r, k in game_centers if k in ("town", "city")])
+    town_ground = town_ground.intersection(play)
+    mapped_lots = [(g.intersection(town_ground), k) for g, k in mapped_lots]
+    mapped_paving = unary_union([g for g, _ in mapped_lots if g.area >= 20])
+    pinned = pin_set.zone(play) if pin_set is not None else None
+    bay_avoid = unary_union([water, rail_union.buffer(2.0), islands_g.buffer(3.0), *parking_avoid,
+                             *parking_access, *([pinned] if pinned is not None else [])])
+    if not land["water"].is_empty:
+        bay_avoid = bay_avoid.union(land["water"])
     osm_cross = collect_crossings(elements, mapper, play)
     cross_pts = roadfix.crossing_points(nodes, edges, jr, deg, signals, ring_nodes, osm_cross)
-    bays, parking, bay_marks = parking_bays(edges, jr, roads_union, urban, bay_avoid, random.Random(args.seed + 1),
+    widened, kerb_candidates = kerb_parking(edges, jr, roads_union, urban, bay_avoid, random.Random(args.seed + 1),
                                             nodes, deg, ring_nodes, cross_pts)
-    if bays:
-        roads_union = unary_union([roads_union] + bays)
-        marks_union = marks_union.union(unary_union(bay_marks))
+    if widened:
+        roads_union = unary_union([roads_union, *widened]).intersection(play).difference(islands_g)
     if pin_set is not None:
-        bays, parking = pin_set.patch_bays(play, bays, parking)
+        pin_set.remove_parking_bays(play)
         roads_union = pin_set.patch_geom(play, "road", roads_union)
         marks_union = pin_set.patch_geom(play, "marks", marks_union)
-    print("parking bays", len(bays), "spots", len(parking), flush=True)
+    print("parking bay polygons", 0, "kerb candidates", len(kerb_candidates), flush=True)
     walk_union = unary_union([LineString(w_["pts"]).buffer(w_["w"] * 0.5, quad_segs=3) for w_ in walks]) if walks else Polygon()
     roads_w = roads_union.intersection(walk_union.buffer(2.0, quad_segs=2))
     walk_union = walk_union.difference(roads_w.buffer(0.3)).difference(water).intersection(play)
@@ -4966,8 +5004,11 @@ def main():
                                        plz.lm_ids if plz is not None else ())
     if plz is not None:
         lm_plots, lm_meta = plz_lm + lm_plots, plz_meta + lm_meta
-    buildings = lm_plots + plz_b + gen_buildings(lots, edges, zone_fn, hints, land, rng, jr, lod1, [b["ring"] for b in lm_plots + plz_b],
-                                                           args.cityfill, game_centers, walk_union)
+    if not mapped_paving.is_empty:
+        lots = lots.difference(mapped_paving)
+    buildings = lm_plots + plz_b + gen_buildings(lots, edges, zone_fn, hints, land, rng, jr, lod1,
+                                               [b["ring"] for b in lm_plots + plz_b],
+                                               args.cityfill, game_centers, walk_union)
     vprops, vtrees, plots_union, vsites, vyard = [], [], Polygon(), [], []
     if lod1 is not None:
         city_zones = [(gx_, gz_, float(c_.g(np.array([1.25 * c_.rt]))[0]))
@@ -5157,8 +5198,8 @@ def main():
     land["grass"] = unary_union([land["grass"], all_parks, islands_g])
     urban = urban.difference(all_parks.buffer(-0.5))
     print("parks km2", round(all_parks.area / 1e6, 3), flush=True)
-    blocked = [Zone.roads(edges, nodes, wmax, deg, 1.5, bays), Near(as_index(rail_union), 1.0), as_index(water_vis),
-               as_index(sidewalks)]
+    blocked = [Zone.roads(edges, nodes, wmax, deg, 1.5, widened), Near(as_index(rail_union), 1.0), as_index(water_vis),
+               as_index(sidewalks), as_index(mapped_paving)]
     pd_block = [as_index(g_) for g_ in (gravel, flower, marsh_open) if not g_.is_empty]
     trees = gen_trees(land, blocked + pd_block, buildings, edges, urban, rng)
     trees += vtrees
@@ -5167,7 +5208,7 @@ def main():
         pd_props = parkdetail_props(pdet, walks, random.Random(args.seed + 17),
                                     [(as_index(sidewalks), 0.5), (as_index(gravel), 0.5), (as_index(water_vis), 0.3),
                                      (as_index(bfoot), 0.4), (as_index(rail_union), 0.8),
-                                     (Zone.roads(edges, nodes, wmax, deg, 0.6, bays), 0.0)])
+                                     (Zone.roads(edges, nodes, wmax, deg, 0.6, widened), 0.0)])
         trees = merge_osm_trees(trees, pd_trees, pd_props, all_parks, bfoot, random.Random(args.seed + 23))
     for ix, iz, ir, iw in islands:
         if ir - iw * 0.5 > 4.0:
@@ -5195,11 +5236,11 @@ def main():
     props += pathfix.furnish(fz_lines, all_parks, fz_block, props, random.Random(args.seed + 29))
     props += wb_props
     props += [b_ for b_ in fe_bench if not any(p_[3] == 0 and math.hypot(p_[0] - b_[0], p_[1] - b_[1]) < 8.0 for p_ in props)]
-    no_go = [Zone.roads(edges, nodes, wmax, deg, 1.0, bays), Near(as_index(rail_union), 0.8), as_index(water_vis)]
+    no_go = [Zone.roads(edges, nodes, wmax, deg, 1.0, widened), Near(as_index(rail_union), 0.8), as_index(water_vis)]
     trees = clean_items(trees, no_go, "trees")
     if pd_block:
         trees = clean_items(trees, pd_block, "trees on gravel and flowerbeds")
-    props = clean_items(props, Zone.roads(edges, nodes, wmax, deg, 0.25, bays), "props")
+    props = clean_items(props, Zone.roads(edges, nodes, wmax, deg, 0.25, widened), "props")
     if props and trees:
         ptree = STRtree(shapely.points([(p_[0], p_[1]) for p_ in props]))
         hit = ptree.query(shapely.points([(t_[0], t_[1]) for t_ in trees]), predicate="dwithin", distance=1.3)
@@ -5209,7 +5250,7 @@ def main():
     flat = [d_ for d_ in decor if d_[3] in (LITTER, BIN)]
     soft = [d_ for d_ in decor if d_[3] not in (LITTER, BIN)]
     del decor
-    roads03 = Zone.roads(edges, nodes, wmax, deg, 0.3, bays)
+    roads03 = Zone.roads(edges, nodes, wmax, deg, 0.3, widened)
     plaza_geoms = [plz.zone, extra_layers.get("plaza")] if plz is not None else []
     xhard, xsoft, cem_zone, ytrees, gardens, yprops = gen_extra(edges, nodes, deg, jr, wmax, land, urban, sidewalks, side_band, walk_union, bfoot,
                                                buildings, cemeteries, roads_union, water_vis, roads03, args.seed, plaza_geoms)
@@ -5310,12 +5351,13 @@ def main():
         if fn.endswith(".json") or fn.endswith(".json.gz"):
             os.remove(os.path.join(chunk_dir, fn))
 
+    site_reserved = []
     if args.sites:
         chunk_hooks.append(sites.build(
             elements, args.site_source, mapper, to_real, play, edges, buildings, props, trees,
             site_places, game_centers, vsites, islands, roads_union, sidewalks, (pin_zone, *plaza_geoms),
             (water, water_vis, rail_union, walk_union, gravel, flower, plots_union, *extra_layers.values()),
-            CHUNK, args.seed, triangulate))
+            CHUNK, args.seed, triangulate, site_reserved))
     minx, minz, maxx, maxz = play.bounds
     bpts = [Point(b["c"]) for b in buildings]
     btree = STRtree(bpts) if bpts else None
@@ -5337,6 +5379,29 @@ def main():
                           fencefix.footprint(buildings, bfoot), props, CHUNK, args.seed)
     trees = pole_clearance_filter(trees, props, power_b, signals, edges, jr)
     tree_b = bucket(trees)
+    occupied = [Polygon(b["ring"]).buffer(0.65 if b["k"] != "landmark" else 4.0) for b in buildings]
+    occupied.extend(Point(t[:2]).buffer(max(0.8, 0.45 * t[2])) for t in trees)
+    occupied.extend(Point(p[:2]).buffer({GATE: 2.5, FENCE: 1.6, WALL: 1.6, PLAYGROUND: 4.5}.get(p[3], 0.65))
+                    for p in props)
+    occupied.extend(Point(cx * CHUNK + p[0], cz * CHUNK + p[1]).buffer(1.0)
+                    for (cx, cz), chunk in power_b.items() for p in chunk["poles"])
+    occupied.extend(site_reserved)
+    occupied.extend(parking_avoid)
+    occupied.extend(g for g in (pin_zone, *plaza_geoms) if g is not None and not g.is_empty)
+    parking = parking_plan.kerb_spots(kerb_candidates, roads_union, sidewalks, sw_widths,
+                                     STRtree([*occupied, *parking_access]))
+    yards = urban.intersection(town_ground)
+    apartments = [Polygon(b["ring"]) for b in buildings if b["k"] == "blok"
+                  and yards.covers(Point(b["c"])) and Polygon(b["ring"]).area >= 75]
+    lot_block = (*occupied, water_vis, rail_union, walk_union, gravel, flower, plots_union, cem_zone, all_parks)
+    lot_layers, lot_spots, lot_marks, lot_count = parking_plan.lots(
+        mapped_lots, apartments, town_ground, yards, roads_union,
+        sidewalks, lot_block, parking_access, as_polys)
+    parking += lot_spots
+    marks_union = unary_union([marks_union, *lot_marks])
+    extra_layers.update({k: g for k, g in lot_layers.items() if not g.is_empty})
+    print("parking kerb spots", len(parking) - len(lot_spots), "half on sidewalk",
+          sum(s[5] for s in parking if s[4] == "kerb"), "lots", lot_count, "lot spots", len(lot_spots), flush=True)
     play_c = Clip(play)
     splat_urban = splat_class(urban, 1.5, 150.0, 350.0)
     if args.cityfill and not gardens.is_empty:

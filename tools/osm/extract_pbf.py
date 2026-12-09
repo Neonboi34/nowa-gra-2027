@@ -17,7 +17,7 @@ URBAN_ROADS = RURAL_ROADS | {"residential", "unclassified", "living_street", "pe
                              "cycleway", "service", "track", "steps"}
 RURAL_LANDUSE = {"forest", "farmland", "meadow", "basin", "reservoir"}
 RURAL_NATURAL = {"water", "wood", "wetland"}
-URBAN_LEISURE = {"park", "garden", "pitch"}
+URBAN_LEISURE = {"park", "garden", "pitch", "playground"}
 RAIL = {"rail", "light_rail", "narrow_gauge"}
 CENTER_PLACES = {"city", "town"}
 LABEL_PLACES = {"suburb", "quarter", "neighbourhood"}
@@ -100,7 +100,7 @@ def main():
         if t.get("type") != "multipolygon":
             continue
         if (t.get("power") in POWER or t.get("natural") in RURAL_NATURAL
-                or t.get("landuse") or t.get("leisure") in URBAN_LEISURE):
+                or t.get("landuse") or t.get("leisure") in URBAN_LEISURE or t.get("amenity") == "parking"):
             mem = [(m.ref, m.role) for m in o.members if m.type == "w"]
             rels[o.id] = {"type": "relation", "id": o.id, "tags": t, "mem": mem}
             for ref, _ in mem:
@@ -131,7 +131,8 @@ def main():
                                       "lon": o.location.lon, "tags": tags_of(o)}
             hw = t.get("highway")
             rw = t.get("railway")
-            if rw in ("station", "halt") or hw in ("bus_stop", "traffic_signals") or t.get("crossing") == "traffic_signals":
+            if (rw in ("station", "halt") or hw in ("bus_stop", "traffic_signals") or t.get("crossing") == "traffic_signals"
+                    or t.get("barrier") in ("gate", "lift_gate", "swing_gate")):
                 x, z = to_real(o.location.lat, o.location.lon)
                 if rw in ("station", "halt") or zones.inside(x, z):
                     rec = {"type": "node", "id": o.id, "lat": o.location.lat, "lon": o.location.lon, "tags": tags_of(o)}
@@ -176,7 +177,7 @@ def main():
             keep = "ustream"
         elif t.get("natural") in RURAL_NATURAL or t.get("landuse") in RURAL_LANDUSE:
             keep = "land"
-        elif "landuse" in t or t.get("leisure") in URBAN_LEISURE:
+        elif "landuse" in t or t.get("leisure") in URBAN_LEISURE or t.get("amenity") == "parking":
             keep = "uland"
         if keep is None:
             continue

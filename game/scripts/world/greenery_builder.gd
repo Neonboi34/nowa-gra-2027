@@ -14,7 +14,7 @@ const TAB_PAL := 128
 const PAL_N := 16
 const PAL_STRIDE := 48
 
-const BLOCK_LAYERS := ["road", "sidewalk", "rail", "plaza", "gravel"]
+const BLOCK_LAYERS := ["road", "sidewalk", "rail", "plaza", "gravel", "parking_asphalt", "parking_concrete"]
 const FENCE_PROPS := [11, 12, 13, 26, 36, 37]
 const BLOCK_PROPS := {
 	0: 1.0, 1: 0.4, 2: 0.4, 4: 1.0, 5: 0.5, 6: 0.5, 7: 0.9, 10: 0.9, 15: 0.7, 16: 1.3, 17: 0.4, 18: 0.8, 20: 2.6, 21: 1.4,

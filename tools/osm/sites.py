@@ -442,7 +442,7 @@ class Placement:
 
 
 def build(elements, source, mapper, to_real, play, edges, buildings, props, trees, places, centers, villages,
-          islands, roads, sidewalks, protected, other_ground, chunk_size, seed, triangulate):
+          islands, roads, sidewalks, protected, other_ground, chunk_size, seed, triangulate, parking_blockers=None):
     if not edges:
         return lambda data, full, inner, cb: None
     features, footprints, lots = source_features(elements, source, mapper, to_real, play)
@@ -451,6 +451,8 @@ def build(elements, source, mapper, to_real, play, edges, buildings, props, tree
     placement = Placement(play, edges, buildings, other_ground, reserved, props, trees, roads, sidewalks)
     placement.osm(features, footprints, lots)
     placement.fill(places, centers, villages, edges, islands, random.Random(seed ^ 0x517E))
+    if parking_blockers is not None:
+        parking_blockers.extend(placement.occupied + placement.access)
     buildings[:] = [b for i, b in enumerate(buildings) if i not in placement.removed]
     print("sites", {k: dict(sorted(v.items())) for k, v in placement.counts.items()},
           "replaced buildings", len(placement.removed), flush=True)

@@ -12,6 +12,8 @@ const LAYER_COLORS := {
 	"water": Color(0.2, 0.3, 0.38),
 	"rail": Color(0.32, 0.28, 0.25),
 	"road": Color(0.25, 0.25, 0.26),
+	"parking_asphalt": Color(0.28, 0.28, 0.29),
+	"parking_concrete": Color(0.43, 0.42, 0.4),
 	"sidewalk": Color(0.52, 0.5, 0.46),
 	"curb": Color(0.6, 0.58, 0.55),
 	"marks": Color(0.74, 0.72, 0.66),
@@ -33,6 +35,8 @@ const LAYER_COLORS_B := {
 	"water": Color(0.2, 0.3, 0.38),
 	"rail": Color(0.32, 0.28, 0.25),
 	"road": Color(0.2, 0.2, 0.22),
+	"parking_asphalt": Color(0.21, 0.21, 0.23),
+	"parking_concrete": Color(0.50, 0.48, 0.45),
 	"sidewalk": Color(0.62, 0.61, 0.58),
 	"curb": Color(0.78, 0.77, 0.74),
 	"marks": Color(0.85, 0.84, 0.8),
@@ -54,6 +58,8 @@ const LAYER_HEIGHT := {
 	"water": 0.03,
 	"rail": 0.05,
 	"road": 0.08,
+	"parking_asphalt": 0.08,
+	"parking_concrete": 0.08,
 	"sidewalk": 0.16,
 	"curb": 0.2,
 	"marks": 0.1,
@@ -74,6 +80,8 @@ const LAYER_UV := {
 	"water": 0.03,
 	"rail": 0.5,
 	"road": 0.25,
+	"parking_asphalt": 0.25,
+	"parking_concrete": 0.25,
 	"sidewalk": 0.5,
 	"curb": 0.5,
 	"marks": 1.0,
@@ -89,7 +97,7 @@ static var _mats: Dictionary = {}
 
 
 const SURFACE_PATTERN := {"road": 0, "sidewalk": 1, "curb": 2, "marks": 3, "rail": 4, "water": 5, "gravel": 6, "flower": 7,
-	"plaza": 8, "shore": 9, "marsh": 10}
+	"plaza": 8, "shore": 9, "marsh": 10, "parking_asphalt": 0, "parking_concrete": 0}
 static var _surface_shader: Shader
 
 

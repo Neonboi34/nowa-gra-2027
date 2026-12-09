@@ -255,13 +255,29 @@ class PinSet:
             geom = geom.difference(p.disc).union(self._ground(p, name))
         return geom
 
-    def patch_bays(self, play, bays, parking):
+    def remove_parking_bays(self, play):
         for p, sl in self._slices(play):
             dx, dz = p.delta
-            bays = [b for b in bays if not b.intersects(p.disc)] + [self._ground(p, "road")]
-            parking = [s for s in parking if not p.disc.contains(Point(s[0], s[1]))]
-            parking += [[r2(s[0] + dx), r2(s[1] + dz)] + list(s[2:]) for s in sl["parking"]]
-        return bays, parking
+            masks = []
+            for x, z, fx, fz, *kind in sl["parking"]:
+                if kind:
+                    continue
+                masks.append(Polygon([(x + dx + fx * u - fz * v, z + dz + fz * u + fx * v)
+                                      for u, v in ((-3.5, -2), (3.5, -2), (3.5, 2), (-3.5, 2))]))
+            if not masks:
+                continue
+            core = unary_union([LineString([(x + dx, z + dz) for x, z in edge["pts"]])
+                                .buffer(edge["w"] * 0.5 + 0.04, cap_style="flat") for edge in sl["edges"]])
+            road = self._ground(p, "road")
+            fill = road.intersection(unary_union(masks)).difference(core)
+            road = road.difference(fill)
+            curb = self._ground(p, "curb").difference(fill.buffer(0.35))
+            p.ground_t.update({
+                "road": road,
+                "sidewalk": self._ground(p, "sidewalk").union(fill),
+                "curb": curb.union(road.buffer(0.3).intersection(fill)),
+                "marks": self._ground(p, "marks").difference(fill.buffer(0.3)),
+            })
 
     def zone(self, play):
         zones = [p.poly_t.buffer(ZONE_GROW, quad_segs=2) for p in self.pins if play.intersects(p.poly_t)]

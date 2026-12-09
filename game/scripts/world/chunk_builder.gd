@@ -1,7 +1,7 @@
 class_name ChunkBuilder
 extends RefCounted
 
-const GROUND_LAYERS := ["shore", "marsh", "rail", "road", "gravel", "flower", "plaza", "sidewalk", "curb", "marks"]
+const GROUND_LAYERS := ["shore", "marsh", "rail", "road", "parking_asphalt", "parking_concrete", "gravel", "flower", "plaza", "sidewalk", "curb", "marks"]
 const SUB_LEN := 4.0
 const DRAPE_TOL := 0.35
 

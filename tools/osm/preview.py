@@ -17,6 +17,7 @@ COLORS = {
     "rail": (92, 79, 71), "road": (64, 64, 69), "sidewalk": (165, 162, 155), "curb": (205, 203, 196), "marks": (224, 224, 212),
     "gravel": (226, 213, 176), "flower": (214, 70, 150),
     "plaza": (196, 190, 178), "shore": (128, 112, 84), "marsh": (98, 122, 84),
+    "parking_asphalt": (82, 82, 87), "parking_concrete": (128, 122, 115),
 }
 PICKET_PV = [(120, 80, 45), (190, 40, 35), (40, 140, 60), (45, 90, 200)]
 PV_GARDEN = {40: (2.5, 1.5, (95, 160, 60)), 41: (3.0, 1.5, (235, 245, 235)), 42: (2.1, 0.6, (240, 90, 190)), 43: (1.0, 0.6, (150, 90, 40)),
@@ -79,7 +80,8 @@ def main():
     for c in chunks:
         for st in c.get("crops", []):
             tri_fill(st[2:], c["origin"][0], c["origin"][1], CROP_COLORS[int(st[0]) % len(CROP_COLORS)])
-    for layer in ["shore", "marsh", "water", "rail", "road", "gravel", "flower", "plaza", "sidewalk", "curb", "sidewalk_end", "marks"]:
+    for layer in ["shore", "marsh", "water", "rail", "road", "parking_asphalt", "parking_concrete", "gravel",
+                  "flower", "plaza", "sidewalk", "curb", "sidewalk_end", "marks"]:
         for c in chunks:
             tri_fill(c["layers"].get(layer, c.get(layer, [])), c["origin"][0], c["origin"][1],
                      COLORS["curb" if layer == "sidewalk_end" else layer])
@@ -188,6 +190,15 @@ def main():
             x, z = (x + ox - minx) * S, (z + oz - minz) * S
             radius = 7 if kind == 7 else 4
             dr.rectangle((x - radius, z - radius, x + radius, z + radius), fill=(157, 125, 225), outline=(25, 25, 25))
+    with open(os.path.join(a.region_dir, "roads.json"), encoding="utf-8") as f:
+        parking = json.load(f).get("parking", [])
+    for x, z, dx, dz, *kind in parking:
+        if not (minx - 4 < x < maxx + 4 and minz - 4 < z < maxz + 4):
+            continue
+        fill = "#f3ce68" if not kind or kind[0] == "kerb" else "#8cd5de"
+        outline = [((x + dx * along - dz * across - minx) * S, (z + dz * along + dx * across - minz) * S)
+                   for along, across in ((-2.5, -0.95), (2.5, -0.95), (2.5, 0.95), (-2.5, 0.95))]
+        dr.polygon(outline, fill=fill, outline="#594d37")
     sx, sz = region["spawn"]
     dr.ellipse([(sx - minx) * S - 5, (sz - minz) * S - 5, (sx - minx) * S + 5, (sz - minz) * S + 5], fill=(255, 0, 0))
     img.save(a.out)
