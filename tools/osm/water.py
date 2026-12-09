@@ -42,13 +42,16 @@ LINEAR_AREA = {"river", "canal", "oxbow"}
 RIVER_KINDS = ("river", "canal", "stream", "ditch")
 CULVERT_PROP = 35
 TOWN_MIN_LEN = 90.0
-TOWN_STREAM_LEN = 240.0
+TOWN_STREAM_LEN = 150.0
+TOWN_DITCH_LEN = 240.0
+OPEN_COVER_MAX = 150.0
 POOL_EDGE = 14.0
 POOL_APART = 11.0
 POOL_GAP = 14.0
 WOBBLE_AMP = 0.45
 WOBBLE_WIDE = 0.95
 STONE_PROP = 3
+OPEN_NAMES = {"Biała"}
 
 
 def parse_width(v):
@@ -86,15 +89,26 @@ def strip_water(elements):
     return out
 
 
-def chain_lines(lines):
+def is_open_name(l):
+    return l["tags"].get("name", "") in OPEN_NAMES and l["tags"].get("waterway") in ("river", "stream", "ditch", "drain")
+
+
+def is_covered(t):
+    return t.get("tunnel", "no") != "no" or t.get("culvert", "no") != "no" or t.get("covered") == "yes"
+
+
+def chain_lines(lines, town_open=None):
     items = []
     for l in lines:
         t = l["tags"]
-        if t.get("tunnel", "no") != "no" or t.get("culvert", "no") != "no" or t.get("covered") == "yes":
+        open_name = is_open_name(l)
+        if is_covered(t) and not open_name and not (town_open is not None and town_open(l)):
             continue
         g = LINE_GROUP.get(l["kind"])
         if g is None or len(l["pts"]) < 2:
             continue
+        if open_name:
+            g = "river"
         rw = parse_width(t.get("width")) or REAL_W[g]
         items.append((g, [tuple(p) for p in l["pts"]], rw, t.get("name", "")))
     starts, ends = {}, {}
@@ -133,7 +147,36 @@ def chain_lines(lines):
     for i in range(len(items)):
         if i not in seen:
             build([i])
+    if town_open is not None:
+        out = join_open_chains(out, town_open)
     return out
+
+
+def join_open_chains(chains, town_open):
+    chains = list(chains)
+    merged = True
+    while merged:
+        merged = False
+        for i, a in enumerate(chains):
+            if a[0] == "ditch":
+                continue
+            best, bd = None, 1e18
+            for j, b in enumerate(chains):
+                if j == i or b[0] != a[0] or b[3] != a[3]:
+                    continue
+                d = math.hypot((a[1][-1][0] - b[1][0][0]) * 111000.0, (a[1][-1][1] - b[1][0][1]) * 66000.0)
+                if d < bd and d > 0.0:
+                    best, bd = j, d
+            if best is None or bd > OPEN_COVER_MAX:
+                continue
+            b = chains[best]
+            if not town_open({"tags": {"waterway": "stream"}, "pts": [a[1][-1], b[1][0]]}):
+                continue
+            chains[i] = (a[0], list(a[1]) + list(b[1]), list(a[2]) + list(b[2]), a[3])
+            del chains[best]
+            merged = True
+            break
+    return chains
 
 
 def warp_chain(group, pts, rws, name, mapper, play_c):
@@ -314,9 +357,15 @@ def town_tidy(rivers, gaps, towns):
         pts = np.asarray(pc["pts"], dtype=float)
         ln = float(np.hypot(*np.diff(pts, axis=0).T).sum())
         frac = float(in_town(towns, pts[:, 0], pts[:, 1]).mean())
-        limit = TOWN_STREAM_LEN if pc["kind"] in ("stream", "ditch") else TOWN_MIN_LEN
+        if pc["name"] in OPEN_NAMES:
+            pc["open"] = True
+            keep.append(pc)
+            continue
+        limit = TOWN_DITCH_LEN if pc["kind"] == "ditch" else TOWN_STREAM_LEN if pc["kind"] == "stream" else TOWN_MIN_LEN
         if frac >= 0.5 and ln < limit:
             continue
+        if frac >= 0.5 and pc["kind"] in ("river", "stream"):
+            pc["open"] = True
         keep.append(pc)
     dropped = len(rivers) - len(keep)
     if dropped and gaps:
@@ -329,6 +378,16 @@ def town_tidy(rivers, gaps, towns):
                 kg.append(gp)
         gaps = kg
     return keep, gaps, dropped
+
+
+def open_river_zone(land, setback=0.5):
+    wat = land.get("_wat")
+    if not wat:
+        return None
+    polys = [g for pc in wat["rivers"] if pc.get("open") for g in river_polys(pc)]
+    if not polys:
+        return None
+    return unary_union(polys).buffer(SURF_GROW + setback, quad_segs=2)
 
 
 def blob_poly(cx, cz, rx, rz, yaw, seed, n=30):
@@ -481,7 +540,7 @@ def span_rect(g, s0, s1, w):
     return sub.buffer(w * 0.5 + 14.0, cap_style="flat")
 
 
-def find_crossings(real, edges):
+def find_crossings(real, edges, dropped=None):
     out = []
     polys = as_polys(real)
     if not polys:
@@ -527,6 +586,13 @@ def find_crossings(real, edges):
             rect = span_rect(g, s0, s1, w)
             if rect is None:
                 continue
+            if wide:
+                deck_length = min(g.length, s1 + 1.5) - max(0.0, s0 - 1.5)
+                reason = "roundabout" if ed.get("rb") else "short road" if deck_length < 8.0 else None
+                if reason:
+                    wide = False
+                    if dropped is not None:
+                        dropped[reason] += 1
             out.append({"ed": i, "s0": s0, "s1": s1, "mid": (m.x, m.y), "tan": tan, "kind": "bridge" if wide else "culvert",
                         "rect": rect, "flow": None})
     return out
@@ -625,7 +691,7 @@ def push_rivers(rivers, edges, urban_u, exempt):
     return moved
 
 
-def walk_cuts(real, walks):
+def walk_cuts(real, walks, protect=None):
     if not walks or real.is_empty:
         return Polygon()
     lines = [LineString(wk["pts"]) for wk in walks]
@@ -669,6 +735,8 @@ def walk_cuts(real, walks):
     cut = unary_union(cuts)
     if keeps:
         cut = cut.difference(unary_union(keeps))
+    if protect is not None and not protect.is_empty:
+        cut = cut.difference(protect)
     return cut
 
 
@@ -708,12 +776,12 @@ def classify_water(tags, real_area):
     return "pond" if real_area < 8000.0 else "lake"
 
 
-def collect_gaps(lines, mapper, play8):
+def collect_gaps(lines, mapper, play8, town_open=None):
     out = []
     warp = mapper.warp
     for l in lines:
         t = l["tags"]
-        if not (t.get("tunnel", "no") != "no" or t.get("culvert", "no") != "no" or t.get("covered") == "yes"):
+        if not is_covered(t) or is_open_name(l) or (town_open is not None and town_open(l)):
             continue
         g = LINE_GROUP.get(l["kind"])
         if g is None or len(l["pts"]) < 2:
@@ -741,10 +809,19 @@ def build_land(land, path, mapper, play, edges=None, walks=None, towns=None):
     shapely.prepare(play8)
     shapely.prepare(play60)
     rivers = []
-    for group, pts, rws, name in chain_lines(data["lines"]):
+    def town_open(l):
+        if not towns or l["tags"].get("waterway") not in ("river", "stream") or len(l["pts"]) < 2:
+            return False
+        real = np.array([to_real(la, lo) for la, lo in l["pts"]], dtype=float)
+        if float(np.hypot(*np.diff(real, axis=0).T).sum()) > OPEN_COVER_MAX:
+            return False
+        xy = warp.apply(real)
+        return bool(in_town(towns, xy[:, 0], xy[:, 1]).all())
+
+    for group, pts, rws, name in chain_lines(data["lines"], town_open):
         for pc in warp_chain(group, pts, rws, name, mapper, play8):
             rivers.append(smooth_river(pc))
-    gaps = collect_gaps(data["lines"], mapper, play8)
+    gaps = collect_gaps(data["lines"], mapper, play8, town_open)
     rivers, gaps, town_dropped = town_tidy(rivers, gaps, towns or [])
     river_geoms = []
     for pc in rivers:
@@ -815,7 +892,8 @@ def build_land(land, path, mapper, play, edges=None, walks=None, towns=None):
         lakes = nl
     real = unary_union([g for _, g in lakes] + river_geoms) if (lakes or river_geoms) else Polygon()
     if walks and not real.is_empty:
-        wc = walk_cuts(real, walks)
+        named = [g for pc in rivers if pc.get("open") for g in river_polys(pc)]
+        wc = walk_cuts(real, walks, unary_union(named).buffer(SURF_GROW) if named else None)
         if not wc.is_empty:
             real = real.difference(wc)
             nl = []
@@ -938,7 +1016,7 @@ def railings(g, s0, s1, w, rtree):
     return out
 
 
-def rail_water_decks(real, rails):
+def rail_water_decks(real, rails, dropped):
     out = []
     if real.is_empty or not rails:
         return out
@@ -958,7 +1036,12 @@ def rail_water_decks(real, rails):
                     s0, s1 = s1, s0
                 sub = substring(ln, max(0.0, s0 - 3.0), min(ln.length, s1 + 3.0))
                 if sub.geom_type == "LineString" and sub.length > 2.0:
-                    out.append(sub.buffer(2.1, cap_style="flat"))
+                    deck = sub.buffer(2.1, cap_style="flat")
+                    axis = deck_axis(deck)
+                    if sub.length >= 8.0 and axis is not None and math.dist(axis[0], axis[1]) >= 8.0:
+                        out.append(deck)
+                    else:
+                        dropped["short rail"] += 1
     return out
 
 
@@ -1241,7 +1324,8 @@ def finish(host, land, roads_union, sidewalks, bfoot, urban, edges, decks, islan
     real = land["water"]
     rng = np.random.default_rng(seed + 31)
     deck_polys = [q for d in decks for q in as_polys(d)]
-    rail_decks = rail_water_decks(real, rails)
+    dropped = {"short road": 0, "roundabout": 0, "short rail": 0}
+    rail_decks = rail_water_decks(real, rails, dropped)
     deck_polys += [q for d in rail_decks for q in as_polys(d)]
     deck_u = unary_union(deck_polys) if deck_polys else Polygon()
     print("water finish: decks", len(deck_polys), "rail decks", len(rail_decks), flush=True)
@@ -1256,7 +1340,8 @@ def finish(host, land, roads_union, sidewalks, bfoot, urban, edges, decks, islan
                 land[k] = land[k].difference(marsh_all)
     print("marsh m2", round(marsh_all.area), "open", round(marsh_open.area), "bog", round(land["bog"].area), flush=True)
 
-    cross = find_crossings(real, edges) + gap_crossings(wat.get("gaps", []), edges)
+    cross = find_crossings(real, edges, dropped) + gap_crossings(wat.get("gaps", []), edges)
+    print("bridges dropped", dropped, flush=True)
     road_side = sidewalks.intersection(roads_union.buffer(SW + 0.3, quad_segs=2)).difference(deck_u.buffer(0.5, quad_segs=2))
     zone_road = unary_union([roads_union, road_side])
     open_g = unary_union([c["rect"] for c in cross]) if cross else Polygon()

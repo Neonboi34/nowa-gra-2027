@@ -85,6 +85,18 @@ def as_polys(g):
     return out
 
 
+def robust_difference(g, *others):
+    for o in others:
+        if o is None or o.is_empty:
+            continue
+        try:
+            g = g.difference(o)
+        except shapely.errors.GEOSException:
+            g = shapely.set_precision(shapely.make_valid(g), 0.01).difference(
+                shapely.set_precision(shapely.make_valid(o), 0.01))
+    return g
+
+
 def triangulate(g, ox, oz):
     flat = []
     for p in (g if isinstance(g, list) else as_polys(g)):
@@ -2631,6 +2643,47 @@ def parkdetail_props(pd, walks, rng, blockers=()):
     return props
 
 
+def unify_fountains(props, bfoot, roads_union, water, parks, plaza_zone):
+    fount = sorted((p_ for p_ in props if p_[3] == FOUNTAIN), key=lambda p_: -p_[4])
+    if not fount:
+        return props
+    others = [p_ for p_ in props if p_[3] != FOUNTAIN]
+    solid = [g_ for g_ in (bfoot, roads_union) if g_ is not None and not g_.is_empty]
+    water_ix = water if water is not None and not water.is_empty else None
+    for g_ in solid + ([water_ix] if water_ix is not None else []):
+        prepare(g_)
+    groups = [(g_, 3 if g_.area > 30000.0 else 2 if g_.area > 10000.0 else 1) for g_ in as_polys(parks)]
+    for g_ in as_polys(plaza_zone) if plaza_zone is not None else []:
+        groups.append((g_, 4))
+    for g_, _ in groups:
+        prepare(g_)
+    kept = []
+    used = {}
+    stats = {"merged": 0, "blocked": 0, "capped": 0}
+    for p_ in fount:
+        x, z, r = p_[0], p_[1], p_[4]
+        if any(math.hypot(x - k_[0], z - k_[1]) < max(6.0, 6.0 * k_[4]) for k_ in kept):
+            stats["merged"] += 1
+            continue
+        disc = Point(x, z).buffer(r, quad_segs=4)
+        if any(g_.intersects(disc.buffer(1.0, quad_segs=2)) for g_ in solid):
+            stats["blocked"] += 1
+            continue
+        if water_ix is not None and water_ix.intersects(disc) and not water_ix.intersects(Point(x, z)):
+            stats["blocked"] += 1
+            continue
+        if r < 4.5:
+            home = next((i_ for i_, (g_, _) in enumerate(groups) if g_.covers(Point(x, z))), None)
+            if home is not None:
+                if used.get(home, 0) >= groups[home][1]:
+                    stats["capped"] += 1
+                    continue
+                used[home] = used.get(home, 0) + 1
+        kept.append(p_)
+    print("fountains", len(fount), "->", len(kept), stats, flush=True)
+    return others + kept
+
+
 def osm_trees(pd, rng, min_d=3.5, step=5.0):
     raw = []
     for t in pd["trees"]:
@@ -4083,6 +4136,34 @@ def clearance_filter(trees, props, water, roads_union, junctions, decks):
     return trees, props
 
 
+def pole_clearance_filter(trees, props, power_chunks, signals, edges, jr):
+    poles = [Point(p[:2]) for p in props if p[3] in (1, 2, POWER_POLE, SIGN, 33)]
+    for (cx, cz), chunk in power_chunks.items():
+        poles.extend(Point(cx * CHUNK + p[0], cz * CHUNK + p[1]) for p in chunk["poles"])
+    signal_nodes = {node: set(signal["nodes"]) for signal in signals for node in signal["nodes"]}
+    for edge in edges:
+        for start, end, reverse in ((edge["a"], edge["b"], False), (edge["b"], edge["a"], True)):
+            if end not in signal_nodes or start in signal_nodes[end] or edge.get("ow", 0) == (1 if reverse else -1):
+                continue
+            line = LineString(edge["pts"] if reverse else edge["pts"][::-1])
+            trim = min(jr[end] + 3.2, max(0.0, line.length - 1.0))
+            a, b = line.interpolate(trim), line.interpolate(trim + 1.0)
+            dx, dz = b.x - a.x, b.y - a.y
+            length = math.hypot(dx, dz) or 1.0
+            nx, nz = dz / length, -dx / length
+            offset = edge["w"] * 0.5 + 0.9
+            poles.append(LineString([(a.x + nx * d, a.y + nz * d) for d in (offset, offset + 4.5)]))
+    kept = trees
+    if poles and trees:
+        crowns = np.array([t[2] for t in trees])
+        points = shapely.points([t[:2] for t in trees])
+        hit = STRtree(poles).query(points, predicate="dwithin", distance=np.maximum(1.8, 0.95 * crowns + 0.6))
+        dropped = set(hit[0].tolist())
+        kept = [tree for i, tree in enumerate(trees) if i not in dropped]
+    print("pole clearance trees moved", 0, "removed", len(trees) - len(kept), flush=True)
+    return kept
+
+
 def gen_trees(land, blocked, buildings, edges, urban, rng):
     trees = []
     bunion = Clip(unary_union([Polygon(b["ring"]).buffer(1.2) for b in buildings]) if buildings else Polygon())
@@ -4896,6 +4977,13 @@ def main():
         buildings = buildings + vb
     else:
         print("villages skipped (no lod1)", flush=True)
+    if args.water:
+        river_zone = water_mod.open_river_zone(land)
+        if river_zone is not None:
+            shapely.prepare(river_zone)
+            kept_b = [b for b in buildings if b["k"] == "landmark" or not river_zone.intersects(Polygon(b["ring"]))]
+            print("buildings removed from open river", len(buildings) - len(kept_b), flush=True)
+            buildings = kept_b
     nfill = len(buildings) - len(lm_plots)
     nmeas = sum(1 for b in buildings if b["k"] != "landmark" and b.get("m"))
     print("buildings", len(buildings), "landmarks", len(lm_plots), "measured height", nmeas, "of", nfill,
@@ -4914,9 +5002,8 @@ def main():
         path_obstacles = STRtree([g for geom in (bfoot, roads_union, water, rail_union, islands_g, flower_beds)
                                   for g in as_polys(geom)])
         closed_band = sidewalks.buffer(1.6, quad_segs=3).buffer(-1.6, quad_segs=3)
-        sidewalks = sidewalks.union(closed_band.difference(roads_union).difference(bfoot.buffer(0.8))
-                                    .difference(water).difference(rail_union).difference(islands_g)
-                                    .difference(flower_beds)).intersection(play)
+        sidewalks = sidewalks.union(robust_difference(closed_band, roads_union, bfoot.buffer(0.8), water, rail_union,
+                                                      islands_g, flower_beds)).intersection(play)
     osm_parks = collect_parks(elements, mapper, play)
     osm_parks = osm_parks.difference(roads_union.intersection(osm_parks.buffer(SIDEWALK + 2.0)).buffer(SIDEWALK)).difference(water)
     cemeteries = collect_cemeteries(elements, mapper, play)
@@ -4999,7 +5086,9 @@ def main():
         with open(walk_cache, "wb") as f:
             pickle.dump(walk_in, f)
     link_surface = [] if args.roadclean else None
-    walk_data, zebras, decks = build_walks(**walk_in, link_surface=link_surface)
+    plain_curbs, plain_paths = [], []
+    walk_data, zebras, decks = build_walks(**walk_in, link_surface=link_surface,
+                                         plain_crossings=(plain_curbs, plain_paths))
     del walk_in
     if link_surface:
         connectors = unary_union(link_surface).difference(roads_union).difference(bfoot.buffer(0.8))
@@ -5009,8 +5098,15 @@ def main():
             connectors = connectors.difference(plz.zone)
         walk_union = walk_union.union(connectors)
         sidewalks = sidewalks.union(connectors)
-    if decks:
-        sidewalks = sidewalks.union(unary_union(decks))
+    if decks or plain_curbs or plain_paths:
+        sidewalks = sidewalks.union(unary_union(decks + plain_curbs + plain_paths))
+    if plain_paths:
+        plain_path_surface = unary_union(plain_paths)
+        walk_union = walk_union.union(plain_path_surface)
+        margin = water_mod.SURF_GROW + 0.3 if args.water else 0.3
+        path_cut = plain_path_surface.buffer(margin, quad_segs=2)
+        water = water.difference(path_cut)
+        land["water"] = land["water"].difference(path_cut)
     if args.roadclean:
         sidewalks = sidewalks.difference(roads_union.buffer(0.02, quad_segs=2))
         cap_access = walk_union.union(gravel)
@@ -5081,13 +5177,13 @@ def main():
         f_strips, f_trees = fields_mod.build(
             elements, mapper, play, land["field"], edges,
             [roads_union.buffer(1.5, quad_segs=2), rail_union.buffer(2.0, quad_segs=2), bfoot.buffer(2.0, quad_segs=2),
-             land["forest"], land["wetland"], water, islands_g],
+             land["forest"], land["wetland"], marsh_open, water_vis, sidewalks, islands_g],
             args.seed + 41, (real_points, relation_polys, as_polys),
             unary_union([land["grass"], urban, plots_union]))
         trees += f_trees
         chunk_hooks.append(fields_mod.make_hook(f_strips, triangulate, as_polys))
         land["crop_fill"] = fields_mod.crop_fills(f_strips)
-        land["field"] = unary_union([q_ for _, _, q_ in f_strips]).buffer(1.0, quad_segs=1) if f_strips else Polygon()
+        land["field"] = unary_union([q_ for _, _, q_ in f_strips]) if f_strips else Polygon()
     props = gen_props(edges, jr, sidewalks, all_parks, walk_union, rng)
     fz_ix = [as_index(g_) for g_ in (walk_union, sidewalks, bfoot, roads_union, water_vis, gravel, flower) if not g_.is_empty]
 
@@ -5155,6 +5251,7 @@ def main():
     del flat, soft, xhard, xsoft, xyard
     if plz is not None:
         trees, props = plz.finish(trees, props)
+    props = unify_fountains(props, bfoot, roads_union, water_vis, all_parks, plz.zone if plz is not None else None)
     trees, props = clearance_filter(trees, props, water_vis, roads_union, [tuple(nodes[i]) for i, c in deg.items() if c >= 3],
                                     decks)
     props, trees = fencefix.finish(props, trees, cemeteries, [walk_union, gravel], vcheck, vcheck[1][0],
@@ -5235,10 +5332,11 @@ def main():
         chunk_hooks.append(pin_set.chunk_hook)
         region_hooks.append(pin_set.region_hook)
     prop_b = bucket(props)
-    tree_b = bucket(trees)
     power_b = power.build(elements, mapper, to_real, play, edges, buildings, places,
                           (roads_union, sidewalks, gravel, water_vis, rail_union),
                           fencefix.footprint(buildings, bfoot), props, CHUNK, args.seed)
+    trees = pole_clearance_filter(trees, props, power_b, signals, edges, jr)
+    tree_b = bucket(trees)
     play_c = Clip(play)
     splat_urban = splat_class(urban, 1.5, 150.0, 350.0)
     if args.cityfill and not gardens.is_empty:

@@ -1,5 +1,6 @@
 import math
 import random
+from collections import Counter
 
 import numpy as np
 from shapely import affinity
@@ -9,7 +10,7 @@ from shapely.strtree import STRtree
 
 from warp import BASE
 
-CROP_WEIGHTS = [18, 12, 8, 12, 6, 4, 6, 10, 10, 4, 3, 7]
+CROP_WEIGHTS = [18, 12, 8, 12, 6, 4, 6, 10, 10, 4, 3]
 CROP_NAMES = ["wheat", "rye", "barley", "maize", "potatoes", "rapeseed", "ploughed", "stubble", "clover", "buckwheat",
               "beet", "fallow"]
 CROP_FILL = [(196, 164, 78), (178, 160, 112), (190, 172, 98), (66, 100, 46), (92, 110, 56), (150, 150, 86), (112, 84, 58),
@@ -22,15 +23,17 @@ MIN_BLOCK_AREA = 150.0
 MIN_THICK = 3.0
 TREE_EVERY = 150.0
 BALK_TREE_P = 0.3
-CLOSE = 12.0
 SHOULDER = 1.5
+CLOSE = 12.0
+MAX_BLOCK_AREA = 15000.0
+MAX_PIECE_AREA = 25000.0
+SHAPE_MIX = ["strip"] * 12 + ["trapezoid"] * 4 + ["L"] * 3 + ["block"]
 SPLIT_LEN = 460.0
 SPLIT_MIN = 170.0
 SPLIT_MAX = 300.0
 TRACK = 3.0
 BALK = 0.8
-WIDTH_MIN = 6.0
-WIDTH_MAX = 14.0
+MIN_PIECE_WIDTH = 6.0
 HOLE_MAX = 6000.0
 
 
@@ -165,55 +168,116 @@ def split_block(c, rng, as_polys, out, depth=0):
                 out.append(g)
 
 
-def cut_block(c, ang, rng, as_polys, stats):
-    strips, trees = [], []
-    rc = affinity.rotate(c, -ang, origin=(0, 0), use_radians=True)
-    minu, minv, maxu, maxv = rc.bounds
-    ca, sa = math.cos(ang), math.sin(ang)
-    span = maxv - minv
-    wb = rng.uniform(WIDTH_MIN + 1.0, WIDTH_MAX - 2.0)
-    n = max(1, int(round((span + BALK) / (wb + BALK))))
-    raw = [rng.uniform(0.85, 1.15) for _ in range(n)]
-    k = (span - BALK * (n - 1)) / sum(raw)
-    widths = [r * k for r in raw]
-    v = minv
-    prev = -1
-    for i, w in enumerate(widths):
-        v0 = v
-        v += w + BALK
-        part = rc.intersection(box(minu - 1.0, v0, maxu + 1.0, v0 + w))
-        if part.is_empty:
+def is_sliver(piece):
+    return piece.area < MIN_STRIP_AREA or piece.buffer(-MIN_PIECE_WIDTH * 0.5).is_empty
+
+
+def split_at(piece, cut, as_polys):
+    seam = cut.buffer(BALK * 0.5, cap_style="flat", join_style="mitre")
+    children = as_polys(piece.difference(seam))
+    substantial = [child for child in children if not is_sliver(child)]
+    discarded = sum(p.area for p in children) - sum(p.area for p in substantial)
+    return substantial if len(substantial) >= 2 and discarded <= 0.01 * piece.area else []
+
+
+def cap_piece_area(piece, as_polys):
+    if piece.area <= MAX_PIECE_AREA:
+        return [piece]
+    axis = axis_angle(piece)[0]
+    rotated = affinity.rotate(piece, -axis, origin=(0, 0), use_radians=True)
+    x0, y0, x1, y1 = rotated.bounds
+    x = (x0 + x1) / 2
+    cut = LineString([(x, y0 - 2), (x, y1 + 2)])
+    cut = affinity.rotate(cut, axis, origin=(0, 0), use_radians=True)
+    children = as_polys(piece.difference(cut.buffer(BALK * 0.5, cap_style="flat")))
+    return [q for child in children if child.area < piece.area and not is_sliver(child)
+            for q in cap_piece_area(child, as_polys)]
+
+
+def cut_block(parcel, ang, shape, spacing, rng, as_polys, retry=True):
+    rotated = affinity.rotate(parcel, -ang, origin=(0, 0), use_radians=True)
+    x0, y0, x1, y1 = rotated.bounds
+    width, length = y1 - y0, x1 - x0
+    cuts = []
+    if shape in ("strip", "trapezoid"):
+        span = width + BALK
+        least = max(1, math.ceil(span / (18.0 + BALK)))
+        most = max(least, math.floor(span / (7.0 + BALK)))
+        n = min(most, max(least, round(span / (spacing + BALK))))
+        nominal = span / n - BALK
+        margin = max(0.0, min(nominal - 7.0, 18.0 - nominal))
+        skew = min(3.0, margin * 0.35) if shape == "trapezoid" else 0.0
+        variation = min(0.12 * nominal, margin * 0.5 - skew)
+        y = y0 - BALK * 0.5
+        for i in range(1, n):
+            y += nominal + BALK
+            offset = rng.uniform(-variation, variation)
+            taper = skew * (-1 if i % 2 else 1)
+            cuts.append(LineString([(x0 - 2, y + offset - taper), (x1 + 2, y + offset + taper)]))
+        if skew == 0:
+            shape = "strip"
+    elif shape == "L" and length >= 20 and width >= 18:
+        x = x0 + length * rng.uniform(0.36, 0.64)
+        y = y0 + width * rng.uniform(0.36, 0.64)
+        cuts.append(LineString([(x, y0 - 2), (x, y), (x1 + 2, y)]))
+
+    pieces = [parcel]
+    trees = []
+    for cut in cuts:
+        cut = affinity.rotate(cut, ang, origin=(0, 0), use_radians=True)
+        next_pieces = []
+        for piece in pieces:
+            children = split_at(piece, cut, as_polys) if piece.intersects(cut) else []
+            next_pieces.extend(children or [piece])
+            if children and shape in ("strip", "trapezoid") and rng.random() < BALK_TREE_P:
+                for line in line_parts(piece.intersection(cut)):
+                    if line.length >= 20 and rng.random() < min(1.0, line.length / TREE_EVERY):
+                        point = line.interpolate(rng.uniform(3.0, line.length - 3.0))
+                        trees.append([round(point.x, 2), round(point.y, 2), round(rng.uniform(2.0, 2.8), 2), 1])
+        pieces = next_pieces
+
+    if len(pieces) == 1 and shape in ("L", "trapezoid"):
+        return cut_block(parcel, ang, "strip", spacing, rng, as_polys, retry)
+    if len(pieces) == 1 and shape == "strip" and retry and width > 18:
+        axis = axis_angle(parcel)[0]
+        if abs(math.sin(ang - axis)) > 0.1:
+            return cut_block(parcel, axis, shape, spacing, rng, as_polys, False)
+    if len(pieces) == 1:
+        narrow = shape == "strip" and width <= 18.0 and length >= 2.0 * width
+        shape = "strip" if narrow or parcel.area > MAX_BLOCK_AREA else "block"
+    parcels = []
+    for piece in pieces:
+        if is_sliver(piece):
             continue
-        crop = pick_crop(rng, prev)
-        used = False
-        for p in as_polys(part):
-            if p.area < MIN_STRIP_AREA or p.buffer(-MIN_THICK * 0.5, join_style=2).is_empty:
-                continue
-            ps = p.simplify(0.35)
-            if ps.is_empty or not ps.is_valid:
-                continue
-            g = affinity.rotate(ps, ang, origin=(0, 0), use_radians=True)
-            for q in as_polys(g):
-                if q.area < MIN_STRIP_AREA:
-                    continue
-                strips.append((crop, ang, q))
-                stats["w"].append(w)
-                used = True
-        if not used:
-            continue
-        prev = crop
-        if i < len(widths) - 1 and rng.random() < BALK_TREE_P:
-            yb = v0 + w + BALK * 0.5
-            for ln in line_parts(rc.intersection(LineString([(minu - 1.0, yb), (maxu + 1.0, yb)]))):
-                if ln.length < 20.0:
-                    continue
-                m = int(ln.length / TREE_EVERY) + (1 if rng.random() < (ln.length % TREE_EVERY) / TREE_EVERY else 0)
-                for _ in range(m):
-                    t = rng.uniform(3.0, ln.length - 3.0)
-                    pt = ln.interpolate(t)
-                    x, z = pt.x * ca - pt.y * sa, pt.x * sa + pt.y * ca
-                    trees.append([round(x, 2), round(z, 2), round(rng.uniform(2.0, 2.8), 2), 1])
-    return strips, trees
+        label = "strip" if piece.area > MAX_PIECE_AREA else shape
+        parcels.extend((label, ang, q) for q in cap_piece_area(piece, as_polys))
+    return parcels, trees
+
+
+def paint_crops(parcels, rng):
+    area = sum(q.area for _, _, q in parcels)
+    preferred, other = [], []
+    for i, (shape, _, q) in enumerate(parcels):
+        if q.area <= MAX_BLOCK_AREA:
+            (preferred if shape == "strip" else other).append(i)
+    rng.shuffle(preferred)
+    rng.shuffle(other)
+    fallow = set()
+    fallow_area = 0.0
+    for i in preferred + other:
+        next_area = fallow_area + parcels[i][2].area
+        if next_area <= 0.12 * area:
+            fallow.add(i)
+            fallow_area = next_area
+            if fallow_area >= 0.08 * area:
+                break
+    crops = []
+    previous = -1
+    for i, (_, ang, piece) in enumerate(parcels):
+        crop = len(CROP_NAMES) - 1 if i in fallow else pick_crop(rng, previous)
+        crops.append((crop, ang, piece))
+        previous = crop
+    return crops
 
 
 def fill_holes(g, hole_avoid, as_polys, max_area=HOLE_MAX):
@@ -244,19 +308,21 @@ def build(elements, mapper, play, field, edges, avoid, seed, helpers, hole_avoid
     block = unary_union(other + list(avoid) + [town_mask(mapper)]).buffer(SHOULDER, quad_segs=2)
     bpolys = as_polys(block)
     btree = STRtree(bpolys) if bpolys else None
-    stats = {"w": []}
-    strips, trees = [], []
-    nblocks = 0
+    modes = []
+    layout_rng = random.Random(seed)
+    parcels, trees = [], []
+    used_modes = Counter()
+    has_trapezoids = False
     target = 0.0
     if farm and ftree is not None:
-        fu = unary_union(farm).buffer(CLOSE, quad_segs=2).buffer(-CLOSE, quad_segs=2)
-        fu, nfill = fill_holes(fu, hole_avoid, as_polys)
+        fu = unary_union(farm).buffer(CLOSE, quad_segs=4).buffer(-CLOSE, quad_segs=4)
+        fu, nfill = fill_holes(fu.simplify(0.65), hole_avoid, as_polys)
         print("fields: small holes filled", nfill, flush=True)
         comps = as_polys(fu)
         print("fields: farmland components", len(comps), flush=True)
         for g in comps:
             near = [fpolys[int(i)] for i in ftree.query(g)]
-            if not near:
+            if not near or not any(g.intersects(p) for p in near):
                 continue
             c = g.intersection(play)
             if btree is not None:
@@ -265,7 +331,7 @@ def build(elements, mapper, play, field, edges, avoid, seed, helpers, hole_avoid
                     c = c.difference(unary_union(hit))
             if c.is_empty:
                 continue
-            c = clean_poly(c, MIN_THICK * 0.5)
+            c = clean_poly(c, MIN_THICK * 0.5).intersection(c)
             for blk in as_polys(c):
                 if blk.area < MIN_BLOCK_AREA:
                     continue
@@ -275,25 +341,44 @@ def build(elements, mapper, play, field, edges, avoid, seed, helpers, hole_avoid
                     parent = axis_angle(blk)[0]
                 pieces = []
                 split_block(blk, rng, as_polys, pieces)
-                for pc in pieces:
-                    for q in as_polys(clean_poly(pc, MIN_THICK * 0.5)):
-                        if q.area < MIN_BLOCK_AREA:
-                            continue
-                        ang = road_angle(q, etree, lines, widths, 12.0)
-                        if ang is None:
-                            ang = parent
-                        s, t = cut_block(q, ang, rng, as_polys, stats)
-                        strips.extend(s)
-                        trees.extend(t)
-                        nblocks += 1
-    area = [0.0] * len(CROP_NAMES)
-    for crop, _, q in strips:
-        area[crop] += q.area
-    tot = sum(area) or 1.0
-    mw = sum(stats["w"]) / max(1, len(stats["w"]))
-    print("fields: blocks", nblocks, "strips", len(strips), "mean strip width %.1f m" % mw, "balk trees", len(trees),
-          "coverage %.1f%%" % (100.0 * tot / max(target, 1.0)), flush=True)
-    print("fields: area share", {n: "%.1f%%" % (100.0 * a / tot) for n, a in zip(CROP_NAMES, area)}, flush=True)
+                spacing = rng.triangular(7.5, 17.0, 7.5)
+                for q in pieces:
+                    if q.area < MIN_BLOCK_AREA:
+                        continue
+                    ang = road_angle(q, etree, lines, widths, 12.0)
+                    if ang is None:
+                        ang = parent
+                    if rng.random() < 0.35:
+                        ang = axis_angle(q)[0]
+                    ang = (ang + rng.uniform(-0.15, 0.15)) % math.pi
+                    if not modes:
+                        modes = SHAPE_MIX.copy()
+                        rng.shuffle(modes)
+                    shape = modes.pop()
+                    if shape == "block" and q.area > MAX_BLOCK_AREA:
+                        shape = "strip"
+                    if shape == "strip" and not has_trapezoids and sum(used_modes.values()) >= 4:
+                        shape = "trapezoid"
+                    fields, t = cut_block(q, ang, shape, spacing, rng, as_polys)
+                    if fields:
+                        layout = fields[0][0]
+                        used_modes[layout] += 1
+                        has_trapezoids |= layout == "trapezoid"
+                    parcels.extend(fields)
+                    trees.extend(t)
+    strips = paint_crops(parcels, rng)
+    area = Counter()
+    shapes = Counter()
+    shape_area = Counter()
+    for (crop, _, q), (shape, _, _) in zip(strips, parcels):
+        area[CROP_NAMES[crop]] += q.area
+        shapes[shape] += 1
+        shape_area[shape] += q.area
+    tot = sum(area.values())
+    print("fields: parcel layouts", dict(used_modes), "shapes", dict(sorted(shapes.items())),
+          "shape area m2", {k: round(v, 1) for k, v in sorted(shape_area.items())},
+          "balk trees", len(trees), "eligible coverage %.1f%%" % (100.0 * tot / max(target, 1.0)), flush=True)
+    print("fields: area share", {n: "%.1f%%" % (100.0 * area[n] / max(tot, 1.0)) for n in CROP_NAMES}, flush=True)
     return strips, trees
 
 

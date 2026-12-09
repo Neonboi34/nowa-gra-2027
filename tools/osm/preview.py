@@ -109,8 +109,8 @@ def main():
                 if pr[3] == 47 and len(pr) > 4 and int(pr[4]) == 1:
                     hx = hz = 1.6
                 ca, sa = math.cos(pr[2]), math.sin(pr[2])
-                corners = [(x + (ca * lx + sa * lz) * S, z + (-sa * lx + ca * lz) * S) for lx, lz in ((-hx, -hz), (hx, -hz), (hx, hz), (-hx, hz))]
-                dr.polygon(corners, fill=col, outline=(30, 30, 30))
+                gcorners = [(x + (ca * lx + sa * lz) * S, z + (-sa * lx + ca * lz) * S) for lx, lz in ((-hx, -hz), (hx, -hz), (hx, hz), (-hx, hz))]
+                dr.polygon(gcorners, fill=col, outline=(30, 30, 30))
                 continue
             if pr[3] == 18:
                 dr.ellipse([x - 3, z - 3, x + 3, z + 3], fill=(60, 120, 230), outline=(255, 255, 255))

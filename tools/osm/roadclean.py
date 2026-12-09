@@ -100,6 +100,7 @@ class Context:
         self.boundary = play.boundary
         zones = [Point(x, z).buffer(r) for x, z, r in roadfix.OWNER_KEEP]
         zones.extend(g for g in (plaza, pin_zone) if g is not None and not g.is_empty)
+        self.fixed_zones = STRtree(list(zones))
         if landmark_path and os.path.isfile(landmark_path):
             with open(landmark_path, encoding="utf-8") as file:
                 for entry in json.load(file)["elements"]:
@@ -141,6 +142,11 @@ class Context:
                 or edge["cls"] == "motorway" or line.distance(self.boundary) < BOUNDARY
                 or len(self.zones.query(line, predicate="dwithin", distance=edge["w"] * 0.5 + 2.0))
                 or self.water.intersects(line.buffer(edge["w"] * 0.5 + 2.0)))
+
+    def width_locked(self, line, edge):
+        return bool(edge.get("vs") or edge.get("rb") or edge["ow"] or edge["cls"].endswith("_link") or edge["cls"] == "motorway"
+                    or line.distance(self.boundary) < BOUNDARY
+                    or len(self.fixed_zones.query(line, predicate="dwithin", distance=edge["w"] * 0.5 + 2.0)))
 
     def access(self, line, edge, alternative=None, replacement_reach=None, frontage_area=20):
         distance = ACCESS_REACH + edge["w"] * 0.5
@@ -803,23 +809,37 @@ def smooth_approaches(net, context):
 
 
 def flatten_width_pulses(net, context):
-    changes = []
-    for i in net.live():
-        edge = net.edges[i]
-        a, b = edge["a"], edge["b"]
-        if a == b or a in net.ring or b in net.ring or net.deg(a) != 2 or net.deg(b) != 2:
-            continue
-        line = net.line(i)
-        if line.length > 35 or context.protected(line, edge):
-            continue
-        arms = [net.edges[next(iter(net.inc[n] - {i}))] for n in (a, b)]
-        width = max(arm["w"] for arm in arms)
-        if all(arm["cls"] == edge["cls"] and arm["name"] == edge["name"]
-               and width - arm["w"] <= 1.0 for arm in arms) and edge["w"] >= width + 1.5:
-            changes.append((edge, width))
-    for edge, width in changes:
-        edge["w"] = width
-    return len(changes)
+    total = 0
+    for _ in range(4):
+        changes = []
+        for i in net.live():
+            edge = net.edges[i]
+            a, b = edge["a"], edge["b"]
+            if a == b or a in net.ring or b in net.ring or edge.get("rb"):
+                continue
+            line = net.line(i)
+            if line.length >= 40 or context.width_locked(line, edge):
+                continue
+            arms = []
+            for n in (a, b):
+                others = [net.edges[k] for k in net.inc[n] if k != i]
+                if net.deg(n) == 2:
+                    arms.extend(others)
+                else:
+                    arms.extend(arm for arm in others if arm["cls"] == edge["cls"] and arm["name"]
+                                and arm["name"] == edge["name"] and not arm.get("rb"))
+            arms = [arm for arm in arms if arm["cls"] == edge["cls"] and arm["name"] == edge["name"]]
+            if not arms:
+                continue
+            narrower = [arm["w"] for arm in arms if edge["w"] - arm["w"] >= 1.5]
+            if narrower and all(arm["w"] <= edge["w"] for arm in arms):
+                changes.append((edge, max(narrower)))
+        for edge, width in changes:
+            edge["w"] = width
+        total += len(changes)
+        if not changes:
+            break
+    return total
 
 
 def clean(nodes, edges, ring_nodes, context, walks=None):
@@ -841,6 +861,12 @@ def taper_surfaces(nodes, edges, context):
     edge_ids, lines, tree = spatial_index(net)
     widths = {}
     for node, ids in net.inc.items():
+        if len(ids) == 3:
+            pairs = [(p, q) for p in ids for q in ids if p < q and edges[p]["name"] and edges[p]["name"] == edges[q]["name"]
+                     and edges[p]["cls"] == edges[q]["cls"]]
+            if len(pairs) != 1:
+                continue
+            ids = pairs[0]
         if len(ids) != 2:
             continue
         i, j = sorted(ids, key=lambda k: edges[k]["w"])

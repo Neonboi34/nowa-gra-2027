@@ -577,7 +577,7 @@ def _components(edges):
 
 
 def build_walks(nodes, edges, jr, deg, signals, ring_nodes, roads_union, roads_u, band, walks, park_lines,
-                blockers, osm_crossings, water=None, sw_widths=None, log=print, link_surface=None):
+                blockers, osm_crossings, water=None, sw_widths=None, log=print, link_surface=None, plain_crossings=None):
     if water is None:
         water = blockers[1]
     shapely.prepare(water)
@@ -662,8 +662,22 @@ def build_walks(nodes, edges, jr, deg, signals, ring_nodes, roads_union, roads_u
             rec += [c["ei"], c["rn"], 1 if c["zebra"] else 0]
         out_edges.append(rec)
         kinds[e["k"]] += e["len"]
-    decks = [g.buffer(WALK_OFF, cap_style="flat") for g in curb_bridges]
-    decks += [g.buffer(w * 0.5, cap_style="flat") for g, w in path_bridges]
+    decks = []
+    short_paths = []
+    for line, width in path_bridges:
+        surface = line.buffer(width * 0.5, cap_style="flat")
+        axis = surface.minimum_rotated_rectangle
+        if line.length >= 8.0 and axis.geom_type == "Polygon" and max(
+            math.dist(a, b) for a, b in zip(list(axis.exterior.coords)[:-1], list(axis.exterior.coords)[1:])
+        ) >= 8.0:
+            decks.append(surface)
+        else:
+            short_paths.append(surface)
+    if plain_crossings is not None:
+        curbs, paths = plain_crossings
+        curbs.extend(g.buffer(WALK_OFF, cap_style="flat") for g in curb_bridges)
+        paths.extend(short_paths)
+    log("bridges dropped", {"sidewalk": len(curb_bridges), "short path": len(short_paths)})
     log("walk graph", len(used), "nodes", len(out_edges), "edges",
         {k: round(v / 1000.0, 1) for k, v in sorted(kinds.items())}, "km")
     return {"version": 1, "nodes": out_nodes, "edges": out_edges}, zebra_marks(crossings), decks
