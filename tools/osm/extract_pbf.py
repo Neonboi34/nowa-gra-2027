@@ -21,6 +21,7 @@ URBAN_LEISURE = {"park", "garden", "pitch"}
 RAIL = {"rail", "light_rail", "narrow_gauge"}
 CENTER_PLACES = {"city", "town"}
 LABEL_PLACES = {"suburb", "quarter", "neighbourhood"}
+POWER = {"line", "minor_line", "cable", "tower", "pole", "substation", "transformer", "portal"}
 
 
 def parse_pop(t):
@@ -98,7 +99,8 @@ def main():
             continue
         if t.get("type") != "multipolygon":
             continue
-        if t.get("natural") in RURAL_NATURAL or t.get("landuse") or t.get("leisure") in URBAN_LEISURE:
+        if (t.get("power") in POWER or t.get("natural") in RURAL_NATURAL
+                or t.get("landuse") or t.get("leisure") in URBAN_LEISURE):
             mem = [(m.ref, m.role) for m in o.members if m.type == "w"]
             rels[o.id] = {"type": "relation", "id": o.id, "tags": t, "mem": mem}
             for ref, _ in mem:
@@ -116,6 +118,7 @@ def main():
     print("centers", len(centers), flush=True)
 
     way_geo = {}
+    power = {}
     main_ways, bld, sig, counts = [], [], [], {}
     proc = osmium.FileProcessor(args.pbf, osmium.osm.NODE | osmium.osm.WAY).with_locations()
     for o in proc:
@@ -123,6 +126,9 @@ def main():
             t = o.tags
             if not len(t):
                 continue
+            if t.get("power") in POWER:
+                power["node", o.id] = {"type": "node", "id": o.id, "lat": o.location.lat,
+                                      "lon": o.location.lon, "tags": tags_of(o)}
             hw = t.get("highway")
             rw = t.get("railway")
             if rw in ("station", "halt") or hw in ("bus_stop", "traffic_signals") or t.get("crossing") == "traffic_signals":
@@ -140,6 +146,11 @@ def main():
         t = o.tags
         if not len(t):
             continue
+        if t.get("power") in POWER:
+            g = way_geo[wid] if wid in way_geo else geom_of(o)
+            if len(g) >= 2:
+                power["way", wid] = {"type": "way", "id": wid, "tags": tags_of(o), "geometry": g,
+                                    "nodes": [n.ref for n in o.nodes if n.location.valid()]}
         hw = t.get("highway")
         keep = None
         if "building" in t:
@@ -199,7 +210,7 @@ def main():
             continue
         t = r["tags"]
         rural = t.get("natural") in RURAL_NATURAL or t.get("landuse") in RURAL_LANDUSE
-        if not rural:
+        if not rural and t.get("power") not in POWER:
             lats = [p["lat"] for m in mem for p in m["geometry"]]
             lons = [p["lon"] for m in mem for p in m["geometry"]]
             a = to_real(min(lats), min(lons))
@@ -223,7 +234,10 @@ def main():
             json.dump({"elements": els}, f, separators=(",", ":"), ensure_ascii=False)
         print(name, len(els), round(os.path.getsize(path) / 1e6, 1), "MB", flush=True)
 
-    dump("main.json", place_nodes + main_ways + out_rels + [boundary])
+    main = place_nodes + main_ways
+    for i, el in enumerate(main):
+        main[i] = power.pop((el["type"], el["id"]), el)
+    dump("main.json", main + list(power.values()) + out_rels + [boundary])
     dump("buildings.json", bld)
     dump("signals.json", sig)
     print("done", round(time.time() - t0, 1), "s", flush=True)

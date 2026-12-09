@@ -16,6 +16,10 @@ SECTION_KINDS = (GATE, FENCE, WALL, HEDGE, PICKET)
 KIND_NAMES = {0: "bench", 1: "lamp", 2: "bench2", 3: "bush", 4: "flowers", 5: "bin", 27: "fountain", 28: "statue",
               29: "cafe", 30: "planter", 31: "rack", 32: "bollard", 33: "plaza_lamp", 34: "info"}
 WATER_PROPS = (0, 1, 2, 3, 4, 5, 28, 29, 30, 31, 32, 33, 34)
+GARDEN_FP = {40: (2.5, 1.5), 41: (3.0, 1.5), 42: (2.1, 0.6), 43: (1.0, 0.6), 44: (1.3, 1.3), 45: (0.45, 0.45), 46: (0.6, 0.6),
+             47: (1.3, 0.85), 48: (0.4, 0.4)}
+GARDEN_NAMES = {40: "veg_bed", 41: "greenhouse", 42: "wash_line", 43: "doghouse", 44: "garden_set", 45: "rain_barrel", 46: "compost",
+                47: "swing", 48: "garden_deco"}
 
 
 def tris(flat, ox, oz):
@@ -29,7 +33,7 @@ def tris(flat, ox, oz):
 
 def load(region_dir):
     layers = {}
-    trees, props, builds = [], [], []
+    trees, props, builds, garden = [], [], [], []
     for fn in sorted(glob.glob(os.path.join(region_dir, "chunks", "c_*.json.gz"))):
         with gzip.open(fn, "rt", encoding="utf-8") as f:
             d = json.load(f)
@@ -40,13 +44,15 @@ def load(region_dir):
             trees.append((t[0] + ox, t[1] + oz, t[2] if len(t) > 2 else 2.0))
         for p in d["props"]:
             props.append((p[0] + ox, p[1] + oz, p[2], p[3]))
+            if p[3] in GARDEN_FP:
+                garden.append((p[0] + ox, p[1] + oz, p[2], p[3], p[4] if len(p) > 4 else 0))
         for b in d["buildings"]:
             r = np.asarray(b["r"], dtype=float).reshape(-1, 2)
             r[:, 0] += ox
             r[:, 1] += oz
             if len(r) >= 3:
                 builds.append(shapely.Polygon(r).buffer(0))
-    return layers, trees, props, builds
+    return layers, trees, props, builds, garden
 
 
 def parts_of(polys):
@@ -102,7 +108,7 @@ def area_overlap(a, b):
 
 def main():
     region_dir = sys.argv[1]
-    layers, trees, props, builds = load(region_dir)
+    layers, trees, props, builds, garden = load(region_dir)
     water = Index(parts_of(layers.get("water", [])))
     road = Index(layers.get("road", []))
     side = Index(parts_of(layers.get("sidewalk", [])))
@@ -198,6 +204,50 @@ def main():
           len(road.near_points(sp, 2.0)))
     print("trees within 1.0 m of road", len(road.near_points(tp, 1.0)), "| within 2.0 m", len(road.near_points(tp, 2.0)),
           "| within 1.5 m", len(road.near_points(tp, 1.5)))
+    garden_audit(garden, road, side, plaza, water, bld, tp, lines)
+
+
+def garden_audit(garden, road, side, plaza, water, bld, tp, fence_lines):
+    cnt = {}
+    for g in garden:
+        cnt[GARDEN_NAMES[g[3]]] = cnt.get(GARDEN_NAMES[g[3]], 0) + 1
+    print("garden items", len(garden), cnt)
+    if not garden:
+        return
+    fps = []
+    for x, z, yaw, k, var in garden:
+        hx, hz = GARDEN_FP[k]
+        if k == 47 and var == 1:
+            hx = hz = 1.6
+        c, s = math.cos(yaw), math.sin(yaw)
+        fps.append(shapely.Polygon([(x + c * lx + s * lz, z - s * lx + c * lz) for lx, lz in ((-hx, -hz), (hx, -hz), (hx, hz), (-hx, hz))]))
+    fps = np.array(fps, dtype=object)
+    res = {}
+    for name, ix in (("road", road), ("sidewalk", side), ("plaza", plaza), ("water", water), ("building", bld)):
+        if ix.tree is None:
+            res[name] = 0
+            continue
+        qi, ti = ix.tree.query(fps, predicate="intersects")
+        if len(qi) == 0:
+            res[name] = 0
+            continue
+        inter = shapely.area(shapely.intersection(fps[qi], ix.polys[ti]))
+        tot = np.zeros(len(fps))
+        np.add.at(tot, qi, inter)
+        res[name] = int((tot > 0.05).sum())
+    qi = bld.tree.query(fps, predicate="dwithin", distance=1.0)[0] if bld.tree is not None else np.zeros(0, dtype=int)
+    res["building<1.0m"] = int(len(np.unique(qi)))
+    print("garden footprints overlapping (>0.05 m2):", res)
+    tr = STRtree(fps)
+    a, b = tr.query(fps, predicate="intersects")
+    sel = a < b
+    print("garden footprint pairs overlapping:", int(sel.sum()))
+    if len(tp):
+        qi, ti = STRtree(fps).query(tp, predicate="dwithin", distance=0.0)
+        print("trees inside garden footprints:", int(len(np.unique(qi))))
+    if len(fence_lines):
+        qi, ti = tr.query(fence_lines, predicate="dwithin", distance=0.3)
+        print("fence/gate sections within 0.3 m of a garden footprint:", int(len(np.unique(qi))))
 
 
 if __name__ == "__main__":

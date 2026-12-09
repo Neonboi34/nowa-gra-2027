@@ -14,6 +14,7 @@ How to build and generate believable Polish places for this game. Written for Cl
 | `public-transport.md` | bus stops, bus routes, rail timetables: real numbers from GTFS |
 | `polish-traffic-rules.md` | traffic AI behaviour, signs and speeds that should feel Polish |
 | `audit-podlasie-south.md` | picking the next improvement for the current map; how to make game vs orthophoto pairs |
+| [`road-audit-podlasie-south.md`](road-audit-podlasie-south.md) | reviewing measured road geometry, connectivity, roundabouts and terrain grades |
 
 Rules that come from the owner and apply everywhere:
 - Looks and play beat fidelity (2026-11-30, important): bend real geography, roads, paths, water, fields and buildings whenever the faithful result looks bad at game scale or a nicer option exists. The measurements in this folder are references, not targets; famous places stay recognisable (claude-notes "Fidelity rule").

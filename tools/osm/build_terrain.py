@@ -1,6 +1,7 @@
 import argparse
 import glob
 import gzip
+import heapq
 import io
 import json
 import math
@@ -8,6 +9,7 @@ import os
 import sys
 import time
 import urllib.request
+from pathlib import Path
 
 import numpy as np
 import shapely
@@ -27,6 +29,41 @@ NMT_SHEET_CELL = 5.0
 NMT_MIN_COVER = 0.35
 SRC_GUGIK = "GUGiK NMT (geoportal.gov.pl)"
 SRC_TERRARIUM = "Terrain Tiles (AWS Open Data, Mapzen terrarium): SRTM, EU-DEM and other sources"
+RELIEF_CONFIG = Path(__file__).resolve().parents[1] / "world" / "relief.json"
+RELIEF_BASE_SIGMA = 120.0
+RELIEF_ROAD_GRADES = {
+    "motorway": 0.06, "trunk": 0.065, "primary": 0.08,
+    "secondary": 0.09, "tertiary": 0.10,
+}
+
+
+def relief_field(path, rx, rz):
+    with open(path, encoding="utf-8") as f:
+        config = json.load(f)
+    if config.get("default", 1.0) != 1.0:
+        raise ValueError("relief default must be 1.0")
+    field = np.ones(rx.shape)
+    for zone in config["zones"]:
+        factor, band = float(zone["factor"]), float(zone["band_km"]) * 1000
+        if not math.isfinite(factor) or not math.isfinite(band) or factor < 1 or band <= 0:
+            raise ValueError("relief factor must be >= 1 and band_km must be > 0")
+        if "polygon" in zone:
+            poly = Polygon([geo.to_real(*p) for p in zone["polygon"]])
+            if not poly.is_valid or poly.is_empty:
+                raise ValueError("invalid relief polygon: " + zone["name"])
+            x0, z0, x1, z1 = poly.bounds
+            sel = (rx >= x0 - band) & (rx <= x1 + band) & (rz >= z0 - band) & (rz <= z1 + band)
+            distance = shapely.distance(shapely.points(rx[sel], rz[sel]), poly)
+        else:
+            x, z = geo.to_real(*zone["center"])
+            radius = float(zone["radius_km"]) * 1000
+            if not math.isfinite(radius) or radius <= 0:
+                raise ValueError("relief radius_km must be > 0")
+            sel = np.s_[:]
+            distance = np.hypot(rx - x, rz - z) - radius
+        t = np.clip(1 - distance / band, 0, 1)
+        field[sel] = np.maximum(field[sel], 1 + (factor - 1) * t * t * (3 - 2 * t))
+    return field if (field > 1).any() else None
 
 
 def load_warp(src):

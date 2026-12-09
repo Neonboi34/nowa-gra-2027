@@ -191,6 +191,7 @@ Shared knowledge for every collaborator's Claude. Keep it up to date when a less
 - Village look (2026-12-06): 37 picket `[x, z, yaw, 37, colour]` = 2.5 m low (about 1 m) painted picket section on the road-facing side of a village plot (colour index 0 brown, 1 red, 2 green, 3 blue, one per plot from a hash of the frontage midpoint), same pipeline as kind 12 (`section_filter`, `fencefix` treats it like a fence, `_xf_fence` slope shear, BoxRuns box, `WATER_FREE_PROPS`); mesh `PropMeshes.VERGE_PICKET`. 38 cross `[x, z, yaw, 38, variant]` (0 Latin, 1 Orthodox three-bar when an orthodox landmark is within 300 m game) on a small fenced base, circular collider 0.8 m, faces the road (`yaw_face`); `village_sites` / `pick_village_spots` in build_region.py: at most 2 per village beyond the last plots, >= 25 m apart, 1.5-2.7 m from the carriageway, >= 15 m from junctions, not on sidewalks/plots/water. At most one village shrine (kind 18) at a junction corner or near the middle, skipped when a generic shrine is within 40 m. Farmsteads are oriented to the road tangent at the frontage midpoint (`tangent_frame`).
 - Village palette: chunk buildings from `gen_villages` carry `"st": "vil"`; `ChunkBuilder._add_building` swaps the wall and roof colours of house/farm/barn for `VIL_WALLS`, `VIL_BARNS`, `VIL_ROOFS`, `VIL_BARN_ROOFS` (wood browns, ochre, muted blue, green; red/blue/green metal and grey eternit roofs). Towns keep `HOUSE_COLORS`. Test: `game/tests/test_village_props.gd`.
 
+- Garden items (2026-12-08): plot and farmstead yards get kinds 40 veg_bed (5x3 m, flat, soil + plants meshes), 41 greenhouse (foil tunnel 6x3 m, box collision, opaque on purpose: transparent materials ignore the sight fog), 42 wash_line (4 m, posts collide, two clothes meshes), 43 doghouse, 44 garden_set (5th element 0-5: chairs = 2 + v % 3, parasol when v >= 3), 45 rain_barrel, 46 compost, 47 swing (5th element 1 = trampoline, 7 circular colliders; swing has a box collider), 48 garden_deco (5th element 0 gnome, 1 birdbath, 2 pots). Generator: `yard_items` (build_region.py) uses its own `random.Random` seeded from the house centroid, never `rng`/`nrng`, so every other draw stays byte-identical. Free area = plot buffered -1 m minus house/other buildings +1.2 m, yard bushes/trees, gate disc 3.5 m and the gate-to-house path; oriented footprints (`GARDEN_FP`) must fit inside it, "back" items (beds, greenhouse, wash line, compost) prefer the side away from the nearest road, the doghouse the gate side, the barrel the house wall. Count grows with free area (about area/60 x 0.5-1.2 plus a random remainder, max 5; villages max 2-3 of bed, wash line, doghouse, compost, barrel). The items are kept out of `xhard` and appended to `props` after the tree-vs-prop filter, and they are dropped when a tree stands within footprint + 1 m, so no existing tree or prop changes. `audit_region.py` has a garden section; `tests/test_garden_props.gd` checks meshes, instances and colliders.
 - 35 culvert headwall `[x, z, yaw, 35, width]`: wall along local +X, pipe and wing walls face local +Z (the water). 36 railing `[x, z, yaw, 36]`: 2.5 m metal section. Both have BoxRuns collision (kinds 35, 135, 36).
 - Gates (kind 11) are interactive: the posts stay in the chunk MultiMesh, the leaves are `WorldGate` nodes (hinged at +-1.5 m, swing ~95 deg in 0.5 s, leaf collision off while open) driven by `GateManager` (child of WorldStreamer, 10 Hz, finds the node named "Player"; gates > 30 m away snap shut). Duplicate gates within 1.5 m in a chunk are dropped. Bridge railings (`bridges`, water_builder.gd) have oriented box collision.
 
@@ -211,3 +212,55 @@ Shared knowledge for every collaborator's Claude. Keep it up to date when a less
 
 ## Owner-marked places
 - Zabludow, ul. Surazska, yard and fences around (14335, -1200): the owner likes it. Pinned (`tools/osm/pins/zabludow_surazska.json`, see Pinned spots): the three houses, their plot fences, gates and yard greenery stay exactly as in the committed data, translated with the warp. Owner decision 2026-12-06: Zabludow gets no market-square bubble. Run `pin_spot.py check` after every rebuild; it is a candidate mission location (snap 2026-12-02_01-13-05).
+
+## Vehicle impacts and breakable props
+
+- Normal approach speed `u` is the positive part of the closing velocity projected onto the horizontal contact normal. The vehicle uses pre-contact velocity, with a fallback estimate from the solver response. AI and player vehicles use the same rigid-body contact path. Vehicle mass comes from the model spec and governs the difference between bikes, small cars, cars, vans, trucks and buses.
+- A prop breaks at `E = 0.5 * m_vehicle * u^2 >= T`. It spends `min(0.8 * E, f * T)` joules and the vehicle keeps at least `sqrt(2 * (E - spent) / m_vehicle)` m/s through the contact normal. For the 1,350 kg sedan, the sign and lamp thresholds are 6.5 and 27.7 km/h head-on. The 6,500 kg box truck can break the same lamp from 12.6 km/h. Shallow contacts require higher road speed.
+- One break disables every shape in the hit assembly and hides its MultiMesh spans, including lamp heads and illumination pools. Breakable BoxRuns sections have separate shapes, while rigid runs stay merged. Each chunk has a pool of up to 12 procedural fragments (three per break, 2.4 s lifetime) and uses the existing crash sound. Broken state lasts until chunk unload.
+- The damage speed is `u * sqrt(r * k)`, with effective energy `0.5 * m_vehicle * u^2 * r * k`. The mass ratio `r` is 1 against immovable objects and `m_other / (m_vehicle + m_other)` against vehicles and dynamic bodies. Pedestrian, fighter and ragdoll contacts cap the ratio at a 75 kg equivalent and use stiffness `k = 0.12`. Rigid contacts use 1. Soft and medium props use 0.16 and 0.32 while intact, or 0.035 and 0.08 during a break. The strongest contact drives deformation and part damage above 3.5 m/s damage speed. HP loss per crash event is `min(1.4 * crash_k * (damage_speed - 3.5)^2, 0.2 * max_hp)`, with the same threshold and 0.25 s event cooldown. Physical crash feedback and rider ejection still use the collision response.
+
+| Chunk kind and name | Class | T (J) | f |
+| --- | --- | ---: | ---: |
+| 0 bench | Soft | 6000 | 0.15 |
+| 1 street lamp, 2 park lamp, 33 ornate lamp | Medium | 40000 | 0.65 |
+| 3 bush | Soft | 700 | 0.08 |
+| 5 bin | Soft | 1800 | 0.10 |
+| 12 picket fence | Soft | 4500 | 0.20 |
+| 12 light metal fence | Medium | 10000 | 0.35 |
+| 15 trash bag or pile | Soft | 500 | 0.08 |
+| 16 container | Medium | 24000 | 0.50 |
+| 17 hydrant | Medium | 33000 | 0.55 |
+| 19 carpet beater | Soft | 4500 | 0.18 |
+| 20 playground, 41 greenhouse, 47 swing or trampoline | Soft | 5500 | 0.20 |
+| 21 hay bale | Soft | 3600 | 0.18 |
+| 22 woodpile | Soft | 4200 | 0.20 |
+| 23 wooden power pole | Medium | 55000 | 0.70 |
+| 24 road sign | Soft | 2200 | 0.30 |
+| 25 pallet or crates | Soft | 2800 | 0.15 |
+| 26 hedge segment | Soft | 1800 | 0.12 |
+| 29 cafe furniture | Soft | 2400 | 0.15 |
+| 31 bicycle rack | Medium | 14000 | 0.40 |
+| 34 information board | Soft | 3800 | 0.18 |
+| 36 railing | Medium | 16000 | 0.40 |
+| 37 verge picket, 46 compost | Soft | 3500 | 0.18 |
+| 42 wash line | Soft | 2000 | 0.10 |
+| 43 doghouse, 44 garden set | Soft | 3200 | 0.15 |
+| 45 rain barrel | Soft | 2700 | 0.15 |
+| 48 garden decoration | Soft | 1400 | 0.10 |
+| Tree radius below 0.18 m in the source collider buffer | Medium | 32000 | 0.55 |
+| 4 flower bed, 6 litter, 8 tuft, 9 wild flowers, 14 grass, 40 vegetable bed; streamed greenery tiles | Soft decoration | No collider | 0 |
+| 7 rock, 10 grave, 11 interactive gate, 13 wall, 18 shrine, 23 concrete pole, 27 fountain, 28 statue or urn, 30 planter, 32 bollard, 35 culvert headwall, 38 cross; mature trees, buildings, bridge railings, concrete and lattice power structures and other site structures | Hard | Unbreakable | 0 |
+| Cone, when registered | Soft | 250 | 0.04 |
+| `SiteBuilder` bus_stop, when registered | Medium | 20000 | 0.45 |
+| `PowerMeshes.WOOD` from the standalone power builder, when registered as power_wood | Medium | 55000 | 0.70 |
+
+The chunk apply hooks cover streamed props and tree trunks. The standalone site and power builders have no chunk-streaming caller at the time of this change. Their merged meshes and colliders need registration when those builders are integrated. Kind 23 wooden poles from the streamed prop array are covered by the chunk hooks. Existing gate movement and bridge collision are retained. The headless regression test exercises physics shape removal and MultiMesh span mapping. The renderer is required to verify the visual disappearance.
+
+
+## Road cleanup before meshing
+- `roadclean.py` plans the exported roundabouts from the smoothed graph. It tests external routes in both directions up to 150 m, with a detour budget of 1.25 times the removed approach plus 15 m, and checks frontage before dropping an arm. New rings reserve at least 15 m of arc per attachment and have at most four attachments, or five with a primary or higher road. Radius follows approach widths (initially 9.5–18 m, with a second trial up to 22 m). The pass can use a plain junction when the arms cannot fit cleanly. Rings in protected areas use the existing builder.
+- After `roadfix` and city pruning, the pass contracts eligible links under 8 m and wider conflicts under 20 m, weighting the junction position toward the wider streets. It tests short alternative paths before deleting loops (up to 60 m) or duplicate corridors (15 m lateral gap, 30 m of sustained overlap). It checks LoD1, gates, entrances, parking, stops and field/commercial frontage, repairs aligned dead ends within 20 m and adds paved turnarounds to eligible rural ends from 70 m. Village additions, protected water crossings, landmark/plaza zones and the owner pin stay outside the new graph edits. The pin splice still runs after cleanup.
+- Accepted fillets target a 7 m minimum radius on local streets, 10 m tertiary, 14 m secondary, 18 m primary and 24 m trunk. Width jumps of at least 3 m and 1.5× get a smoothstep surface taper when there is room. Each taper needs 3 m and aims for four times the width difference, within a shared budget of 90% of the narrow edge. `roads.json` keeps the nominal traffic widths and records surface transitions in `taper` as [node, width, length]. The current road audit counts nominal width jumps, so check the taper metadata as well as that category.
+
+- Vertical relief (owner decision 2026-12-09): the Białystok area (podlasie_south) keeps its real, flat relief; Suwalszczyzna gets a vertical exaggeration of x4-6 on purpose, so players learn that regions have different rules. Horizontal scales stay unchanged.

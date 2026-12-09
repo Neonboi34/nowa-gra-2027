@@ -1079,7 +1079,7 @@ def finish(host, land, roads_union, sidewalks, bfoot, urban, edges, decks, islan
     road_side = sidewalks.intersection(roads_union.buffer(SW + 0.3, quad_segs=2)).difference(deck_u.buffer(0.5, quad_segs=2))
     zone_road = unary_union([roads_union, road_side])
     open_g = unary_union([c["rect"] for c in cross]) if cross else Polygon()
-    cuts = [roads_union, zone_road.buffer(BANK, quad_segs=3).difference(open_g), sidewalks.buffer(0.3, quad_segs=2), deck_u,
+    cuts = [roads_union, zone_road.buffer(BANK, quad_segs=3).difference(open_g), road_side.buffer(0.3, quad_segs=2), deck_u,
             islands_g.buffer(0.3, quad_segs=2)]
     for c in cross:
         if c["kind"] == "culvert":
