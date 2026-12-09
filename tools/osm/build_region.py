@@ -812,13 +812,11 @@ def load_hints(path, mapper, play):
     pts, kinds, levels = [], [], []
     if not path or not os.path.exists(path):
         return Hints(pts, kinds, levels)
-    data = json.load(open(path, encoding="utf-8"))["elements"]
+    with open(path, encoding="utf-8") as f:
+        data = [el for el in json.load(f)["elements"] if el.get("center")]
+    coords = np.array([to_real(el["center"]["lat"], el["center"]["lon"]) for el in data]).reshape(-1, 2)
     bb = play.bounds
-    for el in data:
-        c = el.get("center")
-        if not c:
-            continue
-        x, z = mapper.pt(*to_real(c["lat"], c["lon"]))
+    for el, (x, z) in zip(data, mapper.warp.apply(coords)):
         if not (bb[0] - 20 <= x <= bb[2] + 20 and bb[1] - 20 <= z <= bb[3] + 20):
             continue
         t = el.get("tags", {})
@@ -839,7 +837,7 @@ def load_hints(path, mapper, play):
                 k = "house"
             else:
                 continue
-        if k == "blok" and 0 < lv <= 3:
+        if k == "blok" and 0 < lv <= 3 and bt != "apartments":
             k = "kamienica"
         if k == "house" and lv >= 4:
             k = "blok"
@@ -2345,7 +2343,7 @@ def parking_features(elements, mapper, play):
     seen = set()
     for el in elements:
         tags = el.get("tags", {})
-        lot = tags.get("amenity") == "parking" and tags.get("parking", "surface") in {"surface", "ground"}
+        lot = tags.get("amenity") == "parking" and tags.get("parking", "surface") == "surface"
         playground = tags.get("leisure") == "playground"
         driveway = tags.get("highway") == "service"
         gate = tags.get("barrier") in ("gate", "lift_gate", "swing_gate")
@@ -2378,10 +2376,12 @@ def parking_features(elements, mapper, play):
                     continue
                 if playground:
                     avoid.append(geom.buffer(1))
-                if lot:
-                    surface = "parking_concrete" if tags.get("surface") in (
-                        "paving_stones", "concrete", "concrete:plates") else "parking_asphalt"
-                    mapped.append((geom.intersection(play), surface))
+                if lot and poly.area >= 180 and play.intersects(geom):
+                    material = tags.get("surface", "")
+                    surface = "parking_concrete" if material in ("paving_stones", "concrete", "concrete:plates") or (
+                        not material and el["id"] % 4 == 0) else "parking_asphalt"
+                    outline = unary_union([parking_plan.playable_outline(p) for p in as_polys(geom)])
+                    mapped.append((f'{el["type"]}/{el["id"]}', outline.intersection(play), surface, poly.area, geom.area))
     return mapped, avoid, access
 
 
@@ -4927,8 +4927,7 @@ def main():
     del parking_elements
     town_ground = unary_union([Point(x, z).buffer(r * 1.4) for x, z, r, k in game_centers if k in ("town", "city")])
     town_ground = town_ground.intersection(play)
-    mapped_lots = [(g.intersection(town_ground), k) for g, k in mapped_lots]
-    mapped_paving = unary_union([g for g, _ in mapped_lots if g.area >= 20])
+    mapped_paving = unary_union([g for _, g, _, _, _ in mapped_lots])
     pinned = pin_set.zone(play) if pin_set is not None else None
     bay_avoid = unary_union([water, rail_union.buffer(2.0), islands_g.buffer(3.0), *parking_avoid,
                              *parking_access, *([pinned] if pinned is not None else [])])
@@ -5355,7 +5354,7 @@ def main():
     if args.sites:
         chunk_hooks.append(sites.build(
             elements, args.site_source, mapper, to_real, play, edges, buildings, props, trees,
-            site_places, game_centers, vsites, islands, roads_union, sidewalks, (pin_zone, *plaza_geoms),
+            site_places, game_centers, vsites, islands, roads_union, sidewalks, (pin_zone, mapped_paving, *plaza_geoms),
             (water, water_vis, rail_union, walk_union, gravel, flower, plots_union, *extra_layers.values()),
             CHUNK, args.seed, triangulate, site_reserved))
     minx, minz, maxx, maxz = play.bounds
@@ -5380,28 +5379,41 @@ def main():
     trees = pole_clearance_filter(trees, props, power_b, signals, edges, jr)
     tree_b = bucket(trees)
     occupied = [Polygon(b["ring"]).buffer(0.65 if b["k"] != "landmark" else 4.0) for b in buildings]
-    occupied.extend(Point(t[:2]).buffer(max(0.8, 0.45 * t[2])) for t in trees)
-    occupied.extend(Point(p[:2]).buffer({GATE: 2.5, FENCE: 1.6, WALL: 1.6, PLAYGROUND: 4.5}.get(p[3], 0.65))
-                    for p in props)
+    tree_geoms = [Point(t[:2]).buffer(max(0.8, 0.45 * t[2])) for t in trees]
     occupied.extend(Point(cx * CHUNK + p[0], cz * CHUNK + p[1]).buffer(1.0)
                     for (cx, cz), chunk in power_b.items() for p in chunk["poles"])
     occupied.extend(site_reserved)
     occupied.extend(parking_avoid)
     occupied.extend(g for g in (pin_zone, *plaza_geoms) if g is not None and not g.is_empty)
+    prop_radii = {GATE: 2.5, FENCE: 1.6, WALL: 1.6, PLAYGROUND: 4.5}
+    kerb_objects = [Point(p[:2]).buffer(prop_radii.get(p[3], 0.65)) for p in props]
     parking = parking_plan.kerb_spots(kerb_candidates, roads_union, sidewalks, sw_widths,
-                                     STRtree([*occupied, *parking_access]))
+                                     STRtree([*occupied, *tree_geoms, *kerb_objects, *parking_access]))
     yards = urban.intersection(town_ground)
-    apartments = [Polygon(b["ring"]) for b in buildings if b["k"] == "blok"
-                  and yards.covers(Point(b["c"])) and Polygon(b["ring"]).area >= 75]
+    apartments = [Polygon(b["ring"]) for b in buildings if b["k"] == "blok" and yards.covers(Point(b["c"]))]
+    occupied.extend(Point(p[:2]).buffer(
+        math.hypot(*GARDEN_FP[p[3]]) if p[3] in GARDEN_FP else
+        prop_radii.get(p[3], 0.65))
+        for p in props if p[3] not in (*SOFT_EXTRA, TUFT, FLOWERS, WILDFLOWER))
     lot_block = (*occupied, water_vis, rail_union, walk_union, gravel, flower, plots_union, cem_zone, all_parks)
-    lot_layers, lot_spots, lot_marks, lot_count = parking_plan.lots(
-        mapped_lots, apartments, town_ground, yards, roads_union,
-        sidewalks, lot_block, parking_access, as_polys)
+    lot_sidewalks = sidewalks.union(curbs).union(extra_layers.get("sidewalk_end", Polygon()))
+    lot_layers, lot_spots, lot_marks, lot_entries, lot_report = parking_plan.lots(
+        mapped_lots, apartments, yards, play, roads_union, lot_sidewalks, lot_block, (gardens,), parking_access, as_polys)
     parking += lot_spots
+    lot_zone = unary_union([*lot_layers.values(), lot_entries]).buffer(0.4)
+    if not lot_zone.is_empty:
+        prepare(lot_zone)
+        trees = [t for t, g in zip(trees, tree_geoms) if not lot_zone.intersects(g)]
+        tree_b = bucket(trees)
+    curbs = curbs.difference(lot_entries)
     marks_union = unary_union([marks_union, *lot_marks])
     extra_layers.update({k: g for k, g in lot_layers.items() if not g.is_empty})
     print("parking kerb spots", len(parking) - len(lot_spots), "half on sidewalk",
-          sum(s[5] for s in parking if s[4] == "kerb"), "lots", lot_count, "lot spots", len(lot_spots), flush=True)
+          sum(s[5] for s in parking if s[4] == "kerb"), "lots", sum(row[5] > 0 for row in lot_report),
+          "lot spots", len(lot_spots), "apartment candidates", len(apartments), flush=True)
+    for kind, key, real_area, warped_area, area, count, start in lot_report:
+        print("parking lot", kind, key, "real", round(real_area, 1), "warped", round(warped_area, 1),
+              "area", round(area, 1), "stalls", count, "offset", start, flush=True)
     play_c = Clip(play)
     splat_urban = splat_class(urban, 1.5, 150.0, 350.0)
     if args.cityfill and not gardens.is_empty:
