@@ -135,6 +135,28 @@ func _inside(tri: PackedFloat32Array, x: float, z: float) -> bool:
 	return not (neg and pos)
 
 
+func _prop_hits(data: Dictionary, g: Dictionary) -> int:
+	var blocks: Array = []
+	for pr in data.get("props", []):
+		var pk := int(pr[3])
+		var r := 0.0
+		if pk == 27:
+			r = clampf((float(pr[4]) if pr.size() > 4 else 2.0) / 2.0, 0.3, 6.0) * 2.3 + 0.6
+		elif GreeneryBuilder.BLOCK_PROPS.has(pk):
+			r = float(GreeneryBuilder.BLOCK_PROPS[pk])
+		if r > 0.0:
+			blocks.append(Vector3(float(pr[0]), float(pr[1]), r))
+	var bad := 0
+	for tile: Dictionary in g["tiles"]:
+		var buf: PackedFloat32Array = tile["buf"]
+		for i in range(0, buf.size(), 20):
+			for b: Vector3 in blocks:
+				if absf(buf[i + 3] - b.x) < b.z and absf(buf[i + 11] - b.y) < b.z and Vector2(buf[i + 3] - b.x, buf[i + 11] - b.y).length() < b.z:
+					bad += 1
+					break
+	return bad
+
+
 func _violations(data: Dictionary, g: Dictionary) -> int:
 	var grid := _tri_set(data)
 	var bad := 0
@@ -188,6 +210,8 @@ func _run() -> void:
 		var ms := float(g["us"]) / 1000.0
 		var cnt: PackedInt32Array = g["counts"]
 		var bad := _violations(data, g)
+		var pbad := _prop_hits(data, g)
+		_check(pbad == 0, "chunk %d,%d has no instance inside blocking props (%d)" % [int(c[0]), int(c[1]), pbad])
 		var f := _fractions(img)
 		var parts := PackedStringArray()
 		for t in GreenMeshes.COUNT:

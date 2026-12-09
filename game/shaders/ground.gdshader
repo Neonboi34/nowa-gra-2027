@@ -11,16 +11,16 @@ uniform vec3 field_a = vec3(0.62, 0.5, 0.25);
 uniform vec3 field_b = vec3(0.34, 0.46, 0.15);
 uniform vec3 field_c = vec3(0.4, 0.3, 0.2);
 uniform vec3 forest_col = vec3(0.07, 0.2, 0.06);
-uniform vec3 urban_a = vec3(0.42, 0.42, 0.38);
-uniform vec3 urban_b = vec3(0.36, 0.4, 0.31);
+uniform vec3 urban_a = vec3(0.34, 0.27, 0.17);
+uniform vec3 urban_b = vec3(0.16, 0.31, 0.09);
 uniform vec3 tone_ref = vec3(0.38, 0.44, 0.26);
 uniform float contrast = 0.6;
 uniform vec3 grass_a_b = vec3(0.17, 0.4, 0.09);
 uniform vec3 grass_b_b = vec3(0.3, 0.52, 0.13);
 uniform vec3 grass_d_b = vec3(0.09, 0.3, 0.07);
 uniform vec3 forest_col_b = vec3(0.06, 0.18, 0.06);
-uniform vec3 urban_a_b = vec3(0.46, 0.45, 0.42);
-uniform vec3 urban_b_b = vec3(0.38, 0.43, 0.32);
+uniform vec3 urban_a_b = vec3(0.38, 0.31, 0.2);
+uniform vec3 urban_b_b = vec3(0.2, 0.36, 0.11);
 uniform float contrast_b = 1.0;
 
 global uniform float wetness;
@@ -45,14 +45,18 @@ void fragment() {
 	float n1 = texture(detail, wpos.xz * 0.013).r;
 	float n2 = texture(detail_fine, wpos.xz * 0.09).r;
 	float n3 = texture(detail, wpos.xz * 0.045 + vec2(0.37, 0.71)).r;
-	vec2 jitter = (vec2(n3, texture(detail, wpos.xz * 0.045 + vec2(0.11, 0.53)).r) - 0.5) * 0.02;
-	vec3 sp = texture(splat, UV + jitter).rgb;
-	float e = (n2 - 0.5) * 0.5;
-	float w_field = smoothstep(0.3, 0.7, sp.r + e);
-	float w_forest = smoothstep(0.3, 0.7, sp.g + e);
-	float w_urban = smoothstep(0.34, 0.66, sp.b + e * 0.4);
-
 	float n4 = texture(detail_fine, wpos.xz * 0.33 + vec2(0.2, 0.6)).r;
+	float edge_d = min(min(UV.x, 1.0 - UV.x), min(UV.y, 1.0 - UV.y)) * 256.0;
+	float warp_k = smoothstep(0.0, 6.0, edge_d);
+	vec2 wq = (vec2(texture(detail_fine, wpos.xz * 0.19).r, texture(detail_fine, wpos.xz * 0.19 + vec2(0.37, 0.91)).r) - 0.5) * (7.0 / 256.0) * warp_k;
+	vec2 jitter = (vec2(n3, texture(detail, wpos.xz * 0.045 + vec2(0.11, 0.53)).r) - 0.5) * 0.02 * warp_k + wq;
+	float bl = 1.6 / 256.0 * warp_k;
+	vec3 sp = (texture(splat, UV + jitter + vec2(bl, 0.0)).rgb + texture(splat, UV + jitter - vec2(bl, 0.0)).rgb + texture(splat, UV + jitter + vec2(0.0, bl)).rgb + texture(splat, UV + jitter - vec2(0.0, bl)).rgb) * 0.25;
+	float e = (n2 - 0.5) * 0.7 + (n4 - 0.5) * 0.35;
+	float w_field = smoothstep(0.28, 0.72, sp.r + e);
+	float w_forest = smoothstep(0.28, 0.72, sp.g + e);
+	float w_urban = smoothstep(0.3, 0.7, sp.b + e * 0.6);
+
 	float lush = smoothstep(0.36, 0.64, n3);
 	float mown = smoothstep(0.56, 0.76, n1);
 	vec3 grass = mix(mix(grass_a, grass_a_b, look), mix(grass_d, grass_d_b, look), lush * 0.9);
@@ -80,13 +84,15 @@ void fragment() {
 	fcol *= 0.95 + 0.05 * sin(dot(wpos.xz, vec2(-dir.y, dir.x)) * 5.0);
 
 	vec3 forest = mix(forest_col, forest_col_b, look) * (0.75 + 0.45 * n2) * (0.9 + 0.2 * n1);
-	vec3 urban = mix(mix(urban_a, urban_a_b, look), mix(urban_b, urban_b_b, look), n1) * (0.88 + 0.16 * n2);
+	float bare = smoothstep(0.45, 0.78, texture(detail, wpos.xz * 0.06 + vec2(0.6, 0.15)).r) * 0.8 + smoothstep(0.62, 0.8, n4) * 0.35;
+	vec3 yard = mix(mix(urban_b, urban_b_b, look), mix(urban_a, urban_a_b, look), clamp(bare, 0.0, 1.0));
+	vec3 urban = yard * (0.82 + 0.3 * n2) * (0.9 + 0.2 * n4);
 
 	float sq = mix(contrast, contrast_b, look);
 	vec3 col = grass;
 	col = mix(col, tone_ref + (fcol - tone_ref) * sq, w_field);
 	col = mix(col, forest, w_forest);
-	col = mix(col, tone_ref + (urban - tone_ref) * sq, w_urban);
+	col = mix(col, urban, w_urban);
 	ALBEDO = col * (1.0 - 0.22 * clamp(wetness, 0.0, 1.0));
 	ROUGHNESS = 1.0 - 0.35 * clamp(wetness, 0.0, 1.0);
 	SPECULAR = 0.15;

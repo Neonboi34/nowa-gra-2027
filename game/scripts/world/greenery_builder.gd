@@ -16,6 +16,11 @@ const PAL_STRIDE := 48
 
 const BLOCK_LAYERS := ["road", "sidewalk", "rail", "plaza", "gravel"]
 const FENCE_PROPS := [11, 12, 13, 26, 36, 37]
+const BLOCK_PROPS := {
+	0: 1.0, 1: 0.4, 2: 0.4, 4: 1.0, 5: 0.5, 6: 0.5, 7: 0.9, 10: 0.9, 15: 0.7, 16: 1.3, 17: 0.4, 18: 0.8, 20: 2.6, 21: 1.4,
+	22: 1.3, 25: 1.1, 28: 1.4, 29: 2.2, 30: 1.4, 31: 1.0, 33: 0.5, 38: 0.9, 40: 1.3, 41: 2.6, 42: 1.6, 43: 0.9, 44: 1.4,
+	45: 0.7, 46: 1.1, 47: 2.2, 48: 0.7,
+}
 
 const PALETTES := {
 	GreenMeshes.SHORT: [Color(0.06, 0.24, 0.05), Color(0.13, 0.36, 0.07), Color(0.28, 0.5, 0.1)],
@@ -96,13 +101,25 @@ static func build(data: Dictionary, splat: Image, origin: Array) -> Dictionary:
 	_raster(clsm, mn, _layer(data, layers, "marsh"), 1, 0.0)
 	_raster(clsm, mn, _layer(data, layers, "shore"), 2, 0.0)
 	_raster(clsm, mn, _layer(data, layers, "flower"), 3, 0.0)
+	var prop_blocks: Array = []
 	for pr in data.get("props", []):
 		var pk := int(pr[3])
+		var fx := float(pr[0])
+		var fz := float(pr[1])
+		if fx < -3.0 or fz < -3.0 or fx >= size + 3.0 or fz >= size + 3.0:
+			continue
 		if pk in FENCE_PROPS:
-			var fx := float(pr[0])
-			var fz := float(pr[1])
+			var fd := Vector2(cos(float(pr[2])), -sin(float(pr[2])))
+			for fk in 5:
+				var off := (float(fk) - 2.0) * 0.6
+				_stamp_block(blk, mn, fx + fd.x * off, fz + fd.y * off, 0.3)
 			if fx >= 0.0 and fz >= 0.0 and fx < size and fz < size:
 				edge[int(fz * MS) * mn + int(fx * MS)] = 1
+		elif pk == 27:
+			var frad := float(pr[4]) if pr.size() > 4 else 2.0
+			_stamp_block(blk, mn, fx, fz, clampf(frad / 2.0, 0.3, 6.0) * 2.3 + 0.6)
+		elif BLOCK_PROPS.has(pk):
+			_stamp_block(blk, mn, fx, fz, float(BLOCK_PROPS[pk]))
 	for tr in data.get("trees", []):
 		var tx0 := float(tr[0])
 		var tz0 := float(tr[1])
@@ -110,12 +127,12 @@ static func build(data: Dictionary, splat: Image, origin: Array) -> Dictionary:
 			edge[int(tz0 * MS) * mn + int(tx0 * MS)] = 1
 	_raster(blk, mn, _layer(data, layers, "water"), 2, 0.3)
 	for name: String in BLOCK_LAYERS:
-		_raster(blk, mn, _layer(data, layers, name), 1, 0.3)
+		_raster(blk, mn, _layer(data, layers, name), 1, 0.9)
 	for b: Dictionary in data.get("buildings", []):
 		if b.has("t"):
 			var bt := PackedFloat32Array(b["t"])
-			_raster(blk, mn, bt, 1, 0.5)
-			_raster(bld, mn, bt, 1, 0.5)
+			_raster(blk, mn, bt, 1, 0.8)
+			_raster(bld, mn, bt, 1, 0.8)
 	var t_mask := Time.get_ticks_usec()
 
 	var dens := clampf(density, 0.25, 1.5)
@@ -377,6 +394,16 @@ static func _add(bufs: Array[PackedFloat32Array], counts: PackedInt32Array, tab:
 	buf[o + 18] = 0.88 + 0.24 * fposmod(x * 3.7 + z * 11.3, 1.0)
 	buf[o + 19] = float(12 + int(fposmod(x * 5.1 + z * 2.3, 1.0) * 2.99)) if t == GreenMeshes.SHORT else 0.0
 	counts[t] = n + 1
+
+
+static func _stamp_block(mask: PackedByteArray, mn: int, x: float, z: float, r: float) -> void:
+	var c0 := maxi(int(floorf((x - r) * MS)), 0)
+	var c1 := mini(int(floorf((x + r) * MS)), mn - 1)
+	var r0 := maxi(int(floorf((z - r) * MS)), 0)
+	var r1 := mini(int(floorf((z + r) * MS)), mn - 1)
+	for rr in range(r0, r1 + 1):
+		for cc in range(c0, c1 + 1):
+			mask[rr * mn + cc] = 1
 
 
 static func _layer(data: Dictionary, layers: Dictionary, name: String) -> PackedFloat32Array:
