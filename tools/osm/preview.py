@@ -79,9 +79,10 @@ def main():
     for c in chunks:
         for st in c.get("crops", []):
             tri_fill(st[2:], c["origin"][0], c["origin"][1], CROP_COLORS[int(st[0]) % len(CROP_COLORS)])
-    for layer in ["shore", "marsh", "water", "rail", "road", "gravel", "flower", "plaza", "sidewalk", "curb", "marks"]:
+    for layer in ["shore", "marsh", "water", "rail", "road", "gravel", "flower", "plaza", "sidewalk", "curb", "sidewalk_end", "marks"]:
         for c in chunks:
-            tri_fill(c["layers"].get(layer, c.get(layer, [])), c["origin"][0], c["origin"][1], COLORS[layer])
+            tri_fill(c["layers"].get(layer, c.get(layer, [])), c["origin"][0], c["origin"][1],
+                     COLORS["curb" if layer == "sidewalk_end" else layer])
     for c in chunks:
         ox, oz = c["origin"]
         for t in c["trees"]:

@@ -122,6 +122,8 @@ static func build(data: Dictionary) -> Dictionary:
 	var ground := {}
 	for layer in GROUND_LAYERS:
 		var flat: Array = layers.get(layer, []) if layers.has(layer) else data.get(layer, [])
+		if layer == "curb" and layers.has("sidewalk_end"):
+			flat = flat + layers["sidewalk_end"]
 		if flat.is_empty():
 			continue
 		var uv_rot := float(data.get("plaza_axis", 0.0)) if layer == "plaza" else 0.0

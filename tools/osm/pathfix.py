@@ -7,6 +7,7 @@ import shapely
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import nearest_points, unary_union
 from shapely.strtree import STRtree
+from roadclean import bent_line
 
 BENCH, LAMP_PARK, BIN, FLOWERS = 0, 2, 5, 4
 MIN_COMP = 60.0
@@ -92,6 +93,12 @@ class Ctx:
         self.band = Near(list(band_parts))
         self.keep = Near(list(keep_parts))
         self.ring = play.exterior if play is not None else None
+        self.urban = None
+
+    def built_up(self, p):
+        if self.urban is not None and self.urban.distance(p) <= 10.0:
+            return True
+        return self.btree is not None and len(self.btree.query(p, predicate="dwithin", distance=15.0)) > 0
 
     def near_road(self, p, extra=ANCHOR_ROAD):
         if self.road_tree is None:
@@ -174,12 +181,129 @@ def _thin_loops(edges, rural):
     return removed
 
 
-def prune(walks, ctx, play=None, log=print):
+def repair_walks(lines, ctx, blockers):
+    noded = unary_union(lines)
+    parts = [g for g in getattr(noded, "geoms", [noded]) if g.geom_type == "LineString"]
+    degree = Counter(tuple(p) for g in parts for p in (g.coords[0], g.coords[-1]))
+    parents = {p: p for p in degree}
+
+    def component(p):
+        while parents[p] != p:
+            parents[p] = parents[parents[p]]
+            p = parents[p]
+        return p
+
+    for g in parts:
+        parents[component(g.coords[0])] = component(g.coords[-1])
+    groups = [component(g.coords[0]) for g in parts]
+    paths = STRtree(parts)
+    paved = STRtree(ctx.band.geoms + ctx.plaza.geoms)
+    links = []
+    seen = set()
+    for i, line in enumerate(parts):
+        if line.length < 3.0:
+            continue
+        for at_start in (True, False):
+            tip = Point(line.coords[0 if at_start else -1])
+            if degree[tip.coords[0]] != 1 or len(paved.query(tip, predicate="intersects")):
+                continue
+            inside = line.interpolate(min(3, line.length / 2) if at_start else max(line.length - 3, line.length / 2))
+            heading = np.subtract(tip.coords[0], inside.coords[0])
+            targets = [paved.geometries[j] for j in paved.query(tip, predicate="dwithin", distance=12)]
+            targets += [parts[j] for j in paths.query(tip, predicate="dwithin", distance=10)
+                        if groups[j] != groups[i] and parts[j].length >= 3.0]
+            surfaces = []
+            if ctx.road_tree is not None and not ctx.near_road(tip, 0.6):
+                for j in ctx.road_tree.query(tip.buffer(12 + 12)):
+                    road, width = ctx.road_lines[int(j)]
+                    reach = width * 0.5 + (12 if ctx.built_up(tip) else 5)
+                    if width >= 3.0 and road.length > 0.5 and road.distance(tip) <= reach:
+                        surface = road.buffer(width * 0.5, quad_segs=2, cap_style="flat")
+                        if not surface.is_empty:
+                            surfaces.append(surface)
+            choices = []
+            for target in targets + surfaces:
+                end = nearest_points(tip, target)[1]
+                delta = np.subtract(end.coords[0], tip.coords[0])
+                distance = end.distance(tip)
+                if distance < 0.75 or np.dot(heading, delta) < 0.35 * np.linalg.norm(heading) * distance:
+                    continue
+                link = LineString([tip, end])
+                probe = link
+                if any(target is surface for surface in surfaces):
+                    if distance < 2.7:
+                        continue
+                    probe = LineString([tip, Point(np.add(tip.coords[0], delta * ((distance - 1.2) / distance)))])
+                if link.crosses(line) or len(blockers.query(probe, predicate="dwithin", distance=0.15)):
+                    continue
+                choices.append((distance, link, any(target is surface for surface in surfaces)))
+            if choices:
+                _, link, onto_road = min(choices, key=lambda item: item[0])
+                key = tuple(sorted(link.coords))
+                if key not in seen:
+                    links.append((link, onto_road))
+                    seen.add(key)
+    return links
+
+
+def sidewalk_ends(data, sidewalks, access, play):
+    degree = Counter(n for edge in data["edges"] for n in edge[:2])
+    paving = STRtree(list(_polys(sidewalks)))
+    connections = Near(list(_polys(access)))
+    boundary = play.boundary
+    masks = []
+    for a, b, kind, width, pts, *_ in data["edges"]:
+        if kind != 0:
+            continue
+        line = LineString(list(zip(pts[::2], pts[1::2])))
+        half = max(1.0, width / 20 + 0.35)
+        for node, start in ((a, True), (b, False)):
+            if degree[node] != 1 or line.length < 3:
+                continue
+            tip = line.interpolate(0 if start else line.length)
+            inner = line.interpolate(2 if start else line.length - 2)
+            x, z = tip.coords[0]
+            dx, dz = x - inner.x, z - inner.y
+            span = math.hypot(dx, dz)
+            if span < 1.6 or boundary.distance(tip) < 4:
+                continue
+            u, v = dx / span, dz / span
+            ray = LineString([inner, (x + 3 * u, z + 3 * v)])
+            local = unary_union([paving.geometries[i] for i in
+                                 paving.query(ray, predicate="dwithin", distance=half + 0.35)])
+            covered = ray.intersection(local)
+            for run in getattr(covered, "geoms", [covered]):
+                if run.geom_type != "LineString" or run.distance(inner) > 0.05:
+                    continue
+                end = max((Point(p) for p in (run.coords[0], run.coords[-1])), key=ray.project)
+                if ray.length - ray.project(end) < 0.3 or connections.within(end, 0.9):
+                    continue
+                cross = LineString([(end.x - v * half, end.y + u * half),
+                                    (end.x + v * half, end.y - u * half)])
+                mask = cross.buffer(0.35, cap_style="flat").intersection(local)
+                if mask.area >= 0.15:
+                    masks.append(mask)
+    print("sidewalk end caps", len(masks), flush=True)
+    return unary_union(masks)
+
+
+def prune(walks, ctx, play=None, log=print, blockers=None):
     unify(walks)
     srcs = [(LineString(w["pts"]), w) for w in walks if len(w["pts"]) >= 2]
     if not srcs:
         return walks, []
     lines = [g for g, _ in srcs]
+    if blockers is not None:
+        links = repair_walks(lines, ctx, blockers)
+        origin = STRtree(lines)
+        for link, onto_road in links:
+            src = {"w": 1.8, "wid": None, "surf": ""}
+            if onto_road:
+                parent = srcs[int(origin.nearest(Point(link.coords[0])))][1]
+                src = {"w": parent["w"], "wid": parent.get("wid"), "surf": parent.get("surf", ""), "road_link": True}
+            srcs.append((link, src))
+        lines += [link for link, _ in links]
+        log("walk links before pruning", len(links))
     noded = unary_union(lines)
     pieces = [pc for pc in getattr(noded, "geoms", [noded]) if pc.geom_type == "LineString" and pc.length >= 0.3]
     stree = STRtree(lines)
@@ -244,6 +368,16 @@ def prune(walks, ctx, play=None, log=print):
                 st["building_cut"] += 1
         edges = [e for e in edges if e["line"] is not None]
 
+    if blockers is not None:
+        for e in edges:
+            line = e["line"]
+            if len(line.coords) < 3 or len(blockers.query(line, predicate="intersects")):
+                continue
+            smooth = bent_line(line, 1.5, 0.6)
+            if (smooth is not None and smooth.is_simple and smooth.hausdorff_distance(line) <= 1.0
+                    and not len(blockers.query(smooth, predicate="dwithin", distance=0.25))):
+                e["line"] = smooth
+
     def degrees():
         d = Counter()
         for e in edges:
@@ -255,6 +389,8 @@ def prune(walks, ctx, play=None, log=print):
     anchor_cache = {}
     lt_all = STRtree([e["line"] for e in edges]) if edges else None
     lines_all = [e["line"] for e in edges]
+    road_reach = ANCHOR_ROAD if blockers is None else 0.6
+    sidewalk_reach = 2.5 if blockers is None else 1.0
 
     def near_other(n, e, p):
         for k in lt_all.query(p.buffer(3.0)):
@@ -275,15 +411,15 @@ def prune(walks, ctx, play=None, log=print):
             return anchor_cache[n]
         p = Point(nodes[n])
         res = False
-        if ctx.near_road(p):
+        if ctx.near_road(p, road_reach):
             res = True
         elif ctx.ring is not None and ctx.ring.distance(p) < 25.0:
             res = True
         elif ctx.plaza.within(p, 1.5):
             res = True
-        elif ctx.band.within(p, 2.5):
+        elif ctx.band.within(p, sidewalk_reach):
             res = True
-        elif near_other(n, e, p):
+        elif blockers is None and near_other(n, e, p):
             res = True
         elif ctx.feats is not None and len(ctx.feats.query(p, predicate="dwithin", distance=ANCHOR_FEATURE)) > 0:
             res = True
@@ -337,10 +473,13 @@ def prune(walks, ctx, play=None, log=print):
     if edges:
         etree = STRtree([e["line"] for e in edges])
         removed = set()
+        link_nodes = {n for e in edges if e["src"].get("road_link") for n in (e["a"], e["b"])}
         for i, e in enumerate(edges):
             ln = e["line"]
             if ln.length > 40.0:
                 break
+            if e["src"].get("road_link") or e["a"] in link_nodes or e["b"] in link_nodes:
+                continue
             others = []
             for k in etree.query(ln.buffer(DUP_DIST)):
                 k = int(k)
@@ -378,6 +517,8 @@ def prune(walks, ctx, play=None, log=print):
             near_b[c] = False
         if ctx.ring is not None and ctx.ring.distance(Point(nodes[e["a"]])) < 25.0:
             near_b[c] = True
+        if blockers is not None and any(ctx.band.within(Point(nodes[n]), 0.15) for n in (e["a"], e["b"])):
+            near_b[c] = True
     keep = []
     for e in edges:
         c = find(e["a"])
@@ -389,6 +530,7 @@ def prune(walks, ctx, play=None, log=print):
     out = []
     for e in keep:
         w = dict(e["src"])
+        w.pop("road_link", None)
         w["pts"] = [[_r2(x), _r2(z)] for x, z in e["line"].coords]
         out.append(w)
     st["kept"] = len(out)

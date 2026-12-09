@@ -68,6 +68,27 @@ def reach(net, start, blocked, limit, stop, route=False):
     return None if route else math.inf
 
 
+def reachable(net, start, blocked, limit):
+    distances = {start: 0.0}
+    queue = [(0.0, start)]
+    while queue:
+        cost, node = heapq.heappop(queue)
+        if cost != distances[node]:
+            continue
+        for i in net.inc[node]:
+            if i in blocked:
+                continue
+            edge = net.edges[i]
+            other = incident(edge, node)
+            if not permits(edge, node):
+                continue
+            length = cost + net.line(i).length
+            if length <= limit and length < distances.get(other, math.inf):
+                distances[other] = length
+                heapq.heappush(queue, (length, other))
+    return distances
+
+
 class Context:
     def __init__(self, play, rank, land, plaza, landmark_path, lod1, elements, mapper, to_real, pin_zone):
         self.play = play
@@ -89,6 +110,7 @@ class Context:
         self.lod1 = lod1
         self.frontage = STRtree([land[k] for k in ("field", "industrial", "commercial") if not land[k].is_empty])
         access = []
+        vehicle_access = []
         for element in elements:
             tags = element.get("tags", {})
             separated = (tags.get("highway") in rank and
@@ -108,7 +130,10 @@ class Context:
                 location = Point(mapper.pt(*np.mean(coords, axis=0)))
                 if play.intersects(location):
                     access.append(location)
+                    if tags.get("highway") == "bus_stop" or tags.get("amenity") == "parking":
+                        vehicle_access.append(location)
         self.access_points = STRtree(access)
+        self.vehicle_access = STRtree(vehicle_access)
         self.zones = STRtree(zones)
 
     def protected(self, line, edge, topology=True):
@@ -117,20 +142,22 @@ class Context:
                 or len(self.zones.query(line, predicate="dwithin", distance=edge["w"] * 0.5 + 2.0))
                 or self.water.intersects(line.buffer(edge["w"] * 0.5 + 2.0)))
 
-    def access(self, line, edge, alternative=None):
+    def access(self, line, edge, alternative=None, replacement_reach=None, frontage_area=20):
         distance = ACCESS_REACH + edge["w"] * 0.5
+        if replacement_reach is None:
+            replacement_reach = distance
         trees = [self.access_points] if self.lod1 is None else [self.access_points, self.lod1.tree]
         for tree in trees:
             for index in tree.query(line, predicate="dwithin", distance=distance):
                 location = tree.geometries[index]
-                if alternative is None or alternative.distance(location) > distance:
+                if alternative is None or alternative.distance(location) > replacement_reach:
                     return True
         frontage = self.frontage.query(line, predicate="dwithin", distance=distance)
         if len(frontage):
             band = line.buffer(distance)
             if alternative is not None:
                 band = band.difference(alternative.buffer(distance))
-            return any(band.intersection(self.frontage.geometries[i]).area > 20 for i in frontage)
+            return any(band.intersection(self.frontage.geometries[i]).area > frontage_area for i in frontage)
         return False
 
 
@@ -322,12 +349,19 @@ def roundabouts(nodes, edges, centres, context, legacy=None):
     print("roadclean roundabouts", dict(stats), flush=True)
     return nodes, [net.edges[i] for i in net.live()], islands, net.ring
 
-def clear_change(net, index, line, edge, candidate, context, ignored=(), shared=()):
+def clear_change(net, index, line, edge, candidate, context, ignored=(), shared=(), settle=False):
     if not candidate.is_simple or candidate.length < 1:
         return False
     grown = candidate.buffer(edge["w"] * 0.5 + 2.0)
     new_ground = grown.difference(line.buffer(edge["w"] * 0.5 + 2.25))
-    if context.water.intersects(new_ground) or len(context.zones.query(new_ground, predicate="intersects")):
+    if context.water.intersects(new_ground):
+        return False
+    zone_hits = context.zones.query(new_ground, predicate="intersects")
+    if settle:
+        if any(context.zones.geometries[m].distance(candidate) < context.zones.geometries[m].distance(line) - 0.5
+               for m in zone_hits):
+            return False
+    elif len(zone_hits):
         return False
     ids, lines, tree = index
     for k in tree.query(grown, predicate="dwithin", distance=edge["w"] * 0.5 + 2):
@@ -420,12 +454,12 @@ def detour(net, edge, excluded, limit):
     return max(reach(net, a, excluded, limit, stop=b), reach(net, b, excluded, limit, stop=a))
 
 
-def parallel_length(short, long):
+def parallel_length(short, long, gap=PARALLEL_GAP):
     run = longest = 0.0
     for d in np.arange(2.5, short.length - 2, 5):
         p = short.interpolate(d)
         s = long.project(p)
-        if s < 2 or s > long.length - 2 or p.distance(long.interpolate(s)) > PARALLEL_GAP:
+        if s < 2 or s > long.length - 2 or p.distance(long.interpolate(s)) > gap:
             run = 0.0
             continue
         u = np.subtract(short.interpolate(d + 2).coords[0], short.interpolate(d - 2).coords[0])
@@ -462,17 +496,17 @@ def prune_corridors(net, context):
                     net.drop_edge(i)
                     stats["loops"] += 1
                     continue
-        if g.length < 30:
+        if g.length < 18:
             continue
         for m in sorted(tree.query(g, predicate="dwithin", distance=PARALLEL_GAP)):
             j = ids[m]
             f = net.edges[j]
             h = lines[m]
-            if (i == j or f is None or f["ow"] or f.get("rb") or h.length < 30
+            if (i == j or f is None or f["ow"] or f.get("rb") or h.length < 18
                     or (net.rank_of(j), -f["w"], j) >= (net.rank_of(i), -edge["w"], i)):
                 continue
             short, long = sorted((g, h), key=lambda path: path.length)
-            if parallel_length(short, long) < max(30, 0.5 * short.length):
+            if parallel_length(short, long) < max(18, 0.65 * short.length):
                 continue
             if context.access(g, edge, h):
                 continue
@@ -482,6 +516,65 @@ def prune_corridors(net, context):
                 stats["parallel"] += 1
                 break
     return stats
+
+
+def convert_parallel_tails(net, context, walks):
+    gap = 20.0
+    index = spatial_index(net)
+    ids, lines, tree = index
+    converted = 0
+    for i, line in zip(ids, lines):
+        edge = net.edges[i]
+        if (edge is None or edge["cls"] not in ("residential", "living_street", "unclassified")
+                or not 30 <= line.length <= 130 or context.protected(line, edge)
+                or context.urban.distance(line) > 15):
+            continue
+        tips = [n for n in (edge["a"], edge["b"]) if net.deg(n) == 1]
+        if len(tips) != 1:
+            continue
+        tip = tips[0]
+        root = incident(edge, tip)
+        p = Point(net.nodes[tip])
+        for k in sorted(tree.query(line, predicate="dwithin", distance=gap),
+                        key=lambda k: (lines[k].distance(p), ids[k])):
+            j = ids[k]
+            alt = net.edges[j]
+            other = lines[k]
+            if (i == j or alt is None or alt["ow"] or alt.get("rb")
+                    or net.rank_of(j) > net.rank_of(i) or (alt["w"] + edge["w"]) * 0.5 + 1 > line.distance(other)
+                    or parallel_length(line, other, gap) < max(30, 0.65 * min(line.length, other.length))
+                    or p.distance(other) > gap):
+                continue
+            outward = reachable(net, root, {i}, 300)
+            destinations = [n for n in (alt["a"], alt["b"]) if n in outward
+                            and reach(net, n, {i}, 300, stop=root) <= 300]
+            if not destinations:
+                continue
+            neighbors = [net.line(ids[m]) for m in tree.query(line, predicate="dwithin", distance=30)
+                         if ids[m] != i and net.edges[ids[m]] is not None
+                         and not net.edges[ids[m]]["ow"]
+                         and any(n in outward for n in (net.edges[ids[m]]["a"], net.edges[ids[m]]["b"]))]
+            alternative = unary_union(neighbors)
+            if (line.difference(alternative.buffer(gap)).length > 15
+                    or context.access(line, edge, alternative, replacement_reach=35, frontage_area=250)):
+                continue
+            vehicle_points = context.vehicle_access.query(line, predicate="dwithin", distance=edge["w"] * 0.5 + 6)
+            if any(alternative.distance(context.vehicle_access.geometries[m]) > 8 for m in vehicle_points):
+                continue
+            s = other.project(p)
+            link = LineString([p, other.interpolate(s)])
+            if not clear_change(net, index, line, {"w": 1.8}, link, context, (i, j), ()):
+                continue
+            coords = list(line.coords) if edge["b"] == tip else list(reversed(line.coords))
+            path = LineString(coords + [other.interpolate(s).coords[0]])
+            rounded = bent_line(path, 2.0, 0.4)
+            if rounded is not None and rounded.is_simple and rounded.hausdorff_distance(path) < 1:
+                path = rounded
+            walks.append({"pts": points(path), "w": 1.8, "wid": -i - 1, "surf": "paved"})
+            net.drop_edge(i)
+            converted += 1
+            break
+    return converted
 
 
 def mend_tip(net, node, i, index, context, touched):
@@ -500,8 +593,10 @@ def mend_tip(net, node, i, index, context, touched):
                 or {other["a"], other["b"]} & net.ring):
             continue
         s = h.project(p)
+        target = None
         if min(s, h.length - s) < MICRO_LINK:
-            continue
+            target = other["a"] if s < h.length * 0.5 else other["b"]
+            s = 0.0 if target == other["a"] else h.length
         q = h.interpolate(s)
         d = q.distance(p)
         if d < 0.5:
@@ -510,9 +605,10 @@ def mend_tip(net, node, i, index, context, touched):
                                  else max(g.length - 8.0, g.length * 0.5))
         heading = np.subtract(p.coords[0], interior.coords[0])
         delta = np.subtract(q.coords[0], p.coords[0])
-        tangent = np.subtract(h.interpolate(s + 3).coords[0], h.interpolate(s - 3).coords[0])
+        tangent = np.subtract(h.interpolate(min(h.length, s + 3)).coords[0],
+                              h.interpolate(max(0.0, s - 3)).coords[0])
         if (np.dot(heading, delta) < 0.65 * np.linalg.norm(heading) * d
-                or abs(np.dot(delta, tangent)) > 0.7 * d * np.linalg.norm(tangent)):
+                or (target is None and abs(np.dot(delta, tangent)) > 0.7 * d * np.linalg.norm(tangent))):
             continue
         coords = list(g.coords)
         if edge["a"] == node:
@@ -520,12 +616,14 @@ def mend_tip(net, node, i, index, context, touched):
         else:
             coords.append(q.coords[0])
         candidate = LineString(coords)
-        if not clear_change(net, index, g, edge, candidate, context, (i, j), (edge["a"], edge["b"])):
+        shared = (edge["a"], edge["b"]) if target is None else (edge["a"], edge["b"], target)
+        if not clear_change(net, index, g, edge, candidate, context, (i, j), shared):
             continue
         if min(reach(net, node, set(), LOOP_LENGTH, stop=n) + extra
                for n, extra in ((other["a"], s), (other["b"], h.length - s))) + d <= LOOP_LENGTH:
             continue
-        target = net.split(j, s)
+        if target is None:
+            target = net.split(j, s)
         terminal = "a" if edge["a"] == node else "b"
         coords = points(candidate)
         coords[0 if terminal == "a" else -1] = net.nodes[target]
@@ -626,6 +724,56 @@ def roughness(line):
     return score + (0 if line.is_simple else 20)
 
 
+def straighten_short_links(net, context):
+    index = spatial_index(net)
+    count = 0
+    for i, g in zip(*index[:2]):
+        edge = net.edges[i]
+        if edge is None or g.length > 10 or edge.get("vs") or edge.get("rb"):
+            continue
+        a, b = edge["a"], edge["b"]
+        if a == b or a in net.ring or b in net.ring or net.deg(a) != 2 or net.deg(b) != 2:
+            continue
+        j, k = (next(iter(net.inc[n] - {i})) for n in (a, b))
+        first, last = net.edges[j], net.edges[k]
+        if (j == k or first["ow"] or last["ow"] or first.get("vs") or last.get("vs")
+                or {incident(first, a), incident(last, b)} & net.ring
+                or not first["name"] or any(first[key] != last[key] for key in ("name", "cls", "w"))):
+            continue
+        if g.distance(context.boundary) < BOUNDARY or edge["cls"] == "motorway":
+            continue
+        left, right = net.line(j), net.line(k)
+        if first["a"] == a:
+            left = left.reverse()
+        if last["b"] == b:
+            right = right.reverse()
+        if min(left.length, right.length) < 14:
+            continue
+        start, end = incident(first, a), incident(last, b)
+        if start == end:
+            continue
+        original = LineString([*left.coords, *list(g.coords)[1:], *list(right.coords)[1:]])
+        leading = substring(left, 0, left.length - 12)
+        trailing = substring(right, 12, right.length)
+        bypass = LineString([*leading.coords, *trailing.coords])
+        candidate = None
+        for tolerance in (0.6, 1.5):
+            candidate = bent_line(bypass, RADII.get(first["cls"], 7.0), tolerance)
+            if candidate is not None:
+                break
+        if (candidate is None or candidate.hausdorff_distance(original) > 5
+                or roughness(candidate) >= roughness(original) * 0.65
+                or not clear_change(net, index, original, first, candidate, context, {i, j, k}, {start, end}, True)):
+            continue
+        coords = points(candidate)
+        coords[0], coords[-1] = net.nodes[start], net.nodes[end]
+        for old in (i, j, k):
+            net.drop_edge(old)
+        net.add_edge(dict(first, a=start, b=end, pts=coords))
+        count += 1
+    return count
+
+
 def smooth_approaches(net, context):
     index = spatial_index(net)
     changed = 0
@@ -637,9 +785,11 @@ def smooth_approaches(net, context):
         if score < 0.04:
             continue
         radius = RADII.get(edge["cls"], 7.0)
-        for tolerance in (1.0, 2.0, 3.5, 5.0):
+        for tolerance in (1.0, 2.0, 3.5, 5.0, 7.0):
             candidate = bent_line(g, radius, tolerance)
-            if (candidate is None or candidate.hausdorff_distance(g) > 5
+            if candidate is None:
+                candidate = bent_line(g, radius * 0.6, tolerance)
+            if (candidate is None or candidate.hausdorff_distance(g) > 7
                     or roughness(candidate) >= score * 0.72):
                 continue
             if not clear_change(net, index, g, edge, candidate, context, (i,), (edge["a"], edge["b"])):
@@ -652,11 +802,35 @@ def smooth_approaches(net, context):
     return changed
 
 
-def clean(nodes, edges, ring_nodes, context):
+def flatten_width_pulses(net, context):
+    changes = []
+    for i in net.live():
+        edge = net.edges[i]
+        a, b = edge["a"], edge["b"]
+        if a == b or a in net.ring or b in net.ring or net.deg(a) != 2 or net.deg(b) != 2:
+            continue
+        line = net.line(i)
+        if line.length > 35 or context.protected(line, edge):
+            continue
+        arms = [net.edges[next(iter(net.inc[n] - {i}))] for n in (a, b)]
+        width = max(arm["w"] for arm in arms)
+        if all(arm["cls"] == edge["cls"] and arm["name"] == edge["name"]
+               and width - arm["w"] <= 1.0 for arm in arms) and edge["w"] >= width + 1.5:
+            changes.append((edge, width))
+    for edge, width in changes:
+        edge["w"] = width
+    return len(changes)
+
+
+def clean(nodes, edges, ring_nodes, context, walks=None):
     net = Net(nodes, edges, context.rank, ring_nodes)
     stats = Counter(junctions=collapse_junctions(net, context))
     stats.update(prune_corridors(net, context))
+    if walks is not None:
+        stats["parallel_tails"] = convert_parallel_tails(net, context, walks)
     stats.update(dead_ends(net, context))
+    stats["straightened_links"] = straighten_short_links(net, context)
+    stats["width_pulses"] = flatten_width_pulses(net, context)
     stats["smoothed"] = smooth_approaches(net, context)
     print("roadclean network", dict(stats), flush=True)
     return nodes, [net.edges[i] for i in net.live()]
@@ -672,7 +846,7 @@ def taper_surfaces(nodes, edges, context):
         i, j = sorted(ids, key=lambda k: edges[k]["w"])
         narrow, wide = edges[i], edges[j]
         d = wide["w"] - narrow["w"]
-        if (d < 3 or wide["w"] < narrow["w"] * 1.5 or narrow.get("rb") or wide.get("rb")
+        if (d < 1.25 or narrow.get("rb") or wide.get("rb")
                 or narrow.get("vs") or wide.get("vs")
                 or Point(nodes[node]).distance(context.boundary) < BOUNDARY):
             continue
@@ -723,3 +897,11 @@ def taper_surfaces(nodes, edges, context):
             result.append(Point(nodes[node]).buffer(radius, quad_segs=12))
     print("roadclean tapered ends", accepted, flush=True)
     return result
+
+
+def clip_roundabout_rails(rail_surface, edges, islands):
+    if rail_surface.is_empty:
+        return rail_surface
+    footprint = unary_union([LineString(edge["pts"]).buffer(edge["w"] * 0.5 + 2.0)
+                             for edge in edges if edge.get("rb")] + [islands])
+    return rail_surface.difference(footprint)
