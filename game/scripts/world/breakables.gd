@@ -45,6 +45,7 @@ const PROFILES := {
 const DECOR_ONLY := [4, 6, 8, 9, 14, 40]
 const FALLBACK_RADIUS := {0: 0.62, 3: 0.54, 15: 0.29, 19: 0.41, 20: 0.52, 22: 0.58, 25: 0.52, 48: 0.29}
 const COLLIDER_HEIGHT := {0: 0.85, 3: 0.7, 5: 0.95, 15: 0.55, 16: 1.35, 17: 0.65, 21: 1.2, 22: 0.85, 25: 0.75, 29: 0.8, 31: 0.9, 43: 0.8, 44: 0.8, 45: 0.9, 46: 0.9, 48: 0.65}
+const BODY_SHAPES := 250
 const MAX_DEBRIS := 12
 const DEBRIS_LIFETIME := 2.4
 
@@ -144,29 +145,95 @@ static func _merge_buffers(result: Dictionary, part: Dictionary, separate_collis
 	return visuals
 
 
+static func precompute(built: Dictionary) -> void:
+	if not built.has("origin"):
+		return
+	var offset := Vector3(float(built["origin"][0]), 0.0, float(built["origin"][1]))
+	for group_key: String in ["props", "trees"]:
+		var group: Dictionary = built.get(group_key, {})
+		for entry: Dictionary in group.get("breakables", []):
+			var kind: Variant = entry["kind"]
+			var pos: Vector3 = entry["position"]
+			pos.y = Terrain.height(offset.x + pos.x, offset.z + pos.z)
+			var cols: Array = []
+			for c: Vector3 in entry["cols"]:
+				var dims := Vector2(snappedf(clampf(c.z * 0.9, 0.15, 0.65), 0.05), COLLIDER_HEIGHT.get(kind, 3.0))
+				var ground := Terrain.height(offset.x + c.x, offset.z + c.y)
+				cols.append([dims, Transform3D(Basis.IDENTITY, Vector3(c.x, ground + dims.y * 0.5, c.y))])
+			entry["pre_cols"] = cols
+			var faces: PackedVector3Array = entry["faces"]
+			if not faces.is_empty():
+				var points := PackedVector3Array()
+				for point: Vector3 in faces:
+					points.append(point - pos)
+				var box := ConvexPolygonShape3D.new()
+				box.points = points
+				entry["pre_hull"] = box
+
+
 static func attach(chunk: Node3D, built: Dictionary) -> void:
+	var state := begin_attach(chunk, built)
+	while not state.is_empty() and not step_attach(state, 0):
+		pass
+
+
+static func begin_attach(chunk: Node3D, built: Dictionary) -> Dictionary:
 	var props: Dictionary = built.get("props", {})
 	var trees: Dictionary = built.get("trees", {})
 	var prop_entries: Array = props.get("breakables", [])
 	var tree_entries: Array = trees.get("breakables", [])
 	if prop_entries.is_empty() and tree_entries.is_empty():
-		return
+		return {}
 	var manager := Breakables.new()
 	manager.name = "Breakables"
 	chunk.add_child(manager)
 	manager.set_physics_process(false)
+	var body := _new_body()
+	var work: Array = []
+	for group: Dictionary in [props, trees]:
+		for entry: Dictionary in group.get("breakables", []):
+			work.append([group, entry])
+	return {"manager": manager, "body": body, "work": work, "next": 0, "cylinders": {}}
+
+
+static func _new_body() -> StaticBody3D:
 	var body := StaticBody3D.new()
 	body.collision_layer = 1
 	body.collision_mask = 0
-	manager.add_child(body)
+	return body
+
+
+static func step_attach(state: Dictionary, budget_us: int) -> bool:
+	var manager: Breakables = state["manager"]
+	var body: StaticBody3D = state["body"]
+	if not is_instance_valid(manager) or not is_instance_valid(body) or not manager.is_inside_tree():
+		return true
+	var work: Array = state["work"]
+	var cylinders: Dictionary = state["cylinders"]
 	var offset := manager.global_position
-	var cylinders := {}
-	for group: Dictionary in [props, trees]:
-		for entry: Dictionary in group.get("breakables", []):
-			var kind: Variant = entry["kind"]
-			var shapes := PackedInt32Array()
-			var pos: Vector3 = entry["position"]
-			pos.y = Terrain.height(offset.x + pos.x, offset.z + pos.z) - offset.y
+	var t_end := Time.get_ticks_usec() + budget_us
+	var i: int = state["next"]
+	while i < work.size():
+		var group: Dictionary = work[i][0]
+		var entry: Dictionary = work[i][1]
+		i += 1
+		var kind: Variant = entry["kind"]
+		var shapes := PackedInt32Array()
+		var pos: Vector3 = entry["position"]
+		pos.y = Terrain.height(offset.x + pos.x, offset.z + pos.z) - offset.y
+		if entry.has("pre_cols"):
+			for pc: Array in entry["pre_cols"]:
+				var dims: Vector2 = pc[0]
+				if not cylinders.has(dims):
+					var cylinder := CylinderShape3D.new()
+					cylinder.radius = dims.x
+					cylinder.height = dims.y
+					cylinders[dims] = cylinder
+				var owner := body.create_shape_owner(manager)
+				body.shape_owner_set_transform(owner, pc[1])
+				body.shape_owner_add_shape(owner, cylinders[dims])
+				shapes.append(body.shape_owner_get_shape_index(owner, 0))
+		else:
 			for c: Vector3 in entry["cols"]:
 				var dims := Vector2(snappedf(clampf(c.z * 0.9, 0.15, 0.65), 0.05), COLLIDER_HEIGHT.get(kind, 3.0))
 				if not cylinders.has(dims):
@@ -179,24 +246,37 @@ static func attach(chunk: Node3D, built: Dictionary) -> void:
 				body.shape_owner_set_transform(owner, Transform3D(Basis.IDENTITY, Vector3(c.x, ground + dims.y * 0.5, c.y)))
 				body.shape_owner_add_shape(owner, cylinders[dims])
 				shapes.append(body.shape_owner_get_shape_index(owner, 0))
-			var faces: PackedVector3Array = entry["faces"]
-			if not faces.is_empty():
-				var shape_owner := body.create_shape_owner(manager)
-				var box := ConvexPolygonShape3D.new()
+		var faces: PackedVector3Array = entry["faces"]
+		if not faces.is_empty():
+			var shape_owner := body.create_shape_owner(manager)
+			var box: ConvexPolygonShape3D = entry.get("pre_hull")
+			if box == null:
 				var points := PackedVector3Array()
 				for point: Vector3 in faces:
 					points.append(point - pos)
+				box = ConvexPolygonShape3D.new()
 				box.points = points
-				body.shape_owner_set_transform(shape_owner, Transform3D(Basis.IDENTITY, pos))
-				body.shape_owner_add_shape(shape_owner, box)
-				shapes.append(body.shape_owner_get_shape_index(shape_owner, 0))
-			var visuals: Array = []
-			for span: Array in entry["visuals"]:
-				var mesh: MultiMesh = group.get(span[0])
-				if mesh:
-					for index: int in range(span[1], span[1] + span[2]):
-						visuals.append([mesh, index])
-			manager.register(body, shapes, kind, visuals, manager.to_global(pos))
+			body.shape_owner_set_transform(shape_owner, Transform3D(Basis.IDENTITY, pos))
+			body.shape_owner_add_shape(shape_owner, box)
+			shapes.append(body.shape_owner_get_shape_index(shape_owner, 0))
+		var visuals: Array = []
+		for span: Array in entry["visuals"]:
+			var mesh: MultiMesh = group.get(span[0])
+			if mesh:
+				for index: int in range(span[1], span[1] + span[2]):
+					visuals.append([mesh, index])
+		manager.register(body, shapes, kind, visuals, manager.to_global(pos))
+		if body.get_shape_owners().size() >= BODY_SHAPES and i < work.size():
+			manager.add_child(body)
+			body = _new_body()
+			state["body"] = body
+		if budget_us > 0 and Time.get_ticks_usec() >= t_end:
+			break
+	state["next"] = i
+	if i >= work.size():
+		manager.add_child(body)
+		return true
+	return false
 
 
 func register(body: StaticBody3D, shapes: PackedInt32Array, kind: Variant, visuals: Array, world_pos: Vector3) -> Prop:

@@ -311,10 +311,10 @@ func _run() -> void:
 		var ts := Time.get_ticks_usec()
 		achunk.apply_stage(ab, st)
 		var dt := float(Time.get_ticks_usec() - ts) / 1000.0
-		if st >= 5:
+		if st >= 6:
 			green_stage_sum += dt
 			worst_stage = maxf(worst_stage, dt)
-	print("prepare %.1f ms  greenery apply stages %d  worst stage %.2f ms  total %.2f ms  nodes %d" % [prep_ms, WorldChunk.STAGES - 5, worst_stage, green_stage_sum, achunk.get_child_count()])
+	print("prepare %.1f ms  greenery apply stages %d  worst stage %.2f ms  total %.2f ms  nodes %d" % [prep_ms, WorldChunk.STAGES - 6, worst_stage, green_stage_sum, achunk.get_child_count()])
 	achunk.free()
 	var off := GreeneryBuilder.density
 	GreeneryBuilder.density = 0.0

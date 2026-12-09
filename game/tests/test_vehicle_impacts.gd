@@ -19,6 +19,7 @@ func _run() -> void:
 	await _case("truck lamp", "box_truck", 1, 20.0, true, 0.75, 0.95, 0.0, 0.1, PI * 0.5)
 	await _vehicle_pair()
 	await _shared_chunk_shapes()
+	await _shared_chunk_shapes(true)
 	print("Vehicle impacts: %d failures" % _failures)
 	quit(0 if _failures == 0 else 1)
 
@@ -132,7 +133,7 @@ func _vehicle_pair() -> void:
 	await physics_frame
 
 
-func _shared_chunk_shapes() -> void:
+func _shared_chunk_shapes(with_origin := false) -> void:
 	var rows: Array = [[0.0, 0.0, 0.0, 37, 1], [2.5, 0.0, 0.0, 37, 1], [5.0, 0.0, 0.0, 13],
 		[7.5, 0.0, 0.0, 13], [0.0, 6.0, 0.0, 1], [2.5, 6.0, 0.0, 33], [15.0, 0.0, 0.0, 42]]
 	var props := Breakables.build_props(rows, [0.0, 0.0], {}, ChunkBuilder._prop_buffers)
@@ -141,6 +142,8 @@ func _shared_chunk_shapes() -> void:
 	var built := {"props": props, "trees": trees, "ground": {}, "walls": [], "roofs": [], "faces": props["box_faces"]}
 	props.erase("box_faces")
 	props.erase("cols")
+	if with_origin:
+		built["origin"] = [0.0, 0.0]
 	WorldChunk.prepare(built)
 	var chunk := WorldChunk.new()
 	root.add_child(chunk)

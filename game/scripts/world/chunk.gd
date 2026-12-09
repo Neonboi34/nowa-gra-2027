@@ -8,6 +8,8 @@ var _tree_body := RID()
 var _water_reg := false
 var _sight_reg := false
 var applied := false
+var _break_state: Dictionary = {}
+var _break_started := false
 static var _trunk_shapes: Dictionary = {}
 
 
@@ -79,17 +81,19 @@ static func prepare(built: Dictionary) -> void:
 			tile.erase("buf")
 			groups[int(tile["tz"]) * GreeneryBuilder.TILES + int(tile["tx"])].append(tile)
 		built["greenery"]["groups"] = groups
+	Breakables.precompute(built)
 
 
-const STAGES := 5 + GreeneryBuilder.TILES * GreeneryBuilder.TILES
+const STAGES := 6 + GreeneryBuilder.TILES * GreeneryBuilder.TILES
 
 
 func apply(built: Dictionary) -> void:
 	for st in STAGES:
-		apply_stage(built, st)
+		while apply_stage(built, st, 0):
+			pass
 
 
-func apply_stage(built: Dictionary, stage: int) -> void:
+func apply_stage(built: Dictionary, stage: int, budget_us := 0) -> bool:
 	match stage:
 		0:
 			if built.has("water_index"):
@@ -112,7 +116,6 @@ func apply_stage(built: Dictionary, stage: int) -> void:
 			_apply_trees(built)
 		4:
 			_apply_props(built)
-			Breakables.attach(self, built)
 			var power_instances: Dictionary = built.get("power_instances", {})
 			for kind: int in power_instances:
 				_multi(power_instances[kind], PowerMeshes.mesh(kind), PowerMeshes.material())
@@ -123,10 +126,19 @@ func apply_stage(built: Dictionary, stage: int) -> void:
 				cables.material_override = PowerMeshes.material()
 				cables.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				add_child(cables)
+		5:
+			if not _break_started:
+				_break_started = true
+				_break_state = Breakables.begin_attach(self, built)
+			if not _break_state.is_empty():
+				if not Breakables.step_attach(_break_state, budget_us):
+					return true
+				_break_state = {}
 		_:
-			_apply_greenery(built, stage - 5)
+			_apply_greenery(built, stage - 6)
 			if stage == STAGES - 1:
 				applied = true
+	return false
 
 
 func _apply_visuals(built: Dictionary) -> void:
@@ -269,6 +281,11 @@ static func free_shared() -> void:
 
 
 func _exit_tree() -> void:
+	if not _break_state.is_empty():
+		var pending_body: Variant = _break_state.get("body")
+		if is_instance_valid(pending_body) and not (pending_body as Node).is_inside_tree():
+			(pending_body as Node).free()
+		_break_state = {}
 	if _water_reg:
 		Terrain.unregister_water(key, get_instance_id())
 		_water_reg = false

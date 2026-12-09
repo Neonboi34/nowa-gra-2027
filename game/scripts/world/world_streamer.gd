@@ -38,11 +38,13 @@ const BASE_STEP := 16.0
 const BASE_LOAD := 900.0
 const BASE_UNLOAD := 1400.0
 const APPLY_BUDGET_US := 4000
+const NEAR_BUDGET_US := 10000
 const CLEAR_CELL := 16.0
 const CLEAR_MAX := 3.2
 const CLEAR_KINDS := [0, 1, 2, 5, 16, 17, 18, 21, 23, 24, 28]
 
 var _clear_zones: Dictionary = {}
+var _focus := Vector2.ZERO
 
 
 func load_region(dir: String) -> bool:
@@ -228,6 +230,7 @@ func update_focus(pos: Vector3) -> void:
 
 func _update_focus_step(pos: Vector3) -> void:
 	var p := Vector2(pos.x, pos.z)
+	_focus = p
 	if Terrain.loaded():
 		_update_base(p)
 	var r := int(ceil(load_radius / chunk_size)) + 1
@@ -350,10 +353,15 @@ func _process(_delta: float) -> void:
 
 
 func _apply_step(_delta: float) -> void:
-	var t_end := Time.get_ticks_usec() + APPLY_BUDGET_US
+	var budget := APPLY_BUDGET_US
+	if not _stage_queue.is_empty():
+		var head: WorldChunk = _stage_queue[0][0]
+		if is_instance_valid(head) and _chunk_dist(head.key, _focus) < chunk_size:
+			budget = NEAR_BUDGET_US
+	var t_end := Time.get_ticks_usec() + budget
 	while true:
 		if not _stage_queue.is_empty():
-			_run_stage()
+			_run_stage(t_end)
 		elif not _begin_next():
 			break
 		if Time.get_ticks_usec() >= t_end:
@@ -444,16 +452,18 @@ func _begin_next() -> bool:
 	return true
 
 
-func _run_stage() -> void:
+func _run_stage(t_end: int) -> void:
 	var item: Array = _stage_queue.pop_front()
 	var chunk: WorldChunk = item[0]
 	if not is_instance_valid(chunk) or _loaded.get(chunk.key) != chunk:
 		return
 	var stage: int = item[2]
 	var ta := Time.get_ticks_usec()
-	chunk.apply_stage(item[1], stage)
+	var again := chunk.apply_stage(item[1], stage, maxi(t_end - ta, 1))
 	var spent: int = int(item[3]) + Time.get_ticks_usec() - ta
-	if stage + 1 < WorldChunk.STAGES:
+	if again:
+		_stage_queue.push_front([chunk, item[1], stage, spent])
+	elif stage + 1 < WorldChunk.STAGES:
 		_stage_queue.push_front([chunk, item[1], stage + 1, spent])
 	elif Prof.on:
 		Prof.event("apply chunk %d,%d %.1f ms" % [chunk.key.x, chunk.key.y, float(spent) / 1000.0])
