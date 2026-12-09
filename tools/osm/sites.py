@@ -18,8 +18,9 @@ FRONTS = {
     "chemist": "pharmacy", "pharmacy": "pharmacy", "grocery": "grocery",
     "general": "grocery",
 }
-MAIN_ROADS = {"trunk", "primary", "secondary", "tertiary"}
 FACILITIES = {"fuel", "discount", "supermarket", "school", "hospital", "factory", "farm", "car_dealer"}
+MAIN_ROADS = {"trunk", "primary", "secondary", "tertiary"}
+LOT_USES = {"commercial", "retail", "industrial", "farmyard", "education"}
 
 
 def stable(value):
@@ -96,16 +97,20 @@ def corners(x, z, yaw, width, depth):
 def polygons(geometry):
     if geometry is None or geometry.is_empty:
         return []
-    return [p for p in get_parts(geometry) if p.geom_type == "Polygon"]
+    return [geometry] if geometry.geom_type == "Polygon" else [
+        p for part in get_parts(geometry) for p in polygons(part)
+    ] if geometry.geom_type in {"GeometryCollection", "MultiPolygon"} else []
 
 
 def source_features(elements, source, mapper, to_real, play):
     raw = json.loads(Path(source).read_text(encoding="utf-8")) if source else {}
-    merged = {(e["type"], e["id"]): e for e in elements if classify(e.get("tags", {}), "")}
+    merged = {(e["type"], e["id"]): e for e in elements
+              if classify(e.get("tags", {}), "") or e.get("tags", {}).get("landuse") in LOT_USES}
     for e in raw.get("elements", []):
         merged[e["type"], e["id"]] = e
     bounds = play.buffer(10)
     features = []
+    lots = []
     for (typ, oid), element in sorted(merged.items()):
         tags = element["tags"]
         key = f"{typ}/{oid}"
@@ -117,31 +122,38 @@ def source_features(elements, source, mapper, to_real, play):
         elif len(geom) >= 4 and geom[0] == geom[-1]:
             points = [to_real(p["lat"], p["lon"]) for p in geom]
             area = Polygon(points).area
-            parts = polygons(make_valid(Polygon([mapper.pt(*p) for p in points])))
+            parts = polygons(make_valid(Polygon(mapper.warp.apply(points))))
             if not parts:
                 continue
             shape = max(parts, key=lambda p: p.area)
             point = shape.representative_point()
         elif len(geom) >= 2:
-            shape = LineString([mapper.pt(*to_real(p["lat"], p["lon"])) for p in geom])
+            points = [to_real(p["lat"], p["lon"]) for p in geom]
+            shape = LineString(mapper.warp.apply(points))
             point = shape.interpolate(0.5, normalized=True)
             area = 0
         else:
             continue
         if bounds.covers(point) or (shape is not None and bounds.intersects(shape)):
-            kind, variant = classify(tags, key, area)
-            features.append((kind, variant, point, shape, tags))
+            classification = classify(tags, key, area)
+            if isinstance(shape, Polygon) and not tags.get("building") and (
+                tags.get("landuse") in LOT_USES or classification and classification[0] in FACILITIES
+            ):
+                lots.append(shape)
+            if classification:
+                kind, variant = classification
+                features.append((kind, variant, point, shape, tags))
     footprints = []
     for ring in raw.get("buildings", []):
         pts = [to_real(p["lat"], p["lon"]) for p in ring]
         area = Polygon(pts).area
-        footprints.extend((p, area) for p in polygons(make_valid(Polygon([mapper.pt(*p) for p in pts])))
+        footprints.extend((p, area) for p in polygons(make_valid(Polygon(mapper.warp.apply(pts))))
                           if bounds.intersects(p))
     features.sort(key=lambda f: (f[0] not in FACILITIES, not bool(f[4].get("building")), f[3] is None))
-    return features, footprints
+    return features, footprints, lots
 
 class Placement:
-    def __init__(self, play, edges, buildings, blocked, protected, props, trees, roads, sidewalks):
+    def __init__(self, play, edges, buildings, other_ground, protected, props, trees, roads, sidewalks):
         self.play = play
         self.buildings = buildings
         self.protected = protected
@@ -151,7 +163,8 @@ class Placement:
         self.line_index = STRtree(self.lines)
         self.polys = [make_valid(Polygon(b["ring"])) for b in buildings]
         self.build_index = STRtree(self.polys)
-        self.blocked = STRtree([p for g in blocked if g is not None for p in polygons(g)])
+        self.blocked = STRtree([p for g in (roads, sidewalks, *other_ground) for p in polygons(g)])
+        self.other_ground = STRtree([p for g in other_ground for p in polygons(g)])
         items = [Point(t[0], t[1]).buffer(max(0.7, min(2, t[2]))) for t in trees]
         for x, z, yaw, kind, *extra in props:
             if kind in (11, 12, 13, 37):
@@ -184,7 +197,9 @@ class Placement:
     def host(self, point, outline, limit):
         search = (outline if outline is not None else point).buffer(limit)
         candidates = [i for i in self.build_index.query(search, predicate="intersects")
-                      if i not in self.removed and not self.protected.intersects(self.polys[i])]
+                      if i not in self.removed and not self.protected.intersects(self.polys[i])
+                      and (self.polys[i].intersection(outline).area > 0.1 if outline is not None
+                           else self.polys[i].distance(point) <= limit)]
         if outline is not None:
             return min(candidates, key=lambda i: (-self.polys[i].intersection(outline).area,
                                                   self.polys[i].distance(point), i), default=None)
@@ -195,7 +210,7 @@ class Placement:
         if host is None or host in self.hosts or self.buildings[host]["h"] < 2.1:
             return False
         poly = self.polys[host]
-        if poly.geom_type != "Polygon":
+        if poly.geom_type != "Polygon" or not self.play.covers(Point(self.buildings[host]["c"])):
             return False
         ring = list(orient(poly).exterior.coords)
         faces = []
@@ -213,7 +228,9 @@ class Placement:
             start, end = face.interpolate(length - trim), face.interpolate(trim)
             test = Polygon([(p.x + nx * depth, p.y + nz * depth)
                             for p, depth in ((start, 0.04), (end, 0.04), (end, 0.50), (start, 0.50))])
-            if self.blocked.query(test, predicate="intersects").size:
+            if not self.play.covers(test) or self.blocked.query(test, predicate="intersects").size:
+                continue
+            if any(g.intersects(test) for g in self.occupied + self.access):
                 continue
             if any(i != host and i not in self.removed for i in self.build_index.query(test, predicate="intersects")):
                 continue
@@ -228,7 +245,7 @@ class Placement:
         self.counts[source][kind] += 1
         return True
 
-    def put(self, point, yaw, kind, variant, source, fit=None, host=None, driveway=True):
+    def put(self, point, yaw, kind, variant, source, fit=None, host=None, driveway=True, roadside=None):
         width, depth = dimensions(kind, variant)
         scales = (1, 0.9) if kind in {"fuel", "discount", "supermarket", "car_dealer"} else (1, 0.8, 0.64, 0.52)
         if fit is None:
@@ -236,37 +253,46 @@ class Placement:
         for scale in scales:
             poly = Polygon(corners(point.x, point.y, yaw, width * scale, depth * scale))
             safe = poly.buffer(0.24, join_style=2)
-            if (fit is not None and not fit.covers(poly)) or not self.play.covers(safe):
+            if (fit is not None and not fit.covers(safe)) or not self.play.covers(safe):
                 continue
             if self.protected.intersects(safe) or self.blocked.query(safe, predicate="intersects").size:
                 continue
             if any(g.intersects(safe) for g in self.occupied + self.access):
                 continue
             hit = [i for i in self.build_index.query(safe, predicate="intersects") if i not in self.removed]
-            if any(i != host or i in self.hosts or not poly.buffer(1).covers(self.polys[i]) for i in hit):
+            if any(i != host or i in self.hosts or not poly.covers(self.polys[i]) for i in hit):
                 continue
             if self.obstacles.query(safe, predicate="intersects").size:
                 continue
             approach = None
-            if driveway:
+            if driveway or roadside is not None:
                 front = Point(point.x + math.sin(yaw) * depth * scale / 2,
                               point.y + math.cos(yaw) * depth * scale / 2)
                 if self.roads.is_empty or self.roads.distance(front) > 17:
                     continue
                 target = nearest_points(front, self.roads)[1]
+                if roadside is not None:
+                    road_point, half_width = roadside
+                    if target.distance(road_point) > half_width + 1:
+                        continue
+                if (target.x - front.x) * math.sin(yaw) + (target.y - front.y) * math.cos(yaw) <= 0:
+                    continue
                 corridor = LineString([front, target]).buffer(1.7 if kind in FACILITIES else 0.85, cap_style=2)
                 approach = corridor.difference(self.roads).difference(self.sidewalks).difference(poly)
-                if self.protected.intersects(corridor) or self.obstacles.query(approach, predicate="intersects").size:
+                if (not self.play.covers(corridor) or self.protected.intersects(corridor)
+                        or self.obstacles.query(approach, predicate="intersects").size):
                     continue
-                if any(g.intersects(approach) for g in self.occupied):
+                if any(g.intersects(approach) for g in self.occupied + self.access):
                     continue
                 if any(i not in self.removed and i not in hit
                        for i in self.build_index.query(approach, predicate="intersects")):
                     continue
-                if self.other_ground.query(approach, predicate="intersects").size:
+                if self.other_ground.query(corridor.difference(self.roads), predicate="intersects").size:
+                    continue
+                if roadside is not None and approach.is_empty:
                     continue
             self.removed.update(hit)
-            if approach is not None and not approach.is_empty:
+            if driveway and approach is not None and not approach.is_empty:
                 self.access.append(approach)
             self.occupied.append(poly)
             self.free.append(([point.x, point.y, round(yaw, 5), kind, variant], scale))
@@ -275,8 +301,9 @@ class Placement:
             return True
         return False
 
-    def osm(self, features, footprints):
+    def osm(self, features, footprints, lots):
         footprint_index = STRtree([p for p, _ in footprints])
+        lot_index = STRtree(lots)
         for kind, variant, point, outline, tags in features:
             if self.protected.intersects(outline if outline is not None else point):
                 continue
@@ -286,7 +313,8 @@ class Placement:
                 building, real_area = min((footprints[i] for i in nearby), key=lambda item: item[1])
                 if kind in {"discount", "supermarket"} and outline is None:
                     kind, variant = classify(tags, "", real_area)
-            host = self.host(point, building if building is not None else outline, 5 if kind in FACILITIES else 9)
+            area_outline = outline if isinstance(outline, Polygon) else None
+            host = self.host(point, building if building is not None else area_outline, 3 if kind in FACILITIES else 6)
             if kind == "wall_billboard":
                 self.wall(point, host, kind, variant, "osm")
                 continue
@@ -298,12 +326,15 @@ class Placement:
                 variant = 0 if kind == "convenience" else 2
             if self.near(point, {kind}, 8 if kind in {"bus_stop", "monument"} else 17):
                 continue
-            fit = outline if outline is not None and outline.area > 0 and not tags.get("building") else building
+            fit = area_outline if area_outline is not None and not tags.get("building") else None
+            if fit is None and (kind in FACILITIES or kind in {"kiosk", "convenience"}):
+                fit = min((lots[i] for i in lot_index.query(point, predicate="covered_by")),
+                          key=lambda lot: lot.area, default=building)
             anchor = building.centroid if building is not None else point
             anchors = [anchor]
             if fit is not None and host is not None and fit.covers(self.polys[host].centroid):
                 anchors.append(self.polys[host].centroid)
-            if fit is not None and outline is not None and not tags.get("building") and kind in FACILITIES:
+            if fit is not None and kind in FACILITIES:
                 search = fit.intersection(self.play).intersection(anchor.buffer(55))
                 if not search.is_empty:
                     x0, z0, x1, z1 = search.bounds
@@ -313,11 +344,14 @@ class Placement:
             placed = False
             if kind == "bus_stop":
                 near, yaw = self.frontage(point)
+                anchors = [p for p in anchors if p.distance(near) <= 12]
                 anchors.extend(Point(near.x - math.sin(yaw) * offset, near.y - math.cos(yaw) * offset)
-                               for offset in range(5, 11))
+                               for offset in range(4, 12))
                 fit = None
                 host = None
             for anchor in anchors:
+                if fit is None and (kind in FACILITIES or kind in {"kiosk", "convenience"}):
+                    break
                 _, yaw = self.frontage(anchor)
                 if kind == "castle_wall" and isinstance(outline, LineString):
                     a, b = outline.interpolate(0.25, normalized=True), outline.interpolate(0.75, normalized=True)
@@ -333,6 +367,9 @@ class Placement:
 
     def fill(self, places, centers, villages, edges, islands, rng):
         shops = {"convenience", "grocery", "discount", "supermarket"}
+        village_points = STRtree([Point(p["pos"]) for p in places if p["type"] in {"village", "hamlet"}])
+        roadside_rng = random.Random()
+        roadside_rng.setstate(rng.getstate())
         for village in villages:
             point = Point(village["c"])
             homes = [i for i in self.build_index.query(point.buffer(50), predicate="intersects")
@@ -357,54 +394,62 @@ class Placement:
                 kinds = ("convenience", "grocery", "bakery", "pharmacy", "hairdresser", "mobile", "liquor")
                 if i not in self.removed and not self.protected.intersects(self.polys[i]) and not self.near(point, set(kinds), 12):
                     placed += self.wall(point, i, rng.choice(kinds), rng.randrange(2), "fill")
-            fuel = not self.near(center, {"fuel"}, max(125, 1.7 * radius))
-            ads = 0
-            links = sorted(i for i in self.line_index.query(center.buffer(radius * 2.0), predicate="intersects")
-                           if edges[i].get("cls") in MAIN_ROADS and self.lines[i].length >= 12)
-            rng.shuffle(links)
-            for i in links:
-                line, edge = self.lines[i], edges[i]
-                for fraction in (0.25, 0.5, 0.75):
-                    near = line.interpolate(fraction, normalized=True)
-                    if not radius * 0.72 <= center.distance(near) <= radius * 1.8:
-                        continue
-                    a = line.interpolate(max(0, fraction * line.length - 2))
-                    b = line.interpolate(fraction * line.length + 2)
-                    yaw = math.atan2(a.y - b.y, b.x - a.x)
-                    for heading in (yaw, yaw + math.pi):
-                        for kind in ("fuel", "billboard"):
-                            if (kind == "fuel" and not fuel) or (kind == "billboard" and ads >= 2):
-                                continue
-                            v = rng.randrange(5) * 10 + rng.randrange(3) if kind == "fuel" else rng.randrange(6)
-                            depth = dimensions(kind, v)[1]
-                            offset = edge["w"] / 2 + depth / 2 + (5 if kind == "fuel" else 3.3)
-                            point = Point(near.x - math.sin(heading) * offset, near.y - math.cos(heading) * offset)
-                            if self.near(point, {kind}, 90) or any(
-                                p["type"] in {"village", "hamlet"} and Point(p["pos"]).distance(point) < 35
-                                for p in places
-                            ):
-                                continue
-                            if self.put(point, heading, kind, v, "fill", driveway=kind == "fuel"):
-                                if kind == "fuel":
-                                    fuel = False
-                                else:
-                                    ads += 1
-                if not fuel and ads >= 2:
-                    break
+            self.fill_roadside(center, radius, edges, village_points, roadside_rng)
         for x, z, *_ in islands:
             point = Point(x, z)
             if not self.near(point, {"monument"}, 10):
                 self.put(point, 0, "monument", 3, "fill", driveway=False)
 
+    def fill_roadside(self, center, radius, edges, village_points, rng):
+        fuel_limit = max(125, 1.7 * radius)
+        has_station = any(kind == "fuel" and center.distance(Point(x, z)) < fuel_limit
+                          for (x, z, _, kind, _), _ in self.free)
+        remaining = {"fuel": int(not has_station), "billboard": 2}
+        links = sorted(i for i in self.line_index.query(center.buffer(radius * 1.8), predicate="intersects")
+                       if edges[i].get("cls") in MAIN_ROADS and self.lines[i].length >= 12)
+        rng.shuffle(links)
+        for i in links:
+            line = self.lines[i]
+            half_width = edges[i]["w"] / 2
+            samples = max(4, math.ceil(line.length / 8))
+            for step in range(1, samples):
+                near = line.interpolate(step / samples, normalized=True)
+                if not radius * 0.72 <= center.distance(near) <= radius * 1.8:
+                    continue
+                dist = step * line.length / samples
+                a, b = line.interpolate(dist - min(2, dist)), line.interpolate(dist + 2)
+                yaw = math.atan2(a.y - b.y, b.x - a.x)
+                for heading in (yaw, yaw + math.pi):
+                    for kind, count in remaining.items():
+                        if not count:
+                            continue
+                        fuel = kind == "fuel"
+                        variant = rng.randrange(5) * 10 + rng.randrange(3) if fuel else rng.randrange(6)
+                        _, depth = dimensions(kind, variant)
+                        for setback in ((5, 9, 13) if fuel else (3.3, 5, 8)):
+                            offset = half_width + depth / 2 + setback
+                            point = Point(near.x - math.sin(heading) * offset, near.y - math.cos(heading) * offset)
+                            if self.near(point, {kind}, 90) or village_points.query(
+                                point, predicate="dwithin", distance=35
+                            ).size:
+                                continue
+                            if self.put(point, heading, kind, variant, "fill", driveway=fuel,
+                                        roadside=(near, half_width)):
+                                remaining[kind] -= 1
+                                break
+                if not any(remaining.values()):
+                    return
+
 
 def build(elements, source, mapper, to_real, play, edges, buildings, props, trees, places, centers, villages,
           islands, roads, sidewalks, protected, other_ground, chunk_size, seed, triangulate):
-    features, footprints = source_features(elements, source, mapper, to_real, play)
+    if not edges:
+        return lambda data, full, inner, cb: None
+    features, footprints, lots = source_features(elements, source, mapper, to_real, play)
     reserved = unary_union([p for p in protected if p is not None] +
                            [Polygon(b["ring"]).buffer(3) for b in buildings if b["k"] == "landmark"])
-    placement = Placement(play, edges, buildings, [roads, sidewalks, *other_ground], reserved, props, trees, roads, sidewalks)
-    placement.other_ground = STRtree([p for g in other_ground for p in polygons(g)])
-    placement.osm(features, footprints)
+    placement = Placement(play, edges, buildings, other_ground, reserved, props, trees, roads, sidewalks)
+    placement.osm(features, footprints, lots)
     placement.fill(places, centers, villages, edges, islands, random.Random(seed ^ 0x517E))
     buildings[:] = [b for i, b in enumerate(buildings) if i not in placement.removed]
     print("sites", {k: dict(sorted(v.items())) for k, v in placement.counts.items()},

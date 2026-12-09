@@ -102,6 +102,8 @@ func apply_stage(built: Dictionary, stage: int) -> void:
 			_apply_visuals(built)
 		1:
 			_apply_faces(built)
+			if built.has("commercial_sites"):
+				SiteBuilder.apply(self, built["commercial_sites"])
 		2:
 			var trees: Dictionary = built["trees"]
 			if trees.has("cols"):

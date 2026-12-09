@@ -61,7 +61,9 @@ static func _fence(batch: Meshes.Batch, at: Vector3, length: float, yaw: float, 
 	var original := batch.placement
 	batch.placement = original * Transform3D(Basis(Vector3.UP, yaw), at)
 	var color := Meshes.FRAME if gate else GREEN
-	batch.colliders.append({"transform": batch.placement.translated_local(Vector3.UP * 0.88), "size": Vector3(length, 1.76, 0.13)})
+	var scale := batch.placement.basis.get_scale()
+	batch.colliders.append({"transform": batch.placement.translated_local(Vector3.UP * 0.88).orthonormalized(),
+		"size": Vector3(length, 1.76, 0.13) * scale})
 	for y: float in [0.36, 1.52]:
 		batch.box(Vector3(0, y, 0), Vector3(length, 0.075, 0.10), color)
 	var sections := ceili(length / 5.2)
@@ -233,7 +235,10 @@ static func _monument(batch: Meshes.Batch, variant: int) -> void:
 				var outward := (ring[i] + ring[j]) * 0.5 - Vector3.UP * 4.7
 				batch.detail.polygon(batch.placement, PackedVector3Array([ring[i], ring[j], tip]), outward, STONE)
 			ring.append(tip)
-			batch.colliders.append({"transform": batch.placement, "points": ring})
+			var scale := batch.placement.basis.get_scale()
+			for i: int in ring.size():
+				ring[i] *= scale
+			batch.colliders.append({"transform": batch.placement.orthonormalized(), "points": ring})
 		2:
 			batch.box(Vector3(0, 1.87, 0), Vector3(2.8, 2.3, 0.56), STONE, true, true)
 			for x: float in [-0.64, 0.64]:

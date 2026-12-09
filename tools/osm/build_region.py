@@ -4571,8 +4571,8 @@ def main():
     ap.add_argument("--pins", default=None, help="directory of pinned spots, default tools/osm/pins when it exists, empty = off")
     ap.add_argument("--fields", action="store_true")
     ap.add_argument("--cityfill", action=argparse.BooleanOptionalAction, default=True)
-    ap.add_argument("--sites", action=argparse.BooleanOptionalAction, default=False)
     ap.add_argument("--roadclean", action=argparse.BooleanOptionalAction, default=False)
+    ap.add_argument("--sites", action=argparse.BooleanOptionalAction, default=True)
     ap.add_argument("--site-source", default="", help="local extract_sites.py output")
     ap.add_argument("--cityprune", action=argparse.BooleanOptionalAction, default=True)
     ap.add_argument("--water", default="")
@@ -5112,6 +5112,8 @@ def main():
         print("park detail kept", {k_: sum(1 for p_ in pd_props if p_[3] == k_) for k_ in (HEDGE, FOUNTAIN, STATUE)}, flush=True)
 
     places, stops, stations = [], [], []
+    site_places = []
+    site_place_bounds = play.buffer(35) if args.sites else None
     prepare(play)
     for el in elements:
         if el["type"] != "node":
@@ -5120,6 +5122,9 @@ def main():
         if not ("place" in t or t.get("highway") == "bus_stop" or t.get("railway") in ("station", "halt")):
             continue
         x, z = mapper.pt(*to_real(el["lat"], el["lon"]))
+        if site_place_bounds is not None and t.get("place") in {"village", "hamlet"}:
+            if site_place_bounds.covers(Point(x, z)):
+                site_places.append({"type": t["place"], "pos": (x, z)})
         if not play.contains(Point(x, z)):
             continue
         if "place" in t and t.get("name"):
@@ -5133,6 +5138,9 @@ def main():
         with open(args.villages, encoding="utf-8") as f:
             for v_ in json.load(f)["elements"]:
                 vx, vz = mapper.pt(*to_real(v_["lat"], v_["lon"]))
+                if site_place_bounds is not None and v_["type"] in {"village", "hamlet"}:
+                    if site_place_bounds.covers(Point(vx, vz)):
+                        site_places.append({"type": v_["type"], "pos": (vx, vz)})
                 if play.contains(Point(vx, vz)):
                     places.append({"name": v_["name"], "type": v_["type"], "pos": [r2(vx), r2(vz)]})
 
@@ -5153,9 +5161,10 @@ def main():
 
     if args.sites:
         chunk_hooks.append(sites.build(
-            elements, args.site_source, mapper, to_real, play, edges, buildings, props, trees, places,
-            game_centers, vsites, islands, roads_union, sidewalks, (pin_zone, *plaza_geoms),
-            (water_vis, rail_union, walk_union, gravel, flower, *extra_layers.values()), CHUNK, args.seed, triangulate))
+            elements, args.site_source, mapper, to_real, play, edges, buildings, props, trees,
+            site_places, game_centers, vsites, islands, roads_union, sidewalks, (pin_zone, *plaza_geoms),
+            (water, water_vis, rail_union, walk_union, gravel, flower, plots_union, *extra_layers.values()),
+            CHUNK, args.seed, triangulate))
     minx, minz, maxx, maxz = play.bounds
     bpts = [Point(b["c"]) for b in buildings]
     btree = STRtree(bpts) if bpts else None

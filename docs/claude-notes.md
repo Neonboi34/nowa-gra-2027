@@ -255,7 +255,14 @@ Shared knowledge for every collaborator's Claude. Keep it up to date when a less
 | `SiteBuilder` bus_stop, when registered | Medium | 20000 | 0.45 |
 | `PowerMeshes.WOOD` from the standalone power builder, when registered as power_wood | Medium | 55000 | 0.70 |
 
-The chunk apply hooks cover streamed props and tree trunks. The standalone site and power builders have no chunk-streaming caller at the time of this change. Their merged meshes and colliders need registration when those builders are integrated. Kind 23 wooden poles from the streamed prop array are covered by the chunk hooks. Existing gate movement and bridge collision are retained. The headless regression test exercises physics shape removal and MultiMesh span mapping. The renderer is required to verify the visual disappearance.
+The breakable chunk hooks cover streamed props and tree trunks, including kind 23 wooden poles. The site and power chunk builders currently apply rigid colliders. The headless regression test exercises physics shape removal and MultiMesh span mapping. The renderer is required to verify the visual disappearance.
+
+## Commercial sites
+
+- Site placement runs by default. Use `build_region.py --no-sites` to disable it or `--site-source` to supply a local `extract_sites.py` export with additional OSM shop, fuel, facility and roadside records. Freestanding commercial kits require room inside a mapped lot or building outline. A close existing building can host a road-facing storefront or sign when the full kit cannot fit.
+- Roadside fill can add one full-size fuel station and up to two billboards per town or city. It samples main roads between 0.72 and 1.8 times the town's game-space core radius, avoids village and hamlet nodes within 35 m, and checks both the footprint and a road-facing access strip. Fuel stations export the checked strip as a gravel driveway.
+- Chunk-local `sites` records carry [x, z, yaw, kind, variant]. Optional `site_scales` supplies one horizontal scale per record. `site_walls` carries facade endpoints, vertical offset, height, kind and variant. Access strips go into the gravel layer after clipping against roads and sidewalks.
+- `ChunkBuilder` builds the site kit and sends its building footprints to the same Sight index as ordinary buildings. `WorldChunk` instantiates site meshes and collision shapes and unregisters the shared Sight index on unload. `tests/test_site_chunks.gd` exercises that path against a generated region directory passed after `--`.
 
 
 ## Road cleanup before meshing

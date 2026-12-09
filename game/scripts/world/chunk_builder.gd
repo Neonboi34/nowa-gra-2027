@@ -163,7 +163,12 @@ static func build(data: Dictionary) -> Dictionary:
 		out["power_cables"] = power["cables"]
 	out["faces"] = all_faces
 	props.erase("box_faces")
-	out["sight"] = Sight.build_index(data.get("buildings", []), origin)
+	var site := SiteChunk.build(data, origin)
+	var sight_buildings: Array = data.get("buildings", [])
+	if not site.is_empty():
+		out["commercial_sites"] = site
+		sight_buildings = sight_buildings + site["occluders"]
+	out["sight"] = Sight.build_index(sight_buildings, origin)
 	out["water_index"] = _water_index(layers.get("water", []) if layers.has("water") else data.get("water", []))
 	out["props"] = props
 	if green_task >= 0:
