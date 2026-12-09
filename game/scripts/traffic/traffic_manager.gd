@@ -3,6 +3,7 @@ extends Node3D
 
 signal car_spawned(v: Vehicle)
 
+const MAST_MIN_W := 9.0
 const LAMP_COLORS := [Color(0.25, 1.0, 0.35), Color(1.0, 0.78, 0.1), Color(1.0, 0.15, 0.1)]
 
 var streamer: WorldStreamer
@@ -40,10 +41,12 @@ var _near_at := Vector2(INF, INF)
 var _near_t := 0.0
 var _target := 4
 var _lamp_mats: Dictionary = {}
-var _pole_mesh: CylinderMesh
-var _head_mesh: BoxMesh
-var _lamp_mesh: QuadMesh
-var _pole_mat: StandardMaterial3D
+var _post_mat: StandardMaterial3D
+var _state_mats: Array[StandardMaterial3D] = []
+var _lens_mesh: QuadMesh
+var _glow_mesh: PlaneMesh
+var _ped_lens_mesh: QuadMesh
+var _ped_glow_mesh: PlaneMesh
 var _pole_shape: CylinderShape3D
 var _box_info: Dictionary = {}
 var _box_grid: Dictionary = {}
@@ -62,17 +65,22 @@ func setup(s: WorldStreamer, focus_node: Node3D, cam: Camera3D) -> void:
 	net.turns.start_warm(s.roads)
 	_mix.setup(s.region)
 	_rng.seed = 7027
-	_pole_mesh = CylinderMesh.new()
-	_pole_mesh.top_radius = 0.08
-	_pole_mesh.bottom_radius = 0.09
-	_pole_mesh.height = 3.4
-	_head_mesh = BoxMesh.new()
-	_head_mesh.size = Vector3(0.36, 0.95, 0.32)
-	_lamp_mesh = QuadMesh.new()
-	_lamp_mesh.size = Vector2(0.5, 0.5)
-	_pole_mat = StandardMaterial3D.new()
-	_pole_mat.albedo_color = Color(0.22, 0.23, 0.24)
-	_pole_mat.roughness = 0.6
+	_post_mat = StandardMaterial3D.new()
+	_post_mat.vertex_color_use_as_albedo = true
+	_post_mat.roughness = 0.55
+	for col: Color in LAMP_COLORS:
+		var sm := StandardMaterial3D.new()
+		sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		sm.albedo_color = col
+		_state_mats.append(sm)
+	_lens_mesh = QuadMesh.new()
+	_lens_mesh.size = Vector2(0.21, 0.21)
+	_glow_mesh = PlaneMesh.new()
+	_glow_mesh.size = Vector2(0.4, 0.34)
+	_ped_lens_mesh = QuadMesh.new()
+	_ped_lens_mesh.size = Vector2(0.16, 0.18)
+	_ped_glow_mesh = PlaneMesh.new()
+	_ped_glow_mesh.size = Vector2(0.26, 0.18)
 	_pole_shape = CylinderShape3D.new()
 	_pole_shape.radius = 0.15
 	_pole_shape.height = 3.4
@@ -748,14 +756,16 @@ func _build_light(si: int) -> Node3D:
 		var p := _off_road(end + right * side + dir * 0.6, right)
 		if p.x == INF:
 			continue
+		var arm := 0.0
+		if float(e["w"]) >= MAST_MIN_W and side >= 2.0 and side <= 9.0:
+			arm = side
 		var pole := Node3D.new()
 		root.add_child(pole)
 		pole.position = Terrain.at2(p, -0.15)
 		pole.rotation.y = atan2(-dir.x, -dir.y)
 		var pm := MeshInstance3D.new()
-		pm.mesh = _pole_mesh
-		pm.material_override = _pole_mat
-		pm.position = Vector3(0, 1.7, 0)
+		pm.mesh = SignalMeshes.post(arm)
+		pm.material_override = _post_mat
 		pole.add_child(pm)
 		var body := StaticBody3D.new()
 		body.collision_layer = 1
@@ -765,34 +775,56 @@ func _build_light(si: int) -> Node3D:
 		cs.position = Vector3(0, 1.7, 0)
 		body.add_child(cs)
 		pole.add_child(body)
-		var hm := MeshInstance3D.new()
-		hm.mesh = _head_mesh
-		hm.material_override = _pole_mat
-		hm.position = Vector3(0, 3.55, 0)
-		pole.add_child(hm)
+		var heads: Array = []
+		for hx in SignalMeshes.head_xforms(arm):
+			var hn := Node3D.new()
+			hn.transform = hx
+			pole.add_child(hn)
+			heads.append(_lens_pair(hn, _lens_mesh, Vector3(0, 0.33, 0.158), _glow_mesh, Vector3(0, 0.506, 0)))
+		var pn := Node3D.new()
+		pn.transform = SignalMeshes.ped_xform()
+		pole.add_child(pn)
+		var ped := _lens_pair(pn, _ped_lens_mesh, Vector3(0, SignalMeshes.PED_Y[1], 0.108), _ped_glow_mesh, Vector3(0, 0.286, 0))
 		var ph: int = s["phase"][lane]
-		var key := "%d_%d" % [ph, lane]
-		var m := StandardMaterial3D.new()
-		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		m.albedo_color = LAMP_COLORS[2]
-		mats[key] = [m, lane]
-		var lm := MeshInstance3D.new()
-		lm.mesh = _lamp_mesh
-		lm.material_override = m
-		lm.rotation_degrees = Vector3(-90, 0, 0)
-		lm.position = Vector3(0, 4.05, 0)
-		pole.add_child(lm)
+		mats["%d_%d" % [ph, lane]] = {"lane": lane, "heads": heads, "ped": ped, "st": -1}
 	_lamp_mats[si] = mats
 	return root
+
+
+func _lens_pair(parent: Node3D, lens_mesh: Mesh, lens_pos: Vector3, glow_mesh: Mesh, glow_pos: Vector3) -> Array:
+	var lens := MeshInstance3D.new()
+	lens.mesh = lens_mesh
+	lens.material_override = _state_mats[2]
+	lens.position = lens_pos
+	lens.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(lens)
+	var glow := MeshInstance3D.new()
+	glow.mesh = glow_mesh
+	glow.material_override = _state_mats[2]
+	glow.position = glow_pos
+	glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(glow)
+	return [lens, glow]
 
 
 func _paint_lamps() -> void:
 	for si in _lamp_mats:
 		var mats: Dictionary = _lamp_mats[si]
 		for key in mats:
-			var entry: Array = mats[key]
-			var st := net.signal_state(si, int(entry[1]), time)
-			var col: Color = LAMP_COLORS[st]
-			var m: StandardMaterial3D = entry[0]
-			if m.albedo_color != col:
-				m.albedo_color = col
+			var entry: Dictionary = mats[key]
+			var st := net.signal_state(si, int(entry["lane"]), time)
+			if st == int(entry["st"]):
+				continue
+			entry["st"] = st
+			for h: Array in entry["heads"]:
+				_set_lens(h, SignalMeshes.LENS_Y[st], st)
+			var go := st == 2
+			_set_lens(entry["ped"], SignalMeshes.PED_Y[0] if go else SignalMeshes.PED_Y[1], 0 if go else 2)
+
+
+func _set_lens(pair: Array, y: float, st: int) -> void:
+	var lens: MeshInstance3D = pair[0]
+	var glow: MeshInstance3D = pair[1]
+	lens.position.y = y
+	lens.material_override = _state_mats[st]
+	glow.material_override = _state_mats[st]

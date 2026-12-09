@@ -148,7 +148,7 @@ static func build(data: Dictionary) -> Dictionary:
 	out["faces"] = faces
 	out["extra"] = extra
 	var hk := _hash_keys(data.get("hk", []))
-	out["trees"] = Breakables.build_trees(data.get("trees", []), origin, hk, _tree_transforms)
+	out["trees"] = Breakables.build_trees(_clear_pole_trees(data), origin, hk, _tree_transforms)
 	var props := Breakables.build_props(data.get("props", []), origin, hk, _prop_buffers)
 	var tc: PackedVector3Array = out["trees"]["cols"]
 	tc.append_array(props["cols"])
@@ -2082,6 +2082,38 @@ static func _tree_transforms(trees: Array, origin: Array, hk: Dictionary = {}) -
 	return {TreeMeshes.TRUNK: trunk, TreeMeshes.BLOB: blob, TreeMeshes.CONIFER: conifer, "cols": cols}
 
 
+static func _clear_pole_trees(data: Dictionary) -> Array:
+	var trees: Array = data.get("trees", [])
+	var poles: Array[Vector3] = []
+	for pr: Array in data.get("props", []):
+		var kind := int(pr[3])
+		if kind == 1 or kind == 33 or kind == 23:
+			poles.append(Vector3(float(pr[0]), float(pr[1]), 1.2))
+		elif kind == 2:
+			poles.append(Vector3(float(pr[0]), float(pr[1]), 0.9))
+		elif kind == 24:
+			poles.append(Vector3(float(pr[0]), float(pr[1]), 0.8))
+	var power: Dictionary = data.get("power", {})
+	for pr: Array in power.get("poles", []):
+		poles.append(Vector3(float(pr[0]), float(pr[1]), 1.2))
+	if poles.is_empty():
+		return trees
+	var out := []
+	for t: Array in trees:
+		var tx: float = t[0]
+		var tz: float = t[1]
+		var crown: float = float(t[2]) * 0.95
+		var hit := false
+		for p in poles:
+			var lim: float = p.z + (0.35 * crown if p.z > 1.0 else 0.0)
+			if Vector2(tx - p.x, tz - p.y).length_squared() < lim * lim:
+				hit = true
+				break
+		if not hit:
+			out.append(t)
+	return out
+
+
 static func _prop_buffers(props: Array, origin: Array, hk: Dictionary = {}) -> Dictionary:
 	var cols := PackedVector3Array()
 	var bench := PackedFloat32Array()
@@ -2250,6 +2282,18 @@ static func _xf_fence(pos: Vector3, yaw: float, col: Color, origin: Array, half:
 		col.r, col.g, col.b, 1.0])
 
 
+static func _grave_seat(pos: Vector3, gn: Vector3, c: float, sn: float, s: float, origin: Array) -> Vector3:
+	var lift := 0.0
+	var ny := maxf(gn.y, 0.2)
+	for lx: float in [-0.55, 0.0, 0.55]:
+		for lz: float in [-1.0, 0.1, 1.1]:
+			var px: float = pos.x + (lx * c + lz * sn) * s
+			var pz: float = pos.z + (-lx * sn + lz * c) * s
+			var plane := pos.y - ((px - pos.x) * gn.x + (pz - pos.z) * gn.z) / ny
+			lift = maxf(lift, _ground_y(px, pz, origin) - plane)
+	return Vector3(pos.x, pos.y + lift + 0.03, pos.z)
+
+
 static func _extra_prop(ex: Dictionary, cols: PackedVector3Array, kind: int, yaw: float, pos: Vector3, gn: Vector3, h1: float, h2: float, origin: Array, rad: float = 2.0, hp: Vector2 = Vector2.INF) -> void:
 	var x := pos.x
 	var z := pos.z
@@ -2269,16 +2313,18 @@ static func _extra_prop(ex: Dictionary, cols: PackedVector3Array, kind: int, yaw
 			elif h1 >= 0.4:
 				id = PropMeshes.GRAVE_CROSS
 			var s := 0.92 + 0.16 * h3
-			_push(ex, id, _xf_n(yaw, s, s, pos, _tint(STONE_TINTS, h2), gn))
+			var c := cos(yaw)
+			var sn := sin(yaw)
+			var gpos := _grave_seat(pos, gn, c, sn, s, origin)
+			_push(ex, id, _xf_n(yaw, s, s, gpos, _tint(STONE_TINTS, h2), gn))
 			if h3 > 0.4:
-				var c := cos(yaw)
-				var sn := sin(yaw)
 				var sides: Array = [-0.27, 0.27] if h2 > 0.75 else [0.27 if h1 > 0.5 else -0.27]
 				for lx: float in sides:
 					var cx: float = x + lx * s * c + (-0.58 * s) * sn
 					var cz: float = z - lx * s * sn + (-0.58 * s) * c
 					var ct := _tint(CANDLE_TINTS, _h(cx, cz, 14.0))
-					_push(ex, PropMeshes.CANDLE, _xf(yaw, 1.0, 1.0, Vector3(cx, _ground_y(cx, cz, origin) + 0.13, cz), ct))
+					var cy := gpos.y - ((cx - x) * gn.x + (cz - z) * gn.z) / maxf(gn.y, 0.2) + 0.13 * s
+					_push(ex, PropMeshes.CANDLE, _xf(yaw, 1.0, 1.0, Vector3(cx, cy, cz), ct))
 		11:
 			var id := PropMeshes.GATE_WOOD if hc < 0.45 else PropMeshes.GATE_METAL
 			var col := _tint(PAINT_TINTS if hc < 0.45 else METAL_TINTS, hc2)

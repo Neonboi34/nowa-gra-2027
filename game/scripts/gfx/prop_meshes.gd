@@ -315,16 +315,19 @@ static func _build_extra(st: SurfaceTool, kind: int) -> void:
 	var metal := Color(0.45, 0.46, 0.47)
 	match kind:
 		GRAVE_SLAB:
+			_box(st, Vector3(0, -0.3, 0.1), Vector3(0.84, 0.64, 1.84), Color(0.38, 0.34, 0.29))
 			_box(st, Vector3(0, 0.07, 0.1), Vector3(0.9, 0.14, 1.9), stone * 0.92)
 			_box(st, Vector3(0, 0.55, -0.85), Vector3(0.8, 1.0, 0.12), stone)
 			_box(st, Vector3(0, 1.08, -0.85), Vector3(0.6, 0.12, 0.12), stone * 0.9)
 			_box(st, Vector3(0, 0.2, -0.85), Vector3(0.9, 0.12, 0.3), stone * 0.85)
 		GRAVE_CROSS:
+			_box(st, Vector3(0, -0.3, 0.1), Vector3(0.74, 0.64, 1.74), Color(0.34, 0.3, 0.25))
 			_box(st, Vector3(0, 0.07, 0.1), Vector3(0.8, 0.14, 1.8), Color(0.55, 0.47, 0.38))
 			_box(st, Vector3(0, 0.3, -0.8), Vector3(0.6, 0.5, 0.25), stone)
 			_box(st, Vector3(0, 1.0, -0.8), Vector3(0.1, 0.95, 0.08), metal)
 			_box(st, Vector3(0, 1.25, -0.8), Vector3(0.5, 0.1, 0.08), metal)
 		GRAVE_FRAME:
+			_box(st, Vector3(0, -0.3, 0.05), Vector3(1.0, 0.64, 1.94), Color(0.38, 0.34, 0.29))
 			for sx in [-0.5, 0.5]:
 				_box(st, Vector3(sx, 0.08, 0.05), Vector3(0.08, 0.16, 2.0), stone * 0.9)
 			for sz in [-0.95, 1.05]:
@@ -334,6 +337,7 @@ static func _build_extra(st: SurfaceTool, kind: int) -> void:
 			_box(st, Vector3(0, 1.25, -0.85), Vector3(0.5, 0.12, 0.14), stone * 0.9)
 			_box(st, Vector3(0.3, 0.2, -0.55), Vector3(0.14, 0.2, 0.14), metal)
 		GRAVE_TOMB:
+			_box(st, Vector3(0, -0.15, 0.05), Vector3(0.96, 0.9, 1.96), stone * 0.8)
 			_box(st, Vector3(0, 0.35, 0.05), Vector3(1.0, 0.7, 2.0), stone * 0.88)
 			_box(st, Vector3(0, 0.75, 0.05), Vector3(1.12, 0.1, 2.12), stone * 0.96)
 			_box(st, Vector3(0, 1.3, -0.85), Vector3(0.1, 1.0, 0.1), metal)
