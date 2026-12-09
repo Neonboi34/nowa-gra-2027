@@ -9,6 +9,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 import numpy as np
 import shapely
+import shapely.affinity
 from PIL import Image, ImageDraw, ImageFont
 from scipy import ndimage
 from shapely.geometry.polygon import orient
@@ -32,6 +33,37 @@ TAPER_MIN = 0.65       # relative half-width at a source end
 COAST_CUT_D = 5.0      # sketch px, a channel is cut where its centre line first comes this close to the coast
                        # (seen from inland), so it does not leave a sliver of land along the shore
 MIN_PART = 8.0         # sketch px, shorter pieces of an act river's real course are dropped
+ISLET_ISLET_GAP = 4.0  # sketch px of water kept between two islets
+CLIP_BUFFER = 0.5      # sketch px, warped land of a TPS piece is clipped to its own sketch piece plus this
+CLIP_BUFFER_MAIN = 1.5
+ACT_ZONE = 8.0
+SEP_W = 3.5
+ACT_SEP_W = 1.6
+RIVER_DEV = 12.0
+RIVER_BLEND = 8.0
+RIVER_SMOOTH = 3.0
+RIVER_JUNCTION = 4.0
+RIVER_EXTEND_D = 26.0
+RIVER_EXTEND = 10.0
+RIVER_HALF = 1.9
+RIVER_CORR = 9.0
+JOIN_SNAP_D = 15.0
+RIVER_END_FREE = 18.0
+RIVER_VARY = 0.12
+RIVER_WAVES = 3.0
+SLIVER_FREE = 300.0
+ISLAND_MAX = 3000
+ISLAND_RING = 1.6
+RIVER_ISLANDS = (
+    ((405.5, 372.6), 3.0, 1.1, 38.0),
+    ((406.0, 390.5), 3.2, 1.2, 0.0),
+    ((392.5, 398.0), 3.0, 1.1, 78.0),
+)
+SLIVER_PART = 400.0
+ACT_CLIP = 1.0
+MAIN_CLIP_BOXES = ((385.0, -1000.0, 5000.0, 175.0), (420.0, -1000.0, 5000.0, 5000.0))
+LAKE_SCALE = (0.9, 0.6)
+LAKE_ROT = 25.0
 ISLET_GAP = 2.5        # sketch px of water kept between an islet and the big pieces (e.g. the Rugia strait)
 WARP_CLOSE = 0.6       # sketch px, water narrower than twice this (thinner than the coast stroke) is filled
 MIN_WATER = 3.0        # sketch px2, smaller enclosed water left by that filling is filled too (it would be a dot)
@@ -356,7 +388,9 @@ def channel_polygon(parts_by_river, land_pre, log):
                 hit = np.nonzero(near[order])[0]
                 if len(hit):
                     i = order[hit[0]]
-                    e["pts"] = pts[:i + 1] if k == 0 else pts[i:]
+                    cut = pts[:i + 1] if k == 0 else pts[i:]
+                    if len(cut) >= 2:
+                        e["pts"] = cut
             for k in (0, 1):
                 if e["cls"][k] is not None:
                     continue
@@ -402,7 +436,129 @@ def scale_alpha(img, factor):
     return Image.fromarray(arr, "RGBA")
 
 
-def render_land_map(warp, warped_all, layers, out_dir, scale, log):
+def piece_label_map(warp):
+    groups = {}
+    for name in warp.order:
+        if name != warp.main_name:
+            groups[name] = warp.pieces[name].sketch_mask
+    for k, (m, _) in main_act_pieces(warp).items():
+        groups[warp.main_name + "_" + k] = m
+    names = list(groups)
+    lab = np.zeros(warp.sketch["blobs"].shape, dtype=np.int32)
+    for i, nme in enumerate(names):
+        lab[groups[nme] & (lab == 0)] = i + 1
+    return lab, names
+
+
+def find_slivers(warp, cov, scale, keep=()):
+    lab, names = piece_label_map(warp)
+    lab = ndimage.maximum_filter(lab, size=5)
+    up = np.repeat(np.repeat(lab, scale, axis=0), scale, axis=1)
+    h = min(up.shape[0], cov.shape[0])
+    w = min(up.shape[1], cov.shape[1])
+    rl, n = ndimage.label(cov[:h, :w] > 0.04)
+    if not n:
+        return []
+    keep_u = shapely.union_all([k.buffer(1.0) for k in keep]) if len(keep) else None
+    sizes = np.bincount(rl.ravel(), minlength=n + 1)
+    objs = ndimage.find_objects(rl)
+    owner = {}
+    for i in range(1, n + 1):
+        sl = objs[i - 1]
+        sub = (rl[sl] == i)
+        ids = up[sl][sub]
+        ids = ids[ids > 0]
+        owner[i] = int(np.bincount(ids).argmax()) if len(ids) else 0
+    best = {}
+    for i in range(1, n + 1):
+        o = owner[i]
+        if o and sizes[i] > best.get(o, 0):
+            best[o] = sizes[i]
+    out = []
+    px2 = float(scale * scale)
+    for i in range(1, n + 1):
+        o = owner[i]
+        area = sizes[i] / px2
+        sliver = (o == 0 and area < SLIVER_FREE) or (o != 0 and sizes[i] < best[o] and area < SLIVER_PART)
+        if sliver and keep_u is not None:
+            sl0 = objs[i - 1]
+            cxy = shapely.Point((sl0[1].start + sl0[1].stop) / 2.0 / scale, (sl0[0].start + sl0[0].stop) / 2.0 / scale)
+            if keep_u.contains(cxy):
+                sliver = False
+        if sliver:
+            sl = objs[i - 1]
+            out.append(shapely.box(sl[1].start / scale - 0.5, sl[0].start / scale - 0.5,
+                                   sl[1].stop / scale + 0.5, sl[0].stop / scale + 0.5))
+    return out
+
+
+def river_corridor(warp):
+    if not hasattr(warp, "corridor_cache"):
+        body = shapely.union_all([shapely.LineString(v).buffer(RIVER_CORR) for v in warp.layout["rivers_px"].values()])
+        ends = shapely.union_all([shapely.Point(v[i]).buffer(RIVER_END_FREE) for v in warp.layout["rivers_px"].values()
+                                  for i in (0, -1)])
+        warp.corridor_cache = body.difference(ends)
+    return warp.corridor_cache
+
+
+def river_channels(warp, parts_by_river, land_pre, log):
+    rivers = warp.layout["rivers_px"]
+    ext_lines = shapely.union_all([shapely.LineString(p.exterior.coords) for p in iter_polys(land_pre)])
+    paths = {}
+    for rname, pts_px in rivers.items():
+        seg = np.asarray(shapely.segmentize(shapely.LineString(pts_px), 1.0).coords)
+        tgt = seg.copy()
+        hit = 0
+        if rname in parts_by_river:
+            real = shapely.union_all([shapely.LineString(c) for c in parts_by_river[rname]])
+            for i, q in enumerate(seg):
+                pt = shapely.Point(q)
+                if real.distance(pt) <= RIVER_DEV:
+                    n = real.interpolate(real.project(pt))
+                    tgt[i] = (n.x, n.y)
+                    hit += 1
+        d = ndimage.gaussian_filter1d(tgt - seg, RIVER_BLEND, axis=0, mode="nearest")
+        path = ndimage.gaussian_filter1d(seg + d, RIVER_SMOOTH, axis=0, mode="nearest")
+        paths[rname] = path
+        log("act river %-7s one channel, %d of %d samples follow the real course" % (rname, hit, len(seg)))
+    others = {rn: shapely.LineString(pa) for rn, pa in paths.items()}
+    for rname, path in paths.items():
+        main = JOINS.get(rname)
+        for idx in (0, -1):
+            q = shapely.Point(path[idx])
+            if main in others:
+                o = others[main]
+                n = o.interpolate(o.project(q))
+                if o.distance(q) < JOIN_SNAP_D:
+                    path[idx] = (n.x, n.y)
+                    continue
+            near = [(o.distance(q), on) for on, o in others.items() if on != rname]
+            if near and min(near)[0] < RIVER_JUNCTION * 2.0:
+                o = others[min(near)[1]]
+                n = o.interpolate(o.project(q))
+                path[idx] = (n.x, n.y)
+        others[rname] = shapely.LineString(path)
+    parts = []
+    for rname, path in paths.items():
+        pts = path
+        for end, idx in ((0, 0), (1, -1)):
+            q = shapely.Point(pts[idx])
+            at_junction = any(other.distance(q) < RIVER_JUNCTION for on, other in others.items() if on != rname)
+            if at_junction or ext_lines.distance(q) > RIVER_EXTEND_D:
+                continue
+            nb = pts[1] if end == 0 else pts[-2]
+            v = pts[idx] - nb
+            v = v / max(np.hypot(*v), 1e-9)
+            ext = pts[idx] + v * RIVER_EXTEND
+            pts = np.vstack([ext, pts]) if end == 0 else np.vstack([pts, ext])
+        t = np.linspace(0.0, 1.0, len(pts))
+        w = RIVER_HALF * (1.0 + RIVER_VARY * np.sin(2 * np.pi * (t * RIVER_WAVES + hash(rname) % 7 / 7.0)))
+        for k in range(len(pts) - 1):
+            parts.append(shapely.LineString(pts[k:k + 2]).buffer(float(w[k]), cap_style="round", quad_segs=6))
+    return ww.clean(shapely.union_all(parts))
+
+
+def render_land_map(warp, warped_all, layers, out_dir, scale, log, extra_water=()):
     sk = warp.sketch
     M = warp.metres_per_px
     ext_geom = warp.extent
@@ -412,7 +568,14 @@ def render_land_map(warp, warped_all, layers, out_dir, scale, log):
     # Sketch land with ISLET_GAP of water kept between the islets and the big pieces: a strait drawn
     # thinner than that (Rugia) would otherwise disappear under the coast stroke.
     tps_sk = shapely.union_all([warp.pieces[n].sketch_poly for n in warp.tps_names])
-    isl_sk = shapely.union_all([warp.pieces[n].sketch_poly for n in warp.islet_names])
+    isl_polys = {n: warp.pieces[n].sketch_poly for n in warp.islet_names}
+    isl_parts = []
+    for n, g in isl_polys.items():
+        others = [o for k, o in isl_polys.items() if k != n]
+        if others:
+            g = g.difference(shapely.union_all(others).buffer(ISLET_ISLET_GAP / 2.0))
+        isl_parts.append(g)
+    isl_sk = shapely.union_all(isl_parts)
     sketch_c, a, b = drop_specks(shapely.union_all([tps_sk, isl_sk.difference(tps_sk.buffer(ISLET_GAP))]))
     log("land map specks: sketch land dropped %d islands, %d holes" % (a, b))
 
@@ -420,7 +583,13 @@ def render_land_map(warp, warped_all, layers, out_dir, scale, log):
     # and on the islet cities: there the warped land is replaced by sketch land.
     keep_d = 15.0
     tps_buf = [warp.pieces[n].sketch_poly.buffer(keep_d) for n in warp.tps_names]
-    keep = [x.intersection(y) for i, x in enumerate(tps_buf) for y in tps_buf[i + 1:]]
+    pairs = warp.layout.get("keep_tps_pairs")
+    keep = []
+    for i, na in enumerate(warp.tps_names):
+        for j in range(i + 1, len(warp.tps_names)):
+            nb = warp.tps_names[j]
+            if pairs is None or [na, nb] in pairs or [nb, na] in pairs:
+                keep.append(tps_buf[i].intersection(tps_buf[j]))
     keep += [warp.pieces[n].sketch_poly.buffer(keep_d) for n in warp.islet_names]
     keep = ww.clean(shapely.union_all(keep))
     land_pre = ww.clean(shapely.union_all([warped_c.difference(keep), sketch_c.intersection(keep)]))
@@ -462,7 +631,16 @@ def render_land_map(warp, warped_all, layers, out_dir, scale, log):
         log("act river %-7s real course %.0f km in channel (sketch line %.0f km), max %.1f px from sketch line, %d parts" % (
             rname, ch.length * M / 1000.0, sk_line.length * M / 1000.0, dev, len(parts)))
         parts_by_river[rname] = [chaikin(shapely.simplify(g, 0.4).coords, 2) for g in parts]
-    channel_poly = channel_polygon(parts_by_river, land_pre, log)
+    channel_poly = river_channels(warp, parts_by_river, land_pre, log)
+    isl = []
+    for (cx, cy), rx, ry, ang in RIVER_ISLANDS:
+        e = shapely.affinity.scale(shapely.Point(cx, cy).buffer(1.0, quad_segs=16), rx, ry)
+        e = shapely.affinity.rotate(e, ang, origin=(cx, cy))
+        isl.append(e.buffer(0.35).buffer(-0.35))
+    warp.river_islands = isl
+    channel_poly = ww.clean(shapely.union_all([channel_poly] + [e.buffer(ISLAND_RING) for e in isl]))
+    if extra_water:
+        channel_poly = ww.clean(shapely.union_all([channel_poly] + list(extra_water)))
 
     def lerp_into(col, target, a):
         col += (np.array(target, dtype=np.float32) - col) * a[..., None]
@@ -489,6 +667,9 @@ def render_land_map(warp, warped_all, layers, out_dir, scale, log):
         del w, F_sk, F_wp
         C = ndimage.gaussian_filter(sdf(rasterize(channel_poly, W, H, R)), CHANNEL_SMOOTH * R)
         L = np.maximum(F, -C)
+        Ii = ndimage.gaussian_filter(sdf(rasterize(shapely.union_all(warp.river_islands), W, H, R)), 0.2 * R)
+        L = np.minimum(L, Ii)
+        del Ii
         Cw = np.maximum(F, C)
         del C
         halo = HALO_STRENGTH * np.exp(-np.maximum(L, 0.0) / (HALO_W * R))
@@ -511,11 +692,25 @@ def render_land_map(warp, warped_all, layers, out_dir, scale, log):
         cov_img = Image.fromarray((cov * 255 + 0.5).astype(np.uint8), "L").reduce(ss)
         return img, np.asarray(cov_img, dtype=np.float32) / 255.0
 
-    try:
-        land_img, cov_r = raster(LAND_SS)
-    except MemoryError:
-        log("WARN land map: out of memory with supersampling %d, rendered without it" % LAND_SS)
-        land_img, cov_r = raster(1)
+    for _ in range(4):
+        cov0 = raster(1)[1]
+        cut = find_slivers(warp, cov0, scale, warp.river_islands)
+        if not cut:
+            break
+        log("land map slivers removed: %d" % len(cut))
+        channel_poly = ww.clean(shapely.union_all([channel_poly] + cut))
+
+    for attempt in range(5):
+        try:
+            land_img, cov_r = raster(LAND_SS)
+        except MemoryError:
+            log("WARN land map: out of memory with supersampling %d, rendered without it" % LAND_SS)
+            land_img, cov_r = raster(1)
+        cut = find_slivers(warp, cov_r, scale, warp.river_islands)
+        if not cut or attempt == 4:
+            break
+        log("land map slivers removed after final render: %d" % len(cut))
+        channel_poly = ww.clean(shapely.union_all([channel_poly] + cut))
     assert land_img.size == layers["labels"].size, (land_img.size, layers["labels"].size)
 
     hb = layers["hydro"].copy()
@@ -524,6 +719,7 @@ def render_land_map(warp, warped_all, layers, out_dir, scale, log):
     land_img.alpha_composite(scale_alpha(layers["dash"], DASH_ALPHA_LAND))
     land_img.alpha_composite(layers["labels"])
     save_png(land_img.convert("RGB"), out_dir, "overlay_land.png", log)
+    return cov_r
 
 
 def main():
@@ -584,7 +780,7 @@ def main():
                 warn += " WARN real>25km"
             if c["px_dist"] > 6:
                 warn += " WARN px>6"
-            log("  %-26s real %7.2f km  px %5.2f%s" % (c["name"], c["real_dist"] / 1000.0, c["px_dist"], warn))
+            log("  %-26s real %7.2f km  px %5.2f%s" % (c["name"] or "(auto)", c["real_dist"] / 1000.0, c["px_dist"], warn))
     log("")
 
     log("== Corner order (both rings counter-clockwise, north-up) ==")
@@ -637,6 +833,9 @@ def main():
     for name in warp.tps_names:
         p = warp.pieces[name]
         r = anchor_res[name]
+        if len(r) == 0:
+            log("[%s] no anchors" % name)
+            continue
         order = np.argsort(-r)
         log("[%s] median %.2f px, mean %.2f px, max %.2f px" % (name, np.median(r), r.mean(), r.max()))
         for i in order[:10]:
@@ -719,6 +918,73 @@ def main():
         log("  %-10s median %.5f px, max %.5f px" % (name, np.nanmedian(err[a:b]), np.nanmax(err[a:b])))
     log("")
 
+    render_pieces = []
+    extra_water = []
+    lake_pieces = warp.layout.get("lake_pieces", [])
+    for name in warp.order:
+        g = warped_pieces[name]
+        piece = warp.pieces[name]
+        if piece.kind == "tps" and name != "island":
+            if name in lake_pieces:
+                near = warp.pieces[lake_pieces[name]].sketch_poly.centroid
+                holes = [shapely.Polygon(r) for poly in ww.polygonal(g).geoms for r in poly.interiors]
+                holes = [h for h in holes if h.area >= 4.0]
+                if holes:
+                    hole = min(holes, key=lambda h: h.centroid.distance(near))
+                    c = hole.centroid
+                    t = shapely.affinity.rotate(hole, -LAKE_ROT, origin=c)
+                    t = shapely.affinity.scale(t, LAKE_SCALE[0], LAKE_SCALE[1], origin=c)
+                    t = shapely.affinity.rotate(t, LAKE_ROT, origin=c)
+                    lobes = [t]
+                    for ang, dist, rad in ((20, 1.0, 0.55), (115, 0.9, 0.45), (200, 1.05, 0.5), (290, 0.85, 0.4), (350, 1.1, 0.3)):
+                        r0 = math.sqrt(t.area / math.pi)
+                        ox = c.x + math.cos(math.radians(ang)) * dist * r0
+                        oy = c.y + math.sin(math.radians(ang)) * dist * r0 * 0.7
+                        lobes.append(shapely.Point(ox, oy).buffer(rad * r0, quad_segs=8))
+                    t = shapely.union_all(lobes).buffer(-0.5).buffer(0.5)
+                    extra_water.append(t.buffer(0.5).buffer(-0.5))
+                g = ww.clean(shapely.union_all([shapely.Polygon(p.exterior) for p in ww.polygonal(g).geoms]))
+            if name == warp.main_name:
+                acts = [v[1] for v in main_act_pieces(warp).values()]
+                zone = shapely.union_all([acts[i].buffer(ACT_ZONE).intersection(acts[j].buffer(ACT_ZONE))
+                                          for i in range(len(acts)) for j in range(i + 1, len(acts))])
+                zone = zone.difference(river_corridor(warp))
+                inside = shapely.union_all([a.buffer(ACT_CLIP) for a in acts])
+                g = ww.clean(shapely.union_all([g.difference(zone), g.intersection(zone).intersection(inside)]))
+                east = shapely.union_all([shapely.box(*b) for b in MAIN_CLIP_BOXES])
+                g = ww.clean(shapely.union_all([g.difference(east),
+                                                g.intersection(east).intersection(
+                                                    piece.sketch_poly.buffer(CLIP_BUFFER_MAIN))]))
+            else:
+                keep_over = warp.layout.get("overflow_keep", {}).get(name)
+                g = piece.sketch_poly
+                if keep_over:
+                    a = [x for x in piece.anchors if x["name"] == keep_over["anchor"]][0]
+                    fx, fy = piece.forward_px(np.array([a["en"][0]]), np.array([a["en"][1]]))
+                    disk = shapely.Point(float(fx[0]), float(fy[0])).buffer(keep_over["radius"], quad_segs=32)
+                    g = ww.clean(shapely.union_all([g, warped_pieces[name].intersection(disk)]))
+        render_pieces.append(g)
+    warped_render = ww.clean(shapely.union_all(render_pieces))
+    act_polys = {k: v[1] for k, v in main_act_pieces(warp).items()}
+    ak = list(act_polys)
+    for i, ka in enumerate(ak):
+        for kb in ak[i + 1:]:
+            if act_polys[ka].distance(act_polys[kb]) < 6.0:
+                z = act_polys[ka].buffer(ACT_SEP_W).intersection(act_polys[kb].buffer(ACT_SEP_W))
+                z = z.difference(river_corridor(warp))
+                if not z.is_empty:
+                    extra_water.append(z.buffer(0.4))
+    sep = [n for n in warp.layout.get("separate_pieces", []) if n in warp.pieces]
+    sep_polys = {n: warp.pieces[n].sketch_poly for n in sep}
+    others = [n for n in warp.order if n not in sep and warp.pieces[n].kind == "tps" and n != "island"]
+    for i, na in enumerate(sep):
+        for nb in sep[i + 1:] + others:
+            ga = sep_polys[na]
+            gb = sep_polys.get(nb, warp.pieces[nb].sketch_poly)
+            if ga.distance(gb) < 6.0:
+                z = ga.buffer(SEP_W).intersection(gb.buffer(SEP_W))
+                if not z.is_empty:
+                    extra_water.append(z.buffer(0.6))
     log("== Rendering ==")
     overlay = base_canvas(warp, scale)
     layer = Image.new("RGBA", overlay.size, (0, 0, 0, 0))
@@ -833,6 +1099,8 @@ def main():
             border_draw.ellipse([wx - 2, wy - 2, wx + 2, wy + 2], fill=(0, 0, 0, 255))
             text_halo(border_draw, (wx + 4, wy - 6), a["name"], font, (0, 0, 0, 255))
         for c in p.corners:
+            if not c["name"]:
+                continue
             tx, ty = c["px"]
             tx *= scale
             ty *= scale
@@ -841,7 +1109,8 @@ def main():
             wx = float(wx[0]) * scale
             wy = float(wy[0]) * scale
             border_draw.line([(tx, ty), (wx, wy)], fill=(230, 0, 0, 255), width=1)
-            text_halo(border_draw, (tx + 6, ty + 2), c["name"], font, (170, 0, 0, 255))
+            if c["name"]:
+                text_halo(border_draw, (tx + 6, ty + 2), c["name"], font, (170, 0, 0, 255))
     for name in warp.islet_names:
         cen = warp.pieces[name].sketch_poly.centroid
         text_halo(border_draw, (cen.x * scale + 14, cen.y * scale - 8), name, get_font(14), (0, 60, 0, 255))
@@ -850,8 +1119,8 @@ def main():
     for layer in (hydro, borders_full, dash, labels):
         sketch_overlay.alpha_composite(layer)
     save_png(sketch_overlay.convert("RGB"), args.out, "overlay.png", log)
-    render_land_map(warp, warped_all, {"hydro": hydro, "borders_land": borders_land, "dash": dash,
-                                       "labels": labels}, args.out, scale, log)
+    cov = render_land_map(warp, warped_render, {"hydro": hydro, "borders_land": borders_land, "dash": dash,
+                                          "labels": labels}, args.out, scale, log, extra_water)
 
     for fname, mode in (("distortion_scale.png", "scale"), ("distortion_aniso.png", "aniso")):
         img = base_canvas(warp, scale, fade=0.65)
@@ -875,11 +1144,168 @@ def main():
         draw_legend(d, img.size, mode, font)
         save_png(img.convert("RGB"), args.out, fname, log)
 
+    act_table(warp, log)
+    save_png(check_components(warp, cov, scale, log), args.out, "components.png", log)
     log("done in %.1f s" % (time.time() - t0))
     text = "\n".join(lines)
     with open(os.path.join(args.out, "report.txt"), "w", encoding="utf-8") as f:
         f.write(text + "\n")
     print(text)
+
+
+def main_act_pieces(warp):
+    seeds = warp.layout["pieces"][warp.main_name]["seeds_px"]
+    got = ww.sketch_pieces(warp.sketch, {"act%d" % i: [sd] for i, sd in enumerate(seeds)})
+    return {k: v for k, v in got.items()}
+
+
+ACT_CITIES = {
+    "podlasie_mazury": [("Bialystok", 23.15, 53.13), ("Olsztyn", 20.49, 53.78), ("Grodno", 23.83, 53.68),
+                        ("Kaliningrad", 20.51, 54.71), ("Marijampole", 23.35, 54.56), ("Suwalki", 22.93, 54.10)],
+    "lublin_lwow": [("Lublin", 22.57, 51.25), ("Lviv", 24.03, 49.84), ("Brest", 23.69, 52.09), ("Uzhhorod", 22.30, 48.62)],
+    "centrum": [("Warsaw", 21.01, 52.23), ("Lodz", 19.46, 51.76), ("Poznan", 16.93, 52.41), ("Kielce", 20.63, 50.87),
+                ("Radom", 21.15, 51.40)],
+    "pomorze": [("Gdansk", 18.65, 54.35), ("Szczecin", 14.55, 53.43), ("Schwerin", 11.41, 53.63), ("Berlin", 13.40, 52.52),
+                ("Gorzow", 15.24, 52.73), ("Bydgoszcz", 18.00, 53.12), ("Grudziadz", 18.75, 53.48)],
+    "czechoslowacja_krakow": [("Krakow", 19.94, 50.06), ("Tarnow", 20.99, 50.01), ("Ostrava", 18.29, 49.84),
+                              ("Brno", 16.61, 49.19), ("Dresden", 13.74, 51.05), ("Bratislava", 17.11, 48.15), ("Kosice", 21.26, 48.72)],
+    "litwa": [("Klaipeda", 21.14, 55.71), ("Kaunas", 23.90, 54.90), ("Vilnius", 25.28, 54.69), ("Siauliai", 23.31, 55.93)],
+    "bialorus": [("Minsk", 27.56, 53.90), ("Pinsk", 26.10, 52.11), ("Baranavichy", 26.01, 53.13), ("Vitebsk", 30.20, 55.19),
+                 ("Gomel", 30.98, 52.44), ("Mogilev", 30.34, 53.90)],
+    "ukraina_zachod": [("Odesa", 30.72, 46.48), ("Ivano-Frankivsk", 24.71, 48.92), ("Lutsk", 25.34, 50.75),
+                       ("Kyiv", 30.52, 50.45), ("Zhytomyr", 28.66, 50.25), ("Chernivtsi", 25.94, 48.29)],
+    "ukraina_wschod": [("Kharkiv", 36.23, 49.99), ("Dnipro", 35.05, 48.46), ("Simferopol", 34.10, 44.95),
+                       ("Kherson", 32.62, 46.64), ("Zaporizhzhia", 35.14, 47.84), ("Donetsk", 37.80, 48.00)],
+    "rosja_pogranicze": [("Rostov", 39.70, 47.24), ("Belgorod", 36.59, 50.60)],
+    "praga_luzyce": [("Prague", 14.42, 50.09), ("Plzen", 13.38, 49.75), ("Leipzig", 12.37, 51.34)],
+}
+
+
+def act_table(warp, log):
+    log("")
+    log("== Acts -> islands -> key cities (act colour of the sketch under the warped city) ==")
+    img = np.asarray(Image.open(os.path.join(ww.ROOT, warp.layout["sketch"])).convert("RGBA")).astype(int)
+    cols = {k: np.array(v) for k, v in warp.layout["acts"]["colors"].items()}
+    act_masks = main_act_pieces(warp)
+    names = list(warp.order)
+    all_masks = {n: (warp.pieces[n].sketch_mask, None) for n in names if n != warp.main_name}
+    for k, v in act_masks.items():
+        all_masks["main/" + k] = v
+    island_act = {}
+    for n, (m, _) in all_masks.items():
+        sel = m & (img[..., 3] >= 128) & (img[..., :3].sum(axis=2) > 60)
+        if sel.sum() < 5:
+            continue
+        med = np.median(img[..., :3][sel], axis=0)
+        island_act[n] = min((np.abs(med - v).sum(), kk) for kk, v in cols.items())[1]
+    for act_name, plist in warp.layout["acts"]["pieces"].items():
+        for n in plist:
+            if n != warp.main_name:
+                island_act[n] = act_name
+    wrong = 0
+    for act, cities in ACT_CITIES.items():
+        log("%s: pieces %s" % (act, ", ".join(warp.layout["acts"]["pieces"][act])))
+        for cname, lon, lat in cities:
+            x, z = warp.forward_ll(lon, lat)
+            if not np.isfinite(x):
+                log("  %-16s outside the warped real pieces" % cname)
+                wrong += 1
+                continue
+            px, py = float(x) / warp.metres_per_px, float(z) / warp.metres_per_px
+            ix = min(max(int(round(px)), 0), img.shape[1] - 1)
+            iy = min(max(int(round(py)), 0), img.shape[0] - 1)
+            island = "water"
+            for n in names:
+                if warp.pieces[n].sketch_mask[iy, ix]:
+                    island = n
+                    if n == warp.main_name:
+                        for k, (m, _) in act_masks.items():
+                            if m[iy, ix]:
+                                island = "main/" + k
+            got = island_act.get(island, "none")
+            if island == "water":
+                best = None
+                for n, (m, _) in all_masks.items():
+                    ys, xs = np.nonzero(m[max(iy - 6, 0):iy + 7, max(ix - 6, 0):ix + 7])
+                    if len(xs):
+                        d = np.hypot(ys - 6, xs - 6).min()
+                        if best is None or d < best[0]:
+                            best = (d, n)
+                if best:
+                    got = island_act.get(best[1], "none")
+            ok = got == act
+            if not ok:
+                wrong += 1
+            log("  %-16s px (%5.1f, %5.1f) island %-14s colour act %-22s %s" % (
+                cname, px, py, island, got, "ok" if ok else "MISMATCH"))
+    log("act/city mismatches: %d" % wrong)
+
+
+def check_components(warp, cov, scale, log):
+    log("")
+    log("== Land components (sketch vs render) ==")
+    sk = warp.sketch
+    groups = {}
+    for name in warp.order:
+        if name != warp.main_name:
+            groups[name] = warp.pieces[name].sketch_mask
+    for k, (m, _) in main_act_pieces(warp).items():
+        groups[warp.main_name + "_" + k] = m
+    names = list(groups)
+    sk_lab = np.zeros(sk["blobs"].shape, dtype=np.int32)
+    for i, nme in enumerate(names):
+        sk_lab[groups[nme] & (sk_lab == 0)] = i + 1
+    n_sk = len(names)
+    sk_up = np.repeat(np.repeat(sk_lab, scale, axis=0), scale, axis=1)
+    h = min(sk_up.shape[0], cov.shape[0])
+    w = min(sk_up.shape[1], cov.shape[1])
+    sk_up = sk_up[:h, :w]
+    rn_lab, n_rn = ndimage.label(cov[:h, :w] > 0.5)
+    isl_ids = set()
+    for k_ in warp.river_islands:
+        cx_, cy_ = k_.centroid.x, k_.centroid.y
+        v_ = rn_lab[int(cy_ * scale), int(cx_ * scale)]
+        if v_ and (rn_lab == v_).sum() < ISLAND_MAX:
+            isl_ids.add(int(v_))
+    log("intended river islands (San channel): %d, render components %s" % (len(warp.river_islands), sorted(isl_ids)))
+    pair = {}
+    sizes_r = np.bincount(rn_lab.ravel(), minlength=n_rn + 1)
+    sizes_s = np.bincount(sk_up.ravel(), minlength=n_sk + 1)
+    both = (rn_lab > 0) & (sk_up > 0)
+    keys = rn_lab[both] * (n_sk + 1) + sk_up[both]
+    uniq, cnt = np.unique(keys, return_counts=True)
+    for k, c in zip(uniq, cnt):
+        pair[(int(k // (n_sk + 1)), int(k % (n_sk + 1)))] = int(c)
+    big_r = [i for i in range(1, n_rn + 1) if i not in isl_ids and sizes_r[i] >= 60 * scale * scale / 9]
+    big_s = [i for i in range(1, n_sk + 1) if sizes_s[i] >= 20 * scale * scale]
+    log("sketch pieces/acts expected as separate land components: %d (>= 20 px2: %d)" % (n_sk, len(big_s)))
+    log("render land components: %d (>= %d render px: %d)" % (n_rn, int(60 * scale * scale / 9), len(big_r)))
+    min_ov = 40 * scale
+    bad = 0
+    for r in big_r:
+        hits = sorted([(c, sidx) for (ri, sidx), c in pair.items() if ri == r and c >= min_ov and c >= 0.03 * min(sizes_r[r], sizes_s[sidx])], reverse=True)
+        if len(hits) != 1:
+            bad += 1
+            ys, xs = np.nonzero(rn_lab == r)
+            log("render component %d (bbox %d-%d x %d-%d sketch px) overlaps %d sketch pieces: %s" % (
+                r, xs.min() / scale, xs.max() / scale, ys.min() / scale, ys.max() / scale, len(hits), ", ".join("%s(%d px)" % (names[s_ - 1], c) for c, s_ in hits)))
+    for sidx in big_s:
+        hits = sorted([(c, ri) for (ri, si), c in pair.items() if si == sidx and c >= min_ov and c >= 0.03 * min(sizes_r[ri], sizes_s[sidx])], reverse=True)
+        if len(hits) != 1:
+            bad += 1
+            ys, xs = np.nonzero(sk_lab == sidx)
+            log("sketch piece %s (centre %.0f,%.0f px) overlaps %d render components: %s" % (
+                names[sidx - 1], xs.mean(), ys.mean(), len(hits),
+                ", ".join("%d(%d px at %.0f,%.0f)" % (r_, c, np.nonzero(rn_lab == r_)[1].mean() / scale,
+                                                      np.nonzero(rn_lab == r_)[0].mean() / scale) for c, r_ in hits)))
+    log("component mismatches: %d" % bad)
+    import colorsys
+    pal = np.zeros((n_rn + 1, 3), dtype=np.uint8)
+    for i in range(1, n_rn + 1):
+        r, g, bl = colorsys.hsv_to_rgb((i * 0.381966) % 1.0, 0.75, 0.85)
+        pal[i] = (int(r * 255), int(g * 255), int(bl * 255))
+    pal[0] = (255, 255, 255)
+    return Image.fromarray(pal[rn_lab], "RGB")
 
 
 def scale_color(v):
