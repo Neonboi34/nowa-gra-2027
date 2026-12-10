@@ -996,6 +996,19 @@ static func _add_tower(acc: BldAcc, pts: PackedVector2Array, info: Dictionary, h
 			acc.r_box(c, ux, 0.3, 0.05, apex_y + rr * 0.5, apex_y + rr * 0.58, gold, gold)
 
 
+static func _tier_tint(c: Color, tier: int) -> Color:
+	match tier:
+		0:
+			return c.lerp(Color(0.52, 0.5, 0.47), 0.2).darkened(0.07)
+		1:
+			return c.lerp(Color(0.52, 0.5, 0.47), 0.08)
+		3:
+			return c.lerp(Color.WHITE, 0.04)
+		4:
+			return c.lerp(Color.WHITE, 0.08).lightened(0.03)
+	return c
+
+
 static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: float, kind: String, hs: int, lo: float, hi: float, osign: float, info: Dictionary = {}) -> void:
 	var n := pts.size()
 	var kid := 1
@@ -1066,6 +1079,9 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 		roof_col = _jit(roof_col, hs, 63, 0.08)
 		if not rynek:
 			wall_col = _jit(wall_col, hs, 61, 0.04)
+	if info.has("wt") and kid == 0 and not barn:
+		wall_col = _tier_tint(wall_col, int(info["wt"]))
+		roof_col = _tier_tint(roof_col, int(info["wt"]))
 	var q: Array[Vector2] = []
 	var rect := false
 	var ux := Vector2.RIGHT
@@ -2173,6 +2189,12 @@ static func _prop_buffers(props: Array, origin: Array, hk: Dictionary = {}) -> D
 				runs.add(41, x, z, yaw, 3.0, 3.0, 1.8)
 			elif kind == 47 and int(rad) != 1:
 				runs.add(47, x, z, yaw, 1.15, 1.4, 2.1)
+			elif kind == 50:
+				runs.add(50, x, z, yaw, 1.45, 4.8, 2.4)
+			elif kind == 51:
+				runs.add(51, x, z, yaw, 1.35, 4.5, 2.3)
+			elif kind == 52:
+				runs.add(52, x, z, yaw, 2.6, 4.8, 2.5)
 			_extra_prop(ex, cols, kind, yaw, pos, gn, h1, h2, origin, rad, hp)
 			continue
 		match kind:
@@ -2264,6 +2286,13 @@ static func _tint(list: Array, v: float) -> Color:
 	return list[int(v * list.size()) % list.size()]
 
 
+const DECOR_EMPTY := 0.22
+const DECOR_BY_SEASON := {
+	"spring": [PropMeshes.DECO_POTS],
+	"summer": [PropMeshes.DECO_GNOME, PropMeshes.DECOR_FLAMINGO, PropMeshes.DECOR_SUNFLOWERS],
+	"autumn": [PropMeshes.DECOR_PUMPKINS, PropMeshes.DECOR_LEAVES],
+	"winter": [PropMeshes.DECOR_SNOWMAN, PropMeshes.DECOR_SPRUCE],
+}
 const RAIL_TINTS := [Color(0.2, 0.22, 0.24), Color(0.16, 0.2, 0.2), Color(0.24, 0.24, 0.26)]
 
 
@@ -2523,3 +2552,40 @@ static func _extra_prop(ex: Dictionary, cols: PackedVector3Array, kind: int, yaw
 					cols.append(Vector3(x, z, 0.3))
 				_:
 					_push(ex, PropMeshes.DECO_POTS, _xf(yaw, 1.0, 1.0, pos, white.darkened(0.1 * h3)))
+		50:
+			pos.y = _ground_max(x, z, 2.5, origin) - 0.15
+			_push(ex, PropMeshes.GARAGE_BRICK, _xf(yaw, 1.0, 1.0, pos, white.darkened(0.12 * h2)))
+		51:
+			pos.y = _ground_max(x, z, 2.4, origin) - 0.15
+			_push(ex, PropMeshes.GARAGE_TIN, _xf(yaw, 1.0, 1.0, pos, white.darkened(0.2 * h2)))
+		52:
+			pos.y = _ground_max(x, z, 2.7, origin) - 0.15
+			_push(ex, PropMeshes.GARAGE_DOUBLE, _xf(yaw, 1.0, 1.0, pos, white.darkened(0.1 * h2)))
+		53:
+			_decor_slot(ex, cols, yaw, pos, h2, int(rad))
+
+
+static func decor_choice(seed_v: int, season: String) -> int:
+	var r := _h(float(seed_v), float(seed_v) * 0.37, 31.0)
+	if r < DECOR_EMPTY:
+		return -1
+	var t := (r - DECOR_EMPTY) / (1.0 - DECOR_EMPTY)
+	var list: Array = DECOR_BY_SEASON.get(season, DECOR_BY_SEASON["summer"])
+	return int(list[mini(int(t * list.size()), list.size() - 1)])
+
+
+static func _decor_slot(ex: Dictionary, cols: PackedVector3Array, yaw: float, pos: Vector3, h2: float, seed_v: int) -> void:
+	var id := decor_choice(seed_v, GameDate.season())
+	if id < 0:
+		return
+	var x := pos.x
+	var z := pos.z
+	var tint := Color.WHITE.darkened(0.1 * h2)
+	var sy := 0.9 + 0.25 * _h(float(seed_v), 1.0, 32.0)
+	_push(ex, id, _xf(yaw, 1.0, sy, pos, tint))
+	if id == PropMeshes.DECOR_LEAVES or id == PropMeshes.DECOR_SUNFLOWERS:
+		return
+	var rad := 0.3
+	if id == PropMeshes.DECOR_SPRUCE:
+		rad = 0.45
+	cols.append(Vector3(x, z, rad))

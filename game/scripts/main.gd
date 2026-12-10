@@ -388,7 +388,7 @@ func _quick_save() -> void:
 	if missions.active():
 		hud.toast("You can't save during a mission.")
 		return
-	var data := {"player": player.to_dict(), "hour": Atmosphere.hour, "raining": atmosphere.raining,
+	var data := {"player": player.to_dict(), "hour": Atmosphere.hour, "date": GameDate.to_dict(), "raining": atmosphere.raining,
 		"kills": combat.kills, "wrecks": combat.wrecks, "missions": missions.to_dict()}
 	if SaveGame.write(1, data):
 		hud.toast("Game saved.")
@@ -411,6 +411,7 @@ func _quick_load() -> void:
 	player.place_at(Vector3(float(pos[0]), 0, float(pos[1])))
 	player.from_dict(pd)
 	Atmosphere.hour = float(data.get("hour", Atmosphere.hour))
+	GameDate.from_dict(data.get("date", {}))
 	atmosphere.raining = bool(data.get("raining", false))
 	combat.kills = int(data.get("kills", 0))
 	combat.wrecks = int(data.get("wrecks", 0))

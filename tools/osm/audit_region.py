@@ -17,9 +17,10 @@ KIND_NAMES = {0: "bench", 1: "lamp", 2: "bench2", 3: "bush", 4: "flowers", 5: "b
               29: "cafe", 30: "planter", 31: "rack", 32: "bollard", 33: "plaza_lamp", 34: "info"}
 WATER_PROPS = (0, 1, 2, 3, 4, 5, 28, 29, 30, 31, 32, 33, 34)
 GARDEN_FP = {40: (2.5, 1.5), 41: (3.0, 1.5), 42: (2.1, 0.6), 43: (1.0, 0.6), 44: (1.3, 1.3), 45: (0.45, 0.45), 46: (0.6, 0.6),
-             47: (1.3, 0.85), 48: (0.4, 0.4)}
+             47: (1.3, 0.85), 48: (0.4, 0.4), 50: (1.45, 2.4), 51: (1.35, 2.25), 52: (2.6, 2.4), 53: (0.5, 0.5)}
 GARDEN_NAMES = {40: "veg_bed", 41: "greenhouse", 42: "wash_line", 43: "doghouse", 44: "garden_set", 45: "rain_barrel", 46: "compost",
-                47: "swing", 48: "garden_deco"}
+                47: "swing", 48: "garden_deco", 50: "garage_brick", 51: "garage_tin", 52: "garage_double", 53: "decor_slot"}
+ARCHETYPES = ("farmer", "gardener", "family", "handyman", "dog_lover", "griller", "neglected", "rich")
 
 
 def tris(flat, ox, oz):
@@ -33,7 +34,7 @@ def tris(flat, ox, oz):
 
 def load(region_dir):
     layers = {}
-    trees, props, builds, garden = [], [], [], []
+    trees, props, builds, garden, plots = [], [], [], [], []
     for fn in sorted(glob.glob(os.path.join(region_dir, "chunks", "c_*.json.gz"))):
         with gzip.open(fn, "rt", encoding="utf-8") as f:
             d = json.load(f)
@@ -52,7 +53,9 @@ def load(region_dir):
             r[:, 1] += oz
             if len(r) >= 3:
                 builds.append(shapely.Polygon(r).buffer(0))
-    return layers, trees, props, builds, garden
+            if "wt" in b:
+                plots.append((b["wt"], b.get("ar", -1), b.get("st", "")))
+    return layers, trees, props, builds, garden, plots
 
 
 def parts_of(polys):
@@ -108,7 +111,7 @@ def area_overlap(a, b):
 
 def main():
     region_dir = sys.argv[1]
-    layers, trees, props, builds, garden = load(region_dir)
+    layers, trees, props, builds, garden, plots = load(region_dir)
     water = Index(parts_of(layers.get("water", [])))
     road = Index(layers.get("road", []))
     side = Index(parts_of(layers.get("sidewalk", [])))
@@ -205,6 +208,25 @@ def main():
     print("trees within 1.0 m of road", len(road.near_points(tp, 1.0)), "| within 2.0 m", len(road.near_points(tp, 2.0)),
           "| within 1.5 m", len(road.near_points(tp, 1.5)))
     garden_audit(garden, road, side, plaza, water, bld, tp, lines)
+    plot_audit(plots, garden, layers)
+
+
+def plot_audit(plots, garden, layers):
+    tiers = [0] * 5
+    arch = {}
+    for wt, ar, st in plots:
+        tiers[wt] += 1
+        name = ARCHETYPES[ar] if 0 <= ar < len(ARCHETYPES) else "none"
+        arch[name] = arch.get(name, 0) + 1
+    tot = max(1, len(plots))
+    print("plots: residential with tier", len(plots), "tiers", tiers, ["%.0f%%" % (100.0 * t / tot) for t in tiers])
+    print("plots: archetypes", arch)
+    by_tier = {}
+    for wt, ar, st in plots:
+        by_tier.setdefault(st or "city", [0] * 5)[wt] += 1
+    print("plots: tiers by setting", by_tier)
+    kinds = {GARDEN_NAMES[k]: sum(1 for g in garden if g[3] == k) for k in (50, 51, 52, 53)}
+    print("plots: garages and decor slots", kinds, "| driveway triangles", len(layers.get("parking_concrete", [])))
 
 
 def garden_audit(garden, road, side, plaza, water, bld, tp, fence_lines):

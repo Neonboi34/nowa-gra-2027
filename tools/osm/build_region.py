@@ -33,6 +33,7 @@ import sites
 import roadside
 import parking as parking_plan
 import pins as pins_mod
+import plots as plots_mod
 from walk_graph import build_walks, crossing_mark, lines_of, write_walks
 from warp import BASE, Warp, centers_from_places
 
@@ -1608,7 +1609,8 @@ def building_dict(poly, kind, h, village=False):
     return out
 
 
-def gen_villages(lod1, edges, jr, roads_union, urban, water, rail_union, islands_g, play, buildings, city_zones, rng):
+def gen_villages(lod1, edges, jr, roads_union, urban, water, rail_union, islands_g, play, buildings, city_zones, rng,
+                 plot_model=None, pin_zone=None):
     reasons = {}
 
     def reject(why):
@@ -1826,6 +1828,7 @@ def gen_villages(lod1, edges, jr, roads_union, urban, water, rail_union, islands
                 vinfo.append((k, side, tm_, cl * 0.5, pmx, pmz))
                 pcol = (int(round(pmx * 10.0)) * 73856093 ^ int(round(pmz * 10.0)) * 19349663) % 4
 
+                v_start = len(vprops)
                 fpts = [P(0.3, D - 0.3, f0), P(0.3, 0.3, f0), P(cl - 0.3, 0.3, f0), P(cl - 0.3, D - 0.3, f0)]
                 gate_xy = None
                 sec = _sections(LineString(fpts), 2.5)
@@ -1862,8 +1865,36 @@ def gen_villages(lod1, edges, jr, roads_union, urban, water, rail_union, islands
                             vtrees.append([r2(tx), r2(tz), r2(rng.uniform(1.8, 2.8)), 1])
                             break
                 avoid_v += [(q[0], q[1], q[2] * 0.95 + 0.3) for q in vtrees[t_first:]]
+                bias_v, site_v, decor_v = None, None, []
+                if plot_model is not None and not (pin_zone is not None and pin_zone.intersects(plot)):
+                    tier_v, ar_v = plot_model.assign_local(hb, polys[0], plot.area)
+                    prng = plot_model.rng(pmx, pmz, 2)
+                    if tier_v == 0:
+                        kept_v = []
+                        for it_ in vprops[v_start:]:
+                            if it_[3] in (FENCE, PICKET):
+                                fl_, yj_ = plot_model.fence_flaw(it_[0], it_[1], 0)
+                                if fl_:
+                                    continue
+                                if yj_:
+                                    it_ = [it_[0], it_[1], r2(it_[2] + yj_)] + it_[3:]
+                            kept_v.append(it_)
+                        vprops[v_start:] = kept_v
+                    bias_v = plot_model.bias(ar_v, tier_v, True)
+                    site_v = plot_model.plan_garage(prng, plot, polys[0], polys[1:], gate_xy, (-nx, -nz), g, None, avoid_v,
+                                                    tier_v, ar_v, not home)
+                    if site_v is not None:
+                        bias_v["block"] = site_v["block"]
+                        vyard.append(site_v["item"])
+                        vprops.extend([r2(gx_), r2(gz_), r2(gy_), GATE] for gx_, gz_, gy_ in site_v["gates"])
+                        plot_model.add_drive(site_v["drive"])
+                n_yard = len(vyard)
                 vyard.extend(yard_items(plot, polys[0], polys[1:], gate_xy, avoid_v, (-nx, -nz), None, (pmx, pmz), VILLAGE_YARD_KINDS,
-                                        2 if home else 3))
+                                        2 if home else 3, bias_v))
+                if bias_v is not None:
+                    dav = avoid_v + [(q[0], q[1], max(GARDEN_FP[q[3]]) + 0.4) for q in vyard[n_yard:]]
+                    vyard.extend(plot_model.plan_decor(prng, plot, polys[0], polys[1:], gate_xy, g, None, dav, tier_v, True,
+                                                       site_v["block"] if site_v is not None else None))
                 t += W + (rng.uniform(1.5, 4.0) if cnt >= 20 else rng.uniform(4.0, 10.0))
     plots_union = unary_union(plots) if plots else Polygon()
     print("villages plots", len(plots), "farm", nfarm, "home", nhome, "buildings", len(vb), flush=True)
@@ -3166,6 +3197,8 @@ EXTRA_NAMES = {**GARDEN_NAMES, GRAVE: "grave", GATE: "gate", FENCE: "fence", WAL
                CONTAINER: "container", HYDRANT: "hydrant", SHRINE: "shrine", CARPET_BEATER: "carpet_beater",
                PLAYGROUND: "playground", HAY_BALE: "hay_bale", WOODPILE: "woodpile", POWER_POLE: "power_pole",
                SIGN: "sign", PALLET: "pallet", PICKET: "picket", CROSS: "cross", LITTER: "litter", BUSH: "bush"}
+EXTRA_NAMES.update(plots_mod.GARAGE_NAMES)
+EXTRA_NAMES.setdefault(26, "hedge")
 SOFT_EXTRA = (GRASS, TRASH_BAG, LITTER)
 
 
@@ -3423,6 +3456,11 @@ GARDEN_KINDS = tuple(sorted(GARDEN_FP))
 VILLAGE_YARD_KINDS = (VEG_BED, WASH_LINE, DOGHOUSE, COMPOST, RAIN_BARREL)
 GARDEN_CLEAR = {k_: max(v_) for k_, v_ in GARDEN_FP.items()}
 GARDEN_CLEAR[SWING] = 1.6
+GARDEN_FP.update(plots_mod.FP)
+GARDEN_MODE.update(plots_mod.MODE)
+GARDEN_WEIGHT.update(plots_mod.WEIGHT)
+GARDEN_MAX.update(plots_mod.MAX)
+GARDEN_CLEAR.update({k_: max(v_) for k_, v_ in plots_mod.FP.items()})
 
 
 def _item_poly(x, z, yaw, hx, hz):
@@ -3430,7 +3468,7 @@ def _item_poly(x, z, yaw, hx, hz):
     return Polygon([(x + c * lx + s * lz, z - s * lx + c * lz) for lx, lz in ((-hx, -hz), (hx, -hz), (hx, hz), (-hx, hz))])
 
 
-def yard_items(plot, house, others, gate, avoid, front, check, seed_pt, kinds, max_n):
+def yard_items(plot, house, others, gate, avoid, front, check, seed_pt, kinds, max_n, bias=None):
     if plot.area < 45.0:
         return []
     c = house.centroid
@@ -3441,12 +3479,20 @@ def yard_items(plot, house, others, gate, avoid, front, check, seed_pt, kinds, m
         cut.append(Point(gate[0], gate[1]).buffer(3.5, quad_segs=3))
         if math.hypot(gate[0] - c.x, gate[1] - c.y) > 1.0:
             cut.append(LineString([gate, (c.x, c.y)]).buffer(1.2, cap_style=2))
+    mult, bmax, nmul, cap, messy = {}, {}, 1.0, 5, False
+    if bias is not None:
+        mult, bmax, nmul, cap, messy = bias["w"], bias["max"], bias["n"], bias["cap"], bool(bias.get("messy"))
+        if bias.get("block") is not None:
+            cut.append(bias["block"])
+        kinds = tuple(k_ for k_ in tuple(kinds) + tuple(bias.get("extra", ())) if mult.get(k_, 1.0) > 0.0)
+        if not kinds:
+            return []
     inner = plot.buffer(-1.0, join_style=2)
     free = inner.difference(unary_union(cut)) if not inner.is_empty else inner
     area = free.area
     if area < 20.0:
         return []
-    n = min(max_n, 5, int(area / 60.0 * r.uniform(0.5, 1.2) + r.random()))
+    n = min(max_n, cap, int(area / 60.0 * r.uniform(0.5, 1.2) * nmul + r.random()))
     if n <= 0:
         return []
     mrr = house.minimum_rotated_rectangle
@@ -3463,9 +3509,9 @@ def yard_items(plot, house, others, gate, avoid, front, check, seed_pt, kinds, m
     out = []
     shapely.prepare(free)
     while len(out) < n and pool:
-        weights = [GARDEN_WEIGHT[k_] for k_ in pool]
+        weights = [GARDEN_WEIGHT[k_] * mult.get(k_, 1.0) for k_ in pool]
         kind = r.choices(pool, weights)[0]
-        if used.get(kind, 0) >= GARDEN_MAX[kind] or free.area < GARDEN_MIN_AREA.get(kind, 0.0):
+        if used.get(kind, 0) >= bmax.get(kind, GARDEN_MAX[kind]) or free.area < GARDEN_MIN_AREA.get(kind, 0.0):
             pool.remove(kind)
             continue
         hx, hz = GARDEN_FP[kind]
@@ -3492,6 +3538,8 @@ def yard_items(plot, house, others, gate, avoid, front, check, seed_pt, kinds, m
                 yaw = r.uniform(-math.pi, math.pi)
             else:
                 yaw = yaws[r.randrange(2)] + r.choice((0.0, math.pi))
+            if messy:
+                yaw += r.uniform(-0.35, 0.35)
             poly = _item_poly(x, z, yaw, hx, hz)
             if not shapely.contains(free, poly):
                 continue
@@ -3555,7 +3603,7 @@ def yard_greenery(plot, house, gate):
 
 
 def gen_extra(edges, nodes, deg, jr, wmax, land, urban, sidewalks, band, walk_paths, bfoot, buildings, cemeteries,
-              roads_union, water, roads_z, seed, plaza_geoms=()):
+              roads_union, water, roads_z, seed, plaza_geoms=(), plot_model=None, pin_zone=None):
     rng = random.Random(seed + 11)
     nrng = np.random.default_rng(seed + 11)
     hard, soft = [], []
@@ -3725,6 +3773,8 @@ def gen_extra(edges, nodes, deg, jr, wmax, land, urban, sidewalks, band, walk_pa
         shed_ids = {bi for bi, b in enumerate(buildings) if b.get("shed")}
         plots = house_plots(all_polys, fenced, offsets, forbid, urban_ix_c, STRtree(np.array(all_polys, dtype=object)), shed_ids)
         gardens = unary_union(list(plots.values())) if plots else Polygon()
+        if plot_model is not None:
+            plot_model.assign(buildings, all_polys, plots, pin_zone)
         order = sorted(plots)
         rtree = STRtree([plots[i].exterior for i in order])
         fx_l, fz_l, fy_l, fid_l = [], [], [], []
@@ -3771,7 +3821,29 @@ def gen_extra(edges, nodes, deg, jr, wmax, land, urban, sidewalks, band, walk_pa
                     fx[k], fz[k] = gx_[j], gz_[j]
             emit(GATE, fx[isg], fz[isg], fy[isg])
             fm = keep & ~isg
-            emit(FENCE, fx[fm], fz[fm], fy[fm])
+            fm_e = fm.copy()
+            fkind = np.full(fx.size, FENCE)
+            fyaw = fy.copy()
+            if plot_model is not None:
+                tier_arr = np.full(len(buildings), -1)
+                style_arr = np.full(len(buildings), FENCE)
+                for i_ in order:
+                    b_ = buildings[i_]
+                    if "wt" in b_:
+                        c_ = all_polys[i_].centroid
+                        tier_arr[i_] = b_["wt"]
+                        style_arr[i_] = plot_model.fence_style((c_.x, c_.y), b_["wt"], b_["ar"])
+                ft = tier_arr[fid]
+                fkind = np.where(ft >= 0, style_arr[fid], FENCE)
+                for j_ in np.flatnonzero(fm & (ft == 0)).tolist():
+                    fl_, yj_ = plot_model.fence_flaw(fx[j_], fz[j_], 0)
+                    if fl_:
+                        fm_e[j_] = False
+                    elif yj_:
+                        fyaw[j_] += yj_
+            for kd_ in sorted(set(fkind[fm_e].tolist())):
+                sel_ = fm_e & (fkind == kd_)
+                emit(kd_, fx[sel_], fz[sel_], fyaw[sel_])
             sel = fm & (nrng.random(fx.size) < 0.25)
             side = nrng.choice((-0.4, 0.4), int(sel.sum()))
             along = nrng.uniform(-1.0, 1.0, int(sel.sum()))
@@ -3799,10 +3871,33 @@ def gen_extra(edges, nodes, deg, jr, wmax, land, urban, sidewalks, band, walk_pa
                 front = (front[0] / fl, front[1] / fl) if fl > 0.1 else None
                 others = [all_polys[j] for j in btree.query(plots[i].buffer(3.0)).tolist() if j != i and not all_polys[j].is_empty]
                 avoid = [(q[0], q[1], 1.3) for q in yb] + [(q[0], q[1], q[2] * 0.95 + 0.3) for q in yt]
-                yprops.extend(yard_items(plots[i], all_polys[i], others, gate_i, avoid, front, garden_ok, (cc.x, cc.y), GARDEN_KINDS, 5))
+                bias_i, site_i, tier_i = None, None, 0
+                if plot_model is not None and "wt" in buildings[i] and not (pin_zone is not None and pin_zone.intersects(plots[i])):
+                    tier_i, ar_i = buildings[i]["wt"], buildings[i]["ar"]
+                    prng = plot_model.rng(cc.x, cc.y, 2)
+                    bias_i = plot_model.bias(ar_i, tier_i, bool(buildings[i].get("v")))
+                    probe_block = unary_union([plot_tree.geometries[j] for j in plot_tree.query(plots[i].buffer(2.5)).tolist()
+                                               if plot_tree.geometries[j] is not plots[i]] + others)
+                    site_i = plot_model.plan_garage(prng, plots[i], all_polys[i], others, gate_i, front, elines[int(etree.query_nearest(cc)[0])],
+                                                    garden_ok, avoid, tier_i, ar_i, buildings[i]["k"] == "farm", probe_block)
+                    if site_i is not None:
+                        bias_i["block"] = site_i["block"]
+                        yprops.append(site_i["item"])
+                        for gx0, gz0, gy0 in site_i["gates"]:
+                            emit(GATE, gx0, gz0, gy0)
+                        plot_model.add_drive(site_i["drive"])
+                n_y = len(yprops)
+                yprops.extend(yard_items(plots[i], all_polys[i], others, gate_i, avoid, front, garden_ok, (cc.x, cc.y), GARDEN_KINDS, 5, bias_i))
+                if bias_i is not None:
+                    dav = avoid + [(q[0], q[1], max(GARDEN_FP[q[3]]) + 0.4) for q in yprops[n_y:]]
+                    yprops.extend(plot_model.plan_decor(prng, plots[i], all_polys[i], others, gate_i, elines[int(etree.query_nearest(cc)[0])],
+                                                        garden_ok, dav, tier_i, bool(buildings[i].get("v")),
+                                                        site_i["block"] if site_i is not None else None))
             for it in yprops:
                 counts[it[3]] = counts.get(it[3], 0) + 1
         print("extra plots", len(plots), "of", len(fenced), flush=True)
+    elif plot_model is not None:
+        plot_model.assign(buildings, all_polys, {}, pin_zone)
     print("extra fences", counts.get(FENCE, 0), flush=True)
 
     if cands:
@@ -5009,11 +5104,14 @@ def main():
                                                [b["ring"] for b in lm_plots + plz_b],
                                                args.cityfill, game_centers, walk_union)
     vprops, vtrees, plots_union, vsites, vyard = [], [], Polygon(), [], []
+    import cityprune as cp_plots
+    plot_model = plots_mod.PlotModel(args.seed, args.region, towns=cp_plots.town_discs(centers, warp),
+                                     cities=cp_plots.town_discs(centers, warp, ("city",)))
     if lod1 is not None:
         city_zones = [(gx_, gz_, float(c_.g(np.array([1.25 * c_.rt]))[0]))
                       for c_, (gx_, gz_, _, kind_) in zip(centers, game_centers) if kind_ == "city"]
         vb, plots_union, vprops, vtrees, vsites, vyard = gen_villages(lod1, edges, jr, roads_union, urban, water, rail_union, islands_g,
-                                                       play, buildings, city_zones, random.Random(args.seed + 13))
+                                                       play, buildings, city_zones, random.Random(args.seed + 13), plot_model, pin_zone)
         buildings = buildings + vb
     else:
         print("villages skipped (no lod1)", flush=True)
@@ -5252,7 +5350,8 @@ def main():
     roads03 = Zone.roads(edges, nodes, wmax, deg, 0.3, widened)
     plaza_geoms = [plz.zone, extra_layers.get("plaza")] if plz is not None else []
     xhard, xsoft, cem_zone, ytrees, gardens, yprops = gen_extra(edges, nodes, deg, jr, wmax, land, urban, sidewalks, side_band, walk_union, bfoot,
-                                               buildings, cemeteries, roads_union, water_vis, roads03, args.seed, plaza_geoms)
+                                               buildings, cemeteries, roads_union, water_vis, roads03, args.seed, plaza_geoms, plot_model, pin_zone)
+    plot_model.report()
     del side_band
     vcheck = [(as_index(roads_union), 0.4), (as_index(sidewalks), 0.05), (as_index(water_vis), 0.5), (as_index(bfoot), 0.3)]
     vcheck += [(as_index(g_), 0.05) for g_ in plaza_geoms if g_ is not None and not g_.is_empty]
@@ -5408,6 +5507,7 @@ def main():
     curbs = curbs.difference(lot_entries)
     marks_union = unary_union([marks_union, *lot_marks])
     extra_layers.update({k: g for k, g in lot_layers.items() if not g.is_empty})
+    plot_model.merge_layers(extra_layers, roads_union, pin_zone)
     print("parking kerb spots", len(parking) - len(lot_spots), "half on sidewalk",
           sum(s[5] for s in parking if s[4] == "kerb"), "lots", sum(row[5] > 0 for row in lot_report),
           "lot spots", len(lot_spots), "apartment candidates", len(apartments), flush=True)
@@ -5458,7 +5558,7 @@ def main():
                             "r": [v for x, z in b["ring"] for v in (r2(x - ox), r2(z - oz))],
                             "t": [v for x, z in b["tris"] for v in (r2(x - ox), r2(z - oz))],
                             "h": r2(b["h"]), "k": b["k"]}
-                        for k_ in ("rf", "st", "hs"):
+                        for k_ in ("rf", "st", "hs", "wt", "ar"):
                             if k_ in b:
                                 entry[k_] = b[k_]
                         if b.get("v"):

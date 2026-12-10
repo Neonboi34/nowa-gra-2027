@@ -9,7 +9,9 @@ enum { BENCH, STREET_LAMP, PARK_LAMP, LAMP_HEAD, PARK_HEAD, POOL, BIN, LITTER, F
 	CAFE_TOP, CAFE_BASE, PLANTER, PLANTER_TREE, PLANTER_FLOWERS, RACK, BOLLARD, ORNATE_LAMP, ORNATE_HEAD, INFO_BOARD,
 	CULVERT_WALL, CULVERT_WING, CULVERT_PIPE, RAILING, GATE_WOOD_L, GATE_WOOD_R, GATE_METAL_L, GATE_METAL_R, VERGE_PICKET, CROSS_LATIN, CROSS_ORTHO,
 	VEG_BED, VEG_PLANTS, GREENHOUSE, WASH_LINE, WASH_CLOTHES_A, WASH_CLOTHES_B, DOGHOUSE, GARDEN_TABLE, GARDEN_CHAIR, GARDEN_PARASOL,
-	BARREL, COMPOST, SWING, SWING_CANOPY, TRAMPOLINE, TRAMPOLINE_PAD, DECO_GNOME, DECO_BIRDBATH, DECO_POTS, COUNT }
+	BARREL, COMPOST, SWING, SWING_CANOPY, TRAMPOLINE, TRAMPOLINE_PAD, DECO_GNOME, DECO_BIRDBATH, DECO_POTS,
+	GARAGE_BRICK, GARAGE_TIN, GARAGE_DOUBLE, DECOR_FLAMINGO, DECOR_SUNFLOWERS, DECOR_PUMPKINS, DECOR_LEAVES, DECOR_SNOWMAN,
+	DECOR_SPRUCE, COUNT }
 
 const FLAT_UP := [TUFT, WILD_HEADS, FLOWER_HEADS, GRASS]
 const SMALL := [GRASS, BAG_ONE, BAG_PILE, CANDLE, PLAYGROUND, GRAVE_SLAB, GRAVE_CROSS, GRAVE_FRAME, GRAVE_TOMB, ORNATE_HEAD, VEG_BED, VEG_PLANTS]
@@ -892,6 +894,98 @@ static func _build_extra(st: SurfaceTool, kind: int) -> void:
 				_cyl(st, Vector3(pp.x, pp.y, pp.z), pp.y * 0.78, pp.y * 0.78, 0.03, pt * 0.85, 8)
 				_cyl(st, Vector3(pp.x, pp.y + 0.03, pp.z), pp.y * 0.65, 0.3 * pp.y, 0.1, Color(0.3, 0.5, 0.22), 6)
 				_box(st, Vector3(pp.x, pp.y + 0.16, pp.z), Vector3(0.1, 0.07, 0.1), fl[i])
+		GARAGE_BRICK:
+			_garage_body(st, 2.9, 4.8, 2.4, Color(0.55, 0.28, 0.2), Color(0.3, 0.3, 0.32), false, 1)
+		GARAGE_TIN:
+			_garage_body(st, 2.7, 4.5, 2.3, Color(0.42, 0.5, 0.56), Color(0.36, 0.4, 0.43), true, 1)
+		GARAGE_DOUBLE:
+			_garage_body(st, 5.2, 4.8, 2.5, Color(0.6, 0.34, 0.25), Color(0.3, 0.3, 0.32), false, 2)
+		DECOR_FLAMINGO:
+			var pink := Color(0.95, 0.45, 0.55)
+			for lx: float in [-0.04, 0.04]:
+				_cyl(st, Vector3(lx, 0, 0), 0.012, 0.012, 0.5, Color(0.9, 0.5, 0.55), 4)
+			_cyl(st, Vector3(0, 0.5, 0), 0.07, 0.12, 0.2, pink, 6)
+			_cyl(st, Vector3(0, 0.68, 0.0), 0.02, 0.02, 0.32, pink, 4)
+			_box(st, Vector3(0, 1.02, 0.03), Vector3(0.06, 0.06, 0.1), pink)
+			_box(st, Vector3(0, 1.0, 0.1), Vector3(0.03, 0.025, 0.06), Color(0.1, 0.1, 0.1))
+			_cyl(st, Vector3(0, 0, 0), 0.1, 0.1, 0.03, Color(0.4, 0.4, 0.38), 6)
+		DECOR_SUNFLOWERS:
+			for i in 4:
+				var sx := -0.45 + 0.3 * float(i)
+				var sz := 0.12 * float((i % 2) * 2 - 1)
+				var sh := 1.5 + 0.2 * float(i % 3)
+				_cyl(st, Vector3(sx, 0, sz), 0.025, 0.02, sh, Color(0.25, 0.45, 0.2), 4)
+				_cyl(st, Vector3(sx, sh, sz), 0.2, 0.2, 0.05, Color(0.98, 0.78, 0.1), 8)
+				_cyl(st, Vector3(sx, sh + 0.04, sz), 0.1, 0.1, 0.04, Color(0.3, 0.17, 0.08), 8)
+				_box(st, Vector3(sx + 0.1, sh * 0.5, sz), Vector3(0.18, 0.02, 0.08), Color(0.25, 0.5, 0.2))
+		DECOR_PUMPKINS:
+			var pcs: Array[Vector3] = [Vector3(0, 0, 0), Vector3(0.42, 0, 0.12), Vector3(-0.3, 0, 0.34)]
+			for i in 3:
+				var pr := 0.26 - 0.04 * float(i)
+				var pp2 := pcs[i]
+				_cyl(st, Vector3(pp2.x, 0, pp2.z), pr * 0.8, pr, pr * 0.9, Color(0.93, 0.5, 0.1), 8)
+				_cyl(st, Vector3(pp2.x, pr * 0.9, pp2.z), pr, pr * 0.55, pr * 0.5, Color(0.9, 0.46, 0.08), 8)
+				_cyl(st, Vector3(pp2.x, pr * 1.35, pp2.z), 0.04, 0.03, 0.1, Color(0.3, 0.4, 0.15), 4)
+		DECOR_LEAVES:
+			_cyl(st, Vector3.ZERO, 0.85, 0.3, 0.3, Color(0.75, 0.42, 0.12), 9)
+			_cyl(st, Vector3(0.2, 0.0, -0.1), 0.55, 0.15, 0.4, Color(0.8, 0.3, 0.1), 7)
+			_cyl(st, Vector3(-0.3, 0.0, 0.2), 0.45, 0.12, 0.35, Color(0.85, 0.65, 0.15), 7)
+		DECOR_SNOWMAN:
+			var snow := Color(0.95, 0.96, 0.98)
+			_cyl(st, Vector3(0, 0, 0), 0.34, 0.24, 0.3, snow, 8)
+			_cyl(st, Vector3(0, 0.3, 0), 0.24, 0.3, 0.3, snow, 8)
+			_cyl(st, Vector3(0, 0.55, 0), 0.3, 0.2, 0.28, snow, 8)
+			_cyl(st, Vector3(0, 0.83, 0), 0.2, 0.16, 0.22, snow, 8)
+			_cyl(st, Vector3(0, 1.04, 0), 0.14, 0.14, 0.03, Color(0.15, 0.15, 0.17), 8)
+			_cyl(st, Vector3(0, 1.07, 0), 0.09, 0.09, 0.14, Color(0.15, 0.15, 0.17), 8)
+			_box(st, Vector3(0, 0.95, 0.18), Vector3(0.04, 0.04, 0.14), Color(0.95, 0.5, 0.1))
+			_box(st, Vector3(-0.06, 1.0, 0.16), Vector3(0.03, 0.03, 0.02), Color(0.05, 0.05, 0.05))
+			_box(st, Vector3(0.06, 1.0, 0.16), Vector3(0.03, 0.03, 0.02), Color(0.05, 0.05, 0.05))
+			_box(st, Vector3(0, 0.82, 0.0), Vector3(0.4, 0.06, 0.4), Color(0.7, 0.15, 0.15))
+		DECOR_SPRUCE:
+			_cyl(st, Vector3.ZERO, 0.07, 0.06, 0.3, Color(0.3, 0.2, 0.12), 5)
+			_cyl(st, Vector3(0, 0.25, 0), 0.7, 0.05, 0.75, Color(0.12, 0.32, 0.2), 8)
+			_cyl(st, Vector3(0, 0.7, 0), 0.5, 0.04, 0.65, Color(0.14, 0.36, 0.22), 8)
+			_cyl(st, Vector3(0, 1.1, 0), 0.32, 0.02, 0.55, Color(0.16, 0.4, 0.24), 8)
+			for i in 9:
+				var la := float(i) * 2.4
+				var lh := 0.45 + 0.13 * float(i)
+				var lr := maxf(0.62 - 0.05 * float(i), 0.12)
+				var lc := Color(1.0, 0.85, 0.35) if i % 3 == 0 else (Color(1.0, 0.35, 0.3) if i % 3 == 1 else Color(0.5, 0.8, 1.0))
+				_box(st, Vector3(cos(la) * lr, lh, sin(la) * lr), Vector3(0.07, 0.07, 0.07), lc)
+			_box(st, Vector3(0, 1.68, 0), Vector3(0.1, 0.1, 0.1), Color(1.0, 0.9, 0.4))
+
+
+static func _garage_body(st: SurfaceTool, w: float, d: float, h: float, wall: Color, roof: Color, ribbed: bool, doors: int) -> void:
+	_box(st, Vector3(0, h * 0.5, 0), Vector3(w, h, d), wall)
+	if ribbed:
+		var n := int(w / 0.18)
+		for i in n:
+			var rx := -w * 0.5 + (float(i) + 0.5) * w / float(n)
+			var rc := wall * (0.88 if i % 2 == 0 else 1.1)
+			_box(st, Vector3(rx, h * 0.5, d * 0.5 + 0.015), Vector3(w / float(n) * 0.5, h, 0.03), rc)
+			_box(st, Vector3(rx, h * 0.5, -d * 0.5 - 0.015), Vector3(w / float(n) * 0.5, h, 0.03), rc)
+		var m := int(d / 0.18)
+		for i in m:
+			var rz := -d * 0.5 + (float(i) + 0.5) * d / float(m)
+			var rc2 := wall * (0.88 if i % 2 == 0 else 1.1)
+			for sx: float in [-1.0, 1.0]:
+				_box(st, Vector3(sx * (w * 0.5 + 0.015), h * 0.5, rz), Vector3(0.03, h, d / float(m) * 0.5), rc2)
+		_gable(st, Vector3(0, h, 0), w + 0.3, 0.32, d + 0.5, roof)
+	else:
+		_box(st, Vector3(0, h + 0.06, 0), Vector3(w + 0.3, 0.12, d + 0.4), roof)
+		_box(st, Vector3(0, h + 0.15, d * 0.5 + 0.1), Vector3(w + 0.3, 0.06, 0.12), roof * 0.8)
+	var dw := (w - 0.5) / float(doors) - 0.2 if doors > 1 else w - 0.5
+	var dh := minf(h - 0.3, 2.0)
+	var door_col := Color(0.82, 0.82, 0.78) if not ribbed else Color(0.55, 0.45, 0.4)
+	for k in doors:
+		var dx := (float(k) - float(doors - 1) * 0.5) * (dw + 0.3)
+		_box(st, Vector3(dx, dh * 0.5, d * 0.5 + 0.03), Vector3(dw, dh, 0.06), door_col)
+		for j in 4:
+			_box(st, Vector3(dx, dh * (float(j) + 1.0) / 5.0, d * 0.5 + 0.065), Vector3(dw, 0.025, 0.02), door_col * 0.7)
+		_box(st, Vector3(dx, dh * 0.15, d * 0.5 + 0.075), Vector3(0.3, 0.04, 0.03), Color(0.15, 0.15, 0.16))
+	if not ribbed:
+		_box(st, Vector3(0, 0.05, d * 0.5 + 0.02), Vector3(w + 0.1, 0.1, 0.08), Color(0.5, 0.5, 0.48))
 
 
 static func _cloth(st: SurfaceTool, x: float, z: float, w: float, h: float, col: Color) -> void:

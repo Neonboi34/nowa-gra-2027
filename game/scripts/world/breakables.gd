@@ -36,6 +36,7 @@ const PROFILES := {
 	46: Vector3(MaterialClass.SOFT, 3500, 0.18),
 	47: Vector3(MaterialClass.SOFT, 5500, 0.20),
 	48: Vector3(MaterialClass.SOFT, 1400, 0.10),
+	53: Vector3(MaterialClass.SOFT, 1400, 0.10),
 	"light_fence": Vector3(MaterialClass.MEDIUM, 10000, 0.35),
 	"small_tree": Vector3(MaterialClass.MEDIUM, 32000, 0.55),
 	"cone": Vector3(MaterialClass.SOFT, 250, 0.04),
@@ -44,7 +45,7 @@ const PROFILES := {
 }
 const DECOR_ONLY := [4, 6, 8, 9, 14, 40]
 const FALLBACK_RADIUS := {0: 0.62, 3: 0.54, 15: 0.29, 19: 0.41, 20: 0.52, 22: 0.58, 25: 0.52, 48: 0.29}
-const COLLIDER_HEIGHT := {0: 0.85, 3: 0.7, 5: 0.95, 15: 0.55, 16: 1.35, 17: 0.65, 21: 1.2, 22: 0.85, 25: 0.75, 29: 0.8, 31: 0.9, 43: 0.8, 44: 0.8, 45: 0.9, 46: 0.9, 48: 0.65}
+const COLLIDER_HEIGHT := {0: 0.85, 3: 0.7, 5: 0.95, 15: 0.55, 16: 1.35, 17: 0.65, 21: 1.2, 22: 0.85, 25: 0.75, 29: 0.8, 31: 0.9, 43: 0.8, 44: 0.8, 45: 0.9, 46: 0.9, 48: 0.65, 53: 0.7}
 const BODY_SHAPES := 250
 const MAX_DEBRIS := 12
 const DEBRIS_LIFETIME := 2.4
