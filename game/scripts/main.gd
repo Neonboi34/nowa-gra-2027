@@ -176,7 +176,10 @@ func _ready() -> void:
 	hud.atmosphere = atmosphere
 	add_child(hud)
 	hud.set_credit(streamer.region.get("attribution", ""))
-	hud.minimap.setup(streamer.region_dir, streamer.region)
+	if streamer.world_pieces == null:
+		hud.minimap.setup(streamer.region_dir, streamer.region)
+	else:
+		hud.minimap.setup_pieces(streamer.world_pieces.pieces)
 	hud.minimap.player = player
 	if not hud.minimap.apply_road_edits(streamer.road_edits()):
 		hud.minimap.overlay_roads = streamer.overlay_polylines()
