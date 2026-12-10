@@ -656,6 +656,7 @@ def main():
     ap.add_argument("--max-slope", type=float, default=0.07)
     ap.add_argument("--road-grade", type=float, default=0.05)
     ap.add_argument("--relief-config", default=str(RELIEF_CONFIG))
+    ap.add_argument("--ref", type=float, default=None, help="shared real height datum for region pieces")
     ap.add_argument("--preview", default="")
     ap.add_argument("--zoom", type=int, default=12)
     args = ap.parse_args()
@@ -717,7 +718,8 @@ def main():
 
     gx, gz = grid_xy(ox, oz, cell, w, hh)
     hreal_f = bilinear(hreal, (gx - ox) / (cell * cc), (gz - oz) / (cell * cc))
-    ref = float(np.percentile(hreal_f, 5))
+    ref = float(np.percentile(hreal_f, 5)) if args.ref is None else args.ref
+    print("terrain ref %.3f" % ref, flush=True)
     h = (hreal_f - ref) * args.vscale
     slope_stats(h, cell, "raw")
     h = gauss(h, args.game_sigma / cell)
@@ -797,7 +799,7 @@ def main():
             f.write(level_grid.astype("<f4").tobytes())
     region["terrain"] = {"file": "height.bin", "origin": [ox, oz], "cell": cell, "w": w, "h": hh,
                          "min": round(float(h.min()), 2), "max": round(float(h.max()), 2),
-                         "source": source}
+                         "source": source, "ref": round(ref, 3)}
     if wm is not None:
         region["terrain"]["water"] = {"file": "water_level.bin"}
     with open(os.path.join(args.region_dir, "region.json"), "w", encoding="utf-8") as f:
