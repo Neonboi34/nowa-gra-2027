@@ -273,7 +273,7 @@ def sidewalk_ends(data, sidewalks, access, play):
                                  paving.query(ray, predicate="dwithin", distance=half + 0.35)])
             covered = ray.intersection(local)
             for run in getattr(covered, "geoms", [covered]):
-                if run.geom_type != "LineString" or run.distance(inner) > 0.05:
+                if run.is_empty or run.geom_type != "LineString" or run.distance(inner) > 0.05:
                     continue
                 end = max((Point(p) for p in (run.coords[0], run.coords[-1])), key=ray.project)
                 if ray.length - ray.project(end) < 0.3 or connections.within(end, 0.9):
