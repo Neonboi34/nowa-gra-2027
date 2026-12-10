@@ -30,6 +30,7 @@ var body: CharBody
 var _last_push := Vector3.ZERO
 var _gun: MeshInstance3D
 var _audio: EngineAudio
+var phone_input_locked := false
 var _busy := false
 var _entry_requested := false
 var _entry_car: Vehicle
@@ -152,6 +153,8 @@ func rolling() -> bool:
 
 
 func _input(event: InputEvent) -> void:
+	if phone_input_locked:
+		return
 	if not is_instance_valid(_entry_car):
 		return
 	if event.is_action_pressed("enter_vehicle") or event.is_action_pressed("dodge"):
@@ -160,7 +163,7 @@ func _input(event: InputEvent) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if dead:
+	if dead or phone_input_locked:
 		return
 	if event.is_action_pressed("board_bus") and not _busy and vehicle == null and not is_instance_valid(_entry_car):
 		if riding:
@@ -224,7 +227,8 @@ func _player_step(delta: float) -> void:
 			_set_collisions(true)
 			return
 		global_position = riding.global_position
-		_vehicle_fire()
+		if not phone_input_locked:
+			_vehicle_fire()
 		return
 	if vehicle:
 		if not is_instance_valid(vehicle):
@@ -233,6 +237,10 @@ func _player_step(delta: float) -> void:
 			_set_collisions(true)
 			return
 		global_position = vehicle.global_position
+		if phone_input_locked:
+			vehicle.clear_controls()
+			_update_horn(delta, false)
+			return
 		var t := Input.get_action_strength("move_up")
 		var b := Input.get_action_strength("move_down")
 		var s := Input.get_action_strength("move_right") - Input.get_action_strength("move_left")
@@ -242,10 +250,15 @@ func _player_step(delta: float) -> void:
 		return
 	_update_horn(delta, false)
 	_move_on_foot(delta)
-	_attack_on_foot()
+	if not phone_input_locked:
+		_attack_on_foot()
 
 
 func _update_aim(delta: float) -> void:
+	if phone_input_locked:
+		aiming = false
+		_aim_hold = 0.0
+		return
 	var stick := Input.get_vector("aim_left", "aim_right", "aim_up", "aim_down")
 	var origin := target_position()
 	if stick.length() > 0.3:
@@ -376,7 +389,7 @@ func _move_on_foot(delta: float) -> void:
 			_tumble_t = 0.0
 			_knock = Vector3.ZERO
 		return
-	var dir := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	var dir := Vector2.ZERO if phone_input_locked else Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	if _roll_t > 0.0:
 		_roll_t -= delta
 		velocity = Vector3(_roll_dir.x, 0, _roll_dir.y) * roll_speed
@@ -447,6 +460,9 @@ func _attack_on_foot() -> void:
 		var aim_at := Vector3.INF
 		if is_instance_valid(target) and target.is_riding() and target.get_parent() is BikeRider:
 			aim_at = (target.get_parent() as BikeRider).chest_position()
+		var air := _air_target(muzzle, float(def["range"]))
+		if air.is_finite():
+			aim_at = air
 		Combat.inst.fire(self, muzzle, _aim_dir, w, 1.0, "player", _muzzle_vis(), aim_at)
 
 
@@ -462,7 +478,29 @@ func _vehicle_fire() -> void:
 		return
 	var car: Vehicle = vehicle if vehicle else riding
 	var origin := car.global_position + Vector3(0, 1.3, 0) + Vector3(_aim_dir.x, 0, _aim_dir.y) * (car.width * 0.5 + 0.4)
-	Combat.inst.fire(self, origin, _aim_dir, w, 0.8, "player")
+	Combat.inst.fire(self, origin, _aim_dir, w, 0.8, "player", origin, _air_target(origin, float(def["range"])))
+
+
+func _air_target(origin: Vector3, reach: float) -> Vector3:
+	if camera == null or Wanted.inst == null or not is_instance_valid(Wanted.inst.helicopter):
+		return Vector3.INF
+	var heli := Wanted.inst.helicopter
+	if heli.destroyed or camera.is_position_behind(heli.global_position):
+		return Vector3.INF
+	var d := heli.global_position - origin
+	var bearing := Vector2(d.x, d.z)
+	if bearing.length() > reach * 0.96:
+		return Vector3.INF
+	var stick := Input.get_vector("aim_left", "aim_right", "aim_up", "aim_down")
+	if stick.length_squared() > 0.09:
+		return heli.global_position if stick.normalized().dot(bearing.normalized()) > 0.99 else Vector3.INF
+	var pointer := get_viewport().get_mouse_position()
+	var ray_from := camera.project_ray_origin(pointer)
+	var ray_to := ray_from + camera.project_ray_normal(pointer) * camera.far
+	var hull := AABB(Vector3(-0.9, -0.75, -2.35), Vector3(1.8, 1.5, 4.7))
+	if hull.intersects_segment(heli.to_local(ray_from), heli.to_local(ray_to)) == null:
+		return Vector3.INF
+	return heli.global_position
 
 
 func take_damage(amount: float, info: Dictionary) -> void:
@@ -591,7 +629,7 @@ func _leave_vehicle_now() -> void:
 
 func _entry_available(v: Vehicle) -> bool:
 	return is_instance_valid(v) and not v.is_queued_for_deletion() and not v.wrecked and not v.flooded and not v.is_tipped() \
-		and not (v.driver is Player) and v.linear_velocity.length() <= ENTRY_MAX_SPEED \
+		and not (v.driver is Player or v.driver is HeavyUnit) and v.linear_velocity.length() <= ENTRY_MAX_SPEED \
 		and (not is_instance_valid(v.entry_user) or v.entry_user == self)
 
 
@@ -700,8 +738,8 @@ func _step_entry(delta: float) -> void:
 	if not _entry_available(v) or _tumble_t > 0.0 or water_state == WaterState.SWIM:
 		_cancel_entry()
 		return
-	var moving := Input.get_vector("move_left", "move_right", "move_up", "move_down").length() > 0.25
-	if _entry_cancel_requested or (moving and _entry_move_armed) or Input.is_action_just_pressed("dodge"):
+	var moving := not phone_input_locked and Input.get_vector("move_left", "move_right", "move_up", "move_down").length() > 0.25
+	if _entry_cancel_requested or (moving and _entry_move_armed) or (not phone_input_locked and Input.is_action_just_pressed("dodge")):
 		if _entry_time < 0.0:
 			_cancel_entry()
 			return

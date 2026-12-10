@@ -184,7 +184,7 @@ func _cleanup() -> void:
 			continue
 		var d := fp.distance_to(Vector2(v.global_position.x, v.global_position.z))
 		var drv := v.driver as TrafficDriver
-		var stale := drv != null and (drv.wants_despawn or v.health_ratio() < 0.85) and d > _view_radius()
+		var stale := drv != null and (drv.wants_despawn or (not drv is HeavyUnit and v.health_ratio() < 0.85)) and d > _view_radius()
 		if stale and d <= despawn_dist:
 			despawned_stale += 1
 		var lost := drv != null and not stale and drv.stalled_for() > 20.0 and not _on_screen(v.global_position, fp)
@@ -329,12 +329,14 @@ func _spawn_car(lane: int, d: float, p: Vector2, dir: Vector2) -> bool:
 	return true
 
 
-func spawn_police(target: Player) -> Vehicle:
+func spawn_police(target: Player, heavy_unit := false) -> Vehicle:
 	var fp := _focus_pos()
 	var vr := _view_radius()
 	var near := _near
 	if near.is_empty():
 		return null
+	var min_dist := 45.0 if heavy_unit else vr + 10.0
+	var max_dist := minf(spawn_max, 95.0) if heavy_unit else spawn_max
 	for attempt in 30:
 		var ei: int = near[_rng.randi() % near.size()]
 		var lane := ei * 2 + (_rng.randi() & 1)
@@ -350,23 +352,25 @@ func spawn_police(target: Player) -> Vehicle:
 		var sub := RoadNetwork.sub_line(pts, d, d + 2.0)
 		var p := sub[0]
 		var dist := p.distance_to(fp)
-		if dist < vr + 10.0 or dist > spawn_max or _occupied(p, 12.0):
+		if dist < min_dist or dist > max_dist or _occupied(p, 12.0):
 			continue
 		if not streamer.is_area_loaded(Vector3(p.x, 0, p.y)):
 			continue
 		var dir := (sub[sub.size() - 1] - p).normalized()
 		_seed += 1
-		var car := VehicleFactory.police_car()
-		car.name = "Police%d" % _seed
+		var car := HeavyUnit.make_car(_rng) if heavy_unit else VehicleFactory.police_car()
+		car.name = ("Tank%d" if heavy_unit else "Police%d") % _seed
 		add_child(car)
 		car.global_transform = Transform3D(Basis(Vector3.UP, atan2(-dir.x, -dir.y)), Terrain.at2(p))
 		car.surface_query = streamer.surface_at
-		var drv := PoliceDriver.new()
+		var drv: PoliceDriver = HeavyUnit.new() if heavy_unit else PoliceDriver.new()
 		drv.name = "Driver"
 		drv.target = target
 		car.add_child(drv)
 		drv.setup(car, net, self, lane, d, _seed * 7919)
 		car.driver = drv
+		if drv is HeavyUnit:
+			(drv as HeavyUnit).fit_tank()
 		car.linear_velocity = Vector3(dir.x, 0, dir.y) * 8.0
 		cars.append(car)
 		obstacles.append(car)

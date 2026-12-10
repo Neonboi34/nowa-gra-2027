@@ -18,6 +18,9 @@ var traffic: TrafficManager
 var streamer: WorldStreamer
 var pedestrians: PedestrianManager
 var camera: TopDownCamera
+var director := DifficultyDirector.new()
+var helicopter: PoliceHelicopter
+var heavy_vehicle: Vehicle
 
 var _seen_t := 0.0
 var _cop_cd := 0.0
@@ -27,6 +30,8 @@ var _clean_t := 0.0
 var _foot_chk := 0.0
 var _foot_t := 0.0
 var _primed := false
+var _heli_cd := 0.0
+var _heavy_wreck_t := 0.0
 var _rng := RandomNumberGenerator.new()
 
 
@@ -46,7 +51,13 @@ func setup(p: Player, c: Combat, t: TrafficManager, s: WorldStreamer, pm: Pedest
 	streamer = s
 	pedestrians = pm
 	camera = cam
+	p.downed.connect(_on_player_downed)
 	_rng.randomize()
+
+
+func _on_player_downed(was_busted: bool) -> void:
+	director.on_fail(not was_busted)
+	_clear_escalation()
 
 
 static func crime_at(sev: float, pos: Vector3) -> void:
@@ -86,6 +97,8 @@ func report(sev: float, pos: Vector3) -> void:
 func cop_sees_player() -> bool:
 	if player == null or combat == null:
 		return false
+	if stars() == 5 and is_instance_valid(helicopter) and helicopter.visible_target:
+		return true
 	var pp := player.target_position()
 	for n in get_tree().get_nodes_in_group("fighters"):
 		var f := n as Fighter
@@ -104,6 +117,7 @@ func cop_sees_player() -> bool:
 
 
 func clear() -> void:
+	_clear_escalation()
 	level = 0.0
 	busted_t = 0.0
 	unseen = 0.0
@@ -132,6 +146,7 @@ func _wanted_step(delta: float) -> void:
 		if Sfx.inst:
 			Sfx.inst.set_siren(INF)
 		return
+	director.tick(delta, player.hp / maxf(player.max_hp, 1.0), player.armor)
 	level = clampf(level, 0.0, 5.0)
 	if level > 0.0 and not _primed:
 		_primed = true
@@ -157,6 +172,8 @@ func _wanted_step(delta: float) -> void:
 			_calm_down()
 			if Hud.inst:
 				Hud.inst.toast("You lost the police.")
+	st = stars()
+	_update_escalation(st, delta)
 	var can_bust := level > 0.0 and st <= 2 and player.vehicle == null and player.riding == null and player.velocity.length() < 4.5
 	if bust_contact and can_bust:
 		busted_t += delta
@@ -179,9 +196,56 @@ func _wanted_step(delta: float) -> void:
 		return
 	_spawn_foot(st, delta)
 	_spawn_cars(st)
-	if st >= 4 and _block_cd <= 0.0:
-		_block_cd = 40.0
+	if st >= 4 and _block_cd <= 0.0 and streamer:
+		_block_cd = 40.0 / director.spawn_rate()
 		_roadblock()
+
+
+func _clear_escalation() -> void:
+	if is_instance_valid(helicopter):
+		helicopter.queue_free()
+	helicopter = null
+	_remove_heavy()
+	_heli_cd = 0.0
+
+
+func _remove_heavy() -> void:
+	if is_instance_valid(heavy_vehicle):
+		var drv := PoliceDriver.on_car(heavy_vehicle)
+		if drv:
+			drv.release()
+		if heavy_vehicle != player.vehicle and heavy_vehicle != player.riding:
+			heavy_vehicle.queue_free()
+	heavy_vehicle = null
+	_heavy_wreck_t = 0.0
+
+
+func _update_escalation(st: int, delta: float) -> void:
+	if st < 5:
+		_clear_escalation()
+		return
+	var pp := player.target_position()
+	if is_instance_valid(heavy_vehicle):
+		if heavy_vehicle.wrecked or heavy_vehicle.flooded:
+			_heavy_wreck_t += delta
+		if _heavy_wreck_t > 12.0 or heavy_vehicle.global_position.distance_squared_to(pp) > 220.0 * 220.0:
+			_remove_heavy()
+	else:
+		_heavy_wreck_t = 0.0
+	_heli_cd = maxf(0.0, _heli_cd - delta)
+	if is_instance_valid(helicopter):
+		if helicopter.global_position.distance_squared_to(pp) <= 100.0 * 100.0:
+			return
+		helicopter.queue_free()
+		helicopter = null
+	if _heli_cd > 0.0 or combat == null:
+		return
+	_heli_cd = 20.0 / director.spawn_rate()
+	helicopter = PoliceHelicopter.new()
+	add_child(helicopter)
+	helicopter.launch(player, combat, _rng.randf_range(0.0, TAU))
+	if Hud.inst:
+		Hud.inst.toast("Police helicopter inbound!")
 
 
 func _calm_down() -> void:
@@ -239,6 +303,8 @@ func _cop_loadout(st: int) -> Array:
 
 
 func _spawn_foot(st: int, delta: float) -> void:
+	if streamer == null or combat == null:
+		return
 	_foot_chk -= delta
 	if _foot_chk > 0.0:
 		return
@@ -269,7 +335,7 @@ func _spawn_foot(st: int, delta: float) -> void:
 		return
 	if count >= mini(st + 1, 6):
 		return
-	_cop_cd = 2.5
+	_cop_cd = 2.5 / director.spawn_rate()
 	var spot := _find_spot(pp, 30.0, 48.0)
 	if spot.x == INF:
 		return
@@ -286,14 +352,21 @@ func _spawn_cars(st: int) -> void:
 	var crewed := _crewed_cars()
 	for n in get_tree().get_nodes_in_group("police_cars"):
 		var v := n as Vehicle
+		if v.is_queued_for_deletion():
+			continue
 		var driving := v.driver is PoliceDriver and (v.driver as PoliceDriver).active()
 		if v.wrecked or not (driving or (v.driver == null and crewed.has(v.get_instance_id()))):
 			continue
 		if v.global_position.distance_to(pp) < 220.0:
 			count += 1
 	if count >= mini(st, 5):
+		_car_cd = 0.25
 		return
-	_car_cd = 2.2
+	_car_cd = 2.2 / director.spawn_rate()
+	if st == 5 and not is_instance_valid(heavy_vehicle):
+		heavy_vehicle = traffic.spawn_police(player, true)
+		if heavy_vehicle:
+			return
 	traffic.spawn_police(player)
 
 
