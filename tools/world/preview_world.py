@@ -24,7 +24,7 @@ ISLET_GRID_STEP = 2000.0
 ACT_CORRIDOR = 20.0  # sketch px either side of a sketched act river where its real course is taken
 ACT_END_R = 8.0      # sketch px around the sketched river ends, so channels reach their junctions
 ACT_RIVER_W = 5.0    # sketch px width of an act-river water channel in overlay_land.png
-JOINS = {"Bug": "Vistula", "San": "Vistula"}  # tributary -> main river whose channel it joins
+JOINS = {"Bug": "Vistula", "San": "Vistula", "Vltava": "Elbe"}
 JOIN_D = 10.0          # sketch px, max gap bridged between a tributary end and its main river
 MOUTH_D = 12.0         # sketch px, a channel end this close to the coast (or outside land) is a river mouth
 MOUTH_OVERSHOOT = 3.0  # sketch px, mouths are extended this far into the sea
@@ -571,6 +571,10 @@ def render_land_map(warp, warped_all, layers, out_dir, scale, log, extra_water=(
     isl_polys = {n: warp.pieces[n].sketch_poly for n in warp.islet_names}
     isl_parts = []
     for n, g in isl_polys.items():
+        if n == "brest":
+            tip = shapely.box(471, 299, 503, 318)
+            rounded = g.buffer(-2.2).buffer(2.2)
+            g = g.difference(tip).union(rounded.intersection(tip))
         others = [o for k, o in isl_polys.items() if k != n]
         if others:
             g = g.difference(shapely.union_all(others).buffer(ISLET_ISLET_GAP / 2.0))
@@ -592,6 +596,15 @@ def render_land_map(warp, warped_all, layers, out_dir, scale, log, extra_water=(
                 keep.append(tps_buf[i].intersection(tps_buf[j]))
     keep += [warp.pieces[n].sketch_poly.buffer(keep_d) for n in warp.islet_names]
     keep = ww.clean(shapely.union_all(keep))
+    river_banks = shapely.union_all([
+        shapely.LineString([(144, 259), (153, 270)]).buffer(3.5),
+        shapely.LineString([(160, 280), (171, 292)]).buffer(4.5),
+        shapely.LineString([(64, 293), (87, 296), (99, 305), (101, 314), (113, 320),
+                            (117, 328), (119, 337), (125, 345), (124, 357),
+                            (130, 359), (140, 361), (143, 368)]).buffer(7.5),
+    ])
+    keep = keep.difference(river_banks)
+    warped_c = ww.clean(warped_c.union(river_banks))
     land_pre = ww.clean(shapely.union_all([warped_c.difference(keep), sketch_c.intersection(keep)]))
     land_pre, a, b = drop_specks(land_pre)
     log("land map specks: merged land dropped %d islands, %d holes" % (a, b))
@@ -640,7 +653,7 @@ def render_land_map(warp, warped_all, layers, out_dir, scale, log, extra_water=(
     warp.river_islands = isl
     channel_poly = ww.clean(shapely.union_all([channel_poly] + [e.buffer(ISLAND_RING) for e in isl]))
     if extra_water:
-        channel_poly = ww.clean(shapely.union_all([channel_poly] + list(extra_water)))
+        channel_poly = ww.clean(channel_poly.union(shapely.union_all(extra_water).difference(river_banks)))
 
     def lerp_into(col, target, a):
         col += (np.array(target, dtype=np.float32) - col) * a[..., None]
@@ -716,7 +729,9 @@ def render_land_map(warp, warped_all, layers, out_dir, scale, log, extra_water=(
     hb = layers["hydro"].copy()
     hb.alpha_composite(layers["borders_land"])
     land_img.alpha_composite(scale_alpha(hb, cov_r))
-    land_img.alpha_composite(scale_alpha(layers["dash"], DASH_ALPHA_LAND))
+    dash = layers["dash"].copy()
+    fill_geom(dash, river_banks, scale, (0, 0, 0, 0))
+    land_img.alpha_composite(scale_alpha(dash, DASH_ALPHA_LAND))
     land_img.alpha_composite(layers["labels"])
     save_png(land_img.convert("RGB"), out_dir, "overlay_land.png", log)
     return cov_r

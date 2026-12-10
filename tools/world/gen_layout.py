@@ -485,6 +485,9 @@ def main():
 
     rivers = {k: [rm.point(p) for p in v] for k, v in old["rivers_px"].items()}
     rivers["San"].append([404.0, 432.0])
+    rivers["Elbe"] = [[53, 288], [61, 292], [85, 294], [98, 303], [101, 315],
+                      [112, 320], [117, 327], [118, 337], [125, 345]]
+    rivers["Vltava"][-5:] = [[143, 365], [138, 358], [129, 355], [125, 352], [125, 345]]
     sk = ww.load_sketch(os.path.join(ww.ROOT, SKETCH), rivers, CUTS_PX)
     seeds_all = {k: [list(v)] for k, v in OLD_ISLET_SEEDS.items()}
     seeds_all["island"] = [rm.point(old["pieces"]["island"]["seed_px"])]
