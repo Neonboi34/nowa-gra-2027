@@ -22,6 +22,10 @@ var _grid: Dictionary = {}
 
 
 func load_dir(dir: String, edit: Dictionary = {}) -> bool:
+	return load_data(read_walks(dir), edit)
+
+
+static func read_walks(dir: String) -> Dictionary:
 	var txt := ""
 	var gz := dir.path_join("walks.json.gz")
 	if FileAccess.file_exists(gz):
@@ -29,9 +33,13 @@ func load_dir(dir: String, edit: Dictionary = {}) -> bool:
 	elif FileAccess.file_exists(dir.path_join("walks.json")):
 		txt = FileAccess.get_file_as_string(dir.path_join("walks.json"))
 	if txt.is_empty():
-		return false
-	var data = JSON.parse_string(txt)
-	if not (data is Dictionary):
+		return {}
+	var data: Variant = JSON.parse_string(txt)
+	return data if data is Dictionary else {}
+
+
+func load_data(data: Dictionary, edit: Dictionary = {}) -> bool:
+	if data.is_empty():
 		return false
 	var flat: Array = data["nodes"]
 	var n := flat.size() / 2

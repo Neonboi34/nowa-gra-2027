@@ -1,0 +1,14 @@
+{
+  "pieces": [
+    {
+      "region": "podlasie_south",
+      "own": [
+        9840.9,
+        -5347.45,
+        16712.71,
+        2106.03
+      ]
+    }
+  ],
+  "spawn_region": "podlasie_south"
+}

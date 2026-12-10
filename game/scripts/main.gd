@@ -1,6 +1,7 @@
 extends Node3D
 
-const REGION_DIR := "res://data/worlds/normal/podlasie_south"
+const WORLD_DIR := "res://data/worlds/normal"
+const REGION_DIR := WORLD_DIR + "/podlasie_south"
 
 var streamer: WorldStreamer
 var player: Player
@@ -62,7 +63,7 @@ func _ready() -> void:
 	streamer = WorldStreamer.new()
 	streamer.name = "World"
 	add_child(streamer)
-	if not streamer.load_region(REGION_DIR):
+	if not streamer.load_world(WORLD_DIR, REGION_DIR):
 		return
 	var sp: Array = streamer.region["spawn"]
 	var spawn := Vector3(sp[0], 0, sp[1])
@@ -85,7 +86,7 @@ func _ready() -> void:
 	add_child(skids)
 
 	_spawn_bus()
-	if bus_driver:
+	if bus_driver and (streamer.world_pieces == null or not (streamer.world_pieces.spawn["info"].get("bus_routes", []) as Array).is_empty()):
 		var bp := bus_driver.point_at(0.0)
 		var bq := bus_driver.point_at(6.0)
 		var bd := (bq - bp).normalized()
@@ -175,7 +176,7 @@ func _ready() -> void:
 	hud.atmosphere = atmosphere
 	add_child(hud)
 	hud.set_credit(streamer.region.get("attribution", ""))
-	hud.minimap.setup(REGION_DIR, streamer.region)
+	hud.minimap.setup(streamer.region_dir, streamer.region)
 	hud.minimap.player = player
 	if not hud.minimap.apply_road_edits(streamer.road_edits()):
 		hud.minimap.overlay_roads = streamer.overlay_polylines()

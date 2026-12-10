@@ -17,6 +17,7 @@ var roads: Dictionary = {}
 var roads_base: Dictionary = {}
 var edits: MapEdits
 var keep_src := false
+var world_pieces: WorldPieces
 
 var _patch_ctx: Dictionary = {"empty": true}
 var _rerun: Dictionary = {}
@@ -47,7 +48,31 @@ var _clear_zones: Dictionary = {}
 var _focus := Vector2.ZERO
 
 
+func load_world(dir: String, fallback_dir := "") -> bool:
+	if not FileAccess.file_exists(dir.path_join("world.json")):
+		return load_region(fallback_dir if not fallback_dir.is_empty() else dir.path_join("podlasie_south"))
+	var world := WorldPieces.new()
+	if not world.load_manifest(dir):
+		push_error("Invalid world manifest: " + dir)
+		return false
+	var spawn_dir: String = world.spawn["dir"]
+	if world.pieces.size() == 1 and world.spawn["own"] == WorldPieces.rect(world.spawn["info"]["bounds"]):
+		return load_region(spawn_dir)
+	_prewarm_gfx()
+	world.assemble()
+	world_pieces = world
+	region_dir = spawn_dir
+	region = world.region
+	bounds = WorldPieces.rect(region["bounds"])
+	chunk_size = world.chunk_size
+	_available = world.chunk_dirs.duplicate()
+	roads_base = world.roads
+	Terrain.load_pieces(world.pieces, world.spawn)
+	return _finish_load()
+
+
 func load_region(dir: String) -> bool:
+	world_pieces = null
 	region_dir = dir
 	_prewarm_gfx()
 	var txt := FileAccess.get_file_as_string(dir.path_join("region.json"))
@@ -60,14 +85,19 @@ func load_region(dir: String) -> bool:
 	var bb: Array = region["bounds"]
 	bounds = Rect2(bb[0], bb[1], bb[2] - bb[0], bb[3] - bb[1])
 	for c in region["chunks"]:
-		_available[Vector2i(int(c[0]), int(c[1]))] = true
+		_available[Vector2i(int(c[0]), int(c[1]))] = dir
 	var rtxt := FileAccess.get_file_as_string(dir.path_join("roads.json"))
 	roads_base = JSON.parse_string(rtxt) if not rtxt.is_empty() else {"nodes": [], "edges": []}
-	edits = MapEdits.load_for(dir)
+	return _finish_load()
+
+
+func _finish_load() -> bool:
+	edits = MapEdits.load_for(region_dir)
 	roads = edits.apply_roads(roads_base)
 	_patch_ctx = edits.make_ctx(roads_base, roads)
 	for k in _patch_ctx.get("chunks", []):
-		_available[k] = true
+		if not _available.has(k):
+			_available[k] = region_dir
 	var sp := edits.spawn_point()
 	if sp.size() == 2:
 		region["spawn"] = sp
@@ -309,10 +339,16 @@ static func _clear_items(items: Array, origin: Array, zones: Dictionary, r: floa
 
 
 func _request(k: Vector2i) -> void:
-	var path := region_dir.path_join("chunks/c_%d_%d.json.gz" % [k.x, k.y])
+	var path := chunk_path(k)
+	_pending[k] = WorkerThreadPool.add_task(_build_task.bind(k, path, _patch_ctx, keep_src, _clear_zones), false, "chunk")
+
+
+func chunk_path(k: Vector2i) -> String:
+	var dir: String = _available.get(k, region_dir)
+	var path := dir.path_join("chunks/c_%d_%d.json.gz" % [k.x, k.y])
 	if not FileAccess.file_exists(path):
 		path = path.trim_suffix(".gz")
-	_pending[k] = WorkerThreadPool.add_task(_build_task.bind(k, path, _patch_ctx, keep_src, _clear_zones), false, "chunk")
+	return path
 
 
 func _build_task(k: Vector2i, path: String, ctx: Dictionary, with_src: bool, zones: Dictionary) -> void:
@@ -473,7 +509,8 @@ func reload_edits() -> void:
 	roads = edits.apply_roads(roads_base)
 	_patch_ctx = edits.make_ctx(roads_base, roads)
 	for k in _patch_ctx.get("chunks", []):
-		_available[k] = true
+		if not _available.has(k):
+			_available[k] = region_dir
 	_road_grid.clear()
 	_edge_box.clear()
 	_index_roads()

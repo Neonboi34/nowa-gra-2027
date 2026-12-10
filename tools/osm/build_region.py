@@ -4764,6 +4764,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--region", required=True)
     ap.add_argument("--bbox", default="", help="south,west,north,east")
+    ap.add_argument("--own-bbox", default="", help="owned south,west,north,east inside --bbox")
     ap.add_argument("--boundary", default="", help="name of the boundary relation in --src")
     ap.add_argument("--spawn", required=True, help="lat,lon")
     ap.add_argument("--seed", type=int, default=2027)
@@ -4826,6 +4827,18 @@ def main():
     if pin_set is not None:
         roadfix.OWNER_KEEP = pin_set.prepare(warp)
 
+    own = None
+    if args.own_bbox:
+        try:
+            south, west, north, east = map(float, args.own_bbox.split(","))
+            bs, bw, bn, be = map(float, args.bbox.split(","))
+        except ValueError:
+            ap.error("--own-bbox and --bbox must be south,west,north,east")
+        if args.boundary or not (bs <= south < north <= bn and bw <= west < east <= be):
+            ap.error("--own-bbox must be inside --bbox")
+        outline = Polygon([to_real(south, west), to_real(south, east),
+                           to_real(north, east), to_real(north, west)])
+        own = [r2(v) for v in mapper.geom(outline, 50.0).bounds]
     if args.boundary:
         real_box = boundary_poly(elements, args.boundary).buffer(-60.0)
         play = max(as_polys(mapper.geom(real_box.simplify(20.0), 50.0).simplify(2.0)), key=lambda g_: g_.area)
@@ -5589,6 +5602,7 @@ def main():
         "id": args.region,
         "chunk_size": CHUNK,
         "bounds": [r2(v) for v in play.bounds],
+        "own": own if own is not None else [r2(v) for v in play.bounds],
         "boundary": [v for x, z in list(play.exterior.coords) for v in (r2(x), r2(z))],
         "chunks": chunk_list,
         "spawn": spawn,

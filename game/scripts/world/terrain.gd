@@ -18,38 +18,86 @@ const WATER_CELLS := 8
 const WATER_TOL := 0.6
 
 static var water_chunks := {}
+static var _pieces: Array[Dictionary] = []
+static var _world_water := false
 
 
 static func load_region(dir: String, info: Dictionary) -> bool:
+	_pieces.clear()
+	_world_water = false
 	data = PackedFloat32Array()
+	water = PackedFloat32Array()
 	w = 0
 	h = 0
-	if info.is_empty():
+	var raster := _read_raster(dir, info)
+	if raster.is_empty():
 		return false
+	_set_grid(raster)
+	return true
+
+
+static func load_pieces(pieces: Array[Dictionary], spawn: Dictionary) -> void:
+	load_region(spawn["dir"], spawn["info"].get("terrain", {}))
+	var primary := {"origin": Vector2(ox, oz), "cell": cell, "w": w, "h": h,
+		"data": data, "water": water, "min": min_h, "max": max_h}
+	for piece in pieces:
+		var raster := primary if piece == spawn else _read_raster(piece["dir"], piece["info"].get("terrain", {}))
+		_pieces.append({"own": piece["own"], "raster": raster})
+		if raster.is_empty():
+			continue
+		if w < 2 and int(raster["w"]) >= 2:
+			_set_grid(raster)
+		_world_water = _world_water or not (raster["water"] as PackedFloat32Array).is_empty()
+
+
+static func _read_raster(dir: String, info: Dictionary) -> Dictionary:
+	if info.is_empty():
+		return {}
 	var nw := int(info["w"])
 	var nh := int(info["h"])
 	var bytes := FileAccess.get_file_as_bytes(dir.path_join(str(info["file"])))
 	if bytes.size() != nw * nh * 4:
 		push_error("Terrain file size mismatch: %d" % bytes.size())
-		return false
-	data = bytes.to_float32_array()
+		return {}
 	var o: Array = info["origin"]
-	ox = float(o[0])
-	oz = float(o[1])
-	cell = float(info["cell"])
-	w = nw
-	h = nh
-	min_h = float(info.get("min", 0.0))
-	max_h = float(info.get("max", 0.0))
-	water = PackedFloat32Array()
+	var levels := PackedFloat32Array()
 	var winfo: Dictionary = info.get("water", {})
 	if not winfo.is_empty():
 		var wb := FileAccess.get_file_as_bytes(dir.path_join(str(winfo["file"])))
 		if wb.size() == nw * nh * 4:
-			water = wb.to_float32_array()
+			levels = wb.to_float32_array()
 		else:
 			push_error("Water level file size mismatch: %d" % wb.size())
-	return true
+	return {"origin": Vector2(o[0], o[1]), "cell": float(info["cell"]), "w": nw, "h": nh,
+		"data": bytes.to_float32_array(), "water": levels, "min": float(info.get("min", 0.0)),
+		"max": float(info.get("max", 0.0))}
+
+
+static func _set_grid(raster: Dictionary) -> void:
+	var origin: Vector2 = raster["origin"]
+	ox = origin.x
+	oz = origin.y
+	cell = raster["cell"]
+	w = raster["w"]
+	h = raster["h"]
+	data = raster["data"]
+	water = raster["water"]
+	min_h = raster["min"]
+	max_h = raster["max"]
+
+
+static func _raster_at(pos: Vector2) -> Dictionary:
+	var nearest: Dictionary = {}
+	var best := INF
+	for piece in _pieces:
+		var own: Rect2 = piece["own"]
+		if own.has_point(pos):
+			return piece["raster"]
+		var distance := pos.distance_squared_to(pos.clamp(own.position, own.end))
+		if distance < best:
+			best = distance
+			nearest = piece["raster"]
+	return nearest
 
 
 static func loaded() -> bool:
@@ -57,21 +105,36 @@ static func loaded() -> bool:
 
 
 static func height(x: float, z: float) -> float:
-	if w < 2:
+	if _pieces.is_empty():
+		return _sample(Vector2(x - ox, z - oz), cell, w, h, data, false)
+	var p := Vector2(x, z)
+	var raster := _raster_at(p)
+	if raster.is_empty():
 		return 0.0
-	var fx := clampf((x - ox) / cell, 0.0, float(w) - 1.0001)
-	var fz := clampf((z - oz) / cell, 0.0, float(h) - 1.0001)
+	return _sample(p - raster["origin"], raster["cell"], raster["w"], raster["h"], raster["data"], false)
+
+
+static func _sample(p: Vector2, step: float, width: int, rows: int, values: PackedFloat32Array, level: bool) -> float:
+	if width < 2 or rows < 2 or values.is_empty():
+		return NO_WATER if level else 0.0
+	var fx := clampf(p.x / step, 0.0, float(width) - 1.0001)
+	var fz := clampf(p.y / step, 0.0, float(rows) - 1.0001)
 	var ix := int(fx)
 	var iz := int(fz)
 	var tx := fx - float(ix)
 	var tz := fz - float(iz)
-	var i := iz * w + ix
-	var h00 := data[i]
-	var h10 := data[i + 1]
-	var h01 := data[i + w]
+	var i := iz * width + ix
+	var h00 := values[i]
+	var h10 := values[i + 1]
+	var h01 := values[i + width]
+	var h11 := values[i + width + 1]
+	if level:
+		var lim := NO_WATER * 0.5
+		if h00 > lim and h10 > lim and h01 > lim and h11 > lim:
+			return lerpf(lerpf(h00, h10, tx), lerpf(h01, h11, tx), tz)
+		return maxf(maxf(h00, h10), maxf(h01, h11))
 	if tx + tz <= 1.0:
 		return h00 + (h10 - h00) * tx + (h01 - h00) * tz
-	var h11 := data[i + w + 1]
 	return h11 + (h01 - h11) * (1.0 - tx) + (h10 - h11) * (1.0 - tz)
 
 
@@ -107,27 +170,19 @@ static func place(node: Node3D, p: Vector2, lift := 0.0) -> void:
 
 
 static func has_water() -> bool:
+	if not _pieces.is_empty():
+		return _world_water
 	return water.size() == w * h and w > 1
 
 
 static func water_level(x: float, z: float) -> float:
-	if not has_water():
+	if _pieces.is_empty():
+		return _sample(Vector2(x - ox, z - oz), cell, w, h, water, true)
+	var p := Vector2(x, z)
+	var raster := _raster_at(p)
+	if raster.is_empty():
 		return NO_WATER
-	var fx := clampf((x - ox) / cell, 0.0, float(w) - 1.0001)
-	var fz := clampf((z - oz) / cell, 0.0, float(h) - 1.0001)
-	var ix := int(fx)
-	var iz := int(fz)
-	var tx := fx - float(ix)
-	var tz := fz - float(iz)
-	var i := iz * w + ix
-	var l00 := water[i]
-	var l10 := water[i + 1]
-	var l01 := water[i + w]
-	var l11 := water[i + w + 1]
-	var lim := NO_WATER * 0.5
-	if l00 > lim and l10 > lim and l01 > lim and l11 > lim:
-		return lerpf(lerpf(l00, l10, tx), lerpf(l01, l11, tx), tz)
-	return maxf(maxf(l00, l10), maxf(l01, l11))
+	return _sample(p - raster["origin"], raster["cell"], raster["w"], raster["h"], raster["water"], true)
 
 
 static func water_depth(x: float, z: float) -> float:
@@ -193,6 +248,8 @@ static func _edge_out(px: float, pz: float, qx: float, qz: float, lx: float, lz:
 
 
 static func grid_height(ix: int, iz: int) -> float:
+	if not _pieces.is_empty():
+		return height(ox + ix * cell, oz + iz * cell)
 	if w < 2:
 		return 0.0
 	return data[clampi(iz, 0, h - 1) * w + clampi(ix, 0, w - 1)]
