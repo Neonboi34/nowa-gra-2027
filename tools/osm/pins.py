@@ -424,10 +424,10 @@ class PinSet:
 
         pav_old = translate(p.paved(), dx, dz)
         reach = poly.buffer(PAVED_REACH)
-        new_pav = unary_union([ru, sw]).intersection(reach)
+        new_pav = unary_union(_polys(unary_union([ru, sw]).intersection(reach)))
         gap = None
         sym = None
-        if not pav_old.is_empty:
+        if not pav_old.is_empty and not new_pav.is_empty:
             old_c = pav_old.intersection(reach)
             sym = old_c.symmetric_difference(new_pav).intersection(poly.buffer(PAVED_REACH - 3.0)).area
             bd = new_pav.boundary
