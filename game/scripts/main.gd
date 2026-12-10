@@ -27,6 +27,8 @@ var pause_menu: PauseMenu
 var shop_menu: ShopMenu
 var shops: Shops
 var missions: MissionManager
+var jobs: OddJobs
+var phone: JobPhone
 var spawn_point := Vector3.ZERO
 var _focus_timer := 0.0
 var _respawn_t := -1.0
@@ -175,6 +177,10 @@ func _ready() -> void:
 	hud.camera = cam
 	hud.atmosphere = atmosphere
 	add_child(hud)
+	var radio := CarRadio.new()
+	radio.player = player
+	radio.hud = hud
+	add_child(radio)
 	hud.set_credit(streamer.region.get("attribution", ""))
 	if streamer.world_pieces == null:
 		hud.minimap.setup(streamer.region_dir, streamer.region)
@@ -200,6 +206,12 @@ func _ready() -> void:
 	missions.name = "Missions"
 	add_child(missions)
 	missions.setup(player, streamer, combat, hud, spawn_point, _hook_vehicle)
+	jobs = OddJobs.new()
+	jobs.setup(player, hud, missions, streamer, traffic.net)
+	add_child(jobs)
+	phone = JobPhone.new()
+	phone.jobs = jobs
+	add_child(phone)
 	streamer.update_focus(player.global_position)
 	_setup_perf()
 	if Bench.wanted():
@@ -361,6 +373,9 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _on_player_downed(was_busted: bool) -> void:
+	if jobs:
+		jobs.on_player_downed()
+		phone.close()
 	if missions:
 		missions.on_player_downed()
 	_respawn_busted = was_busted
@@ -393,7 +408,7 @@ func _quick_save() -> void:
 		hud.toast("You can't save during a mission.")
 		return
 	var data := {"player": player.to_dict(), "hour": Atmosphere.hour, "date": GameDate.to_dict(), "raining": atmosphere.raining,
-		"kills": combat.kills, "wrecks": combat.wrecks, "missions": missions.to_dict()}
+		"kills": combat.kills, "wrecks": combat.wrecks, "missions": missions.to_dict(), "jobs_phone": jobs.to_dict()}
 	if SaveGame.write(1, data):
 		hud.toast("Game saved.")
 		Prof.event("quick save")
@@ -420,6 +435,7 @@ func _quick_load() -> void:
 	combat.kills = int(data.get("kills", 0))
 	combat.wrecks = int(data.get("wrecks", 0))
 	missions.from_dict(data.get("missions", {}))
+	jobs.from_dict(data.get("jobs_phone", {}))
 	cam.snap()
 	streamer.update_focus(player.global_position)
 	hud.toast("Game loaded.")
