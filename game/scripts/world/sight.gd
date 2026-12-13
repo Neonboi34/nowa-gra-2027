@@ -169,6 +169,27 @@ static func clear() -> void:
 	version += 1
 
 
+static func near_building(p: Vector2, radius: float) -> bool:
+	var pad := Vector2.ONE * radius
+	var low := ((p - pad) / CELL).floor()
+	var high := ((p + pad) / CELL).floor()
+	var r2 := radius * radius
+	for x in range(int(low.x), int(high.x) + 1):
+		for z in range(int(low.y), int(high.y) + 1):
+			var chunk: Dictionary = chunks.get(Vector2i(x >> 4, z >> 4), {})
+			if chunk.is_empty():
+				continue
+			var local := p - (chunk["org"] as Vector2)
+			var edges: PackedFloat32Array = chunk["edges"]
+			for ei: int in chunk["cells"][(z & 15) * CELLS + (x & 15)]:
+				var i := ei * 4
+				var a := Vector2(edges[i], edges[i + 1])
+				var b := a + Vector2(edges[i + 2], edges[i + 3])
+				if local.distance_squared_to(Geometry2D.get_closest_point_to_segment(local, a, b)) <= r2:
+					return true
+	return false
+
+
 static func inside_building(p: Vector2) -> bool:
 	var ent: Dictionary = chunks.get(Vector2i(floori(p.x / CHUNK), floori(p.y / CHUNK)), {})
 	if ent.is_empty():

@@ -272,6 +272,20 @@ func _find_components() -> void:
 					stack.append(o)
 
 
+func exclude_edges(excluded: PackedInt32Array) -> void:
+	if excluded.is_empty():
+		return
+	var blocked := {}
+	for ei in excluded:
+		blocked[ei] = true
+		(adj[e_a[ei]] as Array).erase(ei)
+		(adj[e_b[ei]] as Array).erase(ei)
+	for cell: Vector2i in _grid:
+		var edges: Array = _grid[cell]
+		_grid[cell] = edges.filter(func(ei: int) -> bool: return not blocked.has(ei))
+	_find_components()
+
+
 func _index_edge(ei: int, pts: PackedVector2Array) -> void:
 	var seen := {}
 	for i in pts.size():

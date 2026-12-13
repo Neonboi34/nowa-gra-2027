@@ -38,10 +38,6 @@ var called := false
 var call_sev := 0.0
 var lat := 0.0
 var lat_target := 0.0
-var detour := PackedVector2Array()
-var detour_d := 0.0
-var car_hold := false
-var _carrot := Vector2.ZERO
 
 var body: CharBody
 var adopt_body: CharBody
@@ -71,6 +67,7 @@ var _anchor := Vector2.ZERO
 var _wstate := WaterState.DRY
 var _water_k := 1.0
 var _idle_phone := false
+var _road_exit := Vector2.INF
 
 
 func _ready() -> void:
@@ -125,20 +122,7 @@ func path_point(d: float) -> Array:
 	return [pos2(), Vector2.ZERO]
 
 
-func set_detour(pts: PackedVector2Array, resume_d: float) -> void:
-	detour = pts
-	detour_d = resume_d
-	car_hold = false
-	_carrot = _pos
-
-
-func clear_detour() -> void:
-	detour = PackedVector2Array()
-	car_hold = false
-
-
 func start_lead(lead: PackedVector2Array, kind: int, end_node: int) -> void:
-	clear_detour()
 	_pos = pos2()
 	lat = 0.0
 	lat_target = 0.0
@@ -187,7 +171,6 @@ func clear_route() -> void:
 
 
 func _set_line(p: PackedVector2Array, ln: float) -> void:
-	clear_detour()
 	path = p
 	path_len = ln
 	path_d = 0.0
@@ -407,7 +390,17 @@ func panic(from: Vector2, duration: float) -> void:
 		_away = Vector2.from_angle(randf() * TAU)
 
 
+func crossing() -> bool:
+	return state == State.WALK and mode == Mode.MOVE and cur_edge >= 0 and cur_kind == PedNetwork.CROSSING
+
+
+func recovering_road() -> bool:
+	return _road_exit != Vector2.INF or manager.on_road(pos2())
+
+
 func tick(delta: float) -> void:
+	if state != State.DOWN and state != State.KNOCKED and not crossing() and _recover_road(delta):
+		return
 	match state:
 		State.DOWN:
 			_tick_down(delta)
@@ -430,6 +423,22 @@ func tick(delta: float) -> void:
 			_tick_walk(delta)
 
 
+func _recover_road(delta: float) -> bool:
+	var current := pos2()
+	if not manager.on_road(current):
+		if _road_exit != Vector2.INF:
+			_road_exit = Vector2.INF
+			if state == State.WALK:
+				manager.rejoin(self)
+		return false
+	if _road_exit == Vector2.INF or current.distance_squared_to(_road_exit) < 0.01:
+		_road_exit = manager.road_exit(current)
+	_pos = current.move_toward(_road_exit, 6.0 * delta)
+	global_position = Terrain.at2(_pos)
+	_face((_pos - current).normalized(), delta)
+	return true
+
+
 func _tick_walk(delta: float) -> void:
 	nudge = nudge.move_toward(nudge_target, 1.6 * delta)
 	match mode:
@@ -444,27 +453,20 @@ func _tick_walk(delta: float) -> void:
 func _tick_move(delta: float) -> void:
 	if path.size() < 2:
 		return
-	var spd := minf(walk_speed() * _hurry, cap)
-	if not detour.is_empty():
-		_carrot = _carrot.move_toward(detour[0], spd * delta)
-		if _carrot.distance_to(detour[0]) < 0.05:
-			detour.remove_at(0)
-			if detour.is_empty():
-				path_d = clampf(maxf(path_d, detour_d), 0.0, path_len)
-		_move_to(_carrot, 7.0, delta, true)
-		return
-	if car_hold:
-		spd = 0.0
-	path_d += spd * delta
-	if path_d >= path_len:
-		path_d = path_len
+	var crossing_now := crossing()
+	var spd := walk_speed() * _hurry if crossing_now else minf(walk_speed(), cap)
+	path_d = minf(path_d + spd * delta, path_len)
+	if path_d >= path_len and _pos.distance_to(path[-1]) <= 0.2:
 		_next_step()
-		if mode != Mode.MOVE or path.size() < 2:
-			return
+		return
 	var p := _advance(path_d)
+	if crossing_now or path_d >= path_len:
+		_move_to(p, 12.0, delta, true)
+		return
 	lat = move_toward(lat, lat_target, 1.6 * delta)
-	var off := keep * (0.6 if cur_kind == PedNetwork.CROSSING else 1.0) + lat
-	var tgt := p + Vector2(-_dir.y, _dir.x) * off + nudge
+	var tgt := p + Vector2(-_dir.y, _dir.x) * (keep + lat) + nudge
+	if manager.on_road(tgt):
+		tgt = p
 	_move_to(tgt, 7.0, delta, true)
 
 
@@ -472,8 +474,7 @@ func _tick_wait(delta: float) -> void:
 	wait_t += delta
 	var a := path[0]
 	var cross := (path[path.size() - 1] - a).normalized()
-	var tgt := a + Vector2(-cross.y, cross.x) * keep * 0.6 - cross * 0.2 + nudge
-	_move_to(tgt, 5.0, delta, false)
+	_move_to(a, 7.0, delta, false)
 	_face(cross, delta)
 	_look_t -= delta
 	if _look_t <= 0.0:
@@ -486,7 +487,7 @@ func _tick_wait(delta: float) -> void:
 		return
 	_check_t = 0.3
 	var go := manager.crossing_go(self)
-	if go > 0.0:
+	if go > 0.0 and _pos.distance_to(a) <= 0.2:
 		_hurry = go
 		mode = Mode.MOVE
 	elif wait_t > 45.0:
@@ -510,7 +511,10 @@ func _tick_idle(delta: float) -> void:
 
 func _move_to(tgt: Vector2, rate: float, delta: float, face_motion: bool) -> void:
 	var prev := _pos
-	_pos = _pos.lerp(tgt, 1.0 - exp(-rate * delta))
+	var next := _pos.lerp(tgt, 1.0 - exp(-rate * delta))
+	if not crossing() and manager.on_road(next):
+		return
+	_pos = next
 	global_position = Terrain.at2(_pos)
 	if face_motion:
 		var mv := _pos - prev
@@ -544,7 +548,13 @@ func _tick_escape(delta: float) -> void:
 		_run_spd *= 0.3
 		_steer_t = 0.0
 	else:
-		global_position += Vector3(step.x, 0, step.y) * _water_k
+		var next := pos2() + step * _water_k
+		if manager.on_road(next):
+			_away = next.direction_to(manager.road_exit(next))
+			_steer_t = 0.0
+		else:
+			global_position.x = next.x
+			global_position.z = next.y
 	global_position.y = WaterState.foot_y(global_position.x, global_position.z)
 	rotation.y = atan2(-_run_dir.x, -_run_dir.y)
 	if timer <= 0.0:
