@@ -51,7 +51,10 @@ static func _refill(key: String, mode: int, jacket: Color, cap: Color) -> void:
 	_mutex.unlock()
 	_reap()
 	for i in maxi(want, 0):
-		_tasks.append(WorkerThreadPool.add_task(_make.bind(key, mode, jacket, cap), false, "look"))
+		if DisplayServer.get_name() == "headless":
+			_make.call_deferred(key, mode, jacket, cap)
+		else:
+			_tasks.append(WorkerThreadPool.add_task(_make.bind(key, mode, jacket, cap), false, "look"))
 
 
 static func _reap() -> void:

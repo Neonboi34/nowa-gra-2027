@@ -34,6 +34,7 @@ import roadside
 import parking as parking_plan
 import pins as pins_mod
 import plots as plots_mod
+from street_clearance import clear_street_trees
 from walk_graph import build_walks, crossing_mark, lines_of, write_walks
 from warp import BASE, Warp, centers_from_places
 
@@ -5588,6 +5589,7 @@ def main():
                           (roads_union, sidewalks, gravel, water_vis, rail_union),
                           fencefix.footprint(buildings, bfoot), props, CHUNK, args.seed)
     trees = pole_clearance_filter(trees, props, power_b, signals, edges, jr)
+    trees = clear_street_trees(trees, (p for p in props if p[3] not in (GATE, FENCE)), stops)
     tree_b = bucket(trees)
     occupied = [Polygon(b["ring"]).buffer(0.65 if b["k"] != "landmark" else 4.0) for b in buildings]
     tree_geoms = [Point(t[:2]).buffer(max(0.8, 0.45 * t[2])) for t in trees]

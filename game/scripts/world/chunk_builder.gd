@@ -580,6 +580,8 @@ class BldCtx:
 	var balc := -1
 	var bstep := 2
 	var main_i := 0
+	var door_i := -1
+	var door_pos := Vector2.ZERO
 	var short_i := 0
 	var budget := 0
 	var i := 0
@@ -1231,6 +1233,14 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 		if l < short:
 			short = l
 			cx.short_i = i
+	var door: Array = info.get("door", [])
+	if kid == 0 and door.size() == 2:
+		cx.door_pos = Vector2(float(door[0]), float(door[1]))
+		for i in n:
+			var on_wall := Geometry2D.get_closest_point_to_segment(cx.door_pos, pts[i], pts[(i + 1) % n])
+			if on_wall.distance_squared_to(cx.door_pos) < 0.0001:
+				cx.door_i = i
+				break
 	if kid == 1:
 		if _bh(hs, 7) < 0.3 or _bh(hs, 47) < 0.2:
 			var pr := _bh(hs, 46)
@@ -1300,8 +1310,12 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 		u0 = fmod(u1, 64.0)
 	if kid == 7 and info.has("tw"):
 		_add_tower(acc, pts, info, h, lo, hi, lm_orth, roof_col, wall_col, trim_col, seed_a, lm_id == 2, hs)
+	var solar := kid == 0 and _bh(hs, 65) < 0.17
+	var roof_start := acc.rv.size()
 	if not plan.is_empty():
 		_emit_inset(acc, plan, wall_top, roof_col)
+		if solar:
+			_solar_on_roof(acc, cx, roof_start, acc.rv.size(), false)
 		return
 	cx.roof_center = cen
 	cx.roof_x = ux
@@ -1314,6 +1328,7 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 			_roof_halfhip(acc, q, wall_top, ridge, ov, roof_col, wall_col, seed_a)
 		else:
 			_roof_pitched(acc, q, wall_top, ridge, pitched == 2, ov, roof_col, wall_col, seed_a)
+		var roof_end := acc.rv.size()
 		if gablet:
 			_gablet(acc, cx, cen, ux, wx, hl, hw, wall_top, ridge)
 		if kid == 0 and rvar != 5:
@@ -1333,12 +1348,16 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 				acc.r_box(c, ux, 0.28, 0.28, y_roof - 0.3, ridge + 0.8, brick, brick * 0.7)
 		if kid == 0 and rect and not barn:
 			_house_roof_extras(acc, cx, cen, ux, wx, hl, hw, ridge, rvar, gablet, ov)
+		if solar:
+			_solar_on_roof(acc, cx, roof_start, roof_end, false)
 		if rf and kid >= 1 and kid <= 3:
 			_add_dormers(acc, cx, cen, ux, wx, hl, hw, wall_top, ridge)
 		return
 	for k in range(0, tris.size(), 2):
 		var pr := Vector3(tris[k], wall_top, tris[k + 1])
 		acc.r_vert(pr, Vector3.UP, Vector2(pr.x, pr.z) * 0.12, roof_col)
+	if solar:
+		_solar_on_roof(acc, cx, roof_start, acc.rv.size(), true)
 	if rect and kid == 1:
 		var cnt := 1 + (1 if _bh(hs, 20) > 0.5 else 0)
 		for bi in cnt:
@@ -1464,11 +1483,11 @@ static func _deco_blok(acc: BldAcc, cx: BldCtx) -> void:
 
 static func _deco_house(acc: BldAcc, cx: BldCtx) -> void:
 	var hs := cx.hs
-	if cx.i == cx.main_i and cx.ln >= 5.0:
-		var side := -1.0 if _bh(hs, 83) < 0.5 else 1.0
-		var t_door := 0.5 + side * (0.2 + 0.1 * _bh(hs, 86))
-		var mid := cx.p0 + cx.dir * (cx.ln * t_door)
-		if _bh(hs, 87) < 0.85:
+	var door_wall := cx.door_i if cx.door_i >= 0 else cx.main_i
+	if cx.i == door_wall and cx.ln >= 5.0:
+		var t_door := 0.5 + (-1.0 if _bh(hs, 83) < 0.5 else 1.0) * (0.2 + 0.1 * _bh(hs, 86))
+		var mid := cx.door_pos if cx.door_i >= 0 else cx.p0 + cx.dir * (cx.ln * t_door)
+		if cx.door_i >= 0 or _bh(hs, 87) < 0.85:
 			var dcol := _shade(_pick(DOOR_COLS, hs >> 6), cx.shade, 1.0)
 			var doff := cx.nrm2 * 0.04
 			acc.w_quad(mid - cx.dir * 0.5 + doff, mid + cx.dir * 0.5 + doff, cx.lo, cx.lo + 2.1, cx.nrm, 0.0, 1.0, dcol, dcol, true, false)
@@ -1709,10 +1728,6 @@ static func _house_roof_extras(acc: BldAcc, cx: BldCtx, cen: Vector2, ux: Vector
 	if not gablet and rvar == 0 and hw >= 3.4 and ridge - eaves >= 1.6 and _bh(hs, 44) < 0.25:
 		var hl2 := hw + hl * 0.7 if gable_like else hl
 		_add_dormers(acc, cx, cen, ux, wx, hl2, hw, eaves, ridge)
-	if rvar != 4 and not gablet and _bh(hs, 65) < 0.17:
-		var lim := hl - 0.5 if gable_like else (hl - hw * 0.6 if rvar == 3 else hl - hw * 0.85)
-		if lim >= 1.3:
-			_solar(acc, cx, cen, ux, wx, hw, eaves, ridge, lim)
 	if gable_like or rvar == 3:
 		if _bh(hs, 69) < 0.3:
 			var gc: Color = _pick(GUTTER_COLS, hs >> 11)
@@ -1723,23 +1738,89 @@ static func _house_roof_extras(acc: BldAcc, cx: BldCtx, cen: Vector2, ux: Vector
 				acc.r_box(cen + wx * sg * (hw + ov + 0.03), ux, hl + ov, 0.045, yo - 0.12, yo + 0.03, gc, gc)
 
 
-static func _solar(acc: BldAcc, cx: BldCtx, cen: Vector2, ux: Vector2, wx: Vector2, hw: float, eaves: float, ridge: float, lim: float) -> void:
-	var hs := cx.hs
-	var slope := (ridge - eaves) / hw
-	var sg := 1.0 if (wx.y if absf(wx.y) > 0.25 else wx.x) >= 0.0 else -1.0
-	var z0 := maxf(hw * 0.34, 0.16)
-	var z1 := minf(hw * 0.86, hw - 0.16)
-	if z1 - z0 < 0.3:
-		return
-	var half := minf(lim - 0.06, 1.2 + 1.4 * _bh(hs, 66))
-	var travel := lim - half - 0.06
-	var xs: Array[float] = [travel * (_bh(hs, 94) * 2.0 - 1.0), -travel, travel]
-	for side: float in [sg, -sg]:
-		for xo: float in xs:
-			var center := cen + ux * xo + wx * (side * (z0 + z1) * 0.5)
-			if cx.reserve_roof(center, Vector2(half + 0.06, (z1 - z0) * 0.5 + 0.06), 0.4):
-				_emit_solar(acc, cen, ux, wx, side, slope, ridge, xo, half, z0, z1)
-				return
+static func _solar_on_roof(acc: BldAcc, cx: BldCtx, start: int, end: int, flat: bool) -> void:
+	var best := sqrt(0.5)
+	var faces: Array[int] = []
+	for i in range(start, end, 3):
+		var normal := acc.rn[i]
+		if normal.y <= 0.01:
+			continue
+		var facing := Vector2(normal.x, normal.z).normalized()
+		var south := 1.0 if flat else facing.y
+		if south < best - 0.000001:
+			continue
+		if south > best + 0.000001:
+			best = south
+			faces.clear()
+		faces.append(i)
+	var tried: Array[Vector4] = []
+	for i in faces:
+		var n := acc.rn[i]
+		var plane := Vector4(n.x, n.y, n.z, n.dot(acc.rv[i]))
+		var seen := false
+		for old: Vector4 in tried:
+			if old.is_equal_approx(plane):
+				seen = true
+				break
+		if seen:
+			continue
+		tried.append(plane)
+		if _solar_on_plane(acc, cx, faces, plane, flat):
+			return
+
+
+static func _solar_on_plane(acc: BldAcc, cx: BldCtx, faces: Array[int], plane: Vector4, flat: bool) -> bool:
+	var n := Vector3(plane.x, plane.y, plane.z)
+	var down := Vector2.DOWN if flat else Vector2(n.x, n.z).normalized()
+	var across := Vector2(down.y, -down.x)
+	var tiles: Array[PackedVector2Array] = []
+	var bounds := Rect2()
+	for i in faces:
+		if not acc.rn[i].is_equal_approx(n) or absf(n.dot(acc.rv[i]) - plane.w) > 0.001:
+			continue
+		var tri := PackedVector2Array()
+		for k in 3:
+			var v := acc.rv[i + k]
+			var p := Vector2(v.x, v.z) - cx.roof_center
+			var local := Vector2(p.dot(across), p.dot(down))
+			bounds = Rect2(local, Vector2.ZERO) if tiles.is_empty() and k == 0 else bounds.expand(local)
+			tri.append(local)
+		tiles.append(tri)
+	var inner := bounds.grow(-0.55)
+	if inner.size.x < 1.12 or inner.size.y < 0.82:
+		return false
+	var slope := tan(deg_to_rad(30.0)) if flat else Vector2(n.x, n.z).length() / n.y
+	var desired := minf(inner.size.x * 0.5 - 0.06, 1.2 + 1.4 * _bh(cx.hs, 66))
+	for half: float in [desired, 0.5]:
+		var depth := minf(0.85, inner.size.y * 0.5 - 0.06)
+		var frame := Vector2(half + 0.06, depth + 0.06)
+		var room := Rect2(inner.position + frame, inner.size - frame * 2.0)
+		for fy: float in [0.65, 0.9, 0.35, 0.0, 1.0]:
+			for fx: float in [0.5, 0.25, 0.75, 0.0, 1.0]:
+				var p := room.position + room.size * Vector2(fx, fy)
+				var a := p - frame
+				var b := p + frame
+				var outline := PackedVector2Array([a, Vector2(b.x, a.y), b, Vector2(a.x, b.y)])
+				var covered := 0.0
+				for tile: PackedVector2Array in tiles:
+					for clipped: PackedVector2Array in Geometry2D.intersect_polygons(outline, tile):
+						covered += absf(_area2(clipped)) * 0.5
+				if covered < (b.x - a.x) * (b.y - a.y) - 0.0001:
+					continue
+				var world := cx.roof_center + across * p.x + down * p.y
+				var reserved := Vector2(
+					absf(across.dot(cx.roof_x)) * frame.x + absf(down.dot(cx.roof_x)) * frame.y,
+					absf(across.dot(cx.roof_z)) * frame.x + absf(down.dot(cx.roof_z)) * frame.y)
+				if not cx.reserve_roof(world, reserved, 0.4):
+					continue
+				var y := (plane.w - n.x * world.x - n.z * world.y) / n.y
+				_emit_solar(acc, world, across, down, 1.0, slope, y + (depth * slope if flat else 0.0), 0.0, half, -depth, depth)
+				if flat:
+					for side: float in [-1.0, 1.0]:
+						var foot := world + across * (side * half * 0.8) - down * (depth * 0.8)
+						acc.r_box(foot, across, 0.035, 0.035, y, y + 1.8 * depth * slope + 0.05, IRON_COL, IRON_COL)
+				return true
+	return false
 
 
 static func _emit_solar(acc: BldAcc, cen: Vector2, ux: Vector2, wx: Vector2, sg: float, slope: float, ridge: float, xo: float, half: float, z0: float, z1: float) -> void:

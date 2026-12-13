@@ -6,12 +6,17 @@ import json
 import math
 import random
 import struct
+import sys
 from pathlib import Path
 
 from PIL import Image, ImageDraw
 from shapely import constrained_delaunay_triangles
-from shapely.geometry import LineString, MultiPolygon, Point, Polygon, box
+from shapely.geometry import LinearRing, LineString, MultiPolygon, Point, Polygon, box
 from shapely.ops import substring, unary_union
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "osm"))
+from build_region import GARDEN_KINDS, _sections, yard_items
+from street_clearance import clear_street_trees
 
 CHUNK = 256.0
 GRID = 6
@@ -22,6 +27,8 @@ OUT_DEFAULT = Path(__file__).resolve().parents[2] / "game" / "data" / "worlds" /
 
 SIDEWALK = 2.5
 WALK_OFF = 1.25
+KERB_RADIUS = 2.5
+ZEBRA_DEPTH = 2.6
 
 SPAWN = (326.0, 348.0)
 TOWN = {"name": "Testowo", "kind": "town", "pos": (400.0, 400.0), "core": 260.0}
@@ -230,7 +237,7 @@ def has_sidewalk(edge):
                for x, z in edge["pts"])
 
 
-def build_walks(nodes, edges):
+def build_walks(nodes, edges, jr):
     arms = {i: [] for i in range(len(nodes))}
     for ei, e in enumerate(edges):
         arms[e["a"]].append((ei, True))
@@ -259,7 +266,6 @@ def build_walks(nodes, edges):
         if cnt < 2:
             continue
         j = nodes[n]
-        info = []
         for k in range(cnt):
             a = lst[k]
             b = lst[(k + 1) % cnt]
@@ -276,11 +282,18 @@ def build_walks(nodes, edges):
                 sa = (rhs[0] * (-ub[1]) - (-ub[0]) * rhs[1]) / det
             pt = (j[0] + ua[0] * sa + na[0] * da, j[1] + ua[1] * sa + na[1] * da)
             corner[(n, k)] = (wnode((n, k), pt), pt)
-        for k, (ang, ei, at_a, u) in enumerate(lst):
+        for k, (_, ei, at_a, u) in enumerate(lst):
             left = corner[(n, k)]
             right = corner[(n, (k - 1) % cnt)]
             arm_info[(ei, at_a)] = (left, right)
-            crossings.append((n, ei, right, left, u))
+            if cnt >= 3 and has_sidewalk(edges[ei]):
+                setback = jr[n] + 1.5
+                mid = (j[0] + u[0] * setback, j[1] + u[1] * setback)
+                d = edges[ei]["w"] * 0.5 + WALK_OFF
+                endpoints = [(mid[0] + side * u[1] * d, mid[1] - side * u[0] * d) for side in (-1, 1)]
+                crossing = [(wnode((n, ei, side), p), p) for side, p in enumerate(endpoints)]
+                crossings.append((n, ei, *crossing, u))
+    by_arm = {(n, ei): (left, right) for n, ei, left, right, _ in crossings}
     wedges = []
     for ei, e in enumerate(edges):
         if not has_sidewalk(e):
@@ -289,7 +302,9 @@ def build_walks(nodes, edges):
         d = e["w"] * 0.5 + WALK_OFF
         la, ra = arm_info[(ei, True)][0], arm_info[(ei, True)][1]
         lb, rb = arm_info[(ei, False)][1], arm_info[(ei, False)][0]
-        for sign, start, end in ((1.0, la, lb), (-1.0, ra, rb)):
+        at_a = by_arm.get((e["a"], ei))
+        at_b = by_arm.get((e["b"], ei))
+        for side, (sign, start, end) in enumerate(((1.0, la, lb), (-1.0, ra, rb))):
             off = line.offset_curve(sign * d)
             if off.geom_type != "LineString":
                 raise SystemExit("offset curve split on edge %d" % ei)
@@ -297,17 +312,15 @@ def build_walks(nodes, edges):
             s1 = off.project(Point(end[1]))
             if s1 - s0 < 1.0:
                 raise SystemExit("edge %d too short for sidewalks" % ei)
-            mid = list(substring(off, s0, s1).coords)
-            mid[0] = start[1]
-            mid[-1] = end[1]
-            simp = LineString(mid).simplify(0.05)
-            flat = []
-            for x, z in simp.coords:
-                flat += [r2(x), r2(z)]
-            wedges.append([start[0], end[0], 0, 25, flat])
-    for n, ei, right, left, u in crossings:
-        flat = [r2(right[1][0]), r2(right[1][1]), r2(left[1][0]), r2(left[1][1])]
-        wedges.append([right[0], left[0], 2, 30, flat, ei, n, 1])
+            stops = [start] + ([at_a[side]] if at_a else []) + ([at_b[1 - side]] if at_b else []) + [end]
+            for a, b in zip(stops, stops[1:]):
+                mid = list(substring(off, off.project(Point(a[1])), off.project(Point(b[1]))).coords)
+                coords = [a[1], *mid[1:-1], b[1]]
+                flat = [r2(v) for p in LineString(coords).simplify(0.05).coords for v in p]
+                wedges.append([a[0], b[0], 0, 25, flat])
+    for n, ei, left, right, _ in crossings:
+        flat = [r2(v) for p in (left[1], right[1]) for v in p]
+        wedges.append([left[0], right[0], 2, 30, flat, ei, n, 1])
     flat_nodes = []
     for p in wnodes:
         flat_nodes += p
@@ -340,7 +353,7 @@ def to_polys(g):
     return [p for sub in getattr(g, "geoms", []) for p in to_polys(sub)]
 
 
-def triangulate(g, ox, oz):
+def triangulate(g, ox, oz, precision=2):
     flat = []
     for p in to_polys(g):
         if p.area < 0.3:
@@ -348,8 +361,8 @@ def triangulate(g, ox, oz):
         tris = constrained_delaunay_triangles(p)
         for t in getattr(tris, "geoms", []):
             for x, z in list(t.exterior.coords)[:3]:
-                flat.append(r2(x - ox))
-                flat.append(r2(z - oz))
+                flat.append(round(x - ox, precision))
+                flat.append(round(z - oz, precision))
     return flat
 
 
@@ -399,15 +412,8 @@ def make_town(road_zone, rng):
             cx, cz = (x0 + x1) / 2, (z0 + z1) / 2
             local.append(rect_building(r2(cx - 20), r2(cz - 9), r2(cx + 20), r2(cz + 9), 4.5, "shop", hs()))
         elif plan == "houses":
-            zz = z0
-            while zz + 11 <= z1:
-                xx = x0 + rng.uniform(0, 4)
-                while xx + 13 <= x1:
-                    w = rng.uniform(10, 14)
-                    dd = rng.uniform(9, 12)
-                    local.append(rect_building(r2(xx), r2(zz), r2(xx + w), r2(zz + dd), r2(rng.uniform(5.5, 7.5)), "house", hs()))
-                    xx += w + rng.uniform(8, 13)
-                zz += 24.0
+            row_x(z0 + 8, 11, "house", 5.5, 7.5, x0 + 8, x1 - 8, 12, 15, 13)
+            row_x(z1 - 19, 11, "house", 5.5, 7.5, x0 + 8, x1 - 8, 12, 15, 13)
         elif plan == "blocks":
             zz = z0 + 4
             while zz + 14 <= z1 - 20:
@@ -418,7 +424,7 @@ def make_town(road_zone, rng):
             local.append(rect_building(r2(x0 + 4), r2(z1 - 16), r2(x0 + 30), r2(z1 - 4), 4.0, "shop", hs()))
         elif plan == "mixed":
             local.append(rect_building(r2(x0 + 4), r2(z0 + 6), r2(x0 + 58), r2(z0 + 38), 8.0, "hall", hs()))
-            row_x(z1 - 14, 12, "house", 5.5, 7.0, x0 + 4, x1 - 4, 11, 14, 8.0)
+            row_x(z1 - 20, 12, "house", 5.5, 7.0, x0 + 8, x1 - 8, 12, 15, 13)
             row_z(x1 - 20, 16, "shop", 4.0, 5.5, z0 + 6, z0 + 70, 14, 20, 2.0)
         else:
             cx, cz = (x0 + x1) / 2, (z0 + z1) / 2
@@ -443,8 +449,53 @@ def make_town(road_zone, rng):
                 continue
             if any(poly.distance(box(*o["box"])) < 1.5 for o in buildings):
                 continue
+            if b["k"] == "house":
+                b["front"] = -1 if b["box"][1] == z0 + 8 else 1
+                b["frontage"] = z0 if b["front"] == -1 else z1
             buildings.append(b)
     return buildings, props, trees
+
+
+def house_plots(buildings, road_zone):
+    yards, paths, drives, plots = [], [], [], []
+    for b in buildings:
+        if b["k"] != "house":
+            continue
+        x0, z0, x1, z1 = b["box"]
+        front = b["front"]
+        isolated = b.get("isolated", False)
+        depth = 22 if isolated else 10
+        west, east = x0 - (14 if isolated else 5.5), x1 + (13 if isolated else 5.5)
+        frontage = b["frontage"]
+        rear = z1 + depth if front == -1 else z0 - depth
+        plot = box(west, min(frontage, rear), east, max(frontage, rear))
+        assert not any(plot.intersects(other) for other in plots)
+        plots.append(plot)
+        door = (r2((x0 + x1) * 0.5), z0 if front == -1 else z1)
+        gate = (door[0], frontage)
+        path = LineString([door, gate]).buffer(0.7, cap_style="flat")
+        dx = x1 + 2.65
+        drive = box(dx - 1.65, min(frontage, door[1] - front * 1.8),
+                    dx + 1.65, max(frontage, door[1] - front * 1.8))
+        boundary = LinearRing(plot.exterior.coords)
+        gaps = [Point(gate).buffer(1.7), Point(dx, frontage).buffer(1.7)]
+        for section in boundary.difference(unary_union(gaps)).geoms:
+            samples = _sections(section)
+            if samples is not None:
+                yards.extend([r2(x), r2(z), r2(yaw), 12] for x, z, yaw in zip(*samples))
+        yards.extend([[*gate, 0, 11], [dx, frontage, 0, 11]])
+        house = box(*b["box"])
+        items = yard_items(plot, house, [], gate, [], (0, front), None,
+                           (house.centroid.x, house.centroid.y), GARDEN_KINDS, 5,
+                           {"w": {}, "max": {}, "n": 1.25, "cap": 5, "block": unary_union([path, drive]).buffer(0.4)})
+        assert items
+        yards.extend(items)
+        paths.append(path)
+        apron = frontage + front * (10 if isolated else 6)
+        drives.append(drive.union(box(dx - 1.65, min(frontage, apron),
+                                     dx + 1.65, max(frontage, apron))).difference(road_zone))
+        b["door"] = door
+    return yards, unary_union(paths), unary_union(drives), plots
 
 
 def street_props_showcase(signals):
@@ -539,29 +590,39 @@ def street_furniture(nodes, edges, jr, road_zone, building_geoms, rng):
     return props, trees
 
 
-def zebra_marks(crossings, edges, nodes):
+def zebra_marks(crossings, edges):
     bars = []
-    for n, ei, right, left, u in crossings:
-        p, q = right[1], left[1]
-        length = dist(p, q)
-        if length < 6.0:
-            continue
-        d = ((q[0] - p[0]) / length, (q[1] - p[1]) / length)
+    for _, ei, left, right, u in crossings:
+        p, q = left[1], right[1]
         mid = ((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)
-        half = length / 2 - 1.9
-        if half <= 0:
-            continue
-        for k in range(-3, 4):
-            c = (mid[0] + u[0] * k * 1.0, mid[1] + u[1] * k * 1.0)
-            a = (c[0] - d[0] * half, c[1] - d[1] * half)
-            b = (c[0] + d[0] * half, c[1] + d[1] * half)
+        count = int((edges[ei]["w"] - 0.6) / 0.85)
+        for k in range(count):
+            offset = (k - (count - 1) * 0.5) * 0.85
+            c = (mid[0] - u[1] * offset, mid[1] + u[0] * offset)
+            a = (c[0] - u[0] * ZEBRA_DEPTH * 0.5, c[1] - u[1] * ZEBRA_DEPTH * 0.5)
+            b = (c[0] + u[0] * ZEBRA_DEPTH * 0.5, c[1] + u[1] * ZEBRA_DEPTH * 0.5)
             bars.append(LineString([a, b]).buffer(0.26, cap_style="flat"))
     return bars
 
 
+def stop_marks(crossings, edges, signals):
+    signalled = {n for s in signals for n in s["nodes"]}
+    marks = []
+    for n, ei, left, right, u in crossings:
+        if n not in signalled:
+            continue
+        p, q = left[1], right[1]
+        x = (p[0] + q[0]) * 0.5 + u[0] * (ZEBRA_DEPTH * 0.5 + 0.8)
+        z = (p[1] + q[1]) * 0.5 + u[1] * (ZEBRA_DEPTH * 0.5 + 0.8)
+        width = edges[ei]["w"] * 0.5 - 0.2
+        marks.append(LineString([(x + u[1] * 0.15, z - u[0] * 0.15),
+                                 (x + u[1] * width, z - u[0] * width)]).buffer(0.15, cap_style="flat"))
+    return marks
+
+
 def dash_marks(edges, nodes, jr):
     marks = []
-    junction_discs = [Point(nodes[i]).buffer(jr[i] + 2.0) for i in range(len(nodes)) if jr[i] > 0]
+    junction_discs = [Point(nodes[i]).buffer(jr[i] + 4.0) for i in range(len(nodes)) if jr[i] > 0]
     zone = unary_union(junction_discs)
     for e in edges:
         if e["w"] < 6.5:
@@ -660,43 +721,57 @@ def main():
     for rd in ROADS:
         if rd["id"] == "serpentine":
             print("serpentine min radius", round(min_radius(road_path(rd)), 1))
-    walks, crossings = build_walks(nodes, edges)
+    walks, crossings = build_walks(nodes, edges, jr)
     check_connected(len(nodes), [(e["a"], e["b"]) for e in edges], "road graph")
     check_connected(len(walks["nodes"]) // 2, [(e[0], e[1]) for e in walks["edges"]], "walk graph")
 
-    road_zone = unary_union(
-        [LineString(e["pts"]).buffer(e["w"] * 0.5, cap_style="flat", join_style="round") for e in edges]
-        + [Point(nodes[i]).buffer(max(e["w"] for e in edges if i in (e["a"], e["b"])) * 0.5) for i in range(len(nodes))])
+    road_base = unary_union([LineString(e["pts"]).buffer(e["w"] * 0.5, cap_style="round") for e in edges])
+    junctions = unary_union([Point(p).buffer(jr[i] + 2.0) for i, p in enumerate(nodes) if jr[i] > 0])
+    fillets = road_base.buffer(KERB_RADIUS).buffer(-KERB_RADIUS).intersection(junctions)
+    road_zone = road_base.union(fillets)
     town_edges = [e for e in edges if has_sidewalk(e)]
     town_nodes = sorted({n for e in town_edges for n in (e["a"], e["b"])})
-    wide_zone = unary_union([LineString(e["pts"]).buffer(e["w"] * 0.5 + SIDEWALK, cap_style="flat", join_style="round")
+    wide_zone = unary_union([LineString(e["pts"]).buffer(e["w"] * 0.5 + SIDEWALK + KERB_RADIUS, cap_style="flat")
                              for e in town_edges]
-                            + [Point(nodes[i]).buffer(5.0) for i in town_nodes])
-    sidewalk_zone = wide_zone.difference(road_zone)
-    curb_zone = road_zone.buffer(0.3, quad_segs=3).difference(road_zone).intersection(sidewalk_zone.buffer(0.05))
+                            + [Point(nodes[i]).buffer(jr[i]) for i in town_nodes if jr[i] > 0])
+    sidewalk_zone = road_zone.buffer(SIDEWALK).intersection(wide_zone).difference(road_zone)
+    curb_zone = road_zone.buffer(0.3).difference(road_zone).intersection(sidewalk_zone)
     pad_poly = box(*PAD)
     avoid = unary_union([road_zone.buffer(SIDEWALK + 1.0), pad_poly.buffer(2.0)])
 
     buildings, town_props, town_trees = make_town(avoid, rng)
+    for x, z, front in [(770, 111, -1), (1195, 116, -1), (980, 1420, 1)]:
+        b = rect_building(x, z, x + 15, z + 11, 6.3, "house", rng.randrange(1, 1 << 20))
+        b.update(front=front, frontage=76 if front == -1 else 1460, isolated=True)
+        buildings.append(b)
+    yard_props, paths, drives, plots = house_plots(buildings, road_zone)
     for b in buildings:
         if box(*b["box"]).intersects(pad_poly):
             raise SystemExit("building on pad")
     building_geoms = unary_union([box(*b["box"]) for b in buildings])
     street_props, street_trees = street_furniture(nodes, edges, jr, road_zone, building_geoms, rng)
-    props = town_props + street_props + street_props_showcase(signals)
+    plot_zone = unary_union(plots)
+    props = town_props + [p for p in street_props if not plot_zone.covers(Point(p[:2]))] + street_props_showcase(signals)
     arboretum_trees, arboretum_paving, arboretum_splat = make_arboretum()
-    trees = town_trees + street_trees + arboretum_trees
+    props += yard_props
+    trees = clear_street_trees([t for t in town_trees + street_trees if not plot_zone.covers(Point(t[:2]))]
+                               + arboretum_trees, props, blockers=[paths, drives])
     for p in props:
         if not (0 < p[0] < SIZE and 0 < p[1] < SIZE):
             raise SystemExit("prop out of bounds %s" % p)
 
-    marks = unary_union(dash_marks(edges, nodes, jr) + zebra_marks(crossings, edges, nodes)).intersection(road_zone.buffer(-0.15))
+    zebras = zebra_marks(crossings, edges)
+    stops = stop_marks(crossings, edges, signals)
+    assert abs(unary_union(zebras + stops).area - sum(mark.area for mark in zebras + stops)) < 1e-6
+    assert all(road_zone.covers(mark) for mark in zebras + stops)
+    marks = unary_union(dash_marks(edges, nodes, jr) + zebras + stops).intersection(road_zone.buffer(-0.15))
     marks = marks.union(unary_union(pad_lines()))
     geoms = {
         "road": road_zone, "sidewalk": sidewalk_zone, "curb": curb_zone, "marks": marks, "parking_asphalt": pad_poly,
+        "gravel": paths, "parking_concrete": drives,
     }
     layer_names = ["water", "rail", "road", "sidewalk", "curb", "marks", "gravel", "flower", "plaza", "shore", "marsh",
-                   "parking_asphalt"]
+                   "parking_asphalt", "parking_concrete"]
     splat = splat_b64()
 
     chunks = []
@@ -707,7 +782,8 @@ def main():
             layers = {}
             for name in layer_names:
                 g = geoms.get(name)
-                layers[name] = triangulate(g.intersection(cb), ox, oz) if g is not None else []
+                precision = 4 if name in ("road", "curb", "sidewalk") else 2
+                layers[name] = triangulate(g.intersection(cb), ox, oz, precision) if g is not None else []
             for name, patch in arboretum_paving.items():
                 if cb.intersects(patch):
                     layers[name] = layers.get(name, []) + triangulate(patch.intersection(cb), ox, oz)
@@ -721,6 +797,8 @@ def main():
                         "r": [r2(b["r"][i] - (ox if i % 2 == 0 else oz)) for i in range(8)],
                         "t": [r2(b["t"][i] - (ox if i % 2 == 0 else oz)) for i in range(12)],
                         "h": b["h"], "k": b["k"], "hs": b["hs"]})
+                    if "door" in b:
+                        blds[-1]["door"] = [r2(b["door"][0] - ox), r2(b["door"][1] - oz)]
             data = {"cx": cx, "cz": cz, "origin": [ox, oz], "size": CHUNK, "layers": layers, "splat": chunk_splat,
                     "buildings": blds,
                     "props": [[r2(p[0] - ox), r2(p[1] - oz)] + p[2:] for p in props
