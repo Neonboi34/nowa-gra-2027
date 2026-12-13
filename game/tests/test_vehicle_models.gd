@@ -248,7 +248,7 @@ func _decode(c: Color, v: Vehicle) -> Color:
 	return Color(c.r, c.g, c.b)
 
 
-func _flat(out: Array, tr: Transform3D, m: Mesh, col: Color, v: Vehicle, decode: bool) -> void:
+func _flat(out: Array, tr: Transform3D, m: Mesh, col: Color, v: Vehicle, decode: bool, vcol := false) -> void:
 	if m == null:
 		return
 	for s in m.get_surface_count():
@@ -269,6 +269,8 @@ func _flat(out: Array, tr: Transform3D, m: Mesh, col: Color, v: Vehicle, decode:
 			var c := col
 			if decode and cs.size() > 0:
 				c = _decode(cs[k0], v)
+			elif vcol and cs.size() > 0:
+				c = cs[k0]
 			row.append(snappedf(clampf(c.r, 0.0, 1.0), 0.01))
 			row.append(snappedf(clampf(c.g, 0.0, 1.0), 0.01))
 			row.append(snappedf(clampf(c.b, 0.0, 1.0), 0.01))
@@ -288,7 +290,10 @@ func _dump_entry(v: Vehicle, label: String, cat: String) -> Dictionary:
 					nodes.append([sub, (ch as Node3D).transform * (sub as Node3D).transform])
 	for e in nodes:
 		var mi := e[0] as MeshInstance3D
-		if mi == v._body or mi == v._under:
+		if mi == v._body:
+			continue
+		if mi.name == "DriverDoor":
+			_flat(tris, e[1], mi.mesh, Color.WHITE, v, true)
 			continue
 		var col := Color(0.1, 0.1, 0.1)
 		var mat := mi.material_override
@@ -298,7 +303,8 @@ func _dump_entry(v: Vehicle, label: String, cat: String) -> Dictionary:
 			col = Color(0.9, 0.86, 0.72)
 		elif v.lamp_tails().has(mi):
 			col = Color(0.65, 0.04, 0.03)
-		_flat(tris, e[1], mi.mesh, col, v, false)
+		var vc := mat is StandardMaterial3D and (mat as StandardMaterial3D).vertex_color_use_as_albedo
+		_flat(tris, e[1], mi.mesh, col, v, false, vc)
 	return {"label": label, "cat": cat, "L": v.length, "W": v.width, "tris": tris}
 
 

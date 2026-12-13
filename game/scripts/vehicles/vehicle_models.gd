@@ -102,6 +102,7 @@ static func spec(id: String) -> Dictionary:
 	if d["kind"] == "":
 		d["kind"] = d["cat"]
 	d["id"] = id
+	d["decals"] = (d["decals"] as Array) + _details(d)
 	_tune(d)
 	_cache[id] = d
 	return d
@@ -353,6 +354,8 @@ static func _car(o: Dictionary) -> Dictionary:
 	var win: Array = o.get("win", [[-0.78, 0.18], [0.28, 1.0]])
 	var gw: float = o.get("gw", hw - 0.125)
 	var chrome: bool = o.get("chrome", false)
+	var bn: float = o.get("bonnet", 0.0)
+	var bt: float = o.get("boot", 0.0)
 	var blocks := []
 	blocks.append(_b(hw, -bhl, bhl, sill, y0, {"r": r, "side": "trim", "top": ""}))
 	blocks.append(_b(hw, -bhl, bhl, y0, belt, {"r": r}))
@@ -372,19 +375,23 @@ static func _car(o: Dictionary) -> Dictionary:
 		{"side": "dark", "top": "trim", "r": 0.006}))
 	blocks.append(_b(0.145, bhl + 0.011, bhl + 0.022, grille_y - 0.031, grille_y + 0.023,
 		{"side": "white", "top": "white", "r": 0.004}))
+	if bn > 0.0:
+		blocks.append(_b(hw - 0.09, -bhl + 0.28, gz0 - 0.05, belt, belt + bn, {"r": 0.08, "in": [0.12, 0.0, 0.07]}))
+	if bt > 0.0 and bhl - gz1 > 0.55:
+		blocks.append(_b(hw - 0.09, gz1 + 0.06, bhl - 0.28, belt, belt + bt, {"r": 0.08, "in": [0.0, 0.12, 0.07]}))
 	var lens_x := hw - 0.44
 	var decals := [
-		_dr(-0.35, -bhl + 0.35, 0.35, gz0 - 0.1, belt, "paint", {"shade": 0.96, "r": 0.10}),
+		_dr(-0.35, -bhl + 0.45, 0.35, gz0 - 0.1, belt + bn, "paint", {"shade": 0.96, "r": 0.10}),
 		_dr(-0.45, -bhl + 0.02, 0.45, -bhl + 0.1, belt, "chrome" if chrome else "trim"),
 		_dr(lens_x - 0.14, -bhl + 0.04, lens_x + 0.14, -bhl + 0.15, belt, "light"),
 		_dr(-lens_x - 0.14, -bhl + 0.04, -lens_x + 0.14, -bhl + 0.15, belt, "light"),
 		_dr(lens_x - 0.14, bhl - 0.15, lens_x + 0.14, bhl - 0.04, belt, "red"),
 		_dr(-lens_x - 0.14, bhl - 0.15, -lens_x + 0.14, bhl - 0.04, belt, "red"),
 	]
-	var anchors := {"roof": [-rx, rz0, rx, rz1, roof], "hood": [-(hw - 0.08), -bhl + 0.12, hw - 0.08, gz0 - 0.08, belt],
+	var anchors := {"roof": [-rx, rz0, rx, rz1, roof], "hood": [-(hw - 0.12), -bhl + 0.3, hw - 0.12, gz0 - 0.08, belt + bn],
 		"shoulder": [gw + 0.02, gz0 + 0.62, hw - 0.03, gz1 - 0.38, belt]}
 	if bhl - 0.12 - (gz1 + 0.08) > 0.3:
-		anchors["rear"] = [-(hw - 0.08), gz1 + 0.08, hw - 0.08, bhl - 0.12, belt]
+		anchors["rear"] = [-(hw - 0.12), gz1 + 0.1, hw - 0.12, bhl - 0.3, belt + bt]
 	var opts := []
 	for e in o.get("opts", []):
 		opts.append(_car_opt(String(e[0]), float(e[1]), anchors, bhl, belt, hw))
@@ -433,9 +440,9 @@ static func _car_opt(name: String, p: float, a: Dictionary, bhl: float, belt: fl
 			var d := []
 			for sx in [-1.0, 1.0]:
 				var xa: float = 0.07 if sx > 0.0 else -0.2
-				d.append(_dr(xa, hood[1] + 0.2, xa + 0.13, hood[3], belt, "paint2"))
+				d.append(_dr(xa, hood[1] + 0.05, xa + 0.13, hood[3], hood[4], "paint2"))
 				d.append(_dr(xa, rz0 + 0.02, xa + 0.13, rz1 - 0.02, ry, "paint2"))
-				d.append(_dr(xa, a["rear"][1] if a.has("rear") else rz1 + 0.1, xa + 0.13, bhl - 0.3, belt, "paint2"))
+				d.append(_dr(xa, a["rear"][1] if a.has("rear") else rz1 + 0.1, xa + 0.13, bhl - 0.3, a["rear"][4] if a.has("rear") else belt, "paint2"))
 			o["decals"] = d
 	return o
 
@@ -448,7 +455,7 @@ static func _opt(name: String, p: float, blocks: Array = [], decals: Array = [],
 
 
 static func _m_sedan() -> Dictionary:
-	var s := _car({"opts": [["sunroof", 0.18], ["twotone", 0.08]]})
+	var s := _car({"bonnet": 0.04, "boot": 0.06, "opts": [["sunroof", 0.18], ["twotone", 0.08]]})
 	s.merge({"cat": "car", "liv": ["taxi_w", "taxi_y", "taxi_k", "police", "school"], "vmax_kmh": 205.0,
 		"track": 1.55, "cgf": 1.25, "cgr": 1.35, "cgh": 0.55, "wr": 0.31,
 		"phys": _ph("car", 1350.0, {"brake_torque_force": 15000.0, "tire_mu": 1.28, "peak_torque": 225.0, "final_drive": 3.9,
@@ -472,7 +479,7 @@ static func _m_micro() -> Dictionary:
 
 static func _m_hatch() -> Dictionary:
 	var s := _car({"L": 3.95, "W": 1.76, "y0": 0.34, "belt": 0.68, "gy": 1.0, "roof": 1.08, "gz0": -0.62, "gz1": 1.75,
-		"gin": [0.4, 0.16, 0.12], "gw": 0.76, "win": [[-0.6, 0.2], [0.3, 1.65]], "r": 0.22})
+		"gin": [0.4, 0.16, 0.12], "gw": 0.76, "win": [[-0.6, 0.2], [0.3, 1.65]], "r": 0.22, "bonnet": 0.03})
 	s.merge({"cat": "car", "liv": ["taxi_w", "taxi_y", "school"], "vmax_kmh": 175.0, "track": 1.45, "cgf": 1.15, "cgr": 1.3,
 		"cgh": 0.5, "wr": 0.29, "body_h": 1.4,
 		"phys": _ph("car", 1120.0, {"rear_drive": false, "drag_coef": 0.4}),
@@ -482,7 +489,7 @@ static func _m_hatch() -> Dictionary:
 
 static func _m_wagon() -> Dictionary:
 	var s := _car({"L": 4.6, "W": 1.8, "y0": 0.36, "belt": 0.72, "gy": 1.06, "roof": 1.12, "gz0": -0.85, "gz1": 2.05,
-		"gin": [0.45, 0.1, 0.12], "gw": 0.775, "win": [[-0.8, 0.1], [0.2, 0.95], [1.05, 1.95]],
+		"gin": [0.45, 0.1, 0.12], "gw": 0.775, "win": [[-0.8, 0.1], [0.2, 0.95], [1.05, 1.95]], "bonnet": 0.03,
 		"opts": [["rails", 0.45], ["box", 0.06]]})
 	s.merge({"cat": "car", "liv": ["taxi_w", "taxi_y", "taxi_k", "police"], "vmax_kmh": 185.0, "track": 1.52,
 		"cgf": 1.3, "cgr": 1.45, "cgh": 0.55, "wr": 0.32, "engine": {"cyl": 4, "sound": "diesel"},
@@ -493,7 +500,7 @@ static func _m_wagon() -> Dictionary:
 
 static func _m_suv() -> Dictionary:
 	var s := _car({"L": 4.55, "W": 1.88, "bhl": 2.2, "sill": 0.3, "y0": 0.48, "belt": 0.95, "gy": 1.32, "roof": 1.38,
-		"gz0": -0.95, "gz1": 1.95, "gin": [0.5, 0.12, 0.12], "gw": 0.815, "win": [[-0.9, 0.15], [0.25, 0.95], [1.05, 1.85]],
+		"gz0": -0.95, "gz1": 1.95, "gin": [0.5, 0.12, 0.12], "gw": 0.815, "win": [[-0.9, 0.15], [0.25, 0.95], [1.05, 1.85]], "bonnet": 0.09,
 		"opts": [["rails", 0.6], ["spare", 0.1]]})
 	s.merge({"cat": "car", "liv": ["police"], "vmax_kmh": 185.0, "track": 1.6, "cgf": 1.35, "cgr": 1.45, "cgh": 0.7,
 		"wr": 0.36, "bottom": 0.3, "engine": {"cyl": 4, "sound": "diesel"}, "stiff_k": 1.2,
@@ -514,8 +521,8 @@ static func _m_mpv() -> Dictionary:
 
 
 static func _m_coupe() -> Dictionary:
-	var s := _car({"L": 4.45, "W": 1.86, "r": 0.25, "sill": 0.24, "y0": 0.32, "belt": 0.6, "gy": 0.92, "roof": 0.98,
-		"gz0": -0.45, "gz1": 1.25, "gin": [0.55, 0.62, 0.12], "gw": 0.8, "win": [[-0.4, 0.1], [0.2, 0.6]],
+	var s := _car({"L": 4.45, "W": 1.86, "r": 0.25, "sill": 0.24, "y0": 0.32, "belt": 0.66, "gy": 0.97, "roof": 1.0,
+		"gz0": -0.45, "gz1": 1.25, "gin": [0.55, 0.62, 0.12], "gw": 0.8, "win": [[-0.4, 0.1], [0.2, 0.6]], "bonnet": 0.06, "boot": 0.03,
 		"opts": [["stripes", 0.2], ["spoiler", 0.12]]})
 	s.merge({"cat": "car", "vmax_kmh": 245.0, "track": 1.56, "cgf": 1.25, "cgr": 1.4, "cgh": 0.45, "wr": 0.33,
 		"body_h": 1.2, "engine": {"cyl": 6, "sound": "petrol"},
@@ -526,7 +533,7 @@ static func _m_coupe() -> Dictionary:
 
 static func _m_old_sedan() -> Dictionary:
 	var s := _car({"L": 4.25, "W": 1.7, "r": 0.06, "sill": 0.24, "y0": 0.34, "belt": 0.72, "gy": 1.0, "roof": 1.06,
-		"gz0": -0.7, "gz1": 1.25, "gin": [0.28, 0.22, 0.07], "gw": 0.75, "gr": 0.05, "chrome": true,
+		"gz0": -0.7, "gz1": 1.25, "gin": [0.28, 0.22, 0.07], "gw": 0.75, "gr": 0.05, "chrome": true, "bonnet": 0.05, "boot": 0.07,
 		"win": [[-0.66, 0.18], [0.3, 1.15]]})
 	s.merge({"cat": "car", "era": "old", "palette": "old", "liv": ["taxi_w", "taxi_y", "taxi_k"], "vmax_kmh": 145.0,
 		"track": 1.35, "cgf": 1.2, "cgr": 1.4, "cgh": 0.55, "wr": 0.3,
@@ -537,7 +544,7 @@ static func _m_old_sedan() -> Dictionary:
 
 static func _m_old_wagon() -> Dictionary:
 	var s := _car({"L": 4.25, "W": 1.7, "r": 0.06, "sill": 0.24, "y0": 0.34, "belt": 0.72, "gy": 1.0, "roof": 1.06,
-		"gz0": -0.7, "gz1": 1.9, "gin": [0.28, 0.1, 0.07], "gw": 0.75, "gr": 0.05, "chrome": true,
+		"gz0": -0.7, "gz1": 1.9, "gin": [0.28, 0.1, 0.07], "gw": 0.75, "gr": 0.05, "chrome": true, "bonnet": 0.05,
 		"win": [[-0.66, 0.1], [0.2, 0.9], [1.0, 1.8]]})
 	s.merge({"cat": "car", "era": "old", "palette": "old", "vmax_kmh": 140.0, "track": 1.35, "cgf": 1.2, "cgr": 1.4,
 		"cgh": 0.55, "wr": 0.3,
@@ -548,7 +555,7 @@ static func _m_old_wagon() -> Dictionary:
 
 static func _m_luxury() -> Dictionary:
 	var s := _car({"L": 5.05, "W": 1.9, "y0": 0.38, "belt": 0.74, "gy": 1.06, "roof": 1.12, "gz0": -0.9, "gz1": 1.75,
-		"gin": [0.5, 0.4, 0.12], "gw": 0.825, "chrome": true, "win": [[-0.85, 0.25], [0.35, 1.65]]})
+		"gin": [0.5, 0.4, 0.12], "gw": 0.825, "chrome": true, "win": [[-0.85, 0.25], [0.35, 1.65]], "bonnet": 0.05, "boot": 0.07})
 	s.merge({"cat": "car", "vmax_kmh": 235.0, "track": 1.58, "cgf": 1.4, "cgr": 1.6, "cgh": 0.55, "wr": 0.34,
 		"engine": {"cyl": 8, "sound": "petrol"},
 		"phys": _ph("car", 1900.0, {"tire_mu": 1.25, "drag_coef": 0.5, "gears": PackedFloat32Array([3.4, 2.3, 1.7, 1.3, 1.0, 0.8])}),
@@ -627,6 +634,7 @@ static func _m_van_small() -> Dictionary:
 	return {"cat": "van", "kind": "van", "roof": 1.62, "L": 4.4, "W": 1.82, "body_h": 1.8, "track": 1.55, "cgf": 1.3, "cgr": 1.4,
 		"cgh": 0.7, "wr": 0.33, "belt": 0.85, "roof_w": 0.86, "bottom": 0.28, "vmax_kmh": 160.0, "palette": "van",
 		"blocks": bl, "decals": dec, "opts": [_opt("combi", 0.35, [win])], "liv": ["delivery", "police"],
+		"cargo": {"z0": -0.5, "z1": 2.2, "y0": 0.4, "y1": 1.5, "rail": 0.1, "slide": true},
 		"anchors": {"roof": [-0.86, -0.7, 0.86, 2.2, 1.62], "hood": [-0.8, -2.1, 0.8, -1.55, 0.85]},
 		"engine": {"cyl": 4, "sound": "diesel"}, "stiff_k": 1.2,
 		"phys": _ph("van", 1500.0, {"drag_coef": 0.65}),
@@ -647,6 +655,7 @@ static func _m_van() -> Dictionary:
 	return {"cat": "van", "kind": "van", "roof": 2.18, "L": 6.0, "W": 2.0, "body_h": 2.3, "track": 1.7, "cgf": 1.9, "cgr": 1.8,
 		"cgh": 0.9, "wr": 0.36, "belt": 1.0, "roof_w": 0.95, "bottom": 0.35, "vmax_kmh": 150.0, "palette": "van", "heavy": false,
 		"blocks": bl, "decals": dec, "ai_vmax": 25.0, "liv": ["delivery", "ambulance", "police"],
+		"cargo": {"z0": -0.75, "z1": 3.0, "y0": 0.5, "y1": 2.05, "rail": 0.12, "slide": true},
 		"opts": [_opt("ladder", 0.15, [_bx(-0.8, -0.74, -0.8, 2.8, 2.18, 2.24, {"side": "trim", "top": "trim"}),
 			_bx(0.74, 0.8, -0.8, 2.8, 2.18, 2.24, {"side": "trim", "top": "trim"}),
 			_b(0.8, -0.5, -0.44, 2.18, 2.22, {"side": "trim", "top": "trim"}), _b(0.8, 0.9, 0.96, 2.18, 2.22, {"side": "trim", "top": "trim"}),
@@ -704,6 +713,7 @@ static func _m_box_truck() -> Dictionary:
 	var dec := [_dr(-0.5, -3.68, 0.5, -3.58, 1.5, "trim"), _dr(0.62, -3.68, 0.95, -3.55, 1.5, "light"), _dr(-0.95, -3.68, -0.62, -3.55, 1.5, "light")]
 	var s := {"L": 7.4, "W": 2.3, "roof": 3.0, "body_h": 3.0, "track": 1.9, "cgf": 2.5, "cgr": 2.4, "cgh": 1.1, "wr": 0.5,
 		"belt": 1.5, "roof_w": 0.95, "vmax_kmh": 105.0, "ai_vmax": 22.0, "blocks": bl, "decals": dec, "opts": [], "liv": [],
+		"cargo": {"z0": -1.8, "z1": 3.7, "y0": 0.85, "y1": 3.0, "rail": 0.12, "step": 1.38},
 		"anchors": {"roof": [-0.95, -3.3, 0.95, -1.95, 2.45], "hood": [-1.0, -3.6, 1.0, -3.3, 1.5]},
 		"phys": _ph("truck", 6500.0, {"drag_coef": 1.5}),
 		"lamps": {"head": [[0.82, 1.52, -3.62], [-0.82, 1.52, -3.62]], "tail": [[0.9, 3.02, 3.62], [-0.9, 3.02, 3.62]],
@@ -767,6 +777,7 @@ static func _m_curtain() -> Dictionary:
 		dec.append(_dr(-1.15, z, 1.15, z + 0.06, 3.5, "#b8b8b8"))
 	var s := {"L": 10.0, "W": 2.55, "roof": 3.5, "body_h": 3.5, "track": 2.05, "cgf": 3.6, "cgr": 2.8, "cgh": 1.4, "wr": 0.52,
 		"belt": 1.6, "roof_w": 0.96, "vmax_kmh": 95.0, "ai_vmax": 22.0, "blocks": bl, "decals": dec, "opts": [], "liv": [],
+		"cargo": {"z0": -3.2, "z1": 5.0, "y0": 0.9, "y1": 3.5, "rail": 0.1, "step": 1.35},
 		"anchors": {"roof": [-0.96, -4.7, 0.96, -3.35, 2.5]},
 		"phys": _ph("truck", 15000.0, {"drag_coef": 1.8}),
 		"lamps": {"head": [[0.85, 1.62, -4.92], [-0.85, 1.62, -4.92]], "tail": [[1.1, 3.52, 4.88], [-1.1, 3.52, 4.88]],
@@ -784,6 +795,7 @@ static func _m_fire_truck() -> Dictionary:
 	var dec := [_dr(-0.5, -4.13, 0.5, -4.03, 1.6, "trim"), _dr(0.7, -4.13, 1.05, -4.0, 1.6, "light"), _dr(-1.05, -4.13, -0.7, -4.0, 1.6, "light")]
 	var s := {"L": 8.3, "W": 2.5, "roof": 2.5, "body_h": 2.5, "track": 2.0, "cgf": 2.9, "cgr": 2.2, "cgh": 1.1, "wr": 0.5,
 		"belt": 1.6, "roof_w": 1.0, "vmax_kmh": 110.0, "ai_vmax": 23.0, "blocks": bl, "decals": dec, "opts": [], "liv": ["fire"],
+		"cargo": {"z0": -2.1, "z1": 4.15, "y0": 0.9, "y1": 2.4, "rail": 0.5, "step": 1.05},
 		"anchors": {"roof": [-1.0, -3.8, 1.0, -2.25, 2.5], "rear": [-0.95, -1.5, 0.95, 3.5, 2.5]},
 		"phys": _ph("truck", 13000.0, {"drag_coef": 1.7, "tire_mu": 1.05}),
 		"lamps": {"head": [[0.9, 1.62, -4.1], [-0.9, 1.62, -4.1]], "tail": [[1.0, 2.42, 4.1], [-1.0, 2.42, 4.1]],
@@ -837,7 +849,7 @@ static func _m_bus() -> Dictionary:
 			"size": [0.34, 0.14]},
 		"bumpers": {"y": 0.5, "style": "trim", "w": 2.5, "z": [-5.98, 5.98]},
 		"mirrors": [],
-		"axles": [_ax(-3.2, 0.5, 0.26, 1.04, 0), _ax(2.8, 0.5, 0.26, 1.04, 1)]}
+		"axles": [_ax(-3.2, 0.5, 0.3, 1.2, 0), _ax(2.8, 0.5, 0.3, 1.2, 1)]}
 
 
 static func _m_tractor_old() -> Dictionary:
@@ -985,6 +997,237 @@ static func _m_bicycle() -> Dictionary:
 		"eject_dv": 3.8,
 		"ride": {"kind": "pedal", "seat": [0.98, 0.3], "bars": [0.97, -0.42, 0.2], "feet": [0.34, 0.12, 0.12], "lean": 0.31, "crank": 0.17},
 		"axles": [_ax(-0.55, 0.34, 0.04, 0.0, 0), _ax(0.55, 0.34, 0.04, 0.0, 1)]}
+
+
+static func _surf_x(blocks: Array, z: float, y: float) -> float:
+	var best := 0.0
+	for b: Dictionary in blocks:
+		var zr: Array = b["z"]
+		var yr: Array = b["y"]
+		if z < float(zr[0]) or z > float(zr[1]) or y < float(yr[0]) - 0.001 or y > float(yr[1]) + 0.001:
+			continue
+		var xr: Array = b["x"]
+		var x := maxf(absf(float(xr[0])), absf(float(xr[1])))
+		var h := float(yr[1]) - float(yr[0])
+		var inset: Array = b.get("in", [0.0, 0.0, 0.0])
+		if h > 0.001:
+			x -= float(inset[2]) * (y - float(yr[0])) / h
+		best = maxf(best, x)
+	return best
+
+
+static func _face(blocks: Array, front: bool, x: float, y: float) -> Dictionary:
+	var best := INF if front else -INF
+	var lim := 0.0
+	for b: Dictionary in blocks:
+		var yr: Array = b["y"]
+		var xr: Array = b["x"]
+		var zr: Array = b["z"]
+		if y < float(yr[0]) or y > float(yr[1]):
+			continue
+		var hx := minf(absf(float(xr[0])), absf(float(xr[1]))) if float(xr[0]) * float(xr[1]) > 0.0 else maxf(absf(float(xr[0])), absf(float(xr[1])))
+		if hx < absf(x) + 0.08:
+			continue
+		var zf := float(zr[0]) if front else float(zr[1])
+		if (front and zf < best) or (not front and zf > best):
+			best = zf
+			lim = hx - minf(float(b.get("r", 0.0)), hx) - 0.012
+	if is_inf(best):
+		return {}
+	return {"z": best, "lim": lim}
+
+
+static func _pd(plane: String, off: float, pts: Array, role: String, both := true) -> Dictionary:
+	return {"plane": plane, "off": off, "pts": pts, "role": role, "both": both, "y": 0.0}
+
+
+static func _prect(u0: float, v0: float, u1: float, v1: float) -> Array:
+	return [[u0, v0], [u1, v0], [u1, v1], [u0, v1]]
+
+
+static func _details(sp: Dictionary) -> Array:
+	var out := []
+	if sp["two_wheel"]:
+		return out
+	var blocks: Array = sp["blocks"]
+	var kind: String = sp["kind"]
+	var layout := VehicleBody._door_layout(sp)
+	var cabin: Dictionary = {}
+	for b: Dictionary in blocks:
+		if not (b.get("win", []) as Array).is_empty() or b.get("front") == "glass":
+			cabin = b
+			break
+	for ax: Dictionary in sp["axles"]:
+		var wx: float = ax["x"]
+		if wx == 0.0:
+			continue
+		var r: float = ax["r"]
+		var wz: float = ax["z"]
+		var xs := 0.0
+		for ys in [r * 0.9, r * 1.7]:
+			xs = maxf(xs, _surf_x(blocks, wz, ys))
+		var ylo := INF
+		var yhi := 0.0
+		for b: Dictionary in blocks:
+			var zr: Array = b["z"]
+			var yr: Array = b["y"]
+			if wz < float(zr[0]) or wz > float(zr[1]) or float(yr[0]) > r * 1.7 or float(yr[1]) < r * 0.9:
+				continue
+			if maxf(absf(float(b["x"][0])), absf(float(b["x"][1]))) < xs - 0.001:
+				continue
+			ylo = minf(ylo, float(yr[0]))
+			yhi = maxf(yhi, float(yr[1]))
+		if is_inf(ylo):
+			continue
+		var ww: float = float(ax["w"]) * (2.2 if ax["dual"] else 1.0)
+		if xs < wx - ww * 0.5 + 0.005 or xs <= 0.0:
+			continue
+		var ra := r * 1.14
+		var pts := []
+		for k in 9:
+			var a := deg_to_rad(-30.0 + 30.0 * float(k))
+			pts.append([wz + ra * cos(a), clampf(r + ra * sin(a), ylo, yhi)])
+		out.append(_pd("x", xs + 0.006, pts, "dark", true))
+	if kind == "car" or kind == "van" or kind == "truck" or kind == "bus":
+		_door_lines(sp, blocks, cabin, layout, out)
+	if sp.has("cargo"):
+		_cargo_lines(sp["cargo"], blocks, out)
+	_face_lights(sp, blocks, out)
+	return out
+
+
+static func _cargo_lines(c: Dictionary, blocks: Array, out: Array) -> void:
+	var z0: float = c["z0"]
+	var z1: float = c["z1"]
+	var y0: float = c["y0"]
+	var y1: float = c["y1"]
+	var zm := (z0 + z1) * 0.5
+	var sx := _surf_x(blocks, zm, (y0 + y1) * 0.5)
+	if sx <= 0.0:
+		return
+	var o := sx + 0.006
+	var ry := lerpf(y0, y1, float(c.get("rail", 0.3)))
+	out.append(_pd("x", o, _prect(z0 + 0.1, ry, z1 - 0.3, ry + 0.035), "trim"))
+	var step: float = c.get("step", 0.0)
+	if step > 0.0:
+		var z := z0 + step
+		while z < z1 - 0.4:
+			out.append(_pd("x", o, _prect(z - 0.008, y0 + 0.08, z + 0.008, y1 - 0.08), "dark"))
+			z += step
+	if c.get("slide", false):
+		for zz: float in [z0 + 0.2, z0 + 1.25]:
+			out.append(_pd("x", o, _prect(zz - 0.008, y0 + 0.1, zz + 0.008, y1 - 0.1), "dark", false))
+		out.append(_pd("x", o, _prect(z0 + 0.2, y1 - 0.108, z0 + 1.25, y1 - 0.092), "dark", false))
+	var fz := z1 + 0.006
+	var rx := _surf_x(blocks, z1 - 0.05, (y0 + y1) * 0.5)
+	out.append(_pd("z", fz, _prect(-0.01, y0 + 0.1, 0.01, y1 - 0.1), "dark", false))
+	out.append(_pd("z", fz, _prect(-rx + 0.12, ry, rx - 0.12, ry + 0.03), "trim", false))
+
+
+static func _door_lines(sp: Dictionary, blocks: Array, cabin: Dictionary, layout: Dictionary, out: Array) -> void:
+	var kind: String = sp["kind"]
+	if kind == "bus":
+		var side_x := 1.28
+		var spans := [[-5.3, -4.05], [0.8, 2.05]]
+		for sp2: Array in spans:
+			var mid := (float(sp2[0]) + float(sp2[1])) * 0.5
+			for z: float in [sp2[0], mid, sp2[1]]:
+				out.append(_pd("x", side_x + 0.006, _prect(z - 0.012, 0.5, z + 0.012, 2.88), "dark", false))
+		out.append(_pd("x", side_x + 0.006, _prect(-5.6, 0.95, 5.6, 0.99), "trim"))
+		out.append(_pd("x", side_x + 0.006, _prect(-5.6, 1.3, 5.6, 1.34), "paint2"))
+		return
+	if cabin.is_empty():
+		return
+	var wins: Array = cabin.get("win", [])
+	var cy: Array = cabin["y"]
+	var low := 0.0
+	var found := false
+	for b: Dictionary in blocks:
+		var by: Array = b["y"]
+		var bz: Array = b["z"]
+		if is_equal_approx(float(by[1]), float(cy[0])) and float(bz[0]) < float(cabin["z"][0]) + 0.5 and float(bz[1]) > float(cabin["z"][1]) - 0.5:
+			low = float(by[0])
+			found = true
+			break
+	if not found or wins.is_empty():
+		return
+	var belt: float = cy[0]
+	var zs := [float(wins[0][0]) - 0.1]
+	for i in range(1, wins.size()):
+		zs.append((float(wins[i - 1][1]) + float(wins[i][0])) * 0.5)
+	zs.append(float(wins[wins.size() - 1][1]) + 0.1)
+	var skip_l := not layout.is_empty()
+	var df: float = layout.get("front", 0.0)
+	var dr: float = layout.get("rear", 0.0)
+	for i in zs.size():
+		var z: float = zs[i]
+		var edge := i == 0 or i == zs.size() - 1
+		var ytop := belt - 0.02 if edge else float(cy[1]) - 0.02
+		var sx := _surf_x(blocks, z, belt - 0.05)
+		if sx <= 0.0:
+			continue
+		var line := _prect(z - 0.007, low + 0.03, z + 0.007, ytop)
+		out.append(_pd("x", sx + 0.006, line, "dark"))
+		if skip_l and (absf(z - df) < 0.12 or absf(z - dr) < 0.12):
+			out[out.size() - 1]["both"] = false
+		if i > 0 and (kind == "car" or i == 1):
+			var hz := z - 0.1
+			var hl := _prect(hz - 0.16, belt - 0.1, hz, belt - 0.075)
+			out.append(_pd("x", sx + 0.006, hl, "trim"))
+			if skip_l and hz > df and hz < dr:
+				out[out.size() - 1]["both"] = false
+	if kind == "car":
+		var hlen: float = float(sp["L"]) * 0.5 - 0.3
+		var zf := maxf(float(zs[0]) - 0.35, -hlen)
+		var zr2 := minf(float(zs[zs.size() - 1]) + 0.35, hlen)
+		var sxb := _surf_x(blocks, (zf + zr2) * 0.5, belt - 0.12)
+		var role := "chrome" if sp.get("era", "") == "old" and sp["bumpers"]["style"] == "chrome" else "trim"
+		var strip := _prect(zf, belt - 0.14, zr2, belt - 0.125)
+		if sxb > 0.0:
+			if skip_l:
+				out.append(_pd("x", sxb + 0.006, strip, role, false))
+				out.append(_pd("x", -(sxb + 0.006), _prect(zf, belt - 0.14, df - 0.02, belt - 0.125), role, false))
+				out.append(_pd("x", -(sxb + 0.006), _prect(dr + 0.02, belt - 0.14, zr2, belt - 0.125), role, false))
+			else:
+				out.append(_pd("x", sxb + 0.006, strip, role))
+
+
+static func _face_lights(sp: Dictionary, blocks: Array, out: Array) -> void:
+	var lamps: Dictionary = sp["lamps"]
+	for front in [true, false]:
+		var list: Array = lamps["head"] if front else lamps["tail"]
+		for lp: Array in list:
+			var lx: float = lp[0]
+			var ly: float = lp[1]
+			var ylo := ly - 0.12
+			var f := _face(blocks, front, lx, ylo)
+			if f.is_empty():
+				continue
+			var hw := 0.13 if front else 0.12
+			var x1 := minf(absf(lx) + hw, float(f["lim"]))
+			var x0 := minf(absf(lx) - hw, x1 - 0.04)
+			if x1 - x0 < 0.05:
+				continue
+			var z: float = f["z"]
+			var off := z - 0.006 if front else z + 0.006
+			var u0 := x0 if lx >= 0.0 else -x1
+			var u1 := x1 if lx >= 0.0 else -x0
+			var y1 := ly - 0.03
+			var y0 := y1 - (0.1 if front else 0.15)
+			out.append(_pd("z", off, _prect(u0, y0, u1, y1), "light" if front else "red", false))
+			if not front:
+				out.append(_pd("z", off, _prect(u0 + 0.02, y0 + 0.02, u1 - 0.02, y0 + 0.05), "amber", false))
+	if sp["kind"] == "van" or sp["kind"] == "truck":
+		var hl: Array = lamps["head"]
+		if hl.size() >= 2:
+			var lx: float = absf(float(hl[0][0]))
+			var ly: float = hl[0][1]
+			var f := _face(blocks, true, lx - 0.1, ly - 0.3)
+			if not f.is_empty():
+				var off2: float = float(f["z"]) - 0.006
+				var gx := minf(lx - 0.2, float(f["lim"]))
+				out.append(_pd("z", off2, _prect(-gx, ly - 0.42, gx, ly - 0.12), "dark", false))
+				out.append(_pd("z", off2 - 0.002, _prect(-gx + 0.05, ly - 0.3, gx - 0.05, ly - 0.27), "chrome", false))
 
 
 static func _livery_parts(id: String, a: Dictionary) -> Dictionary:
