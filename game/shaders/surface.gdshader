@@ -9,10 +9,12 @@ uniform float roughness_v = 0.95;
 global uniform float wetness;
 global uniform float rain;
 global uniform float look;
+global uniform int nature_season;
 
 varying vec3 wpos;
 varying vec3 wnrm;
 varying vec2 uvp;
+varying vec4 lane;
 
 float hash(vec2 p) {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -38,6 +40,7 @@ void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wnrm = (MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz;
 	uvp = UV;
+	lane = COLOR;
 	if (wnrm.y < 0.0) {
 		wnrm = -wnrm;
 	}
@@ -45,6 +48,16 @@ void vertex() {
 
 void fragment() {
 	vec2 p = wpos.xz;
+	vec4 lq = floor(lane * 255.0 + vec4(0.5));
+	float lane_ok = step(0.05, lane.a) * (1.0 - step(0.99, lane.a));
+	float jn = step(0.5, lane.a) * lane_ok;
+	float half_w = max((lane.a - 0.5 * jn - 0.1) / 0.03, 0.0);
+	float ang = (lq.r * 256.0 + lq.g) / 65535.0 * 3.14159265;
+	vec2 ldir = lane_ok > 0.5 ? vec2(cos(ang), sin(ang)) : vec2(1.0, 0.0);
+	float lat = (lane.b - 0.5) * 32.0;
+	float along = lane_ok > 0.5 ? dot(p, ldir) : p.x;
+	float to_edge = lane_ok > 0.5 ? max(half_w - abs(lat), 0.0) : 9.0;
+	float from_edge = lane_ok > 0.5 ? max(abs(lat) - half_w, 0.0) : 0.0;
 	float n1 = texture(detail, p * 0.021).r;
 	float n2 = texture(detail, p * 0.37 + vec2(0.31, 0.77)).r;
 	vec3 col = mix(base_color, base_color_b, look);
@@ -69,12 +82,56 @@ void fragment() {
 			float crack = 1.0 - smoothstep(0.006, 0.026, abs(n2 - 0.56));
 			col *= 1.04 - 0.38 * crack * fade * smoothstep(0.39, 0.62, n1);
 		}
+	} else if (pattern == 12) {
+		float grain = hash(floor(p * 21.0));
+		float aggr = step(0.965, hash(floor(p * 37.0) + 7.0));
+		col *= (0.9 + 0.16 * n1) * (0.94 + 0.1 * n2);
+		col *= 1.0 + (grain - 0.5) * 0.1 * fade;
+		col += vec3(0.07) * aggr * fade;
+		float lanes = clamp(floor(half_w * 2.0 / 3.3 + 0.5), 1.0, 6.0);
+		float lm = (fract((lat + half_w) / max(half_w * 2.0, 0.1) * lanes) - 0.5) * 2.0 * (half_w / lanes);
+		float vw = lane_ok * (1.0 - jn);
+		float wmod = 0.55 + 0.7 * texture(detail, vec2(along * 0.06, lat * 0.2) + vec2(0.3, 0.6)).r;
+		float wq = (abs(lm) - 0.8) / 0.38;
+		float wpath = exp(-wq * wq) * vw;
+		col *= 1.0 - 0.15 * wpath * wmod;
+		col *= 1.0 + 0.04 * vw * (1.0 - wpath);
+		float oil_n = texture(detail, p * 0.55 + vec2(0.6, 0.1)).r;
+		float oil_m = mix(exp(-(lm * lm) / 0.16) * vw, 1.0, jn * lane_ok);
+		float oil = smoothstep(mix(0.84, 0.7, jn), mix(0.92, 0.8, jn), oil_n) * oil_m;
+		col *= 1.0 - 0.38 * oil;
+		float dust = (1.0 - smoothstep(0.0, 1.0, to_edge)) * vw;
+		col = mix(col, col * 1.22 + vec3(0.025, 0.022, 0.015), dust * (0.35 + 0.5 * n2));
+		float crumble = (1.0 - smoothstep(0.03, 0.3, to_edge + (n2 - 0.5) * 0.4)) * vw;
+		col = mix(col, vec3(0.3, 0.27, 0.22) * (0.8 + 0.4 * n2), crumble * 0.8);
+		vec2 pc = vec2(along / 8.0, (lat + 16.0) / 3.5);
+		vec2 pcell = floor(pc);
+		vec2 pf = fract(pc);
+		float ph = hash(pcell + 31.7);
+		if (ph > 0.88) {
+			vec2 plo = vec2(hash(pcell + 1.3), hash(pcell + 2.9)) * 0.35;
+			vec2 phi = plo + vec2(0.25 + 0.35 * hash(pcell + 5.5), 0.3 + 0.35 * hash(pcell + 8.1));
+			vec2 pin = step(plo, pf) * step(pf, phi);
+			float inside_p = pin.x * pin.y;
+			float seam = inside_p * (1.0 - step(0.03, min(min(pf.x - plo.x, phi.x - pf.x), min(pf.y - plo.y, phi.y - pf.y)) * 3.5));
+			col *= mix(1.0, mix(0.8, 1.14, hash(pcell + 4.4)), inside_p);
+			col *= 1.0 - 0.3 * seam * fade;
+		}
+		float cr = abs(texture(detail, p * 0.75 + vec2(0.3, 0.1)).r - 0.5);
+		float cmask = texture(detail, p * 0.09 + vec2(0.4, 0.2)).r;
+		float sealed = step(0.72, cmask);
+		float crack = (1.0 - smoothstep(0.0, mix(0.011, 0.03, sealed), cr)) * step(0.5, cmask);
+		col *= 1.0 - mix(0.42, 0.75, sealed) * crack * fade;
+		rough = mix(0.9, 0.55, sealed * crack);
+		rough = mix(rough, 0.75, wpath * 0.5);
+		wet_k = 1.0 + 0.5 * wpath + 0.4 * oil;
 	} else if (pattern == 0) {
 		float patch_n = smoothstep(0.55, 0.75, texture(detail, p * 0.006 + vec2(0.5, 0.2)).r);
 		col *= 0.9 + 0.16 * n1 + 0.08 * (n2 - 0.5);
 		col = mix(col, col * 1.12, patch_n * 0.6);
 		float worn = smoothstep(0.5, 0.8, texture(detail, p * 0.035 + vec2(0.8, 0.4)).r);
 		col = mix(col, col * 1.3 + vec3(0.02), worn * 0.5);
+		col *= 1.0 + (hash(floor(p * 21.0)) - 0.5) * 0.1 * fade;
 		float repair = smoothstep(0.6, 0.63, texture(detail, p * 0.11 + vec2(0.1, 0.9)).r);
 		col *= 1.0 - 0.25 * repair;
 		float cr = abs(texture(detail, p * 0.75 + vec2(0.3, 0.1)).r - 0.5);
@@ -92,21 +149,62 @@ void fragment() {
 		float hid = hash(sid);
 		float gw = 0.05 + 0.04 * hash(sid + 2.2);
 		float grout = step(gw, f.x) * step(gw, f.y);
-		col *= (0.82 + 0.3 * hid) * (0.92 + 0.1 * n1);
+		float fam = hash(sid + 13.7);
+		vec3 tone = fam < 0.34 ? vec3(1.0) : (fam < 0.67 ? vec3(1.05, 0.98, 0.9) : vec3(0.93, 0.96, 1.02));
+		col *= tone * (0.85 + 0.24 * hid) * (0.92 + 0.1 * n1);
+		float odd = hash(sid + 21.1);
+		float swap_k = step(0.94, odd) * (1.0 - setts);
+		col = mix(col, col * (odd > 0.97 ? vec3(1.14, 1.12, 1.1) : vec3(0.78, 0.74, 0.72)), swap_k);
 		float edge = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y));
 		col *= mix(0.86, 1.0, smoothstep(0.0, 0.25, edge));
+		col *= 1.0 + 0.08 * (1.0 - smoothstep(0.0, 0.12, 1.0 - f.y)) * fade - 0.07 * (1.0 - smoothstep(0.0, 0.12, f.x)) * fade;
 		float diag = abs(f.x - f.y * (0.6 + 0.8 * hash(sid + 5.1)) - 0.2 * hid);
 		float crack = (1.0 - smoothstep(0.0, 0.025, diag)) * step(0.8, hid);
 		col *= 1.0 - 0.4 * crack * fade;
-		vec3 gcol = mix(col * 0.6, vec3(0.15, 0.26, 0.09) * (0.8 + 0.4 * n2), moss * 0.85);
+		float gutter = (1.0 - smoothstep(0.0, 0.5, from_edge)) * lane_ok;
+		float outer = smoothstep(1.4, 2.6, from_edge) * lane_ok;
+		float zone = max(gutter, outer);
+		float wd = clamp(moss + zone * smoothstep(0.35, 0.65, n2) * 0.9, 0.0, 1.0);
+		vec3 gcol = mix(col * 0.6, vec3(0.15, 0.26, 0.09) * (0.8 + 0.4 * n2), wd * 0.85);
 		col = mix(col, col * vec3(0.78, 0.92, 0.62), moss * 0.35 * step(0.5, hid));
-		col = mix(col, vec3(0.38, 0.31, 0.22) * (0.8 + 0.3 * n2), dirt * 0.35);
+		col = mix(col, vec3(0.38, 0.31, 0.22) * (0.8 + 0.3 * n2), clamp(dirt * 0.35 + gutter * 0.3 + outer * 0.35, 0.0, 0.6));
 		col *= mix(vec3(1.0), vec3(0.83, 0.84, 0.87), setts);
+		vec2 gg = p * 1.9;
+		vec2 gcl = floor(gg);
+		vec2 gfl = fract(gg) - 0.5;
+		float gh = hash(gcl + 41.3);
+		vec2 go = (vec2(hash(gcl + 3.3), hash(gcl + 8.8)) - 0.5) * 0.6;
+		float gum = step(length(gfl - go), 0.06) * step(0.9, gh) * fade;
+		col = mix(col, vec3(0.2, 0.19, 0.18), gum * 0.8);
+		if (nature_season == 2) {
+			vec2 lg = p * 3.1;
+			vec2 lcl = floor(lg);
+			vec2 lfl = fract(lg) - 0.5;
+			float lh = hash(lcl + 17.1);
+			vec2 lo = (vec2(hash(lcl + 2.2), hash(lcl + 6.6)) - 0.5) * 0.5;
+			float leaf = step(length((lfl - lo) * vec2(1.0, 1.7)), 0.17) * step(0.55, lh) * smoothstep(0.35, 0.6, n1) * fade;
+			col = mix(col, mix(vec3(0.62, 0.34, 0.1), vec3(0.45, 0.22, 0.08), hash(lcl + 9.9)), leaf * 0.9);
+		}
 		col = mix(gcol, col, mix(1.0, grout, fade));
 	} else if (pattern == 2) {
-		col *= 0.95 + 0.1 * n2;
+		float seg = floor(along / 1.0);
+		float sh = hash(vec2(seg, 3.7));
+		float sf = fract(along / 1.0);
+		float kx = lane_ok > 0.5 ? from_edge : 0.15;
+		col *= (0.88 + 0.2 * sh) * (0.95 + 0.1 * n2);
+		col *= mix(vec3(1.0), vec3(1.04, 0.98, 0.92), step(0.7, hash(vec2(seg, 9.1))));
+		col *= 1.0 - 0.3 * (1.0 - smoothstep(0.0, 0.03, min(sf, 1.0 - sf))) * fade * lane_ok;
+		float chip = step(0.88, hash(floor(p * vec2(13.0, 13.0)) + 5.0)) * (1.0 - smoothstep(0.0, 0.07, min(kx, max(0.3 - kx, 0.0)))) * fade;
+		col *= 1.0 - 0.28 * chip;
+		float gut = (1.0 - smoothstep(0.0, 0.09, kx)) * lane_ok;
+		col = mix(col, vec3(0.3, 0.26, 0.2) * (0.8 + 0.4 * n2), gut * 0.55);
 	} else if (pattern == 3) {
-		col *= 0.92 + 0.1 * n2;
+		float wear_area = smoothstep(0.3, 0.7, n1);
+		float wear_n = n2 * 0.55 + hash(floor(p * 14.0)) * 0.45;
+		if (wear_n < 0.1 + 0.3 * wear_area && fade > 0.3) {
+			discard;
+		}
+		col *= (0.82 + 0.16 * n2) * (1.0 - 0.1 * wear_area);
 	} else if (pattern == 4) {
 		float g = hash(floor(p * 9.0));
 		col *= 0.78 + 0.36 * g;
