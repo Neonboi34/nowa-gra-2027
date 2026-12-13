@@ -377,3 +377,8 @@ The breakable chunk hooks cover streamed props and tree trunks, including kind 2
 - Entry: `entry_side` picks the nearer side; the passenger side uses the door-less mount with mirrored grip and seats the player as driver.
 - Two-wheelers: no front wheel = no steering or self-align, no rear wheel = no drive, scrape 0.025 g; driverless, lying or wheel-less two-wheelers slide off vehicles they touch (`_slide_off`).
 - Test: `tests/test_vehicle_fixes.gd`.
+
+## Character collisions (2026-12-13)
+- Pedestrians are collision-less `Node3D`s, so the player is handled in `PedestrianManager`: `_update_crowd` adds a player term (`_react_walker`: lateral steer, speed cap 0.6 m/s right in front) and `_peds_step` calls `Pedestrian.separate_from(player, WALKER_GAP 0.72)` as a hard push-out (never onto a carriageway; path progress is independent of position, so crowds slide past instead of jamming). Skipped while the player is in or on a vehicle.
+- `Combat._run_over_checks` no longer teleports the player beside the car. A hit needs the vehicle's own velocity along the contact normal (nearest face of the hull) >= `IMPACT_MIN_SPEED` 2.5 m/s and closing speed (vehicle part + 25% of the walker's approach) >= 3 m/s; damage uses the closing speed. Running into the side of a slow or passing car is plain `move_and_slide` contact, no damage.
+- Test: `tests/test_char_collisions.gd` (testmap field NE; ped pass, 10/20 km/h side contact, 40 km/h hit).
