@@ -11,7 +11,9 @@ enum { BENCH, STREET_LAMP, PARK_LAMP, LAMP_HEAD, PARK_HEAD, POOL, BIN, LITTER, F
 	VEG_BED, VEG_PLANTS, GREENHOUSE, WASH_LINE, WASH_CLOTHES_A, WASH_CLOTHES_B, DOGHOUSE, GARDEN_TABLE, GARDEN_CHAIR, GARDEN_PARASOL,
 	BARREL, COMPOST, SWING, SWING_CANOPY, TRAMPOLINE, TRAMPOLINE_PAD, DECO_GNOME, DECO_BIRDBATH, DECO_POTS,
 	GARAGE_BRICK, GARAGE_TIN, GARAGE_DOUBLE, DECOR_FLAMINGO, DECOR_SUNFLOWERS, DECOR_PUMPKINS, DECOR_LEAVES, DECOR_SNOWMAN,
-	DECOR_SPRUCE, COUNT }
+	DECOR_SPRUCE, BIN_SLATTED, BIN_HOODED, WHEELIE_120, WHEELIE_240, CONTAINER_1100, BILLBOARD,
+	CITYLIGHT, FENCE_BANNER, POSTER_COLUMN, NOTICE_BOARD, SIGN_DIRECTION, SIGN_B5, SIGN_B2, SIGN_B18,
+	SIGN_B1, RAILING_YELLOW, SIGN_DIRECTION_PLATE, BILLBOARD_LAMPS, COUNT }
 
 const FLAT_UP := [TUFT, WILD_HEADS, FLOWER_HEADS, GRASS]
 const SMALL := [GRASS, BAG_ONE, BAG_PILE, CANDLE, PLAYGROUND, GRAVE_SLAB, GRAVE_CROSS, GRAVE_FRAME, GRAVE_TOMB, ORNATE_HEAD, VEG_BED, VEG_PLANTS]
@@ -29,6 +31,8 @@ static func mesh(kind: int) -> Mesh:
 		return _meshes[kind]
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	if StreetPropMeshes.printed(kind):
+		st.set_uv(Vector2.ZERO)
 	match kind:
 		BENCH:
 			_box(st, Vector3(0, 0.45, 0), Vector3(1.6, 0.07, 0.42), WOOD)
@@ -85,6 +89,10 @@ static func mesh(kind: int) -> Mesh:
 			return q
 		_:
 			_build_extra(st, kind)
+	if kind >= BIN_SLATTED and kind < COUNT:
+		var street_mesh := StreetPropMeshes.finish(st, kind)
+		_meshes[kind] = street_mesh
+		return street_mesh
 	if not (kind in FLAT_UP):
 		st.generate_normals()
 	var m := st.commit()
@@ -95,7 +103,11 @@ static func mesh(kind: int) -> Mesh:
 static func material(kind: int) -> Material:
 	if kind == BUSH:
 		return TreeMeshes.material(TreeMeshes.BLOB)
-	var key := kind if kind in [LAMP_HEAD, PARK_HEAD, POOL, CANDLE, FOUNTAIN_WATER, ORNATE_HEAD] else (TUFT if kind in FLAT_UP else 0)
+	if StreetPropMeshes.printed(kind):
+		if not _mats.has(kind):
+			_mats[kind] = StreetPropMeshes.material(kind)
+		return _mats[kind]
+	var key := kind if kind in [LAMP_HEAD, PARK_HEAD, POOL, CANDLE, FOUNTAIN_WATER, ORNATE_HEAD, BILLBOARD_LAMPS] else (TUFT if kind in FLAT_UP else 0)
 	if _mats.has(key):
 		return _mats[key]
 	var m: Material
@@ -954,6 +966,8 @@ static func _build_extra(st: SurfaceTool, kind: int) -> void:
 				var lc := Color(1.0, 0.85, 0.35) if i % 3 == 0 else (Color(1.0, 0.35, 0.3) if i % 3 == 1 else Color(0.5, 0.8, 1.0))
 				_box(st, Vector3(cos(la) * lr, lh, sin(la) * lr), Vector3(0.07, 0.07, 0.07), lc)
 			_box(st, Vector3(0, 1.68, 0), Vector3(0.1, 0.1, 0.1), Color(1.0, 0.9, 0.4))
+		_:
+			StreetPropMeshes.build(st, kind)
 
 
 static func _garage_body(st: SurfaceTool, w: float, d: float, h: float, wall: Color, roof: Color, ribbed: bool, doors: int) -> void:

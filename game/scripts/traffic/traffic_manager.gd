@@ -771,6 +771,15 @@ func _build_light(si: int) -> Node3D:
 		pm.mesh = SignalMeshes.post(arm)
 		pm.material_override = _post_mat
 		pole.add_child(pm)
+		var plate: Array = s.get("direction_plate", [])
+		if plate.size() == 3 and dir.dot(Vector2(float(plate[0]), float(plate[1]))) > 0.95:
+			var plate_mesh := MeshInstance3D.new()
+			plate_mesh.name = "DirectionPlate"
+			plate_mesh.mesh = PropMeshes.mesh(PropMeshes.SIGN_DIRECTION_PLATE)
+			plate_mesh.material_override = PropMeshes.material(PropMeshes.SIGN_DIRECTION_PLATE)
+			plate_mesh.position = Vector3(0, 1.58, 0.19)
+			plate_mesh.set_instance_shader_parameter("plate_variant", posmod(int(plate[2]), ProcTex.STREET_VARIANTS))
+			pole.add_child(plate_mesh)
 		var body := StaticBody3D.new()
 		body.collision_layer = 1
 		body.collision_mask = 0

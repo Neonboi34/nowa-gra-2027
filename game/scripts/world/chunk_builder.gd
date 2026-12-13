@@ -2167,6 +2167,10 @@ static func _prop_buffers(props: Array, origin: Array, hk: Dictionary = {}) -> D
 		var hp := _hash_pos(hk, x, z)
 		var h1 := _h(hp.x, hp.y, 11.0)
 		var h2 := _h(hp.x, hp.y, 12.0)
+		if kind >= 54 and kind <= 69:
+			var seed_v := int(pr[4]) if pr.size() > 4 else int(hash(Vector2i(roundi(hp.x * 100.0), roundi(hp.y * 100.0))))
+			_street_prop(ex, runs, kind, yaw, pos, seed_v, origin)
+			continue
 		if kind >= 10:
 			var rad: float = float(pr[4]) if pr.size() > 4 else 2.0
 			if kind == 14:
@@ -2274,6 +2278,24 @@ const BARREL_TINTS := [Color(0.3, 0.45, 0.75), Color(0.25, 0.55, 0.4), Color(0.4
 const COMPOST_TINTS := [Color(0.85, 0.75, 0.6), Color(0.7, 0.6, 0.45), Color(0.95, 0.9, 0.8), Color(0.55, 0.5, 0.4)]
 const CANOPY_TINTS := [Color(0.35, 0.6, 0.4), Color(0.85, 0.3, 0.28), Color(0.3, 0.45, 0.78), Color(0.92, 0.86, 0.66)]
 const TRAMP_TINTS := [Color(0.2, 0.35, 0.75), Color(0.15, 0.5, 0.3), Color(0.8, 0.2, 0.2), Color(0.12, 0.12, 0.14)]
+
+
+static func _street_prop(ex: Dictionary, runs: BoxRuns, kind: int, yaw: float, pos: Vector3, seed_v: int, origin: Array) -> void:
+	const SORT_COLORS := [Color("#368451"), Color("#e8bf30"), Color("#2778ba"), Color("#80523d")]
+	var mesh_id := PropMeshes.BIN_SLATTED + kind - 54
+	var tint := Color.WHITE
+	if mesh_id in [PropMeshes.WHEELIE_120, PropMeshes.WHEELIE_240, PropMeshes.CONTAINER_1100]:
+		tint = SORT_COLORS[posmod(seed_v, SORT_COLORS.size())]
+	var transform_data := _xf(yaw, 1.0, 1.0, pos, tint)
+	if kind == 61 or kind == 69:
+		transform_data = _xf_fence(pos, yaw, tint, origin, StreetPropMeshes.RAIL_SPAN * 0.5)
+	if StreetPropMeshes.printed(mesh_id):
+		transform_data[15] = (float(posmod(seed_v, ProcTex.STREET_VARIANTS)) + 0.5) / ProcTex.STREET_VARIANTS
+	_push(ex, mesh_id, transform_data)
+	if kind == 59:
+		_push(ex, PropMeshes.BILLBOARD_LAMPS, _xf(yaw, 1.0, 1.0, pos, Color.WHITE))
+	for dims: Vector4 in Breakables.STREET_BOXES.get(kind, []):
+		runs.add(kind, pos.x + dims.x * cos(yaw), pos.z - dims.x * sin(yaw), yaw, dims.y, dims.z, dims.w)
 
 
 static func _push(ex: Dictionary, id: int, arr: PackedFloat32Array) -> void:

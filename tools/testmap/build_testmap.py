@@ -443,6 +443,36 @@ def make_town(road_zone, rng):
     return buildings, props, trees
 
 
+def street_props_showcase(signals):
+    for signal in signals:
+        if signal["pos"] == [320.0, 320.0]:
+            signal["direction_plate"] = [0, -1, 0]
+    return [
+        [176, 314.6, 0, 54],
+        [185, 314.6, 0, 55],
+        [198, 313.2, 0, 56, 0],
+        [199, 313.2, 0, 56, 1],
+        [200, 313.2, 0, 57, 2],
+        [201, 313.2, 0, 57, 3],
+        [207, 313.2, 0, 58, 0],
+        [222, 312.8, 0, 59, 2],
+        [238, 314.5, 0, 60, 3],
+        [246, 313.2, 0, 12],
+        [248.5, 313.2, 0, 12],
+        [246, 313.2, 0, 61, 0],
+        [248.5, 313.2, 0, 61, 1],
+        [270, 313.2, 0, 62, 5],
+        [280, 313.2, 0, 63, 1],
+        [297, 314.5, 0, 64, 1],
+        [303, 325.5, math.pi, 64, 2],
+        [344, 325.5, math.pi, 65],
+        [354, 325.5, math.pi, 66],
+        [364, 325.5, math.pi, 67, 1],
+        [374, 325.5, math.pi, 68],
+        *[[x, 323.9, math.pi, 69] for x in (389, 391.5, 394, 396.5)],
+    ]
+
+
 def along(pts, spacing, start):
     line = LineString(pts)
     d = start
@@ -627,7 +657,7 @@ def main():
             raise SystemExit("building on pad")
     building_geoms = unary_union([box(*b["box"]) for b in buildings])
     street_props, street_trees = street_furniture(nodes, edges, jr, road_zone, building_geoms, rng)
-    props = town_props + street_props
+    props = town_props + street_props + street_props_showcase(signals)
     trees = town_trees + street_trees
     for p in props:
         if not (0 < p[0] < SIZE and 0 < p[1] < SIZE):
@@ -694,7 +724,7 @@ def main():
     }
     (region_dir / "region.json").write_text(json.dumps(region, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
     manifest = {"pieces": [{"region": REGION, "own": [0.0, 0.0, SIZE, SIZE]}], "spawn_region": REGION}
-    (out / "world.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    (out / "world.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n")
     print("nodes", len(nodes), "edges", len(edges), "walk nodes", len(walks["nodes"]) // 2, "walk edges", len(walks["edges"]),
           "buildings", len(buildings), "props", len(props), "trees", len(trees))
 
