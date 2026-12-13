@@ -2279,9 +2279,10 @@ static func _tree_transforms(trees: Array, origin: Array, hk: Dictionary = {}) -
 			var height := s * lerpf(0.90, 1.12, h3)
 			var shade := Color(0.86, 0.94, 0.91).lerp(Color(1.13, 1.06, 0.97), h3)
 			var xf := _xf(yaw, width, height, Vector3(x, gy - 0.15, z), shade, (h2 - 0.5) * 0.16)
-			var instances: PackedFloat32Array = species.get(v, PackedFloat32Array())
+			var batch := TreeMeshes.batch_key(v, x, z, origin)
+			var instances: PackedFloat32Array = species.get(batch, PackedFloat32Array())
 			instances.append_array(xf)
-			species[v] = instances
+			species[batch] = instances
 			cols.append(Vector3(x, z, width * float(TreeMeshes.TRUNK_RADII[v])))
 			continue
 		var lean := (h3 - 0.5) * 0.08

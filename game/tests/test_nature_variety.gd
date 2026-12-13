@@ -19,39 +19,75 @@ func _check(condition: bool, label: String) -> void:
 
 func _run() -> void:
 	_test_meshes()
+	_test_variant_selection()
 	_test_materials()
 	_test_crop_rows()
 	_test_arboretum()
+	_test_farmland()
 	print("PASS nature variety" if failures == 0 else "FAIL nature variety (%d)" % failures)
 	quit(0 if failures == 0 else 1)
 
 
 func _test_meshes() -> void:
 	for kind in TreeMeshes.COUNT:
-		var mesh := TreeMeshes.mesh(kind)
-		var bounds := mesh.get_aabb()
-		var arrays := mesh.surface_get_arrays(0)
-		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-		var valid := vertices.size() >= 24 and bounds.position.is_finite() and bounds.size.is_finite()
-		var budget := 400 if kind in [TreeMeshes.SPRUCE, TreeMeshes.PINE, TreeMeshes.CONIFER] else 600
-		_check(vertices.size() / 3 < budget, "tree %d variant 0: %d triangles (budget %d)" % [kind, vertices.size() / 3, budget])
-		valid = valid and bounds.size.x > 0.1 and bounds.size.z > 0.1 and bounds.size.y > 0.5
-		valid = valid and bounds.size.length() < 7.0 and TreeMeshes.material(kind) != null
-		if not TreeMeshes.is_species(kind):
-			_check(valid, "legacy tree mesh part %d" % kind)
-		else:
-			var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
-			var foliage := 0
-			for c in colors:
-				foliage += int(c.a > 0.5)
-			var mat := TreeMeshes.material(kind) as ShaderMaterial
-			valid = valid and mat != null and not colors.is_empty()
-			if TreeMeshes.AUTUMN.has(kind):
-				valid = valid and foliage > 0 and foliage < vertices.size()
-				valid = valid and mat.get_shader_parameter("autumn_color") == TreeMeshes.AUTUMN[kind]
+		var variants := TreeMeshes.VARIANT_COUNT if TreeMeshes.is_species(kind) else 1
+		for variant in variants:
+			var mesh := TreeMeshes.mesh(kind, variant)
+			var bounds := mesh.get_aabb()
+			var arrays := mesh.surface_get_arrays(0)
+			var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			var valid := vertices.size() >= 24 and bounds.position.is_finite() and bounds.size.is_finite()
+			var budget := 400 if kind in [TreeMeshes.SPRUCE, TreeMeshes.PINE, TreeMeshes.CONIFER] else 600
+			_check(vertices.size() / 3 < budget, "tree %d variant %d: %d triangles (budget %d)" % [kind, variant, vertices.size() / 3, budget])
+			valid = valid and bounds.size.x > 0.1 and bounds.size.z > 0.1 and bounds.size.y > 0.5
+			valid = valid and bounds.size.length() < 7.0 and TreeMeshes.material(kind) != null
+			if not TreeMeshes.is_species(kind):
+				_check(valid, "legacy tree mesh part %d" % kind)
 			else:
-				valid = valid and foliage == 0
-			_check(valid, "tree %d %s mesh and material" % [kind, TREE_NAMES[kind - TreeMeshes.BIRCH]])
+				var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+				var foliage := 0
+				for c in colors:
+					foliage += int(c.a > 0.5)
+				var mat := TreeMeshes.material(kind) as ShaderMaterial
+				valid = valid and mat != null and not colors.is_empty()
+				if TreeMeshes.AUTUMN.has(kind):
+					valid = valid and foliage > 0 and foliage < vertices.size()
+					valid = valid and mat.get_shader_parameter("autumn_color") == TreeMeshes.AUTUMN[kind]
+				else:
+					valid = valid and foliage == 0
+				_check(valid, "tree %d %s variant %d mesh and material" % [kind, TREE_NAMES[kind - TreeMeshes.BIRCH], variant])
+
+
+func _test_variant_selection() -> void:
+	for kind in range(TreeMeshes.BIRCH, TreeMeshes.SAPLING + 1):
+		var origin := [128_000.0, -72_192.0]
+		var records: Array = []
+		var batches := {}
+		var stable := true
+		for i in 48:
+			var x := 3.125 + i * 4.875
+			var z := 5.25 + (i * 13 % 47) * 4.25
+			var batch := TreeMeshes.batch_key(kind, x, z, origin)
+			stable = stable and batch == TreeMeshes.batch_key(kind, x, z, origin)
+			stable = stable and batch == TreeMeshes.batch_key(kind, x + 256.0, z, [origin[0] - 256.0, origin[1]])
+			batches[batch] = int(batches.get(batch, 0)) + 1
+			records.append([x, z, 0.75, kind])
+		var built := Breakables.build_trees(records, origin, {}, ChunkBuilder._tree_transforms)
+		for batch: int in batches:
+			var instances: PackedFloat32Array = built.get(batch, PackedFloat32Array())
+			stable = stable and batch % TreeMeshes.COUNT == kind and instances.size() == int(batches[batch]) * 16
+		var entries: Array = built["breakables"]
+		stable = stable and entries.size() == records.size()
+		for entry: Dictionary in entries:
+			var pos: Vector3 = entry["position"]
+			var span: Array = entry["visuals"][0]
+			var batch := TreeMeshes.batch_key(kind, pos.x, pos.z, origin)
+			var instances: PackedFloat32Array = built[batch]
+			var offset := int(span[1]) * 16
+			stable = stable and span[0] == batch and offset + 11 < instances.size()
+			stable = stable and is_equal_approx(instances[offset + 3], pos.x) and is_equal_approx(instances[offset + 11], pos.z)
+		_check(stable and batches.size() == TreeMeshes.VARIANT_COUNT,
+			"%s position hash uses all three variants and keeps breakable instance indices" % TREE_NAMES[kind - TreeMeshes.BIRCH])
 
 
 func _test_materials() -> void:
@@ -156,11 +192,12 @@ func _test_arboretum() -> void:
 				var z := float(record[1]) + cz * 256
 				if kind >= 0 and kind < rows.size() and x >= 820.0 and x <= 932.0 and is_equal_approx(z, 176.0 + kind * 38.0):
 					rows[kind] += 1
-					counts[kind] = int(counts.get(kind, 0)) + 1
-			for kind: int in counts:
-				if TreeMeshes.is_species(kind):
-					var instances: PackedFloat32Array = buf.get(kind, PackedFloat32Array())
-					valid = valid and instances.size() == int(counts[kind]) * 16
+					if TreeMeshes.is_species(kind):
+						var batch := TreeMeshes.batch_key(kind, record[0], record[1], data["origin"])
+						counts[batch] = int(counts.get(batch, 0)) + 1
+			for batch: int in counts:
+				var instances: PackedFloat32Array = buf.get(batch, PackedFloat32Array())
+				valid = valid and instances.size() == int(counts[batch]) * 16
 			for entry: Dictionary in buf["breakables"]:
 				for span: Array in entry["visuals"]:
 					var instances: PackedFloat32Array = buf[span[0]]
@@ -180,3 +217,52 @@ func _test_arboretum() -> void:
 	_check(valid, "arboretum chunks apply with five trees per kind")
 	_check(not samples.values().has(false) and splat_classes.size() == 3, "arboretum paving and three splat samples")
 	_check(grass_grip, "arboretum splat samples stay below the grip thresholds")
+
+
+func _test_farmland() -> void:
+	var plots := {
+		0: Rect2(832, 704, 120, 60), 3: Rect2(832, 776, 120, 60), 4: Rect2(832, 848, 120, 60),
+		5: Rect2(960, 704, 120, 60), 6: Rect2(960, 776, 120, 60), 7: Rect2(960, 848, 120, 60),
+	}
+	var areas := {}
+	var valid := true
+	var crop_batches := 0
+	for cx in range(3, 5):
+		for cz in range(2, 4):
+			var path := "%s/c_%d_%d.json.gz" % [CHUNKS, cx, cz]
+			var raw := FileAccess.get_file_as_bytes(path).decompress_dynamic(-1, FileAccess.COMPRESSION_GZIP)
+			var parsed: Variant = JSON.parse_string(raw.get_string_from_utf8())
+			if not parsed is Dictionary:
+				valid = false
+				continue
+			var data: Dictionary = parsed
+			var origin := Vector2(cx, cz) * 256.0
+			for strip: Array in data.get("crops", []):
+				var crop_id := int(strip[0])
+				if not plots.has(crop_id):
+					valid = false
+					continue
+				var bounds: Rect2 = plots[crop_id]
+				for i in range(2, strip.size(), 6):
+					var a := Vector2(strip[i], strip[i + 1])
+					var b := Vector2(strip[i + 2], strip[i + 3])
+					var c := Vector2(strip[i + 4], strip[i + 5])
+					for p: Vector2 in [a, b, c]:
+						valid = valid and Rect2(0, 0, 256, 256).grow(0.01).has_point(p)
+						valid = valid and bounds.grow(0.01).has_point(p + origin)
+					areas[crop_id] = float(areas.get(crop_id, 0.0)) + absf((b - a).cross(c - a)) * 0.5
+			var built := ChunkBuilder.build(data)
+			WorldChunk.prepare(built)
+			var chunk := WorldChunk.new()
+			root.add_child(chunk)
+			chunk.apply(built)
+			for child in chunk.get_children():
+				var mmi := child as MultiMeshInstance3D
+				if mmi != null and mmi.material_override == CropBuilder.plant_material():
+					crop_batches += int(mmi.multimesh.instance_count > 0)
+			chunk.free()
+	WorldChunk.free_shared()
+	for crop_id: int in plots:
+		valid = valid and is_equal_approx(float(areas.get(crop_id, 0.0)), 7200.0)
+	_check(valid, "farmland contains all six 120 x 60 m crop strips with chunk-local triangles")
+	_check(crop_batches == 4, "all four farmland chunks attach a crop MultiMesh")

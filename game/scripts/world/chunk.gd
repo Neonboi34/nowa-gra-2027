@@ -230,10 +230,12 @@ func _apply_faces(built: Dictionary) -> void:
 
 func _apply_trees(built: Dictionary) -> void:
 	var trees: Dictionary = built["trees"]
-	for kind in trees:
-		if kind is String:
+	for batch in trees:
+		if batch is String:
 			continue
-		var mmi := _multi(trees[kind], TreeMeshes.mesh(kind), TreeMeshes.material(kind))
+		var kind: int = batch % TreeMeshes.COUNT
+		var variant: int = batch / TreeMeshes.COUNT
+		var mmi := _multi(trees[batch], TreeMeshes.mesh(kind, variant), TreeMeshes.material(kind))
 		if kind == TreeMeshes.TRUNK:
 			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
