@@ -37,6 +37,7 @@ static func ensure() -> void:
 	_key("toggle_outline", [KEY_F7])
 	_key("toggle_look", [KEY_F6])
 	_key("toggle_sight", [KEY_F10])
+	_key("toggle_view", [KEY_V])
 	_key("pause", [KEY_ESCAPE])
 	_pad_button("pause", JOY_BUTTON_START)
 	_key("horn", [KEY_H])

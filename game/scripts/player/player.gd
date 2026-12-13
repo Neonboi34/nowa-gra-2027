@@ -254,6 +254,12 @@ func _player_step(delta: float) -> void:
 		_attack_on_foot()
 
 
+func _view_yaw() -> float:
+	if camera is TopDownCamera:
+		return (camera as TopDownCamera).input_yaw()
+	return 0.0
+
+
 func _update_aim(delta: float) -> void:
 	if phone_input_locked:
 		aiming = false
@@ -262,7 +268,7 @@ func _update_aim(delta: float) -> void:
 	var stick := Input.get_vector("aim_left", "aim_right", "aim_up", "aim_down")
 	var origin := target_position()
 	if stick.length() > 0.3:
-		_aim_dir = stick.normalized()
+		_aim_dir = stick.normalized().rotated(-_view_yaw())
 		aim_point = origin + Vector3(_aim_dir.x, 0, _aim_dir.y) * 12.0
 		_aim_hold = 0.3
 	elif camera:
@@ -389,7 +395,7 @@ func _move_on_foot(delta: float) -> void:
 			_tumble_t = 0.0
 			_knock = Vector3.ZERO
 		return
-	var dir := Vector2.ZERO if phone_input_locked else Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	var dir := Vector2.ZERO if phone_input_locked else Input.get_vector("move_left", "move_right", "move_up", "move_down").rotated(-_view_yaw())
 	if _roll_t > 0.0:
 		_roll_t -= delta
 		velocity = Vector3(_roll_dir.x, 0, _roll_dir.y) * roll_speed

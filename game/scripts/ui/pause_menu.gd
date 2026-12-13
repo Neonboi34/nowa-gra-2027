@@ -3,8 +3,9 @@ extends CanvasLayer
 
 signal pixel_changed(h: int)
 signal outline_changed(on: bool)
+signal iso_changed(on: bool)
 
-const CONTROLS := "WASD / arrows: move, drive (S brakes and reverses)\nShift: run   Space: dodge / handbrake\nF / Enter: enter or exit a vehicle (jump out while moving)\nH: horn   G: board or leave the bus\nMouse: aim   LMB / Ctrl: fire   RMB: aim   R: reload\nQ / E or 1-7: switch weapons\nWheel or +/-: zoom   M: map   P: phone\nF5: quick save   F9: quick load   F6: readable look   F7: outlines   F8: pixel filter   F10: line of sight\nT: +1 hour   Y: toggle rain   F3: debug\nEsc: this menu"
+const CONTROLS := "WASD / arrows: move, drive (S brakes and reverses)\nShift: run   Space: dodge / handbrake\nF / Enter: enter or exit a vehicle (jump out while moving)\nH: horn   G: board or leave the bus\nMouse: aim   LMB / Ctrl: fire   RMB: aim   R: reload\nQ / E or 1-7: switch weapons\nWheel or +/-: zoom   V: isometric view   M: map   P: phone\nF5: quick save   F9: quick load   F6: readable look   F7: outlines   F8: pixel filter   F10: line of sight\nT: +1 hour   Y: toggle rain   F3: debug\nEsc: this menu"
 
 var open := false
 var _root: Control
@@ -104,6 +105,11 @@ func _settings() -> void:
 		Settings.sight = on
 		Settings.save_all())
 	UiKit.row(box, "Line of sight", ls)
+	var iv := CheckButton.new()
+	iv.button_pressed = Settings.iso_view
+	iv.toggled.connect(func(on: bool) -> void:
+		iso_changed.emit(on))
+	UiKit.row(box, "Isometric view", iv)
 	var difficulty := OptionButton.new()
 	difficulty.add_item("Easy", Settings.Difficulty.EASY)
 	difficulty.add_item("Normal", Settings.Difficulty.NORMAL)

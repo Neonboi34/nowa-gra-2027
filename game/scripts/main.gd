@@ -114,6 +114,7 @@ func _ready() -> void:
 	cam = TopDownCamera.new()
 	cam.target = player
 	add_child(cam)
+	cam.set_iso(Settings.iso_view, true)
 	cam.snap()
 	pixel = PixelFilter.new()
 	pixel.name = "PixelFilter"
@@ -137,6 +138,7 @@ func _ready() -> void:
 	add_child(pause_menu)
 	pause_menu.pixel_changed.connect(pixel.set_height)
 	pause_menu.outline_changed.connect(outline.set_enabled)
+	pause_menu.iso_changed.connect(_set_iso)
 	atmosphere.camera = cam
 	player.camera = cam
 	sfx.listener = player
@@ -378,6 +380,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		Settings.apply_look()
 		if hud:
 			hud.toast("Look: Readable" if Settings.look else "Look: Classic")
+	elif event.is_action_pressed("toggle_view") and cam:
+		_set_iso(not cam.is_iso())
 	elif event.is_action_pressed("toggle_sight"):
 		Settings.sight = not Settings.sight
 		Settings.save_all()
@@ -387,6 +391,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		_quick_save()
 	elif event.is_action_pressed("quick_load"):
 		_quick_load()
+
+
+func _set_iso(on: bool) -> void:
+	cam.set_iso(on)
+	Settings.iso_view = on
+	Settings.save_all()
+	if hud:
+		hud.toast("View: Isometric" if on else "View: Top-down")
 
 
 func _on_player_downed(was_busted: bool) -> void:

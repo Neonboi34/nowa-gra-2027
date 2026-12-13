@@ -22,24 +22,28 @@ static func mesh(kind: int) -> Mesh:
 	return m
 
 
-static func material(kind: int) -> StandardMaterial3D:
+static func material(kind: int) -> Material:
 	if _mats.has(kind):
 		return _mats[kind]
-	var m := StandardMaterial3D.new()
-	m.vertex_color_use_as_albedo = true
-	m.roughness = 1.0
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	m.uv1_triplanar = true
-	m.uv1_world_triplanar = true
-	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	var mat: Material
 	if kind == TRUNK:
+		var m := StandardMaterial3D.new()
+		m.vertex_color_use_as_albedo = true
+		m.roughness = 1.0
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		m.uv1_triplanar = true
+		m.uv1_world_triplanar = true
+		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		m.albedo_texture = ProcTex.noise_gray(301, 0.7, 1.05, 0.2)
 		m.uv1_scale = Vector3(0.8, 0.8, 0.8)
+		mat = m
 	else:
-		m.albedo_texture = ProcTex.noise_gray(303 + kind, 0.62, 1.12, 0.35)
-		m.uv1_scale = Vector3(0.45, 0.45, 0.45)
-	_mats[kind] = m
-	return m
+		var sm := ShaderMaterial.new()
+		sm.shader = load("res://shaders/canopy.gdshader")
+		sm.set_shader_parameter("tex", ProcTex.noise_gray(303 + kind, 0.62, 1.12, 0.35))
+		mat = sm
+	_mats[kind] = mat
+	return mat
 
 
 static func _trunk() -> ArrayMesh:

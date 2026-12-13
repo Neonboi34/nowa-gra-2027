@@ -137,7 +137,7 @@ func _focus_pos() -> Vector2:
 func _view_radius() -> float:
 	var h := 40.0
 	if camera:
-		h = camera.global_position.y - Terrain.height(camera.global_position.x, camera.global_position.z)
+		h = TopDownCamera.view_height_of(camera)
 	return clampf(h * 1.25, 55.0, 130.0)
 
 

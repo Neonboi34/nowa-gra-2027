@@ -181,6 +181,9 @@ func _process(delta: float) -> void:
 func _footprint(e: Vector2, ey: float) -> void:
 	var vs := get_viewport().get_visible_rect().size
 	var t := tan(deg_to_rad(camera.fov) * 0.5)
+	if camera is TopDownCamera and (camera as TopDownCamera).iso_blend() > 0.0:
+		_footprint_iso(e, ey)
+		return
 	var cp := camera.global_position
 	var h := maxf(cp.y - (ey - GROUND_DROP), 1.0)
 	var hz := h * t
@@ -190,6 +193,18 @@ func _footprint(e: Vector2, ey: float) -> void:
 	var dz := absf(c.y - e.y)
 	reach = sqrt((dx + hx) * (dx + hx) + (dz + hz) * (dz + hz)) * 1.05 + 4.0
 	var half := maxf(maxf(hx, hz) * 1.08 + 6.0, maxf(dx, dz) + 8.0)
+	_side = clampf(ceilf(2.0 * half / SIDE_STEP) * SIDE_STEP, SIDE_MIN, SIDE_MAX)
+	var texel := _side / float(MASK_PX)
+	_org = Vector2(floorf((c.x - _side * 0.5) / texel) * texel, floorf((c.y - _side * 0.5) / texel) * texel)
+
+
+func _footprint_iso(e: Vector2, ey: float) -> void:
+	var r := (camera as TopDownCamera).ground_rect(ey - GROUND_DROP)
+	var c := r.get_center()
+	var far := maxf(maxf(absf(r.position.x - e.x), absf(r.end.x - e.x)), 1.0)
+	var farz := maxf(maxf(absf(r.position.y - e.y), absf(r.end.y - e.y)), 1.0)
+	reach = sqrt(far * far + farz * farz) * 1.05 + 4.0
+	var half := maxf(maxf(r.size.x, r.size.y) * 0.54 + 6.0, maxf(absf(c.x - e.x), absf(c.y - e.y)) + 8.0)
 	_side = clampf(ceilf(2.0 * half / SIDE_STEP) * SIDE_STEP, SIDE_MIN, SIDE_MAX)
 	var texel := _side / float(MASK_PX)
 	_org = Vector2(floorf((c.x - _side * 0.5) / texel) * texel, floorf((c.y - _side * 0.5) / texel) * texel)

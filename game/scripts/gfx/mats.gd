@@ -136,15 +136,12 @@ static func walls() -> Material:
 	return m
 
 
-static func roofs() -> StandardMaterial3D:
+static func roofs() -> Material:
 	if _mats.has("_roofs"):
 		return _mats["_roofs"]
-	var m := StandardMaterial3D.new()
-	m.vertex_color_use_as_albedo = true
-	m.albedo_texture = ProcTex.roof()
-	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	m.roughness = 1.0
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/roofs.gdshader")
+	m.set_shader_parameter("tex", ProcTex.roof())
 	_mats["_roofs"] = m
 	return m
 
