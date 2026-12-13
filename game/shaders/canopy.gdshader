@@ -10,8 +10,15 @@ uniform bool bend_bush = false;
 
 varying vec3 wpos;
 varying vec3 wnrm;
+varying float lobe_tint;
 
 void vertex() {
+	float seed = dot(MODEL_MATRIX[3].xz, vec2(0.137, 0.091));
+	lobe_tint = 1.0;
+	if (UV.x > 0.5 && !bend_bush) {
+		lobe_tint += 0.07 * sin(seed + UV.x * 3.1);
+		VERTEX *= 1.0 + vec3(0.065, 0.028, 0.065) * sin(seed + UV.x * 2.4);
+	}
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	if (bend_bush) {
 		float height = wpos.y - MODEL_MATRIX[3].y + 0.85 * length(MODEL_MATRIX[1].xyz);
@@ -30,6 +37,7 @@ void fragment() {
 	w /= max(w.x + w.y + w.z, 0.0001);
 	vec3 p = wpos * tex_scale;
 	float n = texture(tex, p.yz).r * w.x + texture(tex, p.xz).r * w.y + texture(tex, p.xy).r * w.z;
-	ALBEDO = COLOR.rgb * n;
+	float light = mix(0.71, 1.15, smoothstep(-0.75, 0.85, wnrm.y));
+	ALBEDO = COLOR.rgb * n * light * lobe_tint;
 	ROUGHNESS = 1.0;
 }

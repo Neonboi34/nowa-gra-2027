@@ -687,6 +687,27 @@ def make_arboretum():
     return trees, paving, splat_patches
 
 
+def add_farmland(data, chunk_box, splat_patches):
+    if not chunk_box.intersects(box(832, 704, 1080, 908)):
+        return
+    ox, oz = data["origin"]
+    crops = []
+    field_patches = []
+    for x, crop_ids, angle in [(832, (0, 3, 4), 0.0), (960, (5, 6, 7), math.pi / 2)]:
+        for row, crop_id in enumerate(crop_ids):
+            z = 704 + row * 72
+            piece = box(x, z, x + 120, z + 60).intersection(chunk_box)
+            flat = triangulate(piece, ox, oz)
+            if flat:
+                crops.append([crop_id, round(angle, 3)] + flat)
+                field_patches.append((piece.bounds, (255, 0, 0)))
+    if crops:
+        data["crops"] = crops
+        data["splat"] = splat_b64([*splat_patches, *field_patches], ox, oz)
+    track = box(952, 704, 960, 908).intersection(chunk_box)
+    data["layers"]["gravel"] += triangulate(track, ox, oz)
+
+
 def splat_b64(patches=(), ox=0, oz=0):
     buf = io.BytesIO()
     img = Image.new("RGB", (int(CHUNK), int(CHUNK)), (0, 0, 0))
@@ -833,6 +854,7 @@ def main():
                               if int(p[0] // CHUNK) == cx and int(p[1] // CHUNK) == cz],
                     "trees": [[r2(t[0] - ox), r2(t[1] - oz)] + t[2:] for t in trees
                               if int(t[0] // CHUNK) == cx and int(t[1] // CHUNK) == cz]}
+            add_farmland(data, cb, patches)
             write_gz(region_dir / "chunks" / ("c_%d_%d.json.gz" % (cx, cz)), data)
             chunks.append([cx, cz])
 

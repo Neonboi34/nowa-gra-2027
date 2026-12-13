@@ -22,15 +22,17 @@ varying float vh;
 varying float vtint;
 varying float vpal;
 varying float vbright;
+varying float rigid;
 
 void vertex() {
 	vh = UV.x;
 	vtint = UV.y;
 	vbright = INSTANCE_CUSTOM.z;
+	rigid = float(INSTANCE_CUSTOM.w < -0.5);
 	vpal = UV2.y < 0.0 ? INSTANCE_CUSTOM.w : UV2.y;
 	if (abs(UV2.x - INSTANCE_CUSTOM.x) > 0.5) {
 		VERTEX = vec3(0.0);
-	} else {
+	} else if (rigid < 0.5) {
 		VERTEX.x += INSTANCE_CUSTOM.y * vh * 0.3;
 		vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 		float tq = floor(TIME * step_rate) / step_rate;
@@ -53,9 +55,12 @@ void fragment() {
 		g = mix(base_dark, tip_light, smoothstep(0.0, 1.0, vh));
 	}
 	vec3 col = base * g * vbright;
+	if (rigid > 0.5) {
+		col = COLOR.rgb * mix(0.7, 1.05, clamp(vh * 2.0, 0.0, 1.0));
+	}
 	ALBEDO = col * (1.0 - 0.2 * clamp(wetness, 0.0, 1.0));
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.05;
 	vec3 up = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
-	NORMAL = normalize(mix(up, NORMAL, clamp(COLOR.a, 0.0, 1.0)));
+	NORMAL = normalize(mix(up, NORMAL, clamp(max(COLOR.a, rigid), 0.0, 1.0)));
 }
