@@ -2,6 +2,7 @@ class_name Atmosphere
 extends Node3D
 
 static var night := 0.0
+var _window_pools_on := false
 static var wetness := 0.0
 static var rain := 0.0
 static var hour := 9.0
@@ -155,6 +156,11 @@ func _apply(_delta: float) -> void:
 		lights_on = want_lights
 		for n in get_tree().get_nodes_in_group("light_pools"):
 			(n as Node3D).visible = lights_on
+	var window_pools_on := night > 0.15
+	if window_pools_on != _window_pools_on:
+		_window_pools_on = window_pools_on
+		for pool: MeshInstance3D in get_tree().get_nodes_in_group("window_light_pools"):
+			pool.visible = window_pools_on
 	RenderingServer.global_shader_parameter_set("night", night)
 	RenderingServer.global_shader_parameter_set("wetness", wetness)
 	RenderingServer.global_shader_parameter_set("rain", rain)

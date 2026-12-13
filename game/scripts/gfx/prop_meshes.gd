@@ -83,9 +83,8 @@ static func mesh(kind: int) -> Mesh:
 			_meshes[kind] = rm
 			return rm
 		POOL:
-			var q := QuadMesh.new()
-			q.size = Vector2(2, 2)
-			q.orientation = PlaneMesh.FACE_Y
+			var q := BoxMesh.new()
+			q.size = Vector3(2.0, 4.0, 2.0)
 			_meshes[kind] = q
 			return q
 		_:
