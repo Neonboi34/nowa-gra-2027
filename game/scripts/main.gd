@@ -37,6 +37,7 @@ var jobs: OddJobs
 var phone: JobPhone
 var spawn_point := Vector3.ZERO
 var _focus_timer := 0.0
+var _plant_bend := PlantBend.new()
 var _respawn_t := -1.0
 var _respawn_busted := false
 var _bus_check_t := 0.0
@@ -509,6 +510,7 @@ func _bus_state() -> int:
 
 
 func _exit_tree() -> void:
+	_plant_bend.clear()
 	if _next_bus != null and is_instance_valid(_next_bus.vehicle):
 		_next_bus.vehicle.free()
 	_next_bus = null
@@ -585,6 +587,7 @@ func _process(delta: float) -> void:
 	if player == null:
 		return
 	Vehicle.focus = player.global_position
+	_plant_bend.update(player, delta)
 	if _respawn_t > 0.0:
 		_respawn_t -= delta
 		if _respawn_t <= 0.0:

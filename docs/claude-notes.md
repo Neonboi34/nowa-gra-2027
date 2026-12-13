@@ -159,7 +159,7 @@ Shared knowledge for every collaborator's Claude. Keep it up to date when a less
 ## Performance
 - Ground truth is the owner's play-session logs: `perf_logs/<session>/summary.txt` (sections from `core/perf_tracker.gd`, worst frames, physics step cap hits) and `events.log` SPIKE lines. Physics runs at 120 Hz with max 4 steps per frame (changing it alters driving feel: owner decision).
 - Pedestrian spawn spikes (~120 ms) came from `CharMesh._build` (~18 ms per new look on the main thread). `characters/look_pool.gd` pre-builds looks + meshes on `WorkerThreadPool`; completed task ids must be reaped with `wait_for_task_completion` or they leak.
-- Chunk apply is staged (`Chunk.apply_stage`, 5 stages) under a 4 ms budget per frame; the streamer only starts chunks whose worker task is completed and never blocks on an unfinished one. `_prewarm_gfx` builds all shared materials and meshes at `load_region`.
+- Chunk apply is staged under a 4 ms budget per frame; the streamer only starts completed worker results. In headless mode it prepares rendering resources on the main thread because concurrent MultiMesh allocation can race in the dummy renderer. `_prewarm_gfx` builds shared materials and meshes at `load_region`.
 - Parked cars are already frozen by `parking_manager.gd`; `Vehicle.all` is the registry for scans instead of `get_nodes_in_group` in hot loops.
 - Parked cars are capped (`ParkingManager.MAX_PARKED` 45, spawn radius = view radius + 35 m). The PerfTracker skips paused frames and 0.5 s after unpause, so F12 snaps no longer show up as 260-300 ms worst frames.
 - `Terrain.water_depth` is gated by the chunk's water triangles (`Terrain.in_water_polygon`, 0.6 m tolerance): the generator's level grid is dilated about 12 m past the shore and alone gave false wading/splashes. Water missing from the polygons reads as dry.
@@ -361,6 +361,9 @@ The breakable chunk hooks cover streamed props and tree trunks, including kind 2
 - Test: `tests/test_iso_camera.gd`.
 
 ## Tree and ground variety
+
+- Low plants bend in both camera views. `PlantBend` publishes up to 32 world-XZ actor discs in a 32 × 1 RGBAF texture (512 bytes) plus a count and bounds. The player or occupied vehicle takes the first slot, followed by nearby vehicles and pedestrians, then weak recovery discs when space permits. The vertex shaders use `MODEL_MATRIX` for world position and keep opaque depth testing. Tree crowns retain the egg effect and only the small bush material enables canopy bending.
+- Roof accessories reserve projected footprints in the building's roof axes. Chimneys and dormers reserve space before solar panels, which try alternative positions and slopes within the usable roof area. Testowo uses the same runtime builder as streamed regions. Yard placement accounts for mesh overhang, and the chunk builder drops intersecting yard props before creating instances or colliders. Regression coverage lives in `tests/test_plant_bend.gd`.
 
 - Chunk tree records still use [x, z, size, kind]. Kinds 0 and 1 retain their original mixed silhouettes and pinned hash inputs. IDs 2-12 are birch, oak, pine, spruce, linden, maple, willow, poplar, fruit tree, dead tree and sapling. Each new kind shares one mesh and material, with width, height, lean and colour varied by the existing position hash.
 - New deciduous crown vertices carry an alpha flag. The tree shader uses the global GameDate season for spring and autumn colours and collapses flagged crown triangles in winter, leaving bark and branches. Grass uses the same global. Both ground shaders use world positions from vertex varyings. Grass reuses its existing noise samples. Concrete and sidewalks each use one extra area sample on their own path. Ground variation is visual.

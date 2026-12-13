@@ -13,6 +13,7 @@ const TAB_YAW := 64
 const TAB_PAL := 128
 const PAL_N := 16
 const PAL_STRIDE := 48
+const HEIGHT_FACTOR := [1.0, 0.55, 0.8, 0.8, 0.83, 0.7, 0.55, 0.8, 1.0, 1.0]
 
 const BLOCK_LAYERS := ["road", "sidewalk", "rail", "plaza", "gravel", "parking_asphalt", "parking_concrete"]
 const FENCE_PROPS := [11, 12, 13, 26, 36, 37]
@@ -347,7 +348,7 @@ static func _flower(bufs: Array[PackedFloat32Array], counts: PackedInt32Array, t
 	buf[o] = c
 	buf[o + 2] = s
 	buf[o + 3] = x
-	buf[o + 5] = 0.8 + 0.5 * k2
+	buf[o + 5] = (0.8 + 0.5 * k2) * HEIGHT_FACTOR[GreenMeshes.FLOWER]
 	buf[o + 7] = y
 	buf[o + 8] = -s
 	buf[o + 10] = c
@@ -380,7 +381,7 @@ static func _add(bufs: Array[PackedFloat32Array], counts: PackedInt32Array, tab:
 	buf[o] = c
 	buf[o + 2] = s
 	buf[o + 3] = x
-	buf[o + 5] = sy
+	buf[o + 5] = sy * float(HEIGHT_FACTOR[t])
 	buf[o + 7] = y
 	buf[o + 8] = -s
 	buf[o + 10] = c

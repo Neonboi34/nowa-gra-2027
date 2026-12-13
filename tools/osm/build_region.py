@@ -3519,8 +3519,8 @@ def section_filter(items, checks):
     return [it for i, it in enumerate(out) if i not in drop]
 
 
-GARDEN_FP = {VEG_BED: (2.5, 1.5), GREENHOUSE: (3.0, 1.5), WASH_LINE: (2.1, 0.6), DOGHOUSE: (1.0, 0.6), GARDEN_SET: (1.3, 1.3),
-             RAIN_BARREL: (0.45, 0.45), COMPOST: (0.6, 0.6), SWING: (1.3, 0.85), GARDEN_DECO: (0.4, 0.4)}
+GARDEN_FP = {VEG_BED: (2.5, 1.5), GREENHOUSE: (3.12, 1.62), WASH_LINE: (2.1, 0.6), DOGHOUSE: (1.48, 0.6), GARDEN_SET: (1.3, 1.3),
+             RAIN_BARREL: (0.45, 0.49), COMPOST: (0.6, 0.6), SWING: (1.3, 0.85), GARDEN_DECO: (0.43, 0.4)}
 GARDEN_MODE = {VEG_BED: "back", GREENHOUSE: "back", WASH_LINE: "back", DOGHOUSE: "gate", GARDEN_SET: "side", RAIN_BARREL: "house",
                COMPOST: "back", SWING: "side", GARDEN_DECO: "any"}
 GARDEN_WEIGHT = {VEG_BED: 3.0, GREENHOUSE: 1.0, WASH_LINE: 2.5, DOGHOUSE: 2.0, GARDEN_SET: 2.5, RAIN_BARREL: 2.0, COMPOST: 2.0,

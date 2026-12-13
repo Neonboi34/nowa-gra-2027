@@ -16,6 +16,7 @@ enum { BENCH, STREET_LAMP, PARK_LAMP, LAMP_HEAD, PARK_HEAD, POOL, BIN, LITTER, F
 	SIGN_B1, RAILING_YELLOW, SIGN_DIRECTION_PLATE, BILLBOARD_LAMPS, COUNT }
 
 const FLAT_UP := [TUFT, WILD_HEADS, FLOWER_HEADS, GRASS]
+const LOW_PLANTS := [TUFT, WILD_HEADS, FLOWER_HEADS, GRASS, FLOWER_BED, VEG_BED, VEG_PLANTS]
 const SMALL := [GRASS, BAG_ONE, BAG_PILE, CANDLE, PLAYGROUND, GRAVE_SLAB, GRAVE_CROSS, GRAVE_FRAME, GRAVE_TOMB, ORNATE_HEAD, VEG_BED, VEG_PLANTS]
 
 const POLE_COL := Color(0.24, 0.25, 0.27)
@@ -102,20 +103,22 @@ static func mesh(kind: int) -> Mesh:
 
 static func material(kind: int) -> Material:
 	if kind == BUSH:
-		return TreeMeshes.material(TreeMeshes.BLOB)
+		if not _mats.has(kind):
+			var bush := TreeMeshes.material(TreeMeshes.BLOB).duplicate() as ShaderMaterial
+			bush.set_shader_parameter("bend_bush", true)
+			_mats[kind] = bush
+		return _mats[kind]
 	if StreetPropMeshes.printed(kind):
 		if not _mats.has(kind):
 			_mats[kind] = StreetPropMeshes.material(kind)
 		return _mats[kind]
-	var key := kind if kind in [LAMP_HEAD, PARK_HEAD, POOL, CANDLE, FOUNTAIN_WATER, ORNATE_HEAD, BILLBOARD_LAMPS] else (TUFT if kind in FLAT_UP else 0)
+	var key := kind if kind in [LAMP_HEAD, PARK_HEAD, POOL, CANDLE, FOUNTAIN_WATER, ORNATE_HEAD, BILLBOARD_LAMPS] else (TUFT if kind in LOW_PLANTS else 0)
 	if _mats.has(key):
 		return _mats[key]
 	var m: Material
 	if key == TUFT:
-		var gm := StandardMaterial3D.new()
-		gm.vertex_color_use_as_albedo = true
-		gm.roughness = 1.0
-		gm.cull_mode = BaseMaterial3D.CULL_DISABLED
+		var gm := ShaderMaterial.new()
+		gm.shader = preload("res://shaders/low_plants.gdshader")
 		m = gm
 	elif key == 0:
 		var sm := StandardMaterial3D.new()

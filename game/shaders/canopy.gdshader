@@ -2,15 +2,25 @@ shader_type spatial;
 render_mode cull_disabled;
 
 #include "res://shaders/egg_inc.gdshaderinc"
+#include "res://shaders/plant_bend.gdshaderinc"
 
 uniform sampler2D tex : source_color, filter_linear_mipmap, repeat_enable;
 uniform float tex_scale = 0.45;
+uniform bool bend_bush = false;
 
 varying vec3 wpos;
 varying vec3 wnrm;
 
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	if (bend_bush) {
+		float height = wpos.y - MODEL_MATRIX[3].y + 0.85 * length(MODEL_MATRIX[1].xyz);
+		vec3 bend = plant_bend(wpos, height, 0.84);
+		if (bend.y < 0.0) {
+			VERTEX += inverse(mat3(MODEL_MATRIX)) * bend;
+			wpos += bend;
+		}
+	}
 	wnrm = normalize(mat3(MODEL_MATRIX) * NORMAL);
 }
 
