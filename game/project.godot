@@ -59,3 +59,23 @@ los_mask={
 "type": "sampler2D",
 "value": ""
 }
+egg_cam={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+egg_r={
+"type": "vec4",
+"value": Vector4(1, 0, 0, 4)
+}
+egg_u={
+"type": "vec4",
+"value": Vector4(0, 1, 0, 0)
+}
+egg_f={
+"type": "vec4",
+"value": Vector4(0, 0, -1, 0)
+}
+egg_p={
+"type": "vec4",
+"value": Vector4(0, 0, 10, 0)
+}

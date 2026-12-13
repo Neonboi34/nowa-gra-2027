@@ -163,6 +163,9 @@ func _apply(_delta: float) -> void:
 		_rain_fx.amount_ratio = clampf(rain, 0.05, 1.0)
 		if camera:
 			var cp := camera.global_position
+			if camera is TopDownCamera:
+				var fp := (camera as TopDownCamera).focus_point()
+				cp = Vector3(fp.x, cp.y, fp.z)
 			_rain_fx.global_position = Vector3(cp.x, maxf(cp.y - 4.0, 8.0), cp.z)
 
 

@@ -2,6 +2,8 @@ shader_type spatial;
 render_mode cull_disabled;
 
 uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+#include "res://shaders/egg_inc.gdshaderinc"
+
 global uniform float night;
 global uniform float wetness;
 
@@ -22,6 +24,7 @@ void vertex() {
 }
 
 void fragment() {
+	egg_cut(wpos, FRAGCOORD.xy);
 	int kd = int(info.x + 0.5);
 	bool nowin = kd >= 8;
 	if (nowin) {
