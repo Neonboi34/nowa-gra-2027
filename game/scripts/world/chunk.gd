@@ -151,6 +151,11 @@ func apply_stage(built: Dictionary, stage: int, budget_us := 0) -> bool:
 
 
 func _apply_visuals(built: Dictionary) -> void:
+	var rows: PackedFloat32Array = built.get("crop_rows", PackedFloat32Array())
+	if not rows.is_empty():
+		var mmi := _multi(CropBuilder.multimesh(rows), CropBuilder.plant_mesh(), CropBuilder.plant_material())
+		mmi.extra_cull_margin = 0.5
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if built.has("splat_tex"):
 		splat_image = built["splat"]
 	if built.has("terrain") or built.has("splat_tex"):
@@ -243,6 +248,7 @@ func _apply_props(built: Dictionary) -> void:
 		var mmi := _multi(props[kind], PropMeshes.mesh(kind), PropMeshes.material(kind))
 		if kind == PropMeshes.BUSH or kind in PropMeshes.LOW_PLANTS:
 			mmi.extra_cull_margin = 0.5
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		if kind in PropMeshes.SMALL or kind in [PropMeshes.POOL, PropMeshes.LAMP_HEAD, PropMeshes.PARK_HEAD, PropMeshes.LITTER, PropMeshes.TUFT,
 				PropMeshes.WILD_HEADS, PropMeshes.FLOWER_HEADS, PropMeshes.FLOWER_BED]:
 			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -258,6 +264,7 @@ func _apply_greenery(built: Dictionary, group: int) -> void:
 	for tile: Dictionary in groups[group]:
 		var mmi := _multi(tile["mm"], GreenMeshes.mesh(int(tile["type"])), GreenMeshes.material())
 		mmi.extra_cull_margin = 0.5
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mmi.visibility_range_end = GreeneryBuilder.VIS_END
 

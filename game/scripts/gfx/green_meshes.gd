@@ -1,10 +1,10 @@
 class_name GreenMeshes
 extends RefCounted
 
-enum { SHORT, TALL, FLOWER, FERN, SHRUB, WEED, SEDGE, BRAMBLE, SAPLING, MOSS, COUNT }
+enum { SHORT, TALL, FLOWER, FERN, SHRUB, WEED, SEDGE, BRAMBLE, SAPLING, MOSS, THISTLE, MEADOW_DEBRIS, COUNT }
 
-const VARIANTS := [3, 3, 3, 2, 4, 3, 2, 2, 3, 2]
-const NAMES := ["short", "tall", "flower", "fern", "shrub", "weed", "sedge", "bramble", "sapling", "moss"]
+const VARIANTS := [3, 3, 3, 2, 4, 3, 2, 2, 3, 2, 1, 2]
+const NAMES := ["short", "tall", "flower", "fern", "shrub", "weed", "sedge", "bramble", "sapling", "moss", "thistle", "meadow_debris"]
 
 const P_BIRCH := 8
 const P_BROWN := 9
@@ -186,6 +186,19 @@ static func _variant(st: SurfaceTool, kind: int, v: int, rng: RandomNumberGenera
 					var a := TAU * float(i) / 3.0 + rng.randf()
 					var off := Vector3(cos(a), 0, sin(a)) * 0.22
 					_dome(st, off + Vector3(0, h * 0.62 + 0.15 * float(i), 0), 0.4 + 0.1 * rng.randf(), 0.8, rng)
+		THISTLE:
+			_rosette(st, rng, 7, 0.25, 0.48, 0.24, 0.42, 0.13, 0.27, 1.0)
+			for i in 3:
+				var a := i * TAU / 3.0
+				var base := Vector3(cos(a) * 0.13, 0.0, sin(a) * 0.13)
+				var h := 0.61 + i * 0.18
+				_blade(st, base, a, h, 0.026, 0.0, 0.9, false)
+				_leaf(st, base + Vector3.UP * h * 0.47, a, 0.25, 0.09)
+				_cp = float(P_THISTLE)
+				_head(st, base + Vector3.UP * h, 0.092, a, 2.0)
+				_cp = -1.0
+		MEADOW_DEBRIS:
+			_dome(st, Vector3.ZERO, 0.33 if v == 0 else 0.22, 0.55 if v == 0 else 0.64, rng)
 		MOSS:
 			var lobes: int = [3, 5][v]
 			for i in lobes:

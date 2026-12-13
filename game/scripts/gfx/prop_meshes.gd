@@ -79,7 +79,7 @@ static func mesh(kind: int) -> Mesh:
 				_blade(st, p, p * 1.3 + Vector3(0, 0.42, 0), 0.015, Color(0.5, 0.65, 0.35), Color(0.5, 0.65, 0.35))
 				_flat(st, p * 1.3 + Vector3(0, 0.43, 0), 0.05, Color.WHITE)
 		ROCK, BUSH:
-			var rm := TreeMeshes.mesh(TreeMeshes.BLOB)
+			var rm := TreeMeshes.prop_blob() if kind == ROCK else TreeMeshes.mesh(TreeMeshes.BLOB)
 			_meshes[kind] = rm
 			return rm
 		POOL:

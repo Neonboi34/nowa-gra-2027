@@ -1,6 +1,12 @@
 shader_type spatial;
 render_mode cull_disabled;
 
+#include "res://shaders/plant_bend.gdshaderinc"
+
+uniform bool plants = false;
+uniform vec4 plant_colors[12] : source_color;
+global uniform int nature_season;
+
 uniform sampler2D detail : filter_linear_mipmap, repeat_enable;
 uniform vec3 tone_ref = vec3(0.38, 0.44, 0.26);
 uniform float contrast = 0.8;
@@ -10,6 +16,8 @@ global uniform float wetness;
 varying vec3 wpos;
 varying vec3 wnrm;
 varying vec2 ids;
+varying vec3 plant_color;
+varying float plant_height;
 
 float hash(vec2 p) {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -37,6 +45,52 @@ float dots(vec2 g, float density, float radius, float fw) {
 }
 
 void vertex() {
+	if (plants) {
+		int kind = clamp(int(INSTANCE_CUSTOM.x + 0.5), 0, 11);
+		float blade = UV.x;
+		float point = UV.y;
+		bool head = point >= 4.0;
+		bool leafy = kind == 4 || kind == 8 || kind == 10 || kind == 11;
+		vec3 dir = vec3(cos(blade * 1.047198), 0.0, sin(blade * 1.047198));
+		float height = 0.78 + 0.22 * sin(blade * 2.4 + 1.0);
+		vec3 anchor = dir * 0.66 + vec3(0.0, 1.0, 0.0);
+		vec3 wiggle = VERTEX - anchor;
+		if (kind == 3) {
+			if (blade < 2.0) {
+				VERTEX.xz = (VERTEX.xz - dir.xz * (point == 0.0 ? 0.08 : (point == 3.0 ? 0.66 : 0.38))) * 0.43;
+			} else {
+				VERTEX.y = 0.21 + blade * 0.09 + 0.16 * sin(VERTEX.y * 2.6);
+				VERTEX.xz *= 1.55;
+			}
+			if (head) {
+				VERTEX = blade == 0.0 ? vec3(0.0, 1.0, 0.0) + wiggle * 0.95 : vec3(0.0);
+			}
+		} else if (head) {
+			bool flowering = (kind == 5 && nature_season <= 1) || (kind == 9 && nature_season == 1);
+			bool grain = kind <= 2 && blade < 4.0;
+			VERTEX = flowering || grain ? anchor * vec3(0.8, height, 0.8) + wiggle : vec3(0.0);
+		} else {
+			VERTEX.y *= height;
+			VERTEX.xz *= leafy ? 1.25 : 0.8;
+			if (leafy && point == 3.0) {
+				VERTEX.y *= 0.60;
+			}
+		}
+		plant_height = VERTEX.y;
+		plant_color = plant_colors[kind].rgb * mix(0.86, 1.14, INSTANCE_CUSTOM.y);
+		if (head) {
+			plant_color = kind == 5 ? vec3(0.94, 0.74, 0.035) :
+				(kind == 9 ? vec3(0.85, 0.73, 0.76) : plant_color * 1.47);
+		} else if (kind <= 2 && nature_season == 0) {
+			plant_color = mix(plant_color, vec3(0.27, 0.43, 0.085), 0.65);
+		}
+		vec3 root = MODEL_MATRIX[3].xyz;
+		vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+		float gust = sin(dot(root.xz, vec2(0.34, 0.26)) + TIME * 2.1);
+		vec3 sway = vec3(0.65, 0.0, 0.42) * (gust + 0.4) * plant_height * plant_height * 0.14;
+		vec3 bend = plant_bend(wp, wp.y - root.y, 0.93);
+		VERTEX += inverse(mat3(MODEL_MATRIX)) * (sway + bend);
+	}
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wnrm = (MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz;
 	if (wnrm.y < 0.0) {
@@ -46,6 +100,11 @@ void vertex() {
 }
 
 void fragment() {
+	if (plants) {
+		ALBEDO = plant_color * mix(0.55, 1.14, smoothstep(0.0, 0.9, plant_height));
+		ROUGHNESS = 1.0;
+		SPECULAR = 0.08;
+	} else {
 	int crop = int(ids.x + 0.5);
 	float sv = ids.y;
 	vec2 q = UV;
@@ -73,18 +132,18 @@ void fragment() {
 		col = mix(col, col * 0.68, tl * 0.85);
 		wind_k = 1.0;
 	} else if (crop == 3) {
-		float r = rows(q.y / 0.75 + sv * 11.0, 0.62, fwy / 0.75);
+		float r = rows(q.y / 0.85, 0.62, fwy / 0.85);
 		col *= 0.88 + 0.24 * n2;
 		col = mix(soil_col * (0.9 + 0.2 * n2), col, r);
 		wind_k = 0.25;
 		wet_k = 0.8;
 	} else if (crop == 4) {
-		float r = rows(q.y / 0.75 + sv * 11.0, 0.48, fwy / 0.75);
+		float r = rows(q.y / 0.85, 0.48, fwy / 0.85);
 		col *= 0.88 + 0.24 * n2;
 		col = mix(soil_col * (0.95 + 0.2 * n2), col, r);
 		wet_k = 1.0;
 	} else if (crop == 10) {
-		float r = rows(q.y / 0.5 + sv * 13.0, 0.58, fwy / 0.5);
+		float r = rows(q.y / 0.85, 0.58, fwy / 0.85);
 		col *= 0.88 + 0.24 * n2;
 		col = mix(soil_col * (0.9 + 0.2 * n2), col, r);
 		wet_k = 0.9;
@@ -134,4 +193,5 @@ void fragment() {
 	ROUGHNESS = 1.0 - 0.3 * wet;
 	SPECULAR = 0.12;
 	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(wnrm), 0.0)).xyz);
+	}
 }

@@ -13,7 +13,7 @@ const TAB_YAW := 64
 const TAB_PAL := 128
 const PAL_N := 16
 const PAL_STRIDE := 48
-const HEIGHT_FACTOR := [1.0, 0.55, 0.8, 0.8, 0.83, 0.7, 0.55, 0.8, 1.0, 1.0]
+const HEIGHT_FACTOR := [1.0, 0.55, 0.8, 0.8, 0.83, 0.7, 0.55, 0.8, 1.0, 1.0, 1.0, 1.0]
 
 const BLOCK_LAYERS := ["road", "sidewalk", "rail", "plaza", "gravel", "parking_asphalt", "parking_concrete"]
 const FENCE_PROPS := [11, 12, 13, 26, 36, 37]
@@ -32,8 +32,11 @@ const PALETTES := {
 	GreenMeshes.SEDGE: [Color(0.1, 0.3, 0.08), Color(0.2, 0.42, 0.1), Color(0.5, 0.5, 0.2)],
 	GreenMeshes.BRAMBLE: [Color(0.06, 0.22, 0.06), Color(0.12, 0.32, 0.07), Color(0.2, 0.42, 0.09)],
 	GreenMeshes.SAPLING: [Color(0.1, 0.3, 0.06), Color(0.2, 0.44, 0.08), Color(0.35, 0.52, 0.1)],
+	GreenMeshes.THISTLE: [Color(0.10, 0.26, 0.08), Color(0.18, 0.37, 0.12), Color(0.32, 0.45, 0.18)],
+	GreenMeshes.MEADOW_DEBRIS: [Color(0.25, 0.15, 0.08), Color(0.34, 0.22, 0.13), Color(0.44, 0.45, 0.41)],
 	GreenMeshes.MOSS: [Color(0.04, 0.2, 0.07), Color(0.08, 0.3, 0.08), Color(0.14, 0.4, 0.1)],
 }
+const MEADOW_DETAIL_CAP := 768
 const MEADOW := [2, 3, 0, 1, 4, 6]
 const FLOATS := 20
 
@@ -139,7 +142,7 @@ static func build(data: Dictionary, splat: Image, origin: Array) -> Dictionary:
 	var dens := clampf(density, 0.25, 1.5)
 	var nc_base := clampi(int(round(2.0 * dens)), 1, 3)
 	var mt := int(TILE / MACRO)
-	var cap := mt * mt * (nc_base + 2)
+	var cap := mt * mt * (nc_base + 2) + MEADOW_DETAIL_CAP / (TILES * TILES)
 	var nw := FastNoiseLite.new()
 	nw.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	nw.seed = 4417
@@ -162,6 +165,8 @@ static func build(data: Dictionary, splat: Image, origin: Array) -> Dictionary:
 	totals.resize(GreenMeshes.COUNT)
 	var tiles: Array = []
 	var pmax := mn - 1 - PROBE
+	var patch_rng := RandomNumberGenerator.new()
+	patch_rng.seed = hash(Vector2(ox, oz)) ^ 0x34ea9
 	var short_t := GreenMeshes.SHORT
 	var tall_t := GreenMeshes.TALL
 	var weed_t := GreenMeshes.WEED
@@ -175,6 +180,7 @@ static func build(data: Dictionary, splat: Image, origin: Array) -> Dictionary:
 	for tz in TILES:
 		for tx in TILES:
 			counts.fill(0)
+			var details := 0
 			for mz in mt:
 				for mx in mt:
 					var gx := tx * mt + mx
@@ -217,6 +223,10 @@ static func build(data: Dictionary, splat: Image, origin: Array) -> Dictionary:
 					if not all_forest:
 						w = smoothstep(-0.12, 0.42, nw.get_noise_2d(ox + mcx, oz + mcz))
 						pf = npf.get_noise_2d(ox + mcx, oz + mcz)
+					if not (all_field or all_forest or all_urban or has_cls or bank) and c_px < sw and c_pz < sh:
+						var budget := MEADOW_DETAIL_CAP / (TILES * TILES) - details
+						details += _meadow_patch(bufs, counts, tab, blk, sd, mn, sw, stride,
+							Vector2(ox, oz), Vector2(mcx, mcz), w, pf, budget, patch_rng)
 					var field_edge := not all_field
 					var forest_edge := not all_forest
 					var wf := fposmod(mx0 * 0.113 + mz0 * 0.071, 1.0)
@@ -332,6 +342,46 @@ static func build(data: Dictionary, splat: Image, origin: Array) -> Dictionary:
 	return {"tiles": tiles, "counts": totals, "total": total, "us": t_end - t0, "mask_us": t_mask - t0, "noise_us": t_end - t_mask}
 
 
+static func _meadow_patch(bufs: Array[PackedFloat32Array], counts: PackedInt32Array,
+		tab: PackedFloat32Array, blocked: PackedByteArray, splat: PackedByteArray,
+		size: int, width: int, stride: int, origin: Vector2, center: Vector2,
+		grass: float, flowers: float, budget: int, rng: RandomNumberGenerator) -> int:
+	if budget <= 0:
+		return 0
+	var roll := rng.randf()
+	var kind := GreenMeshes.TALL
+	var count := 0
+	if roll < 0.030:
+		kind = GreenMeshes.MEADOW_DEBRIS
+		count = 1
+	elif flowers > 0.26 and roll < 0.40:
+		kind = GreenMeshes.FLOWER if roll > 0.10 else GreenMeshes.THISTLE
+		count = 3
+	elif grass > 0.57 and roll < 0.59:
+		count = 3
+	var added := 0
+	var hub := center + Vector2(rng.randf_range(-0.7, 0.7), rng.randf_range(-0.7, 0.7))
+	for i in mini(count, budget):
+		var p := hub + Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(0.22, 1.06)
+		var cell := Vector2i(p)
+		var sample := (cell.y * width + cell.x) * stride
+		if blocked[cell.y * size + cell.x] != 0 or splat[sample] > 128 or splat[sample + 1] > 128 or splat[sample + 2] > 128:
+			continue
+		var y := Terrain.height(origin.x + p.x, origin.y + p.y) - 0.015
+		var yaw := rng.randi_range(0, 63)
+		var v := rng.randf()
+		if kind == GreenMeshes.FLOWER:
+			_flower(bufs, counts, tab, p.x, y, p.y, yaw, v, rng.randf(), 0.34)
+		elif kind == GreenMeshes.MEADOW_DEBRIS:
+			_add(bufs, counts, tab, kind, 0.25 if roll < 0.016 else 0.98, p.x, y, p.y, yaw,
+				0.82 + v * 0.5, 0.8 + v * 0.43, 0.1 if roll < 0.016 else 0.9)
+		else:
+			_add(bufs, counts, tab, kind, 0.75, p.x, y, p.y, yaw, 0.62 + v * 0.25,
+				1.42 + v * 0.34, v)
+		added += 1
+	return added
+
+
 static func _flower(bufs: Array[PackedFloat32Array], counts: PackedInt32Array, tab: PackedFloat32Array, x: float, y: float, z: float, yi: int, k1: float, k2: float, k3: float) -> void:
 	var cell := int(floorf(x / 9.0)) * 7919 + int(floorf(z / 9.0)) * 104729
 	var ci := (cell ^ (cell >> 7)) & 0x7fffffff
@@ -341,6 +391,8 @@ static func _flower(bufs: Array[PackedFloat32Array], counts: PackedInt32Array, t
 	var n := counts[t]
 	var buf := bufs[t]
 	var o := n * FLOATS
+	if o >= buf.size():
+		return
 	var sx := 0.85 + 0.5 * k1
 	var yy := yi & 63
 	var c := tab[yy * 2] * sx
@@ -368,6 +420,8 @@ static func _add(bufs: Array[PackedFloat32Array], counts: PackedInt32Array, tab:
 	var n := counts[t]
 	var buf := bufs[t]
 	var o := n * FLOATS
+	if o >= buf.size():
+		return
 	var yy := yi & 63
 	var c := tab[yy * 2] * sx
 	var s := tab[yy * 2 + 1] * sx
@@ -393,7 +447,7 @@ static func _add(bufs: Array[PackedFloat32Array], counts: PackedInt32Array, tab:
 	buf[o + 16] = float(vi)
 	buf[o + 17] = (fposmod(x * 13.37 + z * 7.13, 1.0) - 0.5) * 0.9
 	buf[o + 18] = 0.88 + 0.24 * fposmod(x * 3.7 + z * 11.3, 1.0)
-	buf[o + 19] = float(12 + int(fposmod(x * 5.1 + z * 2.3, 1.0) * 2.99)) if t == GreenMeshes.SHORT else 0.0
+	buf[o + 19] = -1.0 if t == GreenMeshes.MEADOW_DEBRIS else float(12 + int(fposmod(x * 5.1 + z * 2.3, 1.0) * 2.99)) if t == GreenMeshes.SHORT else 0.0
 	counts[t] = n + 1
 
 

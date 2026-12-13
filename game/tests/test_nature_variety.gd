@@ -20,6 +20,7 @@ func _check(condition: bool, label: String) -> void:
 func _run() -> void:
 	_test_meshes()
 	_test_materials()
+	_test_crop_rows()
 	_test_arboretum()
 	print("PASS nature variety" if failures == 0 else "FAIL nature variety (%d)" % failures)
 	quit(0 if failures == 0 else 1)
@@ -32,6 +33,8 @@ func _test_meshes() -> void:
 		var arrays := mesh.surface_get_arrays(0)
 		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 		var valid := vertices.size() >= 24 and bounds.position.is_finite() and bounds.size.is_finite()
+		var budget := 400 if kind in [TreeMeshes.SPRUCE, TreeMeshes.PINE, TreeMeshes.CONIFER] else 600
+		_check(vertices.size() / 3 < budget, "tree %d variant 0: %d triangles (budget %d)" % [kind, vertices.size() / 3, budget])
 		valid = valid and bounds.size.x > 0.1 and bounds.size.z > 0.1 and bounds.size.y > 0.5
 		valid = valid and bounds.size.length() < 7.0 and TreeMeshes.material(kind) != null
 		if not TreeMeshes.is_species(kind):
@@ -68,6 +71,58 @@ func _test_materials() -> void:
 		_check(GameDate.season_index() == i and GameDate.season() == GameDate.SEASONS[i]
 			and ProjectSettings.has_setting("shader_globals/nature_season"), "season parameter %s" % GameDate.season())
 	GameDate.set_day(old_day)
+	var expected := {
+		"canopy": "bend_bush", "tree_season": "autumn_color", "crop": "plants",
+		"greenery": "sway", "low_plants": "sway",
+	}
+	for name: String in expected:
+		var shader := load("res://shaders/%s.gdshader" % name) as Shader
+		var uniforms: Array[String] = []
+		if shader != null:
+			for uniform: Dictionary in shader.get_shader_uniform_list():
+				uniforms.append(String(uniform["name"]))
+		_check(expected[name] in uniforms, "%s shader loads and exposes compiled uniforms" % name)
+
+
+func _test_crop_rows() -> void:
+	var triangles := [0, 0, 256, 0, 0, 256, 0, 256, 256, 0, 256, 256]
+	var field := {"cx": 500, "cz": -282, "crops": [[3, 0.31] + triangles]}
+	var origin := [128_000.0, -72_192.0]
+	var a := CropBuilder.build(field, origin)
+	var b := CropBuilder.build(field, origin)
+	var first := CropBuilder.multimesh(a["rows"])
+	var second := CropBuilder.multimesh(b["rows"])
+	_check(first.instance_count > 1000 and first.instance_count <= CropBuilder.MAX_PLANTS,
+		"crop MultiMesh count is capped (%d / %d)" % [first.instance_count, CropBuilder.MAX_PLANTS])
+	var stable: bool = first.instance_count == second.instance_count and a["rows"] == b["rows"]
+	for i in mini(12, mini(first.instance_count, second.instance_count)):
+		stable = stable and first.get_instance_transform(i).is_equal_approx(second.get_instance_transform(i))
+		var p := first.get_instance_transform(i).origin
+		stable = stable and p.x >= 0.0 and p.x <= 256.0 and p.z >= 0.0 and p.z <= 256.0
+	_check(stable, "crop MultiMesh count and first transforms are deterministic and inside the strip")
+	var narrow_strips: Array = []
+	for row in 32:
+		var y := (float(row) + 0.5) * CropBuilder.ROW_SPACE
+		narrow_strips.append([0, 0.0, 0.0, y - 0.2, 256.0, y - 0.2, 0.0, y + 0.2,
+			0.0, y + 0.2, 256.0, y - 0.2, 256.0, y + 0.2])
+	var capped := CropBuilder.build({"crops": narrow_strips}, [0.0, 0.0])
+	_check(CropBuilder.multimesh(capped["rows"]).instance_count == CropBuilder.MAX_PLANTS,
+		"crop rows stop at the hard limit")
+	field["origin"] = origin
+	var built := ChunkBuilder.build(field)
+	WorldChunk.prepare(built)
+	var chunk := WorldChunk.new()
+	root.add_child(chunk)
+	chunk.apply(built)
+	var crop_batches := 0
+	for child in chunk.get_children():
+		var mmi := child as MultiMeshInstance3D
+		if mmi != null and mmi.material_override == CropBuilder.plant_material():
+			crop_batches += int(mmi.multimesh.instance_count == first.instance_count)
+	_check(crop_batches == 1, "chunk attaches one crop MultiMesh with the expected instance count")
+	chunk.free()
+	var bare := CropBuilder.build({"crops": [[6, 0.31] + triangles]}, origin)
+	_check(not bare["meshes"].is_empty() and bare["rows"].is_empty(), "ploughed rows retain ground without plants")
 
 
 func _test_arboretum() -> void:

@@ -147,14 +147,16 @@ static func build(data: Dictionary) -> Dictionary:
 	out["window_pools"] = b[3]
 	var faces: PackedVector3Array = b[2]
 	var extra: Array = []
-	for part: Dictionary in [WaterBuilder.build(data, origin), CropBuilder.build(data, origin)]:
+	var crops := CropBuilder.build(data, origin)
+	out["crop_rows"] = crops["rows"]
+	for part: Dictionary in [WaterBuilder.build(data, origin), crops]:
 		extra.append_array(part.get("meshes", []))
 		var pf: PackedVector3Array = part.get("faces", PackedVector3Array())
 		faces.append_array(pf)
 	out["faces"] = faces
 	out["extra"] = extra
 	var hk := _hash_keys(data.get("hk", []))
-	out["trees"] = Breakables.build_trees(_clear_pole_trees(data), origin, hk, _tree_transforms)
+	out["trees"] = Breakables.build_trees(_clear_pole_trees(data).slice(0, MAX_TREES), origin, hk, _tree_transforms)
 	var props := Breakables.build_props(_fit_yard_props(data.get("props", [])), origin, hk, _prop_buffers)
 	var tc: PackedVector3Array = out["trees"]["cols"]
 	tc.append_array(props["cols"])
@@ -2171,13 +2173,13 @@ static func _h(x: float, z: float, k: float) -> float:
 	return v - floorf(v)
 
 
-static func _xf(yaw: float, sx: float, sy: float, pos: Vector3, col: Color) -> PackedFloat32Array:
+static func _xf(yaw: float, sx: float, sy: float, pos: Vector3, col: Color, lean: float = 0.0) -> PackedFloat32Array:
 	var c := cos(yaw)
 	var s := sin(yaw)
 	return PackedFloat32Array([
-		c * sx, 0.0, s * sx, pos.x,
+		c * sx, c * sy * lean, s * sx, pos.x,
 		0.0, sy, 0.0, pos.y,
-		-s * sx, 0.0, c * sx, pos.z,
+		-s * sx, -s * sy * lean, c * sx, pos.z,
 		col.r, col.g, col.b, 1.0])
 
 
@@ -2251,13 +2253,17 @@ static func _hash_pos(hk: Dictionary, x: float, z: float) -> Vector2:
 	return hk.get(_hk_key(x, z), Vector2(x, z))
 
 
+const MAX_TREES := 32768
+
+
 static func _tree_transforms(trees: Array, origin: Array, hk: Dictionary = {}) -> Dictionary:
 	var trunk := PackedFloat32Array()
 	var cols := PackedVector3Array()
 	var blob := PackedFloat32Array()
 	var conifer := PackedFloat32Array()
 	var species := {}
-	for t: Array in trees:
+	for i in mini(trees.size(), MAX_TREES):
+		var t: Array = trees[i]
 		var x: float = t[0]
 		var z: float = t[1]
 		var s: float = t[2]
@@ -2272,22 +2278,21 @@ static func _tree_transforms(trees: Array, origin: Array, hk: Dictionary = {}) -
 			var width := s * lerpf(0.82, 1.17, h2)
 			var height := s * lerpf(0.90, 1.12, h3)
 			var shade := Color(0.86, 0.94, 0.91).lerp(Color(1.13, 1.06, 0.97), h3)
-			var xf := _xf(yaw, width, height, Vector3(x, gy - 0.15, z), shade)
-			var lean := (h2 - 0.5) * 0.16 * height
-			xf[1] = cos(yaw) * lean
-			xf[9] = -sin(yaw) * lean
+			var xf := _xf(yaw, width, height, Vector3(x, gy - 0.15, z), shade, (h2 - 0.5) * 0.16)
 			var instances: PackedFloat32Array = species.get(v, PackedFloat32Array())
 			instances.append_array(xf)
 			species[v] = instances
 			cols.append(Vector3(x, z, width * float(TreeMeshes.TRUNK_RADII[v])))
 			continue
+		var lean := (h3 - 0.5) * 0.08
+		var rake := Vector3(cos(yaw), 0.0, -sin(yaw)) * lean
 		var is_conifer := h2 < (0.72 if v == 0 else 0.06)
 		if is_conifer:
 			var r := s * 0.82
 			var height := 4.0 + s * 3.1 * (0.85 + 0.3 * h3)
 			var col := Color(0.09, 0.18, 0.11).lerp(Color(0.14, 0.25, 0.13), h3)
-			conifer.append_array(_xf(yaw, r, height - 1.1, Vector3(x, gy + 1.1, z), col))
-			trunk.append_array(_xf(yaw, 0.09 + s * 0.04, 1.6, Vector3(x, gy - 0.2, z), Color(0.27, 0.19, 0.13)))
+			conifer.append_array(_xf(yaw, r, height - 1.1, Vector3(x, gy + 1.1, z) + rake * 1.3, col, lean))
+			trunk.append_array(_xf(yaw, 0.09 + s * 0.04, 1.6, Vector3(x, gy - 0.2, z), Color(0.27, 0.19, 0.13), lean))
 			cols.append(Vector3(x, z, 0.09 + s * 0.04))
 		else:
 			var r := s * 0.95
@@ -2300,9 +2305,9 @@ static func _tree_transforms(trees: Array, origin: Array, hk: Dictionary = {}) -
 			if h2 > 0.93:
 				col = col.lerp(Color(0.55, 0.42, 0.16), 0.4)
 			var cy := trunk_h + r * 0.62
-			blob.append_array(_xf(yaw, r, r * (0.8 + 0.15 * h2), Vector3(x, gy + cy, z), col))
+			blob.append_array(_xf(yaw, r, r * (0.8 + 0.15 * h2), Vector3(x, gy + cy, z) + rake * (cy + 0.2), col, lean))
 			var bark := Color(0.3, 0.22, 0.15) if h1 > 0.2 else Color(0.7, 0.68, 0.63)
-			trunk.append_array(_xf(yaw, 0.1 + s * 0.05, cy + 0.2, Vector3(x, gy - 0.2, z), bark))
+			trunk.append_array(_xf(yaw, 0.1 + s * 0.05, cy + 0.2, Vector3(x, gy - 0.2, z), bark, lean))
 			cols.append(Vector3(x, z, 0.1 + s * 0.05))
 	species.merge({TreeMeshes.TRUNK: trunk, TreeMeshes.BLOB: blob, TreeMeshes.CONIFER: conifer, "cols": cols})
 	return species
