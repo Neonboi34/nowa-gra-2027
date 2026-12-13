@@ -3,6 +3,99 @@ extends RefCounted
 
 static var _cache: Dictionary = {}
 
+const STREET_VARIANTS := 8
+const STREET_BRANDS := ["Wężyk", "Rynnica", "Rumianek", "Patriotex", "Mussel", "Paliwex", "Łukasiewicz", "Naftopol", "PTM"]
+const STREET_PALETTE := [Color("#176062"), Color("#81355b"), Color("#4b632d"), Color("#842e27"), Color("#355682"), Color("#373d47"), Color("#634d23"), Color("#185c80"), Color("#623c5a")]
+const STREET_LINES := ["OPEN LATE", "WEEKLY DEALS", "FRESH TODAY", "BUILT TO LAST", "TAKE A BREAK", "FUEL UP", "ON THE ROAD", "KEEP MOVING", "JOIN THE CLUB"]
+
+
+static func street_art(kind: int) -> Texture2D:
+	var key := "street_%d" % kind
+	if _cache.has(key):
+		return _cache[key]
+	var size := Vector2i(288, 96)
+	match kind:
+		PropMeshes.CITYLIGHT: size = Vector2i(120, 176)
+		PropMeshes.POSTER_COLUMN: size = Vector2i(384, 208)
+		PropMeshes.NOTICE_BOARD: size = Vector2i(216, 112)
+		PropMeshes.SIGN_DIRECTION, PropMeshes.SIGN_DIRECTION_PLATE: size = Vector2i(192, 48)
+		PropMeshes.SIGN_B18: size = Vector2i(96, 40)
+	var atlas := _new_img(size.x, size.y * STREET_VARIANTS)
+	for variant in STREET_VARIANTS:
+		var img := _new_img(size.x, size.y)
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 3719 + variant * 47 + kind * 127
+		match kind:
+			PropMeshes.SIGN_DIRECTION, PropMeshes.SIGN_DIRECTION_PLATE:
+				var palette := [Color("#164b92"), Color("#176843"), Color("#efd34c")]
+				var ink := Color("#212324") if variant % 3 == 2 else Color.WHITE
+				img.fill(ink)
+				img.fill_rect(Rect2i(3, 3, 186, 42), palette[variant % 3])
+				var labels := ["← Testowo", "Brzeziny ↑", "→ Łąkowo", "→ Śródmieście", "Zalesie ↑", "← Żurawice", "Parkowa ↑", "→ Różan"]
+				_street_text(img, labels[variant], Rect2i(0, 0, 192, 48), 2, ink)
+			PropMeshes.SIGN_B18:
+				img.fill(Color("#f7f5eb"))
+				var limits := ["3.5 t", "7.5 t", "12 t", "18 t", "20 t", "24 t", "30 t", "40 t"]
+				_street_text(img, limits[variant], Rect2i(Vector2i.ZERO, size), 3, Color("#181819"))
+			PropMeshes.POSTER_COLUMN:
+				img.fill(Color("#66584a"))
+				for y in 2:
+					for x in 4:
+						var paper := Rect2i(x * 96 + rng.randi_range(0, 12), y * 98 + rng.randi_range(5, 18), 91, 87)
+						_street_paper(img, paper, rng.randi_range(0, 8), rng)
+			PropMeshes.NOTICE_BOARD:
+				img.fill(Color("#414942"))
+				_street_text(img, "TOWN NOTICES", Rect2i(0, 2, 216, 27), 2, Color("#ede5ca"))
+				for i in 3:
+					var paper := Rect2i(9 + i * 69, 33 + i % 2 * 7, 61, 63)
+					img.fill_rect(paper, [Color("#f1e7cc"), Color("#e8d1a5"), Color("#dce4d1")][i])
+					var labels := ["MARKET", "MEETING", "ROADWORK"]
+					_street_text(img, labels[(i + variant) % 3], Rect2i(paper.position, Vector2i(61, 26)), 1, Color("#222b2e"))
+					for line in 4:
+						img.fill_rect(Rect2i(paper.position + Vector2i(6, 25 + line * 7), Vector2i(rng.randi_range(23, 49), 2)), Color("#777364"))
+			_:
+				_street_ad(img, Rect2i(Vector2i.ZERO, size), (variant + kind) % STREET_BRANDS.size(), rng)
+		atlas.blit_rect(img, Rect2i(Vector2i.ZERO, size), Vector2i(0, size.y * variant))
+	_cache[key] = _finish(atlas)
+	return _cache[key]
+
+
+static func _street_text(img: Image, value: String, area: Rect2i, max_scale: int, ink: Color) -> void:
+	var scale_px := clampi(floori(float(area.size.x - 6) / PixelFont.width(value, 1)), 1, max_scale)
+	var at := area.position + Vector2i((area.size.x - PixelFont.width(value, scale_px)) >> 1, (area.size.y - PixelFont.HEIGHT * scale_px) >> 1)
+	PixelFont.draw(img, value, at, scale_px, ink)
+
+
+static func _street_ad(img: Image, rect: Rect2i, brand: int, rng: RandomNumberGenerator) -> void:
+	var bg: Color = STREET_PALETTE[brand]
+	var ink := Color("#fff4d8")
+	img.fill_rect(rect, bg)
+	var w := rect.size.x
+	var h := rect.size.y
+	var origin := rect.position
+	for stripe in 4:
+		var start := 4 + stripe * 5
+		img.fill_rect(Rect2i(origin + Vector2i(start, 0), Vector2i(2, h)), bg.lightened(0.13))
+	var inset := Rect2i(origin + Vector2i(12, 4), Vector2i(w - 18, h - 8))
+	_street_text(img, STREET_BRANDS[brand], Rect2i(inset.position, Vector2i(inset.size.x, h / 3)), 5, ink)
+	_street_text(img, STREET_LINES[brand], Rect2i(origin + Vector2i(12, h / 3), Vector2i(w - 18, h / 4)), 2, ink)
+	var price := "%d.%02d zł" % [rng.randi_range(2, 19), rng.randi_range(1, 9) * 10 + 9]
+	var badge := Rect2i(origin + Vector2i(w / 5, 2 * h / 3), Vector2i(3 * w / 5, h / 4))
+	img.fill_rect(badge, Color("#f5d365"))
+	_street_text(img, price, badge, 3, Color("#28241d"))
+
+
+static func _street_paper(img: Image, rect: Rect2i, brand: int, rng: RandomNumberGenerator) -> void:
+	var paper := _new_img(rect.size.x, rect.size.y)
+	_street_ad(paper, Rect2i(Vector2i.ZERO, rect.size), brand, rng)
+	var backing := Color("#bbae92")
+	img.fill_rect(Rect2i(rect.position - Vector2i(1, 3), Vector2i(rect.size.x + 3, rect.size.y + 3)), backing)
+	for x in rect.size.x:
+		var tear := rng.randi_range(0, 4) + (5 if x > 62 else 0)
+		var height_px := rect.size.y - tear
+		img.blit_rect(paper, Rect2i(x, 0, 1, height_px), rect.position + Vector2i(x, 0))
+		img.fill_rect(Rect2i(rect.position + Vector2i(x, height_px), Vector2i(1, 1)), Color("#efe3cd"))
+
 
 static func _new_img(w: int, h: int) -> Image:
 	var img := Image.create_empty(w, h, false, Image.FORMAT_RGBA8)

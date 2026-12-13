@@ -3199,6 +3199,14 @@ EXTRA_NAMES = {**GARDEN_NAMES, GRAVE: "grave", GATE: "gate", FENCE: "fence", WAL
                SIGN: "sign", PALLET: "pallet", PICKET: "picket", CROSS: "cross", LITTER: "litter", BUSH: "bush"}
 EXTRA_NAMES.update(plots_mod.GARAGE_NAMES)
 EXTRA_NAMES.setdefault(26, "hedge")
+BIN_SLATTED, BIN_HOODED, WHEELIE_120, WHEELIE_240, CONTAINER_1100, BILLBOARD, CITYLIGHT, FENCE_BANNER, \
+    POSTER_COLUMN, NOTICE_BOARD, SIGN_DIRECTION, SIGN_B5, SIGN_B2, SIGN_B18, SIGN_B1, RAILING_YELLOW = range(54, 70)
+EXTRA_NAMES.update({
+    BIN_SLATTED: "bin_slatted", BIN_HOODED: "bin_hooded", WHEELIE_120: "wheelie_120", WHEELIE_240: "wheelie_240",
+    CONTAINER_1100: "container_1100", BILLBOARD: "billboard", CITYLIGHT: "citylight", FENCE_BANNER: "fence_banner",
+    POSTER_COLUMN: "poster_column", NOTICE_BOARD: "notice_board", SIGN_DIRECTION: "sign_direction", SIGN_B5: "sign_b5",
+    SIGN_B2: "sign_b2", SIGN_B18: "sign_b18", SIGN_B1: "sign_b1", RAILING_YELLOW: "railing_yellow",
+})
 SOFT_EXTRA = (GRASS, TRASH_BAG, LITTER)
 
 

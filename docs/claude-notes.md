@@ -209,6 +209,33 @@ Shared knowledge for every collaborator's Claude. Keep it up to date when a less
 - 35 culvert headwall `[x, z, yaw, 35, width]`: wall along local +X, pipe and wing walls face local +Z (the water). 36 railing `[x, z, yaw, 36]`: 2.5 m metal section. Both have BoxRuns collision (kinds 35, 135, 36).
 - Gates (kind 11) are interactive: the posts stay in the chunk MultiMesh, the leaves are `WorldGate` nodes (hinged at +-1.5 m, swing ~95 deg in 0.5 s, leaf collision off while open) driven by `GateManager` (child of WorldStreamer, 10 Hz, finds the node named "Player"; gates > 30 m away snap shut). Duplicate gates within 1.5 m in a chunk are dropped. Bridge railings (`bridges`, water_builder.gd) have oriented box collision.
 
+## Street props pack
+
+| Chunk kind | Mesh ID | Prop |
+| ---: | ---: | --- |
+| 54 | 99 | BIN_SLATTED |
+| 55 | 100 | BIN_HOODED |
+| 56 | 101 | WHEELIE_120 |
+| 57 | 102 | WHEELIE_240 |
+| 58 | 103 | CONTAINER_1100 |
+| 59 | 104 | BILLBOARD (12 × 4 m panel) |
+| 60 | 105 | CITYLIGHT |
+| 61 | 106 | FENCE_BANNER |
+| 62 | 107 | POSTER_COLUMN |
+| 63 | 108 | NOTICE_BOARD |
+| 64 | 109 | SIGN_DIRECTION |
+| 65 | 110 | SIGN_B5 (trucks) |
+| 66 | 111 | SIGN_B2 (no entry) |
+| 67 | 112 | SIGN_B18 (weight limit) |
+| 68 | 113 | SIGN_B1 (all vehicles) |
+| 69 | 114 | RAILING_YELLOW |
+
+- Place with `[x, z, yaw, kind, seed]` in chunk-local metres. Yaw is in radians, the printed face points along local +Z, and fences and railings run along local X. Place a banner at the centre and yaw of a 2.5 m fence section. Place railing centres 2.5 m apart along the line. A banner uses the host fence's collider.
+- The optional seed defaults to a hash of the prop position. Seeds modulo four colour the wheelies and 1100 l containers green, yellow, blue and brown. Seeds modulo eight select printed artwork. Direction variants cycle blue, green and yellow and carry preset destinations and arrows. B-18 seeds 0–7 show 3.5, 7.5, 12, 18, 20, 24, 30 and 40 t.
+- A road signal entry can carry `"direction_plate": [approach_dx, approach_dz, seed]`, where the first two values are the unit direction of travel toward the junction in world X/Z. The signal pole supplies the collider. The mounted plate is mesh 115. Billboard lamp lenses are mesh 116. The billboard print and the citylight brighten with the global `night` value.
+- `gfx/pixel_font.gd` draws a five-pixel-wide bitmap alphabet, including both cases of Polish letters, digits, prices and arrow glyphs. `ProcTex.street_art` draws the examples into eight-cell atlases. Chunk instances share one mesh and material per kind.
+- The showcase runs along Market Street in Testowo (x = 176–396.5, z = 312.8–325.5), with a plate on the northbound approach at the (320, 320) junction. The test map generator defines it in `street_props_showcase`.
+
 ## Buildings and lighting look
 - Building shapes are game-side (`ChunkBuilder._building_arrays`): pitched gable/hip roofs for house/farm (some farms become barns, kind id 6), parapets, rooftop boxes and balconies on bloki, cornices on kamienice, sign bands on shops. Wall vertices carry UV2 = (kind id, +8 for no-window parts; style 0..1) read by `walls.gdshader`. Rings that are not 4-point rectangles fall back to a flat roof. Update: landmarks (kind id 7) have windows; UV2.y = landmark id (0 heritage, 1 palace, 2 townhall, 3 church, 4 station, 5 culture, 6 university, 7 hospital, 8 tower shaft, 9 belfry) + hash*0.9, read via floor() in `walls.gdshader`. Optional building keys `lk`, `rel`, `hx`, `tw` [x,z,side]. Non-rect landmarks and non-rect houses get an inset mansard roof (`_inset_plan`, Geometry2D.offset_polygon). Props 26 hedge, 27 fountain (5th element radius), 28 statue; ground layers `gravel` and `flower` (surface patterns 6, 7).
 - Lighting (`world/atmosphere.gd`): AgX tonemapper with `EXPOSURE`/`SUN_ENERGY` consts, warm sun, cooler low ambient, light warm exponential haze. Tune brightness there first, not in the palettes.
