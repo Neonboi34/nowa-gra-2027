@@ -22,7 +22,6 @@ OUT_DEFAULT = Path(__file__).resolve().parents[2] / "game" / "data" / "worlds" /
 
 SIDEWALK = 2.5
 WALK_OFF = 1.25
-NO_SIDEWALK = set()
 
 SPAWN = (326.0, 348.0)
 TOWN = {"name": "Testowo", "kind": "town", "pos": (400.0, 400.0), "core": 260.0}
@@ -226,11 +225,14 @@ def arm_dir(edge, at_a):
     return ((q[0] - p0[0]) / d, (q[1] - p0[1]) / d)
 
 
+def has_sidewalk(edge):
+    return all(TOWN_XS[0] <= x <= TOWN_XS[-1] and TOWN_ZS[0] <= z <= TOWN_ZS[-1]
+               for x, z in edge["pts"])
+
+
 def build_walks(nodes, edges):
     arms = {i: [] for i in range(len(nodes))}
     for ei, e in enumerate(edges):
-        if e["road"] in NO_SIDEWALK:
-            continue
         arms[e["a"]].append((ei, True))
         arms[e["b"]].append((ei, False))
     wnodes = []
@@ -246,6 +248,8 @@ def build_walks(nodes, edges):
     arm_info = {}
     crossings = []
     for n in range(len(nodes)):
+        if not any(has_sidewalk(edges[ei]) for ei, _ in arms[n]):
+            continue
         lst = []
         for ei, at_a in arms[n]:
             u = arm_dir(edges[ei], at_a)
@@ -264,7 +268,7 @@ def build_walks(nodes, edges):
             ua, ub = a[3], b[3]
             na = (-ua[1], ua[0])
             nb = (-ub[1], ub[0])
-            det = -ua[0] * (-ub[1]) - (-ub[0]) * ua[1]
+            det = ua[0] * (-ub[1]) - (-ub[0]) * ua[1]
             rhs = (-(na[0] * da + nb[0] * db), -(na[1] * da + nb[1] * db))
             if abs(det) < 1e-6:
                 sa = 0.0
@@ -279,7 +283,7 @@ def build_walks(nodes, edges):
             crossings.append((n, ei, right, left, u))
     wedges = []
     for ei, e in enumerate(edges):
-        if e["road"] in NO_SIDEWALK:
+        if not has_sidewalk(e):
             continue
         line = LineString(e["pts"])
         d = e["w"] * 0.5 + WALK_OFF
@@ -492,7 +496,7 @@ def street_furniture(nodes, edges, jr, road_zone, building_geoms, rng):
     for e in edges:
         if e["road"] not in ("ring", "loop", "main", "market", "link", "cross"):
             continue
-        town_street = e["road"] != "ring"
+        town_street = has_sidewalk(e)
         for (p, t), idx in zip(along(e["pts"], LAMP_SPACING if not town_street else 40.0, 20.0), range(10 ** 6)):
             ln = math.hypot(*t)
             if ln < 1e-9:
@@ -663,9 +667,11 @@ def main():
     road_zone = unary_union(
         [LineString(e["pts"]).buffer(e["w"] * 0.5, cap_style="flat", join_style="round") for e in edges]
         + [Point(nodes[i]).buffer(max(e["w"] for e in edges if i in (e["a"], e["b"])) * 0.5) for i in range(len(nodes))])
+    town_edges = [e for e in edges if has_sidewalk(e)]
+    town_nodes = sorted({n for e in town_edges for n in (e["a"], e["b"])})
     wide_zone = unary_union([LineString(e["pts"]).buffer(e["w"] * 0.5 + SIDEWALK, cap_style="flat", join_style="round")
-                             for e in edges if e["road"] not in NO_SIDEWALK]
-                            + [Point(nodes[i]).buffer(5.0) for i in range(len(nodes))])
+                             for e in town_edges]
+                            + [Point(nodes[i]).buffer(5.0) for i in town_nodes])
     sidewalk_zone = wide_zone.difference(road_zone)
     curb_zone = road_zone.buffer(0.3, quad_segs=3).difference(road_zone).intersection(sidewalk_zone.buffer(0.05))
     pad_poly = box(*PAD)
@@ -732,7 +738,7 @@ def main():
     write_gz(region_dir / "walks.json.gz", walks)
     roads_out = {
         "nodes": nodes,
-        "edges": [{k: v for k, v in e.items() if k != "road"} for e in edges],
+        "edges": [{k: v for k, v in e.items() if k != "road"} | {"sidewalk": has_sidewalk(e)} for e in edges],
         "jr": jr, "signals": signals, "parking": [], "islands": [],
     }
     (region_dir / "roads.json").write_text(json.dumps(roads_out, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")

@@ -141,6 +141,10 @@ func _view_radius() -> float:
 	return clampf(h * 1.25, 55.0, 130.0)
 
 
+func pedestrian_density_at(p: Vector2) -> float:
+	return _mix.pedestrian_density(p)
+
+
 func density_at(p: Vector2) -> float:
 	var best := 0.7
 	for c in streamer.region.get("centers", []):

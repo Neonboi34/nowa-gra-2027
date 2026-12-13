@@ -109,10 +109,19 @@ func _test_data() -> void:
 	for c in ped.comp:
 		comps[c] = true
 	_check(comps.size() == 1, "walk network is one component (%d nodes)" % ped.nodes.size())
+	var town_bounds := Rect2(150.0, 150.0, 500.0, 500.0)
+	var town_walks := true
+	for line in ped.e_pts:
+		for p in line:
+			town_walks = town_walks and town_bounds.has_point(p)
+	_check(town_walks and not ped.nodes.is_empty(), "walk graph stays inside Testowo")
 
 	var surf := streamer.surface_at(Vector3(220.0, 0.0, 1170.0))
 	_check(String(surf["name"]) == "asphalt" and float(surf["grip"]) >= 1.0, "pad surface is asphalt")
 	_check(String(streamer.surface_at(Vector3(1100.0, 0.0, 300.0))["name"]) == "grass", "open field surface is grass")
+	_check(not streamer.carriageway_at(Vector2(800.0, 1300.0)).is_empty(), "carriageway query finds the middle of the long Speedway segment")
+	_check(String(streamer.surface_at(Vector3(800.0, 0.0, 1307.0))["name"]) == "grass", "Speedway has a grass verge")
+	_check(String(streamer.surface_at(Vector3(487.0, 0.0, 820.0))["name"]) == "grass", "South Link outside town has a grass verge")
 
 	var mm: Dictionary = region["minimap"]
 	var img := Image.load_from_file(ProjectSettings.globalize_path(streamer.region_dir.path_join("minimap.png")))
@@ -121,12 +130,21 @@ func _test_data() -> void:
 	var built_ok := true
 	var verts := 0
 	var buildings := 0
+	var town_sidewalks := 0
+	var rural_sidewalks := 0
 	for c: Array in region["chunks"]:
 		var key := Vector2i(int(c[0]), int(c[1]))
 		var data: Variant = _load_chunk(streamer, key)
 		if not data is Dictionary:
 			built_ok = false
 			continue
+		var sidewalk: Array = (data["layers"] as Dictionary).get("sidewalk", [])
+		for i in range(0, sidewalk.size(), 2):
+			var p := Vector2(sidewalk[i], sidewalk[i + 1]) + Vector2(key) * 256.0
+			if town_bounds.has_point(p):
+				town_sidewalks += 1
+			else:
+				rural_sidewalks += 1
 		var built := ChunkBuilder.build(data)
 		for g: Array in built["ground"].values():
 			verts += (g[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
@@ -137,6 +155,7 @@ func _test_data() -> void:
 		chunk.apply(built)
 		chunk.free()
 	_check(built_ok and verts > 0 and buildings > 0, "all chunks build (%d ground verts, %d buildings)" % [verts, buildings])
+	_check(town_sidewalks > 0 and rural_sidewalks == 0, "sidewalk mesh exists only in Testowo")
 	WorldChunk.free_shared()
 	streamer.free()
 
