@@ -383,6 +383,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			hud.toast("Look: Readable" if Settings.look else "Look: Classic")
 	elif event.is_action_pressed("toggle_view") and cam:
 		_set_iso(not cam.is_iso())
+	elif event.is_action_pressed("rotate_view_left") and cam:
+		cam.rotate_view(-1)
+	elif event.is_action_pressed("rotate_view_right") and cam:
+		cam.rotate_view(1)
 	elif event.is_action_pressed("toggle_sight"):
 		Settings.sight = not Settings.sight
 		Settings.save_all()

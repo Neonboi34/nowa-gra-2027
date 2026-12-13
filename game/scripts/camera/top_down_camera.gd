@@ -21,6 +21,16 @@ signal zoom_changed(z: float)
 
 const TOP_FOV := 55.0
 const MIN_RAY_Y := -0.14
+const ROT_TIME := 0.45
+const AUTO_CHECK := 0.18
+const AUTO_BLOCK_SCORE := 0.5
+const AUTO_BLOCK_TIME := 0.7
+const AUTO_GAIN := 0.3
+const AUTO_COOLDOWN := 3.0
+const MANUAL_SUPPRESS := 8.0
+const WORLD_MASK := 1
+const SAMPLE_FRACS: Array[float] = [0.0, 0.34, 0.67, 1.0]
+const SAMPLE_WEIGHTS: Array[float] = [2.0, 1.5, 1.0, 0.7]
 
 var target: Node3D
 var zoom := 1.0
@@ -33,11 +43,25 @@ var _iso_goal := 0.0
 var _iso_p := 0.0
 var _e := 0.0
 var _dist := 34.0
+var _yaw := 45.0
+var _yaw_from := 45.0
+var _yaw_goal := 45.0
+var _yaw_p := 1.0
+var _suppress := 0.0
+var _cooldown := 0.0
+var _check_t := 0.0
+var _blocked := false
+var _blocked_t := 0.0
+var _best_turn := 0.0
+var _ray := PhysicsRayQueryParameters3D.new()
 var egg_values: Array[Vector4] = [Vector4.ZERO, Vector4.ZERO, Vector4.ZERO, Vector4.ZERO, Vector4.ZERO]
 var _rng := RandomNumberGenerator.new()
 
 
 func _ready() -> void:
+	_yaw = iso_yaw
+	_yaw_from = iso_yaw
+	_yaw_goal = iso_yaw
 	rotation_degrees = Vector3(-90, 0, 0)
 	fov = TOP_FOV
 	near = 0.5
@@ -79,11 +103,53 @@ func is_iso() -> bool:
 
 
 func input_yaw() -> float:
-	return deg_to_rad(iso_yaw) * _e
+	return deg_to_rad(_yaw) * _e
+
+
+func yaw_deg() -> float:
+	return _yaw
+
+
+func yaw_goal_deg() -> float:
+	return _yaw_goal
+
+
+func is_rotating() -> bool:
+	return _yaw_p < 1.0
+
+
+func view_forward() -> Vector2:
+	var f := -global_basis.z
+	return Vector2(f.x, f.z).normalized()
+
+
+func rotate_view(dir: int) -> bool:
+	if not is_iso() or dir == 0:
+		return false
+	_turn(signf(float(dir)) * 90.0)
+	_suppress = MANUAL_SUPPRESS
+	return true
+
+
+func _turn(deg: float) -> void:
+	_yaw_from = _yaw
+	_yaw_goal += deg
+	_yaw_p = 0.0
+
+
+func _settle_yaw() -> void:
+	_yaw = wrapf(_yaw_goal, -180.0, 180.0)
+	_yaw_from = _yaw
+	_yaw_goal = _yaw
+	_yaw_p = 1.0
 
 
 func set_iso(on: bool, instant := false) -> void:
 	_iso_goal = 1.0 if on else 0.0
+	if not on:
+		_settle_yaw()
+		_blocked = false
+		_blocked_t = 0.0
 	if instant:
 		_iso_p = _iso_goal
 		_e = _iso_goal
@@ -134,7 +200,7 @@ func snap() -> void:
 func _place(shake_off: Vector2) -> void:
 	var e := _e
 	var pitch := lerpf(-90.0, iso_pitch, e)
-	var yaw := lerpf(0.0, iso_yaw, e)
+	var yaw := lerpf(0.0, _yaw, e)
 	rotation_degrees = Vector3(pitch, yaw, 0.0)
 	fov = lerpf(TOP_FOV, iso_fov, e)
 	_dist = _height * _zoom_s * lerpf(1.0, iso_dist, e)
@@ -145,6 +211,7 @@ func _place(shake_off: Vector2) -> void:
 func _process(delta: float) -> void:
 	var t0 := Prof.t()
 	_camera_step(delta)
+	_auto_step(delta)
 	_update_egg()
 	Prof.add(&"camera", t0)
 
@@ -180,6 +247,9 @@ func _camera_step(delta: float) -> void:
 	_zoom_s = lerpf(_zoom_s, zoom, 1.0 - exp(-8.0 * delta))
 	_iso_p = move_toward(_iso_p, _iso_goal, delta / maxf(iso_time, 0.01))
 	_e = smoothstep(0.0, 1.0, _iso_p)
+	if _yaw_p < 1.0:
+		_yaw_p = minf(_yaw_p + delta / ROT_TIME, 1.0)
+		_yaw = lerpf(_yaw_from, _yaw_goal, smoothstep(0.0, 1.0, _yaw_p))
 	var vel := Vector3.ZERO
 	var want_h := base_height
 	var v: Vehicle = null
@@ -205,3 +275,119 @@ func _camera_step(delta: float) -> void:
 	_fxz = Vector2(lerpf(_fxz.x, goal.x, k), lerpf(_fxz.y, goal.z, k))
 	_place(shake_off)
 	_fxz += shake_off
+
+
+func _auto_step(delta: float) -> void:
+	_suppress = maxf(_suppress - delta, 0.0)
+	_cooldown = maxf(_cooldown - delta, 0.0)
+	if target == null or not Settings.iso_auto_rotate or not is_iso() or _e < 0.99 or _yaw_p < 1.0:
+		_blocked = false
+		_blocked_t = 0.0
+		return
+	if _blocked:
+		_blocked_t += delta
+		if _blocked_t >= AUTO_BLOCK_TIME and _suppress <= 0.0 and _cooldown <= 0.0:
+			_turn(_best_turn)
+			_cooldown = AUTO_COOLDOWN
+			_blocked = false
+			_blocked_t = 0.0
+			return
+	_check_t -= delta
+	if _check_t > 0.0:
+		return
+	_check_t = AUTO_CHECK
+	var best := _best_turn_deg()
+	if best == 0.0:
+		_blocked = false
+		_blocked_t = 0.0
+	else:
+		_blocked = true
+		_best_turn = best
+
+
+func _motion() -> Vector2:
+	var vel := Vector3.ZERO
+	var v: Vehicle = null
+	if target is Player and (target as Player).vehicle:
+		v = (target as Player).vehicle
+	elif target is Player and (target as Player).riding:
+		v = (target as Player).riding
+	elif target is Vehicle:
+		v = target as Vehicle
+	if v:
+		vel = v.linear_velocity
+	elif target is CharacterBody3D:
+		vel = (target as CharacterBody3D).velocity
+	var m := Vector2(vel.x, vel.z)
+	if m.length() > 1.5:
+		return m
+	var src: Node3D = v if v else target
+	var f := -src.global_basis.z
+	return Vector2(f.x, f.z).normalized() * m.length()
+
+
+func _best_turn_deg() -> float:
+	var space := get_world_3d().direct_space_state
+	var motion := _motion()
+	var speed := motion.length()
+	var dir := motion.normalized() if speed > 0.01 else Vector2.ZERO
+	if dir == Vector2.ZERO:
+		var f := -target.global_basis.z
+		dir = Vector2(f.x, f.z).normalized()
+	var look := clampf(6.0 + speed * 1.6, 6.0, 45.0)
+	var tp := target.global_position
+	var points: Array[Vector3] = []
+	for fr in SAMPLE_FRACS:
+		var x := tp.x + dir.x * look * fr
+		var z := tp.z + dir.y * look * fr
+		points.append(Vector3(x, tp.y + 1.0 if fr == 0.0 else Terrain.height(x, z) + 1.0, z))
+	var cur := _view_score(space, points, _yaw_goal)
+	if cur >= AUTO_BLOCK_SCORE:
+		return 0.0
+	var best_turn := 0.0
+	var best_score := cur + AUTO_GAIN - 0.0001
+	for turn: float in [90.0, -90.0, 180.0]:
+		var sc := _view_score(space, points, _yaw_goal + turn)
+		if sc >= best_score and (best_turn == 0.0 or sc > best_score + 0.05):
+			best_score = sc
+			best_turn = turn
+	return best_turn
+
+
+func _cam_pos_for(yaw_deg_v: float) -> Vector3:
+	var b := Basis.from_euler(Vector3(deg_to_rad(iso_pitch), deg_to_rad(yaw_deg_v), 0.0))
+	var d := _height * _zoom_s * iso_dist
+	return Vector3(_fxz.x, _ground, _fxz.y) + b.z * d
+
+
+func _view_score(space: PhysicsDirectSpaceState3D, points: Array[Vector3], yaw_deg_v: float) -> float:
+	var cp := _cam_pos_for(yaw_deg_v)
+	var egg_r := clampf(_dist * egg_size, 3.0, 28.0) * 0.7
+	var clear := 0.0
+	var total := 0.0
+	for i in points.size():
+		var w := SAMPLE_WEIGHTS[i]
+		total += w
+		if not _ray_blocked(space, points[i], cp, egg_r if i == 0 else 0.0):
+			clear += w
+	return clear / maxf(total, 0.001)
+
+
+func _ray_blocked(space: PhysicsDirectSpaceState3D, from: Vector3, to: Vector3, ignore_r: float) -> bool:
+	var excl: Array[RID] = []
+	var origin := from
+	for i in 4:
+		_ray.from = origin
+		_ray.to = to
+		_ray.collision_mask = WORLD_MASK
+		_ray.exclude = excl
+		var hit := space.intersect_ray(_ray)
+		if hit.is_empty():
+			return false
+		var pos: Vector3 = hit["position"]
+		var solid := hit["collider"] is StaticBody3D
+		if solid and (ignore_r <= 0.0 or pos.distance_to(from) > ignore_r):
+			return true
+		excl.append(hit["rid"])
+		origin = pos
+	return false
