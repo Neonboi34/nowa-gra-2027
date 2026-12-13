@@ -53,8 +53,142 @@ func _run() -> void:
 	quit(0 if failures == 0 else 1)
 
 
+func _wait_s(sec: float) -> void:
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < int(sec * 1000.0):
+		await process_frame
+
+
+func _wall(main: Node, player: Player, yaw_deg: float) -> StaticBody3D:
+	var body := StaticBody3D.new()
+	body.collision_layer = 1
+	body.collision_mask = 0
+	var cs := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(90.0, 60.0, 2.0)
+	cs.shape = box
+	body.add_child(cs)
+	main.add_child(body)
+	var d := Vector3(sin(deg_to_rad(yaw_deg)), 0.0, cos(deg_to_rad(yaw_deg)))
+	body.global_position = player.global_position + d * 9.0 + Vector3(0.0, 25.0, 0.0)
+	body.rotation.y = deg_to_rad(yaw_deg)
+	return body
+
+
+func _drop(w: StaticBody3D) -> void:
+	w.collision_layer = 0
+	w.global_position = Vector3(0.0, -2000.0, 0.0)
+
+
+func _wait_change(cam: TopDownCamera, from: float, limit: float) -> float:
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < int(limit * 1000.0) and absf(cam.yaw_goal_deg() - from) < 0.01:
+		await process_frame
+	return cam.yaw_goal_deg()
+
+
+func _yaw_ok(cam: TopDownCamera) -> bool:
+	return absf(angle_difference(deg_to_rad(cam.yaw_deg()), deg_to_rad(cam.rotation_degrees.y))) < 0.02 \
+			and absf(angle_difference(cam.input_yaw(), deg_to_rad(cam.yaw_deg()))) < 0.001
+
+
+func _test_rotation(main: Node, player: Player, cam: TopDownCamera) -> void:
+	Settings.iso_auto_rotate = false
+	_check(InputMap.has_action("rotate_view_left") and InputMap.has_action("rotate_view_right"), "rotate actions exist")
+	var base := cam.yaw_deg()
+	_check(cam.rotate_view(1), "rotate right accepted in iso")
+	await _frames(12)
+	var mid := cam.yaw_deg()
+	_check(mid > base + 1.0 and mid < base + 89.0 and cam.is_rotating(), "yaw is mid-tween (%.1f)" % mid)
+	_check(_yaw_ok(cam), "input yaw and camera follow the live yaw mid-tween")
+	await _wait_s(0.8)
+	_check(absf(cam.yaw_deg() - (base + 90.0)) < 0.01 and not cam.is_rotating(), "yaw reaches +90 (%.2f)" % cam.yaw_deg())
+	_check(_yaw_ok(cam), "input yaw matches after the tween")
+	var prev := cam.yaw_deg()
+	var mono := true
+	for i in 3:
+		cam.rotate_view(1)
+		for f in 70:
+			await process_frame
+			mono = mono and cam.yaw_deg() >= prev - 0.0001
+			prev = cam.yaw_deg()
+		await _wait_s(0.2)
+		var egg_p: Vector4 = cam.egg_values[4]
+		_check(absf(egg_p.x) < 3.0 and absf(egg_p.y) < 3.0 and egg_p.z > 5.0, "egg centred at yaw %.0f (%s)" % [cam.yaw_deg(), str(egg_p)])
+		var rect := cam.ground_rect(cam.focus_height())
+		_check(rect.has_point(Vector2(player.global_position.x, player.global_position.z)), "ground rect covers the player at yaw %.0f" % cam.yaw_deg())
+	_check(mono and absf(cam.yaw_deg() - (base + 360.0)) < 0.01, "four right steps go one way round (%.1f)" % cam.yaw_deg())
+	prev = cam.yaw_deg()
+	mono = true
+	for i in 4:
+		cam.rotate_view(-1)
+		await _wait_s(0.65)
+		mono = mono and cam.yaw_deg() <= prev + 0.0001
+		prev = cam.yaw_deg()
+	_check(mono and absf(cam.yaw_deg() - base) < 0.01, "four left steps return to the start (%.1f)" % cam.yaw_deg())
+	cam.rotate_view(1)
+	cam.rotate_view(1)
+	await _wait_s(1.0)
+	_check(absf(cam.yaw_deg() - (base + 180.0)) < 0.01, "two quick presses give 180 (%.1f)" % cam.yaw_deg())
+	cam.rotate_view(-1)
+	cam.rotate_view(-1)
+	await _wait_s(1.0)
+	_check(absf(cam.yaw_deg() - base) < 0.01, "back to the start")
+
+	Settings.iso_auto_rotate = false
+	var w := _wall(main, player, base)
+	await _wait_s(2.0)
+	_check(absf(cam.yaw_goal_deg() - base) < 0.01, "no auto rotation when the toggle is off")
+	Settings.iso_auto_rotate = true
+	cam._suppress = 0.0
+	cam._cooldown = 0.0
+	var t0 := Time.get_ticks_msec()
+	await _wait_s(0.4)
+	_check(absf(cam.yaw_goal_deg() - base) < 0.01, "no immediate rotation before the block delay")
+	var g1 := await _wait_change(cam, base, 4.0)
+	var t1 := Time.get_ticks_msec()
+	_check(absf(g1 - base) > 1.0, "auto rotation leaves the blocked yaw (goal %.0f after %d ms)" % [g1, t1 - t0])
+	_drop(w)
+	var w2 := _wall(main, player, g1)
+	await _wait_s(1.8)
+	_check(absf(cam.yaw_goal_deg() - g1) < 0.01, "cooldown holds the next auto rotation")
+	var g2 := await _wait_change(cam, g1, 4.0)
+	var t2 := Time.get_ticks_msec()
+	_check(absf(g2 - g1) > 1.0 and t2 - t1 >= 2900, "auto rotation resumes after the cooldown (goal %.0f, %d ms)" % [g2, t2 - t1])
+	await _wait_s(0.8)
+	_check(_yaw_ok(cam) and not cam.is_rotating(), "input yaw matches after auto rotation")
+	_drop(w2)
+	var w3 := _wall(main, player, g2)
+	cam.rotate_view(1)
+	cam.rotate_view(-1)
+	await _wait_s(0.2)
+	var gm := cam.yaw_goal_deg()
+	await _wait_s(3.0)
+	_check(absf(cam.yaw_goal_deg() - gm) < 0.01, "manual rotation suppresses auto rotation")
+	_drop(w3)
+	Settings.iso_auto_rotate = false
+	var back := wrapf(cam.yaw_goal_deg() - base, -180.0, 180.0)
+	cam.rotate_view(1 if back < 0.0 else -1)
+	if absf(back) > 90.5:
+		cam.rotate_view(1 if back < 0.0 else -1)
+	await _wait_s(1.2)
+	_check(absf(angle_difference(deg_to_rad(cam.yaw_deg()), deg_to_rad(base))) < 0.01, "yaw restored to the base (%.1f)" % cam.yaw_deg())
+
+
+func _test_topdown_keys(main: Node, player: Player, cam: TopDownCamera) -> void:
+	Settings.iso_auto_rotate = true
+	var goal := cam.yaw_goal_deg()
+	_check(not cam.rotate_view(1) and not cam.rotate_view(-1), "rotate does nothing in top-down")
+	var w := _wall(main, player, goal)
+	await _wait_s(2.5)
+	_check(absf(cam.yaw_goal_deg() - goal) < 0.01 and absf(cam.rotation_degrees.y) < 0.01, "no auto rotation in top-down")
+	_drop(w)
+	Settings.iso_auto_rotate = true
+
+
 func _test_boot() -> void:
 	Settings.iso_view = false
+	Settings.iso_auto_rotate = false
 	var packed := load("res://scenes/testmap.tscn") as PackedScene
 	var main := packed.instantiate()
 	root.add_child(main)
@@ -120,6 +254,8 @@ func _test_boot() -> void:
 	_check(far < streamer.load_radius, "max zoom iso view stays inside the load radius (%.0f of %.0f)" % [far, streamer.load_radius])
 	_check(streamer.ready_at(Vector2(p.x, p.z)), "chunk under the player is loaded at max zoom")
 	cam.zoom = 1.0
+	await _frames(120)
+	await _test_rotation(main, player, cam)
 
 	cam.set_iso(false)
 	await _frames(TWEEN_FRAMES + 120)
@@ -127,6 +263,7 @@ func _test_boot() -> void:
 	_check(absf(cam.rotation_degrees.x + 90.0) < 0.01 and absf(cam.rotation_degrees.y) < 0.01 and absf(cam.fov - TopDownCamera.TOP_FOV) < 0.01, "top-down pose restored")
 	egg = cam.egg_values[0]
 	_check(egg.w == 0.0, "egg is off again")
+	await _test_topdown_keys(main, player, cam)
 
 	var walls := Mats.walls() as ShaderMaterial
 	var roofs := Mats.roofs() as ShaderMaterial
