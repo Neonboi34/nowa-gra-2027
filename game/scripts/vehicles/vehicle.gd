@@ -940,8 +940,6 @@ func clear_controls() -> void:
 
 
 func entry_side(from: Vector3) -> float:
-	if _door:
-		return _entry_geometry["side"]
 	return -1.0 if to_local(from).x <= 0.0 else 1.0
 
 
@@ -954,7 +952,7 @@ func entry_sill(side: float) -> Vector3:
 	if _door:
 		var hinge: Vector3 = _entry_geometry["hinge"]
 		var middle := (float(_entry_geometry["front"]) + float(_entry_geometry["rear"])) * 0.5
-		return Vector3(hinge.x - side * 0.15, hinge.y, middle)
+		return Vector3(side * absf(hinge.x) - side * 0.15, hinge.y, middle)
 	return Vector3(0.0, 0.0, entry_stand(side).z)
 
 
@@ -964,13 +962,16 @@ func entry_roof_height(side: float) -> float:
 	return _tilt.to_global(sill).y
 
 
-func has_entry_door() -> bool:
-	return _door != null
+func has_entry_door(side := 0.0) -> bool:
+	return _door != null and (side == 0.0 or is_equal_approx(side, float(_entry_geometry["side"])))
 
 
 func entry_grip(angle: float, side: float) -> Vector3:
 	if _door:
-		return _tilt.to_global(_door_transform(angle) * Vector3(_entry_geometry["handle"]))
+		var handle: Vector3 = _entry_geometry["handle"]
+		if not has_entry_door(side):
+			return _tilt.to_global(Vector3(side * absf(handle.x), handle.y, handle.z))
+		return _tilt.to_global(_door_transform(angle) * handle)
 	var ride: Dictionary = _spec.get("ride", {})
 	var bars: Array = ride.get("bars", [1.0, -0.5, 0.22])
 	return _tilt.to_global(Vector3(side * float(bars[2]), float(bars[0]), float(bars[1])))
@@ -1193,7 +1194,7 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 			target_steer = align
 		elif signf(steer_input) == signf(align):
 			target_steer = clampf(target_steer + align * 0.5, -steer_max, steer_max)
-	if flooded:
+	if flooded or (two_wheel and parts and parts.axle_missing(true) > 0):
 		target_steer = 0.0
 	var rate := steer_rate if absf(target_steer) > absf(steer) else steer_return
 	if human:
@@ -1288,7 +1289,7 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 		var f_long := 0.0
 		var driven := (not is_front) if rear_drive else is_front
 		if driven:
-			f_long += drive * (1.0 - 0.35 * miss)
+			f_long += drive * ((0.0 if miss > 0 else 1.0) if two_wheel else 1.0 - 0.35 * miss)
 		if braking > 0.0:
 			var bf := brake_torque_force * braking * (brake_front_bias if is_front else 1.0 - brake_front_bias)
 			f_long += clampf(-vlong * vehicle_mass * 0.5 / dt * 0.5, -bf, bf)
@@ -1348,7 +1349,7 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 			var cv := v + state.angular_velocity.cross(corner)
 			cv.y = 0.0
 			if cv.length() > 0.3:
-				state.apply_force((-cv.normalized() * vehicle_mass * 9.81 * 0.22) * fk, corner)
+				state.apply_force((-cv.normalized() * vehicle_mass * 9.81 * (0.025 if two_wheel else 0.22)) * fk, corner)
 	if stability > 0.0 and not handbrake and absf(vlong_body) > 4.0 and not tipped:
 		var yaw_cap := tire_mu * grip * g / absf(vlong_body)
 		var yaw_ref := clampf(-vlong_body * tan(steer) / wb, -yaw_cap, yaw_cap)
@@ -1391,6 +1392,25 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 		state.angular_velocity *= 0.5
 
 	_impacts(state, dvt, right)
+	if two_wheel and (driver == null or roll.wheels_down < 2 or (parts and parts.axle_missing(true) + parts.axle_missing(false) > 0)):
+		_slide_off(state, fk)
+
+
+func _slide_off(state: PhysicsDirectBodyState3D, fk: float) -> void:
+	for i in state.get_contact_count():
+		var other := state.get_contact_collider_object(i) as Vehicle
+		if other == null or other == self:
+			continue
+		var n := state.get_contact_local_normal(i)
+		n.y = 0.0
+		if n.length_squared() < 0.01:
+			continue
+		n = n.normalized()
+		var t := Vector3(-n.z, 0.0, n.x)
+		var off := global_position - other.global_position
+		if t.dot(off) < 0.0:
+			t = -t
+		state.apply_central_force((t * 5.0 + n * 2.5) * vehicle_mass * fk)
 
 
 func _keeps_wheels_in_crashes() -> bool:

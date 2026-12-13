@@ -51,6 +51,9 @@ const STRONG_COLORS := [[1.0, Color(0.85, 0.10, 0.10)], [1.0, Color(0.10, 0.35, 
 const SCOOTER_BOX := [[1.0, Color(0.10, 0.60, 0.25)], [1.0, Color(0.95, 0.50, 0.08)], [1.0, Color(0.90, 0.30, 0.55)],
 	[1.0, Color(0.05, 0.60, 0.65)]]
 
+const LIFT_CAT := {"car": 1.85, "van": 1.4, "truck": 1.3, "bus": 1.3, "tractor": 1.28}
+const LIFT_ID := {"suv": 1.7, "mpv": 1.75, "pickup": 1.6, "van_small": 1.45, "van": 1.35, "minibus": 1.35}
+
 static var _cache: Dictionary = {}
 
 
@@ -102,6 +105,7 @@ static func spec(id: String) -> Dictionary:
 	if d["kind"] == "":
 		d["kind"] = d["cat"]
 	d["id"] = id
+	_lift(d)
 	d["decals"] = (d["decals"] as Array) + _details(d)
 	_tune(d)
 	_cache[id] = d
@@ -427,7 +431,7 @@ static func _car_opt(name: String, p: float, a: Dictionary, bhl: float, belt: fl
 				_bx(-rx + 0.05, -rx + 0.1, rz0 + 0.1, rz1 - 0.1, ry, ry + 0.045, {"side": "chrome", "top": "chrome"})]
 		"box":
 			var cz := (rz0 + rz1) * 0.5
-			o["blocks"] = [_b(0.45, cz - 0.9, cz + 0.9, ry, ry + 0.3, {"r": 0.15, "side": "#2a2a2c", "top": "#2a2a2c", "lift": 0.1})]
+			o["blocks"] = [_b(0.45, cz - 0.9, cz + 0.9, ry, ry + 0.28, {"r": 0.15, "side": "#2a2a2c", "top": "#2a2a2c", "lift": 0.1})]
 		"spare":
 			o["blocks"] = [_b(0.34, bhl, bhl + 0.075, 0.55, 1.15, {"r": 0.1, "side": "dark", "top": "dark"})]
 		"spoiler":
@@ -999,6 +1003,70 @@ static func _m_bicycle() -> Dictionary:
 		"axles": [_ax(-0.55, 0.34, 0.04, 0.0, 0), _ax(0.55, 0.34, 0.04, 0.0, 1)]}
 
 
+static func lift_k(id: String, cat: String) -> float:
+	if LIFT_ID.has(id):
+		return LIFT_ID[id]
+	return LIFT_CAT.get(cat, 1.0)
+
+
+static func lift_y(sp: Dictionary, y: float) -> float:
+	var fl: float = sp.get("lift_floor", 0.0)
+	return fl + (y - fl) * float(sp.get("lift_k", 1.0))
+
+
+static func _lift_blocks(sp: Dictionary, blocks: Array, keep_height := false) -> void:
+	for b: Dictionary in blocks:
+		var yr: Array = b["y"]
+		var y0 := lift_y(sp, float(yr[0]))
+		var y1 := y0 + float(yr[1]) - float(yr[0]) if keep_height else lift_y(sp, float(yr[1]))
+		b["y"] = [y0, y1]
+
+
+static func _lift_decals(sp: Dictionary, decals: Array) -> void:
+	for dc: Dictionary in decals:
+		if dc.has("y"):
+			dc["y"] = lift_y(sp, float(dc["y"]))
+
+
+static func _lift(sp: Dictionary) -> void:
+	if sp["two_wheel"]:
+		return
+	var k := lift_k(String(sp["id"]), String(sp["cat"]))
+	if is_equal_approx(k, 1.0):
+		return
+	var fl := INF
+	for b: Dictionary in sp["blocks"]:
+		fl = minf(fl, float(b["y"][0]))
+	sp["lift_floor"] = fl
+	sp["lift_k"] = k
+	_lift_blocks(sp, sp["blocks"])
+	_lift_decals(sp, sp["decals"])
+	for o: Dictionary in sp["opts"]:
+		_lift_blocks(sp, o.get("blocks", []), true)
+		_lift_decals(sp, o.get("decals", []))
+	sp["roof"] = lift_y(sp, float(sp["roof"]))
+	sp["belt"] = lift_y(sp, float(sp["belt"]))
+	sp["body_h"] = lift_y(sp, float(sp["body_h"]))
+	var anchors: Dictionary = sp["anchors"]
+	for key in anchors:
+		var a: Array = anchors[key]
+		a[4] = lift_y(sp, float(a[4]))
+	for key in ["head", "tail"]:
+		for lp: Array in sp["lamps"][key]:
+			lp[1] = lift_y(sp, float(lp[1]))
+	for mp: Array in sp["mirrors"]:
+		mp[1] = lift_y(sp, float(mp[1]))
+	if sp["bumpers"].has("y"):
+		sp["bumpers"]["y"] = lift_y(sp, float(sp["bumpers"]["y"]))
+	if sp.has("cargo"):
+		var c: Dictionary = sp["cargo"]
+		c["y0"] = lift_y(sp, float(c["y0"]))
+		c["y1"] = lift_y(sp, float(c["y1"]))
+	var kw := 1.0 + (k - 1.0) * 0.5
+	for ax: Dictionary in sp["axles"]:
+		ax["r"] = float(ax["r"]) * kw
+
+
 static func _surf_x(blocks: Array, z: float, y: float) -> float:
 	var best := 0.0
 	for b: Dictionary in blocks:
@@ -1068,6 +1136,8 @@ static func _details(sp: Dictionary) -> Array:
 			xs = maxf(xs, _surf_x(blocks, wz, ys))
 		var ylo := INF
 		var yhi := 0.0
+		var zlo := INF
+		var zhi := -INF
 		for b: Dictionary in blocks:
 			var zr: Array = b["z"]
 			var yr: Array = b["y"]
@@ -1077,6 +1147,8 @@ static func _details(sp: Dictionary) -> Array:
 				continue
 			ylo = minf(ylo, float(yr[0]))
 			yhi = maxf(yhi, float(yr[1]))
+			zlo = minf(zlo, float(zr[0]))
+			zhi = maxf(zhi, float(zr[1]))
 		if is_inf(ylo):
 			continue
 		var ww: float = float(ax["w"]) * (2.2 if ax["dual"] else 1.0)
@@ -1086,7 +1158,7 @@ static func _details(sp: Dictionary) -> Array:
 		var pts := []
 		for k in 9:
 			var a := deg_to_rad(-30.0 + 30.0 * float(k))
-			pts.append([wz + ra * cos(a), clampf(r + ra * sin(a), ylo, yhi)])
+			pts.append([clampf(wz + ra * cos(a), zlo + 0.01, zhi - 0.01), clampf(r + ra * sin(a), ylo, yhi)])
 		out.append(_pd("x", xs + 0.006, pts, "dark", true))
 	if kind == "car" or kind == "van" or kind == "truck" or kind == "bus":
 		_door_lines(sp, blocks, cabin, layout, out)
@@ -1132,9 +1204,9 @@ static func _door_lines(sp: Dictionary, blocks: Array, cabin: Dictionary, layout
 		for sp2: Array in spans:
 			var mid := (float(sp2[0]) + float(sp2[1])) * 0.5
 			for z: float in [sp2[0], mid, sp2[1]]:
-				out.append(_pd("x", side_x + 0.006, _prect(z - 0.012, 0.5, z + 0.012, 2.88), "dark", false))
-		out.append(_pd("x", side_x + 0.006, _prect(-5.6, 0.95, 5.6, 0.99), "trim"))
-		out.append(_pd("x", side_x + 0.006, _prect(-5.6, 1.3, 5.6, 1.34), "paint2"))
+				out.append(_pd("x", side_x + 0.006, _prect(z - 0.012, lift_y(sp, 0.5), z + 0.012, lift_y(sp, 2.88)), "dark", false))
+		out.append(_pd("x", side_x + 0.006, _prect(-5.6, lift_y(sp, 0.95), 5.6, lift_y(sp, 0.95) + 0.04), "trim"))
+		out.append(_pd("x", side_x + 0.006, _prect(-5.6, lift_y(sp, 1.3), 5.6, lift_y(sp, 1.3) + 0.04), "paint2"))
 		return
 	if cabin.is_empty():
 		return

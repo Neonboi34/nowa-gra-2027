@@ -64,11 +64,11 @@ func _run() -> void:
 	car.add_child(driver)
 	driver.set_physics_process(false)
 	car.driver = driver
-	player.place_at(Vector3(car.width * 0.5 + 0.8, 0, 0))
+	player.place_at(Vector3(-(car.width * 0.5 + 0.8), 0, 0))
 	await _frames(3)
 	_press_entry()
 	await _frames(10)
-	_check(player.vehicle == null and car.driver == driver and car._door_angle == 0.0, "Passenger side must start a walk around the car")
+	_check(player.vehicle == null and car.driver == driver and car._door_angle == 0.0, "Entry must start with a walk to the nearer door")
 	var opened := false
 	var dragged := false
 	var grip_error := 0.0
