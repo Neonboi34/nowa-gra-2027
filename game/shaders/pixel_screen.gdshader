@@ -7,6 +7,20 @@ uniform vec2 dither_phase = vec2(0.0);
 uniform float levels = 24.0;
 uniform float dither = 0.6;
 uniform float vignette = 0.25;
+uniform vec3 lift = vec3(0.0);
+uniform vec3 gain = vec3(1.0);
+uniform float gamma = 1.0;
+uniform float green_sat = 1.0;
+uniform float curve = 0.0;
+
+vec3 grade(vec3 c) {
+	c = clamp(c * gain + lift * (1.0 - c), 0.0, 1.0);
+	c = pow(c, vec3(1.0 / gamma));
+	float luma = dot(c, vec3(0.299, 0.587, 0.114));
+	float g = clamp((c.g - max(c.r, c.b)) * 5.0, 0.0, 1.0);
+	c = mix(c, vec3(luma) + (c - vec3(luma)) * green_sat, g);
+	return mix(c, c * c * (3.0 - 2.0 * c), curve);
+}
 
 float bayer4(vec2 p) {
 	ivec2 i = ivec2(mod(p, 4.0));
@@ -17,7 +31,7 @@ float bayer4(vec2 p) {
 
 vec3 pixel_color(vec2 cell, vec2 texel) {
 	vec2 centre = (cell + 0.5) * block;
-	vec3 c = textureLod(screen_tex, centre * texel, 0.0).rgb;
+	vec3 c = grade(textureLod(screen_tex, centre * texel, 0.0).rgb);
 	return floor(c * levels + 0.5 + bayer4(cell + dither_phase) * dither) / levels;
 }
 

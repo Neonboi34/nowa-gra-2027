@@ -21,18 +21,19 @@ var _rng := RandomNumberGenerator.new()
 var _rain_fx: GPUParticles3D
 var _rain_mat: ParticleProcessMaterial
 
-const SKY_DAY := Color(0.5, 0.52, 0.46)
-const SKY_NIGHT := Color(0.04, 0.05, 0.09)
-const AMB_DAY := Color(0.56, 0.64, 0.78)
-const AMB_GOLD := Color(0.72, 0.6, 0.56)
-const AMB_NIGHT := Color(0.2, 0.25, 0.4)
-const SUN_DAY := Color(1.0, 0.85, 0.68)
-const SUN_LOW := Color(1.0, 0.52, 0.27)
 const MOON := Color(0.5, 0.58, 0.85)
-const HAZE_DAY := Color(0.74, 0.68, 0.58)
-const HAZE_NIGHT := Color(0.04, 0.05, 0.08)
-const SUN_ENERGY := 1.0
+const MOON_ENERGY := 0.3
+const FOG_BASE := 0.0006
 const EXPOSURE := 1.0
+const SHADOW_STEP := 24.0
+
+static var grade_lift := Color(0.0, 0.0, 0.0)
+static var grade_gain := Color(1.0, 1.0, 1.0)
+static var grade_gamma := 1.0
+static var grade_green := 1.0
+static var grade_curve := 0.0
+
+var _shadow_max := 160.0
 
 
 func _ready() -> void:
@@ -45,15 +46,18 @@ func _ready() -> void:
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
 	env.tonemap_exposure = EXPOSURE
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 0.88
-	env.adjustment_contrast = 1.08
 	env.fog_enabled = true
-	env.fog_density = 0.0006
+	env.fog_density = FOG_BASE
 	env.fog_sky_affect = 0.0
 	env.fog_light_energy = 1.0
 	env.ssao_enabled = true
-	env.ssao_radius = 2.0
-	env.ssao_intensity = 1.6
+	env.ssao_radius = 1.3
+	env.ssao_intensity = 1.5
+	env.ssao_power = 1.6
+	env.ssao_detail = 0.6
+	env.ssao_horizon = 0.06
+	env.ssao_sharpness = 0.9
+	env.ssao_light_affect = 0.2
 	env.glow_enabled = true
 	env.glow_intensity = 0.35
 	env.glow_bloom = 0.0
@@ -63,8 +67,14 @@ func _ready() -> void:
 	add_child(we)
 	sun = DirectionalLight3D.new()
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 160.0
+	sun.directional_shadow_max_distance = _shadow_max
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_split_1 = 0.22
+	sun.directional_shadow_blend_splits = true
+	sun.shadow_bias = 0.04
+	sun.shadow_normal_bias = 1.5
+	sun.shadow_blur = 1.0
+	sun.light_angular_distance = 0.0
 	add_child(sun)
 	_make_rain()
 	_apply(0.0)
@@ -125,32 +135,43 @@ func _apply(_delta: float) -> void:
 	var elev := sin(day_t * PI)
 	var light := clampf(elev * 2.2 + 0.25, 0.0, 1.0)
 	night = 1.0 - smoothstep(0.0, 0.55, light)
-	var overcast := rain * 0.6
-	var low := 1.0 - smoothstep(0.0, 0.55, elev)
+	var overcast := rain * 0.7
 	var lk := 1.0 if Settings.look else 0.0
-	var sun_e := lerpf(SUN_ENERGY, 1.4, lk) * smoothstep(0.0, 0.5, light) * (1.0 - overcast)
-	var moon_e := 0.22 * night * (1.0 - overcast)
+	var g := AtmosphereGrade.sample(hour)
+	var sun_e := float(g[AtmosphereGrade.K.SUN_ENERGY]) * lerpf(0.72, 1.0, lk) * (1.0 - overcast * 0.9)
+	var moon_e := MOON_ENERGY * night * (1.0 - overcast * 0.7)
 	if sun_e >= moon_e:
-		var az := lerpf(-110.0, 110.0, clampf(day_t, 0.0, 1.0))
-		sun.rotation_degrees = Vector3(-lerpf(14.0, 62.0, clampf(elev, 0.0, 1.0)), az, 0.0)
-		sun.light_color = SUN_DAY.lerp(SUN_LOW, low * 0.95)
+		var az := lerpf(-100.0, 100.0, clampf(day_t, 0.0, 1.0))
+		sun.rotation_degrees = Vector3(-lerpf(9.0, 62.0, clampf(elev, 0.0, 1.0)), az, 0.0)
+		sun.light_color = g[AtmosphereGrade.K.SUN_COLOR]
 		sun.light_energy = sun_e
 	else:
 		sun.rotation_degrees = Vector3(-55.0, 30.0, 0.0)
 		sun.light_color = MOON
 		sun.light_energy = moon_e
 	sun.shadow_enabled = sun.light_energy > 0.05
-	var amb := AMB_DAY.lerp(Color(0.5, 0.6, 0.82), lk).lerp(AMB_GOLD, low * 0.4).lerp(AMB_NIGHT, night)
-	amb = amb.lerp(Color(0.52, 0.55, 0.6), overcast * (1.0 - night))
+	var day := 1.0 - night
+	var amb: Color = g[AtmosphereGrade.K.AMB_COLOR]
+	amb = amb.lerp(Color(0.52, 0.57, 0.66), overcast * day)
 	env.ambient_light_color = amb
-	env.ambient_light_energy = lerpf(lerpf(0.42, 0.32, lk), 0.28, night) + overcast * 0.2 * (1.0 - night)
-	var sky := SKY_DAY.lerp(SKY_NIGHT, night).lerp(Color(0.34, 0.35, 0.36), overcast * (1.0 - night))
-	env.background_color = sky
-	env.adjustment_saturation = lerpf(lerpf(0.88, 1.08, lk), lerpf(0.7, 0.85, lk), maxf(night * 0.6, overcast))
-	env.adjustment_contrast = lerpf(1.08, 1.15, lk)
-	var haze := HAZE_DAY.lerp(Color(0.6, 0.62, 0.64), overcast).lerp(HAZE_NIGHT, night)
+	var amb_e := float(g[AtmosphereGrade.K.AMB_ENERGY]) * lerpf(1.3, 1.0, lk)
+	env.ambient_light_energy = amb_e * (1.0 + overcast * 0.35 * day)
+	var haze: Color = g[AtmosphereGrade.K.HAZE_COLOR]
+	var hl := haze.get_luminance()
+	haze = haze.lerp(Color(hl * 0.96, hl, hl * 1.06), overcast)
 	env.fog_light_color = haze
-	env.fog_density = lerpf(0.0006, 0.0011, overcast * (1.0 - night))
+	env.background_color = haze * lerpf(0.7, 1.0, night)
+	var mist := float(g[AtmosphereGrade.K.HAZE_K])
+	mist = lerpf(mist, 1.0 + (mist - 1.0) * 0.3, minf(overcast * 1.4, 1.0))
+	env.fog_density = FOG_BASE * mist * (1.0 + overcast * 0.9 * day)
+	env.adjustment_saturation = float(g[AtmosphereGrade.K.SAT]) * (1.0 - 0.28 * overcast)
+	env.adjustment_contrast = 1.0 + (float(g[AtmosphereGrade.K.CON]) - 1.0) * (1.0 - 0.5 * overcast)
+	grade_lift = g[AtmosphereGrade.K.LIFT]
+	grade_gain = g[AtmosphereGrade.K.GAIN]
+	grade_gamma = float(g[AtmosphereGrade.K.GAMMA]) * (1.0 + 0.04 * overcast)
+	grade_green = float(g[AtmosphereGrade.K.GREEN]) * (1.0 - 0.1 * overcast) if night < 0.9 else 1.0
+	grade_curve = float(g[AtmosphereGrade.K.CURVE]) * (1.0 - 0.5 * overcast)
+	_update_shadow_range()
 	var want_lights := night > 0.2
 	if want_lights != lights_on:
 		lights_on = want_lights
@@ -173,6 +194,19 @@ func _apply(_delta: float) -> void:
 				var fp := (camera as TopDownCamera).focus_point()
 				cp = Vector3(fp.x, cp.y, fp.z)
 			_rain_fx.global_position = Vector3(cp.x, maxf(cp.y - 4.0, 8.0), cp.z)
+
+
+func _update_shadow_range() -> void:
+	if camera == null:
+		return
+	var dist := 100.0
+	if camera is TopDownCamera:
+		var tc := camera as TopDownCamera
+		dist = camera.global_position.distance_to(tc.focus_point())
+	var want := clampf(ceilf((dist * 1.7 + 40.0) / SHADOW_STEP) * SHADOW_STEP, 120.0, 420.0)
+	if want > _shadow_max or want < _shadow_max - SHADOW_STEP * 1.5:
+		_shadow_max = want
+		sun.directional_shadow_max_distance = want
 
 
 func _make_rain() -> void:
