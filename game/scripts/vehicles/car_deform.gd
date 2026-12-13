@@ -3,14 +3,14 @@ extends RefCounted
 
 enum { FRONT, REAR, LEFT, RIGHT }
 
+const MAX_EDGE := 0.5
+const MAX_VERTS := 90000
+
 var vehicle: Vehicle
 var _bins: Array[PackedFloat32Array] = [PackedFloat32Array([0, 0, 0, 0, 0]), PackedFloat32Array([0, 0, 0, 0, 0]),
 	PackedFloat32Array([0, 0, 0, 0, 0, 0, 0]), PackedFloat32Array([0, 0, 0, 0, 0, 0, 0])]
 var _col_pts := PackedVector2Array()
-var _orig := PackedVector3Array()
-var _orig_n := PackedVector3Array()
-var _verts := PackedVector3Array()
-var _cols := PackedColorArray()
+var _skins: Array = []
 var _seed := 0
 
 
@@ -22,10 +22,11 @@ func _init(v: Vehicle) -> void:
 func reset() -> void:
 	for b in _bins:
 		b.fill(0.0)
-	_orig = PackedVector3Array()
-	_orig_n = PackedVector3Array()
-	_verts = PackedVector3Array()
-	_cols = PackedColorArray()
+	for sk: Dictionary in _skins:
+		var mi := sk["mi"] as MeshInstance3D
+		if is_instance_valid(mi):
+			mi.mesh = sk["mesh"]
+	_skins.clear()
 	_col_pts = PackedVector2Array()
 	vehicle.restore_collision()
 	if vehicle.parts:
@@ -102,7 +103,7 @@ func dent(local: Vector3, dv: float, body: MeshInstance3D) -> void:
 		var c := (float(b) + 0.5) / bins.size() * 2.0 * half - half
 		bins[b] = maxf(bins[b], target * falloff(absf(c - along), radius))
 	_bins[zone] = bins
-	_dent_mesh(p, dir, target, radius, body)
+	_dent_mesh(p, dir, prev, target, radius, body)
 	_dent_parts(p, dir, prev, target, radius, dv, side)
 	_dent_collision(p, dir, target, radius)
 	if vehicle.systems:
@@ -150,71 +151,185 @@ func _n(q: Vector3) -> float:
 
 
 func _capture(body: MeshInstance3D) -> bool:
-	if not _orig.is_empty():
+	if not _skins.is_empty():
 		return true
-	var m := body.mesh as ArrayMesh
-	if m == null or m.get_surface_count() == 0:
-		return false
-	var arr := m.surface_get_arrays(0)
-	_orig = arr[Mesh.ARRAY_VERTEX]
-	_orig_n = arr[Mesh.ARRAY_NORMAL]
-	_cols = arr[Mesh.ARRAY_COLOR]
-	_verts = _orig.duplicate()
-	return true
+	var targets: Array = [body]
+	if vehicle._door:
+		targets.append(vehicle._door)
+	for mi: MeshInstance3D in targets:
+		var m := mi.mesh as ArrayMesh
+		if m == null or m.get_surface_count() == 0:
+			continue
+		var arr := m.surface_get_arrays(0)
+		var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var bottom := INF
+		for q in verts:
+			bottom = minf(bottom, q.y)
+		_skins.append({"mi": mi, "mesh": m, "orig": verts, "verts": verts.duplicate(), "cols": arr[Mesh.ARRAY_COLOR],
+			"onrm": _face_normals(verts), "bottom": bottom})
+	return not _skins.is_empty()
 
 
-func _dent_mesh(p: Vector2, dir: Vector2, target: float, radius: float, body: MeshInstance3D) -> void:
+static func _face_n(a: Vector3, b: Vector3, c: Vector3) -> Vector3:
+	return (c - a).cross(b - a)
+
+
+static func _face_normals(verts: PackedVector3Array) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	out.resize(verts.size() / 3)
+	for t in out.size():
+		out[t] = _face_n(verts[t * 3], verts[t * 3 + 1], verts[t * 3 + 2])
+	return out
+
+
+static func _near(a: Vector3, b: Vector3, c: Vector2, r: float) -> bool:
+	var pa := Vector2(a.x, a.z)
+	var ab := Vector2(b.x, b.z) - pa
+	var l2 := ab.length_squared()
+	var t := 0.0 if l2 < 1e-9 else clampf((c - pa).dot(ab) / l2, 0.0, 1.0)
+	return (pa + ab * t).distance_squared_to(c) < r * r
+
+
+func _refine(s: Dictionary, c: Vector2, r: float) -> void:
+	var orig: PackedVector3Array = s["orig"]
+	var verts: PackedVector3Array = s["verts"]
+	var cols: PackedColorArray = s["cols"]
+	var l2 := MAX_EDGE * MAX_EDGE
+	for _pass in 6:
+		var no := PackedVector3Array()
+		var nv := PackedVector3Array()
+		var nc := PackedColorArray()
+		var changed := false
+		for t in range(0, orig.size() - 2, 3):
+			var o0 := orig[t]
+			var o1 := orig[t + 1]
+			var o2 := orig[t + 2]
+			var s0 := o0.distance_squared_to(o1) > l2 and _near(o0, o1, c, r)
+			var s1 := o1.distance_squared_to(o2) > l2 and _near(o1, o2, c, r)
+			var s2 := o2.distance_squared_to(o0) > l2 and _near(o2, o0, c, r)
+			if not (s0 or s1 or s2):
+				no.append(o0)
+				no.append(o1)
+				no.append(o2)
+				nv.append(verts[t])
+				nv.append(verts[t + 1])
+				nv.append(verts[t + 2])
+				nc.append(cols[t])
+				nc.append(cols[t + 1])
+				nc.append(cols[t + 2])
+				continue
+			var po: Array[Vector3] = [o0, o1, o2]
+			var split: Array[bool] = [s0, s1, s2]
+			var n := int(s0) + int(s1) + int(s2)
+			changed = true
+			var pv: Array[Vector3] = [verts[t], verts[t + 1], verts[t + 2]]
+			var pc: Array[Color] = [cols[t], cols[t + 1], cols[t + 2]]
+			var mo: Array[Vector3] = []
+			var mv: Array[Vector3] = []
+			var mc: Array[Color] = []
+			for i in 3:
+				var j := (i + 1) % 3
+				mo.append((po[i] + po[j]) * 0.5)
+				mv.append((pv[i] + pv[j]) * 0.5)
+				mc.append(pc[i].lerp(pc[j], 0.5))
+			var idx: Array = []
+			if n == 1:
+				var i := split.find(true)
+				var k := (i + 1) % 3
+				var j := (i + 2) % 3
+				idx = [[i, 3 + i, j], [3 + i, k, j]]
+			elif n == 2:
+				var j := split.find(false)
+				var k := (j + 1) % 3
+				var a := (j + 2) % 3
+				idx = [[a, 3 + a, 3 + k], [j, k, 3 + k], [j, 3 + k, 3 + a]]
+			else:
+				idx = [[0, 3, 5], [3, 1, 4], [5, 4, 2], [3, 4, 5]]
+			for tri: Array in idx:
+				for e in tri:
+					var ei := int(e)
+					no.append(po[ei] if ei < 3 else mo[ei - 3])
+					nv.append(pv[ei] if ei < 3 else mv[ei - 3])
+					nc.append(pc[ei] if ei < 3 else mc[ei - 3])
+		orig = no
+		verts = nv
+		cols = nc
+		if not changed or orig.size() > MAX_VERTS:
+			break
+	s["orig"] = orig
+	s["verts"] = verts
+	s["cols"] = cols
+	s["onrm"] = _face_normals(orig)
+
+
+func _dent_mesh(p: Vector2, dir: Vector2, prev: float, target: float, radius: float, body: MeshInstance3D) -> void:
 	if not _capture(body):
 		return
+	for s: Dictionary in _skins:
+		_refine(s, p, radius + 0.2)
+		_dent_skin(s, p, dir, prev, target, radius)
+
+
+func _dent_skin(s: Dictionary, p: Vector2, dir: Vector2, prev: float, target: float, radius: float) -> void:
 	var perp := Vector2(-dir.y, dir.x)
-	var lim := Vector2(vehicle.width * 0.36, vehicle.length * 0.33)
-	var bottom := INF
-	for q in _orig:
-		bottom = minf(bottom, q.y)
-	for i in _verts.size():
-		var q := _verts[i]
+	var orig: PackedVector3Array = s["orig"]
+	var verts: PackedVector3Array = s["verts"]
+	var cols: PackedColorArray = s["cols"]
+	var bottom: float = s["bottom"]
+	var gain := target - prev
+	for i in verts.size():
+		var q := verts[i]
 		var q2 := Vector2(q.x, q.z)
 		var rel := q2 - p
-		var s := rel.dot(dir)
 		var w := falloff(absf(rel.dot(perp)), radius)
-		var plane := target * w
-		if w <= 0.0 or s >= plane + 0.25:
+		if w <= 0.0:
 			continue
-		var o := _orig[i]
-		var push := maxf(0.0, plane - s)
-		var k := clampf(1.0 - (s - plane) / 0.25, 0.0, 1.0) * w
-		q2 += dir * push + perp * _n(o) * 0.07 * k + dir * absf(_n(o + Vector3.ONE)) * 0.05 * k
-		var off := q2 - Vector2(o.x, o.z)
-		off.x = clampf(off.x, -lim.x, lim.x)
-		off.y = clampf(off.y, -lim.y, lim.y)
-		q2 = Vector2(o.x, o.z) + off
+		var inc := gain * w
+		var sk := rel.dot(dir) - prev * w
+		var reach := inc + 0.12
+		if sk >= reach:
+			continue
+		var g := 1.0 if sk <= 0.0 else 1.0 - sk / reach
+		var k := w * g
+		var o := orig[i]
+		var amp := minf(inc * 3.0, 1.0) * k
+		q2 += dir * inc * g + perp * _n(o) * 0.05 * amp + dir * absf(_n(o + Vector3.ONE)) * 0.03 * amp
 		var y := q.y
 		if y > bottom + 0.05:
-			y = maxf(o.y * 0.62, y - (y - bottom) * 0.16 * k * minf(target, 1.0))
-		_verts[i] = Vector3(q2.x, y, q2.y)
-		if push > 0.0:
-			_cols[i] = _cols[i].darkened(0.12 * k)
+			y = maxf(o.y * 0.62, y - (y - bottom) * 0.16 * k * minf(gain * 1.5, 1.0))
+		verts[i] = Vector3(q2.x, y, q2.y)
+		if inc * g > 0.002:
+			cols[i] = cols[i].darkened(0.12 * k)
+	s["verts"] = verts
+	s["cols"] = cols
+	var onrm: PackedVector3Array = s["onrm"]
+	var out_v := verts.duplicate()
+	var out_c := cols.duplicate()
 	var norms := PackedVector3Array()
-	norms.resize(_verts.size())
-	for t in range(0, _verts.size() - 2, 3):
-		var a := _verts[t]
-		var n := (_verts[t + 1] - a).cross(_verts[t + 2] - a)
-		if n.length_squared() < 1e-10:
-			n = _orig_n[t]
-		n = n.normalized()
-		if n.dot(_orig_n[t]) < 0.0:
+	norms.resize(verts.size())
+	for t in range(0, verts.size() - 2, 3):
+		var n := _face_n(verts[t], verts[t + 1], verts[t + 2])
+		var on := onrm[t / 3]
+		if n.length_squared() < 1e-12:
+			n = on
+		elif n.dot(on) < 0.0:
+			out_v[t + 1] = verts[t + 2]
+			out_v[t + 2] = verts[t + 1]
+			out_c[t + 1] = cols[t + 2]
+			out_c[t + 2] = cols[t + 1]
 			n = -n
+		n = n.normalized()
 		norms[t] = n
 		norms[t + 1] = n
 		norms[t + 2] = n
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = _verts
+	arrays[Mesh.ARRAY_VERTEX] = out_v
 	arrays[Mesh.ARRAY_NORMAL] = norms
-	arrays[Mesh.ARRAY_COLOR] = _cols
+	arrays[Mesh.ARRAY_COLOR] = out_c
 	var m := ArrayMesh.new()
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	body.mesh = m
+	(s["mi"] as MeshInstance3D).mesh = m
 
 
 func _dent_parts(p: Vector2, dir: Vector2, prev: float, target: float, radius: float, dv: float, side: bool) -> void:

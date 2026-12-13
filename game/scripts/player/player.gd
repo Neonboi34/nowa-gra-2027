@@ -722,7 +722,7 @@ func _entry_segment_clear(from: Vector3, to: Vector3) -> bool:
 
 
 func _entry_door_clear(v: Vehicle) -> bool:
-	if not v.has_entry_door():
+	if not v.has_entry_door(_entry_side):
 		return true
 	var space := get_world_3d().direct_space_state
 	var query := PhysicsRayQueryParameters3D.new()
@@ -787,7 +787,7 @@ func _step_entry(delta: float) -> void:
 
 
 func _animate_entry(v: Vehicle, delta: float) -> void:
-	var door := v.has_entry_door()
+	var door := v.has_entry_door(_entry_side)
 	var occupied := is_instance_valid(v.driver)
 	var impact := 0.96 if door else 0.36
 	var pull_end := 1.19 if door else 0.60
