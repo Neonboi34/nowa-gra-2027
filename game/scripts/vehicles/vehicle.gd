@@ -51,6 +51,7 @@ signal exploded
 @export var spin_limit := 2.3
 @export var max_hp := 700.0
 @export var police := false
+var radio_station := -1
 @export var fuel_capacity := 50.0
 @export var model := "sedan"
 @export var livery := ""

@@ -127,7 +127,6 @@ func _police_ai_step(delta: float) -> void:
 		return
 	if not _was_active:
 		_was_active = true
-		aggression = 1.55
 		_route.clear()
 	var tp := target.target_position()
 	var me := vehicle.global_position
@@ -136,6 +135,7 @@ func _police_ai_step(delta: float) -> void:
 	_los_t -= delta
 	if _los_t <= 0.0:
 		_los_t = 0.3
+		aggression = 1.55 * Wanted.inst.director.aggression()
 		_los = dist < 40.0 and Combat.inst != null and Combat.inst.line_of_sight(me, tp, vehicle)
 	if not _direct and dist < 30.0 and _los and _direct_cd <= 0.0:
 		_direct = true

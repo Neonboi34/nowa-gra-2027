@@ -47,6 +47,11 @@ var home_car: Vehicle = null
 var home_driver := false
 var abandoned := false
 var _rng := RandomNumberGenerator.new()
+var _cover: CoverFinder
+var _cover_tick := 0.0
+var _cover_verify := 0.0
+var _under_fire := 0.0
+var _peek_t := 0.0
 
 
 func _ready() -> void:
@@ -145,6 +150,9 @@ func take_damage(amount: float, info: Dictionary) -> void:
 	var src: Variant = info.get("source")
 	var by_player := src is Player
 	if by_player:
+		_under_fire = 6.0
+		if hp <= 0.0 and hostile() and Wanted.inst:
+			Wanted.inst.director.on_kill()
 		if team == "police":
 			Wanted.crime_at(1.0 if hp > 0.0 else 1.6, global_position)
 		elif team == "rage":
@@ -226,6 +234,8 @@ func _fighter_step(delta: float) -> void:
 	if give_up > 0.0 and team != "police":
 		give_up -= delta
 	if not hostile() or pl.dead:
+		if _cover:
+			_cover.clear()
 		body.set_aim(false)
 		body.set_mood(0.0, 0.5 if team == "rage" and give_up > 0.0 else 0.05, 0.0)
 		if team == "police" and _home_ready(60.0):
@@ -238,6 +248,7 @@ func _fighter_step(delta: float) -> void:
 	_reload_t = maxf(0.0, _reload_t - delta)
 	_cd -= delta
 	_think_t -= delta
+	_under_fire = maxf(0.0, _under_fire - delta)
 	var tp := pl.target_position()
 	var d := Vector3(tp.x - global_position.x, 0, tp.z - global_position.z)
 	var dist := d.length()
@@ -256,7 +267,7 @@ func _fighter_step(delta: float) -> void:
 				return
 		else:
 			_far_t = 0.0
-	var calm := team == "police" and Wanted.inst.level < 2.0
+	var calm := team == "police" and Wanted.inst.level < 2.0 and _under_fire <= 0.0
 	if calm and not in_car:
 		body.set_aim(team == "police" and WeaponDefs.kind_of(weapon) != WeaponDefs.Kind.MELEE and _los, false)
 		_arrest(delta, d, dist)
@@ -297,6 +308,13 @@ func _fighter_step(delta: float) -> void:
 		want = -dir * speed * 0.6
 	else:
 		want = Vector3(-dir.z, 0, dir.x) * _strafe * speed * 0.5
+	var cover_goal := Vector3.INF
+	if WeaponDefs.kind_of(weapon) == WeaponDefs.Kind.GUN and not _swim and not _hold:
+		cover_goal = _cover_goal(delta, pl, tp, dist)
+		if cover_goal.is_finite():
+			var to_cover := cover_goal - global_position
+			to_cover.y = 0.0
+			want = to_cover.normalized() * minf(speed, to_cover.length() * 5.0)
 	if _hold:
 		want = Vector3.ZERO
 	want.y = 0.0
@@ -309,8 +327,57 @@ func _fighter_step(delta: float) -> void:
 			_cd = 0.8 if weapon == WeaponDefs.FISTS else 0.9
 			body.play(CharBody.Gesture.PUNCH if weapon == WeaponDefs.FISTS else CharBody.Gesture.SWING)
 			c.melee(self, weapon, team)
-	elif not calm and not _swim and _los and dist < float(WeaponDefs.get_def(weapon)["range"]) * 1.05 and _cd <= 0.0 and _reload_t <= 0.0 and _facing_ok(dir):
+	elif not calm and not _swim and _los and (not cover_goal.is_finite() or (_peek_t > 0.0 and global_position.distance_to(cover_goal) < 0.65)) and dist < float(WeaponDefs.get_def(weapon)["range"]) * 1.05 and _cd <= 0.0 and _reload_t <= 0.0 and _facing_ok(dir):
 		_shoot(dir, in_car, pl)
+
+
+func _cover_goal(delta: float, pl: Player, target_pos: Vector3, dist: float) -> Vector3:
+	var threatened := _under_fire > 0.0 or _reload_t > 0.0 or hp < max_hp * 0.45
+	if dist < 3.0 or dist > float(WeaponDefs.get_def(weapon)["range"]) * 1.25 or not threatened:
+		if _cover:
+			_cover.clear()
+		return Vector3.INF
+	_cover_tick -= delta
+	_cover_verify -= delta
+	if _cover_tick <= 0.0:
+		_cover_tick = _rng.randf_range(0.10, 0.19)
+		var space := get_world_3d().direct_space_state
+		if _cover and _cover.cover.is_finite():
+			if _detour_t > 0.0:
+				_cover.clear()
+			elif _cover_verify <= 0.0 or _cover.threat.distance_squared_to(target_pos) > 1.0:
+				_cover.recheck(space, target_pos)
+				_cover_verify = 0.55
+		elif _cover and _cover.searching:
+			if _cover.threat.distance_squared_to(target_pos) > 16.0 or global_position.distance_squared_to(_cover.origin) > 1.0:
+				_cover.clear()
+			else:
+				_cover.step(space)
+				if not _cover.searching and not _cover.cover.is_finite():
+					_cover_tick = 1.2
+		elif _los:
+			if _cover == null:
+				_cover = CoverFinder.new()
+			var car: Vehicle = pl.vehicle if pl.vehicle else pl.riding
+			_cover.start(global_position, target_pos, get_rid(), car.get_rid() if car else RID())
+			_peek_t = -0.5
+			_cover.step(space)
+	if _cover == null:
+		return Vector3.INF
+	if _cover.searching:
+		return global_position
+	if not _cover.cover.is_finite():
+		return Vector3.INF
+	if _reload_t > 0.0:
+		_peek_t = -0.45
+	elif _peek_t > 0.0 or global_position.distance_to(_cover.cover) < 0.45:
+		var was_peeking := _peek_t > 0.0
+		_peek_t += delta if not was_peeking else -delta
+		if not was_peeking and _peek_t >= 0.0:
+			_peek_t = 0.95 + minf(_cover.cover.distance_to(_cover.peek) / speed, 1.6)
+		elif was_peeking and _peek_t <= 0.0:
+			_peek_t = -0.55
+	return _cover.peek if _peek_t > 0.0 else _cover.cover
 
 
 func _vehicle_chase(delta: float, pl: Player, dist: float) -> bool:
@@ -375,6 +442,8 @@ func _shoot(dir: Vector3, in_car: bool, pl: Player) -> void:
 			say(RELOAD_LINES[_rng.randi() % RELOAD_LINES.size()], 1.2)
 		return
 	var acc := accuracy
+	if Wanted.inst:
+		acc = clampf(acc * Wanted.inst.director.accuracy(), 0.0, 1.0)
 	var calm_cop := team == "police" and Wanted.inst.level < 3.0
 	if calm_cop:
 		acc *= 0.6
@@ -396,6 +465,8 @@ func _shoot(dir: Vector3, in_car: bool, pl: Player) -> void:
 			_cd = _rng.randf_range(0.7, 1.3)
 	if calm_cop:
 		_cd = _cd * 2.5 + 0.6
+	if Wanted.inst:
+		_cd /= Wanted.inst.director.aggression()
 	if mag <= 0:
 		_reload_t = float(def["reload"]) * 1.3
 		mag = int(def["mag"])

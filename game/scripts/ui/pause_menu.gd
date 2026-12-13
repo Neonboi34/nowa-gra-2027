@@ -4,7 +4,7 @@ extends CanvasLayer
 signal pixel_changed(h: int)
 signal outline_changed(on: bool)
 
-const CONTROLS := "WASD / arrows: move, drive (S brakes and reverses)\nShift: run   Space: dodge / handbrake\nF / Enter: enter or exit a vehicle (jump out while moving)\nH: horn   G: board or leave the bus\nMouse: aim   LMB / Ctrl: fire   RMB: aim   R: reload\nQ / E or 1-7: switch weapons\nWheel or +/-: zoom   M: map\nF5: quick save   F9: quick load   F6: readable look   F7: outlines   F8: pixel filter   F10: line of sight\nT: +1 hour   Y: toggle rain   F3: debug\nEsc: this menu"
+const CONTROLS := "WASD / arrows: move, drive (S brakes and reverses)\nShift: run   Space: dodge / handbrake\nF / Enter: enter or exit a vehicle (jump out while moving)\nH: horn   G: board or leave the bus\nMouse: aim   LMB / Ctrl: fire   RMB: aim   R: reload\nQ / E or 1-7: switch weapons\nWheel or +/-: zoom   M: map   P: phone\nF5: quick save   F9: quick load   F6: readable look   F7: outlines   F8: pixel filter   F10: line of sight\nT: +1 hour   Y: toggle rain   F3: debug\nEsc: this menu"
 
 var open := false
 var _root: Control
@@ -104,6 +104,21 @@ func _settings() -> void:
 		Settings.sight = on
 		Settings.save_all())
 	UiKit.row(box, "Line of sight", ls)
+	var difficulty := OptionButton.new()
+	difficulty.add_item("Easy", Settings.Difficulty.EASY)
+	difficulty.add_item("Normal", Settings.Difficulty.NORMAL)
+	difficulty.add_item("Hard", Settings.Difficulty.HARD)
+	difficulty.select(difficulty.get_item_index(Settings.difficulty))
+	difficulty.item_selected.connect(func(i: int) -> void:
+		Settings.difficulty = difficulty.get_item_id(i) as Settings.Difficulty
+		Settings.save_all())
+	UiKit.row(box, "Difficulty", difficulty)
+	var adaptive := CheckButton.new()
+	adaptive.button_pressed = Settings.adaptive_difficulty
+	adaptive.toggled.connect(func(on: bool) -> void:
+		Settings.adaptive_difficulty = on
+		Settings.save_all())
+	UiKit.row(box, "Adaptive difficulty", adaptive)
 	var vol := HSlider.new()
 	vol.min_value = 0.0
 	vol.max_value = 1.0
@@ -114,6 +129,15 @@ func _settings() -> void:
 		Settings.apply()
 		Settings.save_all())
 	UiKit.row(box, "Master volume", vol)
+	var radio_vol := HSlider.new()
+	radio_vol.max_value = 1.0
+	radio_vol.step = 0.05
+	radio_vol.value = Settings.radio_volume
+	radio_vol.value_changed.connect(func(v: float) -> void:
+		Settings.radio_volume = v
+		Settings.apply_radio_volume()
+		Settings.save_all())
+	UiKit.row(box, "Radio volume", radio_vol)
 	var fs := CheckButton.new()
 	fs.button_pressed = Settings.fullscreen
 	fs.toggled.connect(func(on: bool) -> void:

@@ -166,6 +166,12 @@ func _build() -> void:
 	siren.loop_begin = 0
 	siren.loop_end = int(2.0 * RATE)
 	_streams["siren"] = siren
+	var rotor := _make(1.0, func(t: float, _st: Dictionary) -> float:
+		var pulse := pow(0.5 + 0.5 * cos(t * TAU * 13.0), 5.0)
+		return pulse * (0.32 * sin(t * TAU * 65.0) + _rnd() * 0.22) + 0.07 * sin(t * TAU * 39.0), false)
+	rotor.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	rotor.loop_end = RATE
+	_streams["rotor"] = rotor
 
 
 func _make(length: float, f: Callable, fade := true) -> AudioStreamWAV:

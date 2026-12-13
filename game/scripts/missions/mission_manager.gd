@@ -1,6 +1,9 @@
 class_name MissionManager
 extends Node3D
 
+signal started(title: String)
+signal finished(title: String, passed: bool)
+
 const GIVER_COL := Color(1.0, 0.4, 0.85)
 const GOAL_COL := Color(0.6, 1.0, 0.3)
 const GIVER_R := 2.2
@@ -155,6 +158,9 @@ func _start(def: Dictionary) -> void:
 	if def.is_empty():
 		return
 	mission = def
+	started.emit(String(def["title"]))
+	if Wanted.inst:
+		Wanted.inst.director.on_mission_start()
 	_spots.clear()
 	var sp: Dictionary = def["spots"]
 	for k in sp:
@@ -345,13 +351,18 @@ func _spawn_gang(st: Dictionary) -> void:
 	var c: Vector2 = _spots[String(st["at"])]
 	var ws: Array = st.get("w", [WeaponDefs.FISTS])
 	var list: Array = []
-	for i in int(st.get("n", 1)):
-		var a := TAU * float(i) / float(st.get("n", 1)) + _rng.randf() * 0.6
+	var count := int(st.get("n", 1))
+	var enemy_hp := 70.0
+	if Wanted.inst:
+		count = Wanted.inst.director.count(count)
+		enemy_hp *= Wanted.inst.director.hp_mult()
+	for i in count:
+		var a := TAU * float(i) / float(count) + _rng.randf() * 0.6
 		var p := c + Vector2(cos(a), sin(a)) * _rng.randf_range(2.5, 5.0)
 		var pos := Vector3(p.x, 0, p.y)
 		if not combat.free_spot(pos):
 			pos = Vector3(c.x, 0, c.y) + Vector3(_rng.randf_range(-1.5, 1.5), 0, _rng.randf_range(-1.5, 1.5))
-		var f := combat.spawn_fighter("gang", pos, int(ws[i % ws.size()]), 70.0, 0.0)
+		var f := combat.spawn_fighter("gang", pos, int(ws[i % ws.size()]), enemy_hp, 0.0)
 		f.add_to_group("mission")
 		f.give_up = 0.0
 		list.append(f)
@@ -457,6 +468,9 @@ func _cleanup() -> void:
 
 
 func _pass() -> void:
+	finished.emit(String(mission["title"]), true)
+	if Wanted.inst:
+		Wanted.inst.director.on_complete()
 	var id := String(mission["id"])
 	if not completed.has(id):
 		completed.append(id)
@@ -475,9 +489,12 @@ func _all_done() -> bool:
 	return true
 
 
-func fail(reason: String, quiet := false) -> void:
+func fail(reason: String, quiet := false, record_failure := true) -> void:
 	if not active():
 		return
+	finished.emit(String(mission["title"]), false)
+	if record_failure and Wanted.inst:
+		Wanted.inst.director.on_fail(false)
 	hud.clear_lines()
 	if quiet:
 		hud.toast("Mission failed.")
@@ -495,11 +512,14 @@ func abort() -> void:
 
 
 func on_player_downed() -> void:
-	fail("", true)
+	fail("", true, false)
 
 
 func to_dict() -> Dictionary:
-	return {"completed": completed.duplicate()}
+	var data := {"completed": completed.duplicate()}
+	if Wanted.inst:
+		data["director"] = Wanted.inst.director.to_dict()
+	return data
 
 
 func from_dict(d: Dictionary) -> void:
@@ -507,4 +527,6 @@ func from_dict(d: Dictionary) -> void:
 	completed.clear()
 	for id in d.get("completed", []):
 		completed.append(String(id))
+	if Wanted.inst:
+		Wanted.inst.director.from_dict(d.get("director", {}))
 	_refresh_givers()

@@ -101,13 +101,13 @@ func _excludes(shooter: Node) -> Array[RID]:
 	return out
 
 
-func fire(shooter: Node3D, origin: Vector3, dir2: Vector2, w: int, accuracy: float, team: String, vis := Vector3.INF, aim_at := Vector3.INF) -> void:
+func fire(shooter: Node3D, origin: Vector3, dir2: Vector2, w: int, accuracy: float, team: String, vis := Vector3.INF, aim_at := Vector3.INF, range_override := 0.0) -> void:
 	if not vis.is_finite():
 		vis = origin
 	var def := WeaponDefs.get_def(w)
 	var pellets: int = def["pellets"]
 	var spread: float = float(def["spread"]) * (2.0 - accuracy) + (1.0 - accuracy) * 0.12
-	var rng: float = def["range"]
+	var rng: float = range_override if range_override > 0.0 else def["range"]
 	var dmg: float = def["dmg"]
 	var knock: float = def["knock"]
 	var aim_offset := aim_at - origin
@@ -124,7 +124,7 @@ func fire(shooter: Node3D, origin: Vector3, dir2: Vector2, w: int, accuracy: flo
 			end.y += aim_offset.y * distance / maxf(Vector2(aim_offset.x, aim_offset.z).length(), 0.1)
 		else:
 			end.y = Terrain.height(end.x, end.z) + origin.y - Terrain.height(origin.x, origin.z)
-		var q := PhysicsRayQueryParameters3D.create(origin, end, 1 | 2 | 4 | 8)
+		var q := PhysicsRayQueryParameters3D.create(origin, end, 1 | 2 | 4 | 8 | 16)
 		q.exclude = ex
 		var hit := space.intersect_ray(q)
 		var hit_pos := end
@@ -134,7 +134,7 @@ func fire(shooter: Node3D, origin: Vector3, dir2: Vector2, w: int, accuracy: flo
 			hit_pos = hit["position"]
 			collider = hit["collider"]
 			hit_t = origin.distance_to(hit_pos) / maxf(origin.distance_to(end), 0.01)
-		var ped := _ped_on_ray(origin, end, hit_t, shooter)
+		var ped := _ped_on_ray(origin, end, hit_t, shooter, aim_at.is_finite())
 		var rider_limit := hit_pos
 		if ped:
 			var ped_pos := ped.global_position
@@ -158,9 +158,15 @@ func fire(shooter: Node3D, origin: Vector3, dir2: Vector2, w: int, accuracy: flo
 				_burst(hit_pos, Color(1.0, 0.85, 0.4), 6, 4.0)
 			elif collider is Fighter or collider is Player:
 				if not (team == "police" and collider is Fighter and (collider as Fighter).team == "police"):
-					collider.take_damage(dmg, info)
+					var hit_damage := dmg
+					if collider is Player and shooter.is_in_group("mission") and Wanted.inst:
+						hit_damage *= Wanted.inst.director.dmg_mult()
+					collider.take_damage(hit_damage, info)
 					hit_pos.y = maxf(hit_pos.y, (collider as Node3D).global_position.y + 1.1 * CharLook.VIS)
 					_burst(hit_pos, Color(0.6, 0.05, 0.04), 10, 2.5)
+			elif collider is PoliceHelicopter and team != "police":
+				(collider as PoliceHelicopter).take_damage(dmg, info)
+				_burst(hit_pos, Color(1.0, 0.85, 0.4), 6, 4.0)
 		elif collider:
 			_burst(hit_pos, Color(0.85, 0.8, 0.7), 5, 3.0)
 			if _rng.randf() < 0.25:
@@ -197,7 +203,7 @@ func _rider_on_ray(origin: Vector3, end: Vector3, limit: Vector3, shooter: Node,
 	return best
 
 
-func _ped_on_ray(a: Vector3, b: Vector3, max_t: float, shooter: Node) -> Pedestrian:
+func _ped_on_ray(a: Vector3, b: Vector3, max_t: float, shooter: Node, check_height: bool) -> Pedestrian:
 	var a2 := Vector2(a.x, a.z)
 	var ab := Vector2(b.x, b.z) - a2
 	var l2 := ab.length_squared()
@@ -214,6 +220,9 @@ func _ped_on_ray(a: Vector3, b: Vector3, max_t: float, shooter: Node) -> Pedestr
 		if t <= 0.0 or t >= best_t:
 			continue
 		if (p - ab * t).length() < 0.42:
+			var height := lerpf(a.y, b.y, t) - ped.global_position.y
+			if check_height and (height < 0.0 or height > 1.85 * CharLook.VIS):
+				continue
 			best_t = t
 			best = ped
 	return best
@@ -312,8 +321,8 @@ func explode(pos: Vector3, radius: float, dmg: float, source: Node) -> void:
 		var v := n as Vehicle
 		var vp := Vector2(v.global_position.x, v.global_position.z)
 		var d := vp.distance_to(p2)
-		if d < radius * 1.3 and d > 0.05:
-			var away := (vp - p2) / d
+		if d < radius * 1.3 and v != source:
+			var away := (vp - p2) / maxf(d, 0.05)
 			var k := 1.0 - d / (radius * 1.3)
 			v.apply_central_impulse(Vector3(away.x, 0, away.y) * v.vehicle_mass * 7.0 * k)
 			v.apply_torque_impulse(Vector3(0, _rng.randf_range(-1.0, 1.0) * v.vehicle_mass * 6.0 * k, 0))

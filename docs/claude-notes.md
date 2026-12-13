@@ -116,7 +116,12 @@ Shared knowledge for every collaborator's Claude. Keep it up to date when a less
 ## Gameplay port from GTA58
 - Combat, police, pickups and save were ported from the owner's earlier Rust game. Conversion: GTA58 pixels / 20 = game metres. Damage, HP (civ 40, player 100), fire rates, armor (85% blocked), fees (wasted 8%, busted 12% + half ammo), wanted decay kept 1:1.
 - `take_damage(amount, info)` is duck-typed on Player, Pedestrian, Fighter, Vehicle.
-- Still missing: jobs (taxi etc.), phone, radio, helicopter/tank at 5 stars, nemesis captains, director difficulty, cover-finding AI.
+- Odd jobs use directed lanes from the live traffic graph and the same world rings and minimap markers as missions. Phone input is gated at the player as well as in the UI because handled events still affect polled actions. The quick save keeps the inbox and lifetime job stats under `jobs_phone`; active assignments end on load.
+- Car radio (`audio/radio.gd`): one non-positional AudioStreamGenerator on the Radio bus, fed every frame from one reused frame ring (generation counter drops stale worker output; short fade-out on station change). Each vehicle instance retains its last station. One worker renders the song and publishes the first bar early. `tests/test_radio.gd` benchmarks the synth and checks joins are gapless.
+- At five stars, `Wanted` dispatches one helicopter and reserves one pursuit slot for a tank. The tank uses the traffic road graph and the helicopter uses its own physics collision layer (16) for aimed shots. Both retire below five stars.
+- `CoverFinder` shares a 32-ray budget per rendered frame. Fighters cache cover and peek positions and recheck them at intervals and when the player moves.
+- Difficulty: Settings has an Easy/Normal/Hard preset (0.75/1.0/1.25 on accuracy, damage, spawn rate) and an Adaptive difficulty toggle; the director keeps GTA58's mission streaks and adjusts on top of the preset. Saves keep the long-term streaks and skill.
+- Still missing from this port: nemesis captains.
 
 ## Traffic
 - `game/tests/smoke_traffic.gd` measures cars, impacts, red runs, stuck cars and physics ms. Keys: avoid dead-end lanes, stop lines before the whole junction cluster, "don't block the box", incremental path projection.

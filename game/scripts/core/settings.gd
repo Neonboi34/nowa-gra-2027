@@ -2,16 +2,22 @@ class_name Settings
 extends RefCounted
 
 const PATH := "user://settings.cfg"
+const RADIO_BUS := &"Radio"
 const PIXEL_PRESETS: Array[int] = [0, 480, 360, 270]
+
+enum Difficulty { EASY, NORMAL, HARD }
 
 static var pixel := 360
 static var volume := 0.8
+static var radio_volume := 0.4
 static var fullscreen := false
 static var vsync := true
 static var show_help := true
 static var outline := true
 static var look := true
 static var sight := true
+static var adaptive_difficulty := true
+static var difficulty := Difficulty.NORMAL
 
 
 static func load_all() -> void:
@@ -24,7 +30,11 @@ static func load_all() -> void:
 		look = bool(cf.get_value("video", "look", look))
 		sight = bool(cf.get_value("video", "sight", sight))
 		volume = clampf(float(cf.get_value("audio", "volume", volume)), 0.0, 1.0)
+		radio_volume = clampf(float(cf.get_value("audio", "radio_volume", radio_volume)), 0.0, 1.0)
 		show_help = bool(cf.get_value("ui", "show_help", show_help))
+		adaptive_difficulty = bool(cf.get_value("gameplay", "adaptive_difficulty", true))
+		var preset: Variant = cf.get_value("gameplay", "difficulty", Difficulty.NORMAL)
+		difficulty = preset as Difficulty if preset is int and Difficulty.values().has(preset) else Difficulty.NORMAL
 	if not PIXEL_PRESETS.has(pixel):
 		pixel = 360
 	apply()
@@ -39,7 +49,10 @@ static func save_all() -> void:
 	cf.set_value("video", "look", look)
 	cf.set_value("video", "sight", sight)
 	cf.set_value("audio", "volume", volume)
+	cf.set_value("audio", "radio_volume", radio_volume)
 	cf.set_value("ui", "show_help", show_help)
+	cf.set_value("gameplay", "adaptive_difficulty", adaptive_difficulty)
+	cf.set_value("gameplay", "difficulty", difficulty)
 	cf.save(PATH)
 
 
@@ -51,10 +64,22 @@ static func apply() -> void:
 	apply_look()
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(volume, 0.0001)))
 	AudioServer.set_bus_mute(0, volume <= 0.001)
+	apply_radio_volume()
 	var mode := DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen else DisplayServer.WINDOW_MODE_WINDOWED
 	if DisplayServer.window_get_mode() != mode:
 		DisplayServer.window_set_mode(mode)
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if vsync else DisplayServer.VSYNC_DISABLED)
+
+
+static func apply_radio_volume() -> void:
+	var index := AudioServer.get_bus_index(RADIO_BUS)
+	if index == -1:
+		index = AudioServer.bus_count
+		AudioServer.add_bus()
+		AudioServer.set_bus_name(index, RADIO_BUS)
+		AudioServer.set_bus_send(index, &"Master")
+	AudioServer.set_bus_volume_db(index, linear_to_db(maxf(radio_volume, 0.0001)))
+	AudioServer.set_bus_mute(index, radio_volume <= 0.001)
 
 
 static func pixel_label(h: int) -> String:

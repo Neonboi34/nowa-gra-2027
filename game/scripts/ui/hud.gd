@@ -17,6 +17,7 @@ var _place: Label
 var _road: Label
 var _speed: Label
 var _gear: Label
+var _radio: Label
 var _rpm_bar: ProgressBar
 var _info: Label
 var _debug: Label
@@ -36,6 +37,8 @@ var _star_blink := 0.0
 var _big_col := Color(0.85, 0.12, 0.1)
 var _lines: Array = []
 var _line_t := 0.0
+var job_status := ""
+var phone_unread := 0
 var objective := ""
 var mission_time := -1.0
 var hint := ""
@@ -102,6 +105,10 @@ func _ready() -> void:
 	_gear = _label(0, 0, 22)
 	_corner(_gear, -300, -54, -24, -24)
 	_gear.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_radio = _label(0, 0, 18)
+	_corner(_radio, -460, -170, -24, -144)
+	_radio.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_radio.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_rpm_bar = ProgressBar.new()
 	_rpm_bar.show_percentage = false
 	_rpm_bar.max_value = 1.0
@@ -127,9 +134,10 @@ func _ready() -> void:
 	_help.offset_right = -270
 	_help.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_help.modulate = Color(1, 1, 1, 0.75)
-	_help.text = "WASD move / drive   S brake / reverse   Shift run   F enter / exit\nMouse aim   LMB fire   RMB aim   R reload   Q/E or 1-7 weapons\nSpace dodge / handbrake   H horn   G board bus   Wheel or +/- zoom   M map\nEsc menu   F5 save   F9 load   F6 look   F7 outlines   F8 pixels   T +1 hour   Y rain   F3 debug"
+	_help.text = "WASD move / drive   S brake / reverse   Shift run   F enter / exit\nMouse aim   LMB fire   RMB aim   R reload   Q/E or 1-7 weapons\nSpace dodge / handbrake   H horn   G board bus   Wheel or +/- zoom   M map   P phone\nEsc menu   F5 save   F9 load   F6 look   F7 outlines   F8 pixels   T +1 hour   Y rain   F3 debug"
 	if OS.is_debug_build():
 		_help.text += "   F4 perf mark"
+	_help.text += "\n, / . radio station"
 	refresh_help()
 	_font = ThemeDB.fallback_font
 	_overlay = Control.new()
@@ -171,6 +179,10 @@ func _label(x: float, y: float, size: int) -> Label:
 
 func set_credit(text: String) -> void:
 	_credit.text = text
+
+
+func set_radio_text(text: String) -> void:
+	_radio.text = text
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -322,6 +334,11 @@ func _draw_overlay() -> void:
 	_draw_stars(vp)
 	_draw_vehicle_bars(vp)
 	_draw_mission(vp)
+	if not job_status.is_empty():
+		_text_center(Vector2(vp.x * 0.5, 78), job_status, 20, Color(0.55, 0.9, 1.0))
+	if phone_unread > 0:
+		c.draw_rect(Rect2(x - 10, y - 42, 168, 26), Color(0, 0, 0, 0.65))
+		_text(Vector2(x, y - 23), "[P] Messages (%d)" % phone_unread, 16, Color(0.55, 0.9, 1.0))
 	var ty := vp.y * 0.72
 	for t in _toasts:
 		var a2 := clampf(float(t[1]) / 0.5, 0.0, 1.0)
@@ -333,7 +350,7 @@ func _draw_overlay() -> void:
 		var col := Color(_big_col, a3)
 		_text_center(Vector2(vp.x * 0.5, vp.y * 0.38 + 78), _big, 72, col)
 		_text_center(Vector2(vp.x * 0.5, vp.y * 0.38 + 118), _big_sub, 20, Color(1, 1, 1, a3))
-	if not player.dead and _crosshair_on():
+	if not player.dead and not player.phone_input_locked and _crosshair_on():
 		var mp := c.get_local_mouse_position()
 		var col2 := Color(1, 1, 1, 0.85)
 		c.draw_arc(mp, 9.0, 0, TAU, 20, col2, 1.5)
