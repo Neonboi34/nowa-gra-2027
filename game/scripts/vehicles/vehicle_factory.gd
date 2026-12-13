@@ -12,7 +12,7 @@ static func prewarm() -> float:
 		var n: int = sp["opts"].size()
 		for lv in livs:
 			for o in n + 1:
-				VehicleBody.mesh(id, lv, o)
+				VehicleBody.entry_meshes(id, lv, o)
 	return float(Time.get_ticks_usec() - t0) / 1000.0
 
 

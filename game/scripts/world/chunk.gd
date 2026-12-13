@@ -8,6 +8,8 @@ var _tree_body := RID()
 var _water_reg := false
 var _sight_reg := false
 var applied := false
+var _break_state: Dictionary = {}
+var _break_started := false
 static var _trunk_shapes: Dictionary = {}
 
 
@@ -46,7 +48,7 @@ static func prepare(built: Dictionary) -> void:
 		shm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, sidx["shadow"])
 		sidx["shadow_mesh"] = shm
 		sidx.erase("shadow")
-	for group in ["trees", "props"]:
+	for group in ["trees", "props", "power_instances"]:
 		var src: Dictionary = built.get(group, {})
 		var mms := {}
 		for kind in src:
@@ -54,7 +56,7 @@ static func prepare(built: Dictionary) -> void:
 				mms[kind] = src[kind]
 				continue
 			var buf: PackedFloat32Array = src[kind]
-			if buf.is_empty():
+			if buf.is_empty() or (group == "props" and kind == PropMeshes.GRASS and built.has("greenery")):
 				continue
 			var mm := MultiMesh.new()
 			mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -63,17 +65,35 @@ static func prepare(built: Dictionary) -> void:
 			mm.buffer = buf
 			mms[kind] = mm
 		built[group] = mms
+	if built.has("greenery"):
+		var groups: Array = []
+		for gi in GreeneryBuilder.TILES * GreeneryBuilder.TILES:
+			groups.append([])
+		for tile: Dictionary in built["greenery"]["tiles"]:
+			var gm := MultiMesh.new()
+			gm.transform_format = MultiMesh.TRANSFORM_3D
+			gm.use_colors = true
+			gm.use_custom_data = true
+			var gbuf: PackedFloat32Array = tile["buf"]
+			gm.instance_count = gbuf.size() / 20
+			gm.buffer = gbuf
+			tile["mm"] = gm
+			tile.erase("buf")
+			groups[int(tile["tz"]) * GreeneryBuilder.TILES + int(tile["tx"])].append(tile)
+		built["greenery"]["groups"] = groups
+	Breakables.precompute(built)
 
 
-const STAGES := 5
+const STAGES := 6 + GreeneryBuilder.TILES * GreeneryBuilder.TILES
 
 
 func apply(built: Dictionary) -> void:
 	for st in STAGES:
-		apply_stage(built, st)
+		while apply_stage(built, st, 0):
+			pass
 
 
-func apply_stage(built: Dictionary, stage: int) -> void:
+func apply_stage(built: Dictionary, stage: int, budget_us := 0) -> bool:
 	match stage:
 		0:
 			if built.has("water_index"):
@@ -86,15 +106,39 @@ func apply_stage(built: Dictionary, stage: int) -> void:
 			_apply_visuals(built)
 		1:
 			_apply_faces(built)
+			if built.has("commercial_sites"):
+				SiteBuilder.apply(self, built["commercial_sites"])
 		2:
 			var trees: Dictionary = built["trees"]
 			if trees.has("cols"):
 				_add_trunk_collision(trees["cols"])
 		3:
 			_apply_trees(built)
-		_:
+		4:
 			_apply_props(built)
-			applied = true
+			var power_instances: Dictionary = built.get("power_instances", {})
+			for kind: int in power_instances:
+				_multi(power_instances[kind], PowerMeshes.mesh(kind), PowerMeshes.material())
+			var power_cables: ArrayMesh = built.get("power_cables")
+			if power_cables != null:
+				var cables := MeshInstance3D.new()
+				cables.mesh = power_cables
+				cables.material_override = PowerMeshes.material()
+				cables.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				add_child(cables)
+		5:
+			if not _break_started:
+				_break_started = true
+				_break_state = Breakables.begin_attach(self, built)
+			if not _break_state.is_empty():
+				if not Breakables.step_attach(_break_state, budget_us):
+					return true
+				_break_state = {}
+		_:
+			_apply_greenery(built, stage - 6)
+			if stage == STAGES - 1:
+				applied = true
+	return false
 
 
 func _apply_visuals(built: Dictionary) -> void:
@@ -185,6 +229,16 @@ func _apply_props(built: Dictionary) -> void:
 			mmi.visible = Atmosphere.lights_on
 
 
+func _apply_greenery(built: Dictionary, group: int) -> void:
+	if not built.has("greenery"):
+		return
+	var groups: Array = built["greenery"]["groups"]
+	for tile: Dictionary in groups[group]:
+		var mmi := _multi(tile["mm"], GreenMeshes.mesh(int(tile["type"])), GreenMeshes.material())
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mmi.visibility_range_end = GreeneryBuilder.VIS_END
+
+
 func _apply_gates(buf: PackedFloat32Array) -> void:
 	for i in range(0, buf.size() - 8, 9):
 		var gate := WorldGate.new()
@@ -227,6 +281,11 @@ static func free_shared() -> void:
 
 
 func _exit_tree() -> void:
+	if not _break_state.is_empty():
+		var pending_body: Variant = _break_state.get("body")
+		if is_instance_valid(pending_body) and not (pending_body as Node).is_inside_tree():
+			(pending_body as Node).free()
+		_break_state = {}
 	if _water_reg:
 		Terrain.unregister_water(key, get_instance_id())
 		_water_reg = false

@@ -101,7 +101,7 @@ func _excludes(shooter: Node) -> Array[RID]:
 	return out
 
 
-func fire(shooter: Node3D, origin: Vector3, dir2: Vector2, w: int, accuracy: float, team: String, vis := Vector3.INF) -> void:
+func fire(shooter: Node3D, origin: Vector3, dir2: Vector2, w: int, accuracy: float, team: String, vis := Vector3.INF, aim_at := Vector3.INF) -> void:
 	if not vis.is_finite():
 		vis = origin
 	var def := WeaponDefs.get_def(w)
@@ -110,15 +110,20 @@ func fire(shooter: Node3D, origin: Vector3, dir2: Vector2, w: int, accuracy: flo
 	var rng: float = def["range"]
 	var dmg: float = def["dmg"]
 	var knock: float = def["knock"]
-	var base := dir2.normalized()
+	var aim_offset := aim_at - origin
+	var base := Vector2(aim_offset.x, aim_offset.z).normalized() if aim_at.is_finite() else dir2.normalized()
 	var space := get_world_3d().direct_space_state
 	var ex := _excludes(shooter)
 	var by_player := shooter is Player
 	for i in pellets:
 		var a := _rng.randfn(0.0, spread * 0.5)
 		var d2 := base.rotated(a)
-		var end := origin + Vector3(d2.x, 0, d2.y) * rng * _rng.randf_range(0.92, 1.0)
-		end.y = Terrain.height(end.x, end.z) + origin.y - Terrain.height(origin.x, origin.z)
+		var distance := rng * _rng.randf_range(0.92, 1.0)
+		var end := origin + Vector3(d2.x, 0, d2.y) * distance
+		if aim_at.is_finite():
+			end.y += aim_offset.y * distance / maxf(Vector2(aim_offset.x, aim_offset.z).length(), 0.1)
+		else:
+			end.y = Terrain.height(end.x, end.z) + origin.y - Terrain.height(origin.x, origin.z)
 		var q := PhysicsRayQueryParameters3D.create(origin, end, 1 | 2 | 4 | 8)
 		q.exclude = ex
 		var hit := space.intersect_ray(q)
@@ -130,8 +135,20 @@ func fire(shooter: Node3D, origin: Vector3, dir2: Vector2, w: int, accuracy: flo
 			collider = hit["collider"]
 			hit_t = origin.distance_to(hit_pos) / maxf(origin.distance_to(end), 0.01)
 		var ped := _ped_on_ray(origin, end, hit_t, shooter)
-		var info := {"source": shooter, "kind": "bullet", "from": origin, "push": Vector3(d2.x, 0, d2.y) * knock, "team": team}
+		var rider_limit := hit_pos
 		if ped:
+			var ped_pos := ped.global_position
+			var ped_distance := Vector2(ped_pos.x - origin.x, ped_pos.z - origin.z).dot(d2)
+			rider_limit = origin.lerp(end, ped_distance / distance)
+		var rider_hit := _rider_on_ray(origin, end, rider_limit, shooter, team)
+		var info := {"source": shooter, "kind": "bullet", "from": origin, "push": Vector3(d2.x, 0, d2.y) * knock, "team": team}
+		if rider_hit:
+			hit_pos = rider_hit.rider.chest_position()
+			var thrown := rider_hit.knock_rider(0.0, origin)
+			if thrown:
+				thrown.call("take_damage", dmg, info)
+				_burst(hit_pos, Color(0.6, 0.05, 0.04), 10, 2.5)
+		elif ped:
 			hit_pos = ped.global_position + Vector3(0, 1.1 * CharLook.VIS, 0)
 			ped.take_damage(dmg, info)
 			_burst(hit_pos, Color(0.6, 0.05, 0.04), 10, 2.5)
@@ -156,6 +173,28 @@ func fire(shooter: Node3D, origin: Vector3, dir2: Vector2, w: int, accuracy: flo
 	noise(origin, float(def["noise"]))
 	if by_player:
 		Wanted.crime_at(0.25, origin)
+
+
+func _rider_on_ray(origin: Vector3, end: Vector3, limit: Vector3, shooter: Node, team: String) -> Vehicle:
+	var dir := origin.direction_to(end)
+	var best_dist := origin.distance_to(limit)
+	var best: Vehicle
+	for v in Vehicle.all:
+		if not is_instance_valid(v.rider) or not is_instance_valid(v.rider.body):
+			continue
+		if not is_instance_valid(v.driver) or v.driver == shooter or (team == "police" and v.police):
+			continue
+		var offset := v.rider.chest_position() - origin
+		var along := offset.dot(dir)
+		var radius := 0.42 * CharLook.VIS
+		var chord := radius * radius - (offset - dir * along).length_squared()
+		if chord <= 0.0:
+			continue
+		var distance := along - sqrt(chord)
+		if distance > 0.0 and distance < best_dist:
+			best = v
+			best_dist = distance
+	return best
 
 
 func _ped_on_ray(a: Vector3, b: Vector3, max_t: float, shooter: Node) -> Pedestrian:
@@ -371,28 +410,41 @@ func _run_over_checks() -> void:
 			Sfx.play_at("splat", ap, -2.0)
 
 
-func eject_driver(v: Vehicle, by: Player) -> void:
+func eject_driver(v: Vehicle, by: Player, side: float) -> void:
 	var drv := v.driver
 	if drv == null or drv is Player:
 		return
-	if v.two_wheel and drv is TrafficDriver:
+	if v.two_wheel:
 		Wanted.crime_at(0.35, v.global_position)
-		v.knock_rider(3.0, by.global_position)
+		v.knock_rider(4.5, v.global_position + v.global_basis.x * side)
 		return
 	if drv.has_method("release"):
 		drv.call("release")
-	var spot := v.exit_point(1)
+	v.driver = null
+	var spot := v.entry_driver_position(side)
+	var push := (v.global_basis.x * side + v.global_basis.z * 0.62).normalized() * 4.1
+	Sfx.play_at("punch", spot, -7.0)
 	if drv is PoliceDriver:
 		var cop := spawn_fighter("police", spot, WeaponDefs.PISTOL, 70.0, 0.0)
+		cop.body.pose_dragged_from_seat(push, spot)
+		cop.body.ragdoll(push, 0.8, 0.65, false, 1.1, v)
 		cop.say("Hey! That's a police car!")
 		Wanted.crime_at(1.0, spot)
 		return
-	if drv is TrafficDriver:
+	if drv is TrafficDriver or drv is RouteDriver:
 		Wanted.crime_at(0.35, spot)
-		if _rng.randf() < 0.2:
-			_road_rage_driver(spot, "Get out of my car!")
+		if drv is TrafficDriver and _rng.randf() < 0.2:
+			var fighter := _road_rage_driver(spot, "Get out of my car!")
+			fighter.body.pose_dragged_from_seat(push, spot)
+			fighter.body.ragdoll(push, 0.8, 0.65, false, 1.25, v)
 		elif pedestrians:
-			pedestrians.spawn_loose(Vector2(spot.x, spot.z), Vector2(by.global_position.x, by.global_position.z))
+			var ped := pedestrians.spawn_loose(Vector2(spot.x, spot.z), Vector2(by.global_position.x, by.global_position.z))
+			ped.body.pose_dragged_from_seat(push, spot)
+			ped.thrown(push, 2.0, v)
+		else:
+			var fighter := spawn_fighter("rage", spot, WeaponDefs.FISTS, 60.0, 0.0)
+			fighter.body.pose_dragged_from_seat(push, spot)
+			fighter.body.ragdoll(push, 0.8, 0.65, false, 1.25, v)
 
 
 func on_vehicle_hit(v: Vehicle, other: Vehicle, dv: float) -> void:
@@ -411,13 +463,14 @@ func on_vehicle_hit(v: Vehicle, other: Vehicle, dv: float) -> void:
 	_road_rage_driver(spot, "Are you blind?!")
 
 
-func _road_rage_driver(spot: Vector3, line: String) -> void:
+func _road_rage_driver(spot: Vector3, line: String) -> Fighter:
 	var r := _rng.randi_range(0, 9)
 	var w := WeaponDefs.FISTS if r < 6 else (WeaponDefs.BAT if r < 9 else WeaponDefs.PISTOL)
 	var f := spawn_fighter("rage", spot, w, 60.0, 0.0)
 	f.give_up = 25.0
 	f.speed = 5.2
 	f.say(line, 2.0)
+	return f
 
 
 func spawn_fighter(team: String, pos: Vector3, w: int, hp: float, armor: float) -> Fighter:

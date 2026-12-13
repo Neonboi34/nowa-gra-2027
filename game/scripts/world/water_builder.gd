@@ -3,6 +3,7 @@ extends RefCounted
 
 const SUB_LEN := 4.0
 const SEG_LEN := 2.0
+const RAIL_MIN_LEN := 8.0
 const WALL_TOP := Color(0.62, 0.61, 0.58)
 const WALL_BOT := Color(0.3, 0.3, 0.28)
 const CURB := Color(0.66, 0.65, 0.62)
@@ -244,6 +245,7 @@ static func _bridge(acc: Acc, b: Array, origin: Array) -> void:
 	var up := Vector3.UP
 	var segs := maxi(1, ceili(length / SEG_LEN))
 	var hw := w * 0.5
+	var railed := length >= RAIL_MIN_LEN
 	for sd in [1.0, -1.0]:
 		var sgn: float = sd
 		var pts: Array[Vector3] = []
@@ -260,6 +262,8 @@ static func _bridge(acc: Acc, b: Array, origin: Array) -> void:
 			var a := pts[i]
 			var c := pts[i + 1]
 			acc.quad(a, c, Vector3(c.x, bots[i + 1], c.z), Vector3(a.x, bots[i], a.z), WALL_TOP, WALL_BOT)
+			if not railed:
+				continue
 			if kind == 0:
 				acc.prism(a + inward * 0.15, c + inward * 0.15, n3 * 0.15, 0.3, CURB)
 				var ra := a + inward * 0.12
@@ -274,7 +278,7 @@ static func _bridge(acc: Acc, b: Array, origin: Array) -> void:
 				acc.prism(ra + up * 0.45, rc + up * 0.45, n3 * 0.025, 0.05, WOOD_DARK)
 				acc.prism(ra + up * 0.94, rc + up * 0.94, n3 * 0.06, 0.07, WOOD)
 		var gi := 0
-		while gi < segs:
+		while railed and gi < segs:
 			var ge := mini(gi + 6, segs)
 			var y_lo := INF
 			var y_hi := -INF
@@ -283,6 +287,8 @@ static func _bridge(acc: Acc, b: Array, origin: Array) -> void:
 				y_hi = maxf(y_hi, pts[k].y)
 			acc.rail_box(pts[gi] + inward * 0.1, pts[ge] + inward * 0.1, y_lo - 0.3, y_hi + 1.1, 0.15)
 			gi = ge
+		if not railed:
+			continue
 		var last := pts[segs]
 		var li := last + inward * (0.12 if kind == 0 else inset)
 		if kind == 0:
@@ -367,6 +373,9 @@ static func _wprop(acc: Acc, p: Array, origin: Array) -> void:
 				var base := Vector3(x + cos(ang) * rad, gy - 0.1, z + sin(ang) * rad)
 				var la := rng.randf() * TAU
 				_blade(acc, base, rng.randf() * PI, rng.randf_range(1.1, 1.8), Vector2(cos(la), sin(la)) * rng.randf_range(0.2, 0.5), 0.1, REED_BASE, REED_TIP * 0.9, 1.0)
+		3:
+			var tone := rng.randf_range(0.42, 0.62)
+			_stone(acc, Vector3(x, gy, z), 0.2 * sc, rng, Color(tone, tone * 0.97, tone * 0.9))
 		_:
 			var n := 3 + int(sc * 2.0)
 			var y := lv + 0.03
@@ -379,6 +388,30 @@ static func _wprop(acc: Acc, p: Array, origin: Array) -> void:
 				_lily_pad(acc, c, pr, col, rng.randi() % 10)
 				if rng.randf() < 0.4:
 					_lily_flower(acc, c + Vector3(rng.randf_range(-0.05, 0.05), 0.02, rng.randf_range(-0.05, 0.05)), PETAL_COLS[rng.randi() % PETAL_COLS.size()])
+
+
+static func _stone(acc: Acc, c: Vector3, r: float, rng: RandomNumberGenerator, col: Color) -> void:
+	var sides := 6
+	var uv := Vector2.ZERO
+	var rx := r * rng.randf_range(1.0, 1.5)
+	var rz := r * rng.randf_range(0.7, 1.0)
+	var yaw := rng.randf() * TAU
+	var lo: Array[Vector3] = []
+	var mid: Array[Vector3] = []
+	for i in sides:
+		var a := float(i) / float(sides) * TAU
+		var k := rng.randf_range(0.85, 1.1)
+		var p := Vector3(cos(a) * rx * k, 0.0, sin(a) * rz * k).rotated(Vector3.UP, yaw)
+		lo.append(c + p * 1.15 - Vector3(0.0, 0.06, 0.0))
+		mid.append(c + p * 0.85 + Vector3(0.0, r * 0.55, 0.0))
+	var top := c + Vector3(0.0, r * 0.8, 0.0)
+	var dark := col * 0.7
+	var light := col * 1.1
+	for i in sides:
+		var j := (i + 1) % sides
+		acc.tri3(lo[i], lo[j], mid[j], dark, dark, col, uv, uv, uv)
+		acc.tri3(lo[i], mid[j], mid[i], dark, col, col, uv, uv, uv)
+		acc.tri3(mid[i], mid[j], top, col, col, light, uv, uv, uv)
 
 
 static func _cattail_head(acc: Acc, c: Vector3, h: float, sway: float) -> void:

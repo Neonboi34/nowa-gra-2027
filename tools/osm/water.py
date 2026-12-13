@@ -41,6 +41,17 @@ MERGE_KINDS = STILL_KINDS | {"wastewater"}
 LINEAR_AREA = {"river", "canal", "oxbow"}
 RIVER_KINDS = ("river", "canal", "stream", "ditch")
 CULVERT_PROP = 35
+TOWN_MIN_LEN = 90.0
+TOWN_STREAM_LEN = 150.0
+TOWN_DITCH_LEN = 240.0
+OPEN_COVER_MAX = 150.0
+POOL_EDGE = 14.0
+POOL_APART = 11.0
+POOL_GAP = 14.0
+WOBBLE_AMP = 0.45
+WOBBLE_WIDE = 0.95
+STONE_PROP = 3
+OPEN_NAMES = {"Biała"}
 
 
 def parse_width(v):
@@ -78,15 +89,26 @@ def strip_water(elements):
     return out
 
 
-def chain_lines(lines):
+def is_open_name(l):
+    return l["tags"].get("name", "") in OPEN_NAMES and l["tags"].get("waterway") in ("river", "stream", "ditch", "drain")
+
+
+def is_covered(t):
+    return t.get("tunnel", "no") != "no" or t.get("culvert", "no") != "no" or t.get("covered") == "yes"
+
+
+def chain_lines(lines, town_open=None):
     items = []
     for l in lines:
         t = l["tags"]
-        if t.get("tunnel", "no") != "no" or t.get("culvert", "no") != "no" or t.get("covered") == "yes":
+        open_name = is_open_name(l)
+        if is_covered(t) and not open_name and not (town_open is not None and town_open(l)):
             continue
         g = LINE_GROUP.get(l["kind"])
         if g is None or len(l["pts"]) < 2:
             continue
+        if open_name:
+            g = "river"
         rw = parse_width(t.get("width")) or REAL_W[g]
         items.append((g, [tuple(p) for p in l["pts"]], rw, t.get("name", "")))
     starts, ends = {}, {}
@@ -125,7 +147,36 @@ def chain_lines(lines):
     for i in range(len(items)):
         if i not in seen:
             build([i])
+    if town_open is not None:
+        out = join_open_chains(out, town_open)
     return out
+
+
+def join_open_chains(chains, town_open):
+    chains = list(chains)
+    merged = True
+    while merged:
+        merged = False
+        for i, a in enumerate(chains):
+            if a[0] == "ditch":
+                continue
+            best, bd = None, 1e18
+            for j, b in enumerate(chains):
+                if j == i or b[0] != a[0] or b[3] != a[3]:
+                    continue
+                d = math.hypot((a[1][-1][0] - b[1][0][0]) * 111000.0, (a[1][-1][1] - b[1][0][1]) * 66000.0)
+                if d < bd and d > 0.0:
+                    best, bd = j, d
+            if best is None or bd > OPEN_COVER_MAX:
+                continue
+            b = chains[best]
+            if not town_open({"tags": {"waterway": "stream"}, "pts": [a[1][-1], b[1][0]]}):
+                continue
+            chains[i] = (a[0], list(a[1]) + list(b[1]), list(a[2]) + list(b[2]), a[3])
+            del chains[best]
+            merged = True
+            break
+    return chains
 
 
 def warp_chain(group, pts, rws, name, mapper, play_c):
@@ -291,6 +342,114 @@ def smooth_poly(p, rc, ro, passes=2, min_hole=12.0):
     return out
 
 
+def in_town(towns, xs, zs):
+    out = np.zeros(len(xs), dtype=bool)
+    for gx, gz, r in towns:
+        out |= np.hypot(xs - gx, zs - gz) < r
+    return out
+
+
+def town_tidy(rivers, gaps, towns):
+    if not towns:
+        return rivers, gaps, 0
+    keep = []
+    for pc in rivers:
+        pts = np.asarray(pc["pts"], dtype=float)
+        ln = float(np.hypot(*np.diff(pts, axis=0).T).sum())
+        frac = float(in_town(towns, pts[:, 0], pts[:, 1]).mean())
+        if pc["name"] in OPEN_NAMES:
+            pc["open"] = True
+            keep.append(pc)
+            continue
+        limit = TOWN_DITCH_LEN if pc["kind"] == "ditch" else TOWN_STREAM_LEN if pc["kind"] == "stream" else TOWN_MIN_LEN
+        if frac >= 0.5 and ln < limit:
+            continue
+        if frac >= 0.5 and pc["kind"] in ("river", "stream"):
+            pc["open"] = True
+        keep.append(pc)
+    dropped = len(rivers) - len(keep)
+    if dropped and gaps:
+        lines = [LineString(pc["pts"]) for pc in keep]
+        tree = STRtree(lines) if lines else None
+        kg = []
+        for gp in gaps:
+            gl = LineString(gp["pts"])
+            if tree is not None and len(tree.query(gl.buffer(10.0))):
+                kg.append(gp)
+        gaps = kg
+    return keep, gaps, dropped
+
+
+def open_river_zone(land, setback=0.5):
+    wat = land.get("_wat")
+    if not wat:
+        return None
+    polys = [g for pc in wat["rivers"] if pc.get("open") for g in river_polys(pc)]
+    if not polys:
+        return None
+    return unary_union(polys).buffer(SURF_GROW + setback, quad_segs=2)
+
+
+def blob_poly(cx, cz, rx, rz, yaw, seed, n=30):
+    rng = np.random.default_rng(seed)
+    ph = rng.uniform(0.0, 2.0 * math.pi, 5)
+    th = np.linspace(0.0, 2.0 * math.pi, n, endpoint=False)
+    r = (1.0 + 0.15 * np.sin(2 * th + ph[0]) + 0.11 * np.sin(3 * th + ph[1]) + 0.07 * np.sin(5 * th + ph[2])
+         + 0.04 * np.sin(7 * th + ph[3]))
+    x = rx * r * np.cos(th)
+    z = rz * r * np.sin(th)
+    c, s = math.cos(yaw), math.sin(yaw)
+    return Polygon(np.stack([cx + x * c - z * s, cz + x * s + z * c], 1))
+
+
+def terminal_pools(rivers, gaps, lakes, play):
+    inner = play.buffer(-POOL_EDGE)
+    lines = [LineString(pc["pts"]) for pc in rivers]
+    tree = STRtree(lines) if lines else None
+    gl = [LineString(g["pts"]) for g in gaps]
+    gtree = STRtree(gl) if gl else None
+    lpolys = [g for _, g in lakes]
+    ltree = STRtree(lpolys) if lpolys else None
+    out = []
+    for i, pc in enumerate(rivers):
+        pts = np.asarray(pc["pts"], dtype=float)
+        if len(pts) < 6 or lines[i].length < 12.0 or pc["kind"] == "ditch":
+            continue
+        for end in (0, 1):
+            e = pts[-1] if end else pts[0]
+            q = pts[-5] if end else pts[4]
+            P = Point(float(e[0]), float(e[1]))
+            if not inner.contains(P):
+                continue
+            if any(j != i and lines[j].distance(P) < POOL_APART for j in tree.query(P.buffer(POOL_APART))):
+                continue
+            if gtree is not None and len(gtree.query(P.buffer(POOL_GAP), predicate="intersects")):
+                continue
+            if ltree is not None and len(ltree.query(P.buffer(6.0), predicate="intersects")):
+                continue
+            d = e - q
+            dl = float(np.hypot(d[0], d[1]))
+            if dl < 1e-6:
+                continue
+            d = d / dl
+            seed = (int(abs(e[0]) * 7.0) * 73856093) ^ (int(abs(e[1]) * 7.0) * 19349663) ^ (end + 1)
+            rng = np.random.default_rng(seed & 0xFFFFFFFF)
+            rx = max(3.6, float(pc["w"]) * 0.8 + 2.4) * float(rng.uniform(1.0, 1.4))
+            rz = rx * float(rng.uniform(0.62, 0.85))
+            cx, cz = float(e[0] + d[0] * rx * 0.35), float(e[1] + d[1] * rx * 0.35)
+            poly = blob_poly(cx, cz, rx, rz, math.atan2(d[1], d[0]), seed & 0xFFFFFFFF)
+            if poly.is_valid and poly.area >= MIN_AREA:
+                out.append(("river" if pc["kind"] in ("river", "canal") else "stream", poly))
+    return out
+
+
+def round_cut(q):
+    out = []
+    for p in as_polys(q.buffer(-1.0, quad_segs=3)):
+        out.extend(smooth_poly(p, 1.6, 2.6, 3))
+    return [p for p in out if p.area >= MIN_AREA]
+
+
 def shape_lakes(raw, river_u):
     shaped = []
     for kind, g in raw:
@@ -381,7 +540,7 @@ def span_rect(g, s0, s1, w):
     return sub.buffer(w * 0.5 + 14.0, cap_style="flat")
 
 
-def find_crossings(real, edges):
+def find_crossings(real, edges, dropped=None):
     out = []
     polys = as_polys(real)
     if not polys:
@@ -427,6 +586,13 @@ def find_crossings(real, edges):
             rect = span_rect(g, s0, s1, w)
             if rect is None:
                 continue
+            if wide:
+                deck_length = min(g.length, s1 + 1.5) - max(0.0, s0 - 1.5)
+                reason = "roundabout" if ed.get("rb") else "short road" if deck_length < 8.0 else None
+                if reason:
+                    wide = False
+                    if dropped is not None:
+                        dropped[reason] += 1
             out.append({"ed": i, "s0": s0, "s1": s1, "mid": (m.x, m.y), "tan": tan, "kind": "bridge" if wide else "culvert",
                         "rect": rect, "flow": None})
     return out
@@ -525,16 +691,13 @@ def push_rivers(rivers, edges, urban_u, exempt):
     return moved
 
 
-def walk_cuts(real, walks):
+def walk_cuts(real, walks, protect=None):
     if not walks or real.is_empty:
         return Polygon()
     lines = [LineString(wk["pts"]) for wk in walks]
     tree = STRtree(lines)
     zone = real.buffer(SURF_GROW + 1.0, quad_segs=2)
     shapely.prepare(real)
-    eroded = real.buffer(-6.5, quad_segs=2)
-    ep = as_polys(eroded)
-    etree = STRtree(ep) if ep else None
     cuts, keeps = [], []
     for i in tree.query(zone, predicate="intersects"):
         ln = lines[int(i)]
@@ -556,10 +719,9 @@ def walk_cuts(real, walks):
             tx, tz = pb.x - pa.x, pb.y - pa.y
             tl = math.hypot(tx, tz)
             crossing = False
-            if tl > 1e-6 and wl > 0.0 and span <= 14.0 and s0 > 0.5 and s1 < ln.length - 0.5:
+            if tl > 1e-6 and wl > 0.0 and span <= 28.0 and s0 > 0.5 and s1 < ln.length - 0.5:
                 m = ln.interpolate(sm)
-                wide = etree is not None and len(etree.query(seg, predicate="intersects")) > 0
-                crossing = (not wide) and lat_both(real, (m.x, m.y), (tx / tl, tz / tl), w, 4.0)
+                crossing = lat_both(real, (m.x, m.y), (tx / tl, tz / tl), w, 4.0)
             sub = substring(ln, max(0.0, s0 - 3.0), min(ln.length, s1 + 3.0))
             if sub.geom_type != "LineString":
                 continue
@@ -573,6 +735,8 @@ def walk_cuts(real, walks):
     cut = unary_union(cuts)
     if keeps:
         cut = cut.difference(unary_union(keeps))
+    if protect is not None and not protect.is_empty:
+        cut = cut.difference(protect)
     return cut
 
 
@@ -612,12 +776,12 @@ def classify_water(tags, real_area):
     return "pond" if real_area < 8000.0 else "lake"
 
 
-def collect_gaps(lines, mapper, play8):
+def collect_gaps(lines, mapper, play8, town_open=None):
     out = []
     warp = mapper.warp
     for l in lines:
         t = l["tags"]
-        if not (t.get("tunnel", "no") != "no" or t.get("culvert", "no") != "no" or t.get("covered") == "yes"):
+        if not is_covered(t) or is_open_name(l) or (town_open is not None and town_open(l)):
             continue
         g = LINE_GROUP.get(l["kind"])
         if g is None or len(l["pts"]) < 2:
@@ -634,7 +798,7 @@ def collect_gaps(lines, mapper, play8):
     return out
 
 
-def build_land(land, path, mapper, play, edges=None, walks=None):
+def build_land(land, path, mapper, play, edges=None, walks=None, towns=None):
     t0 = time.time()
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
@@ -645,10 +809,20 @@ def build_land(land, path, mapper, play, edges=None, walks=None):
     shapely.prepare(play8)
     shapely.prepare(play60)
     rivers = []
-    for group, pts, rws, name in chain_lines(data["lines"]):
+    def town_open(l):
+        if not towns or l["tags"].get("waterway") not in ("river", "stream") or len(l["pts"]) < 2:
+            return False
+        real = np.array([to_real(la, lo) for la, lo in l["pts"]], dtype=float)
+        if float(np.hypot(*np.diff(real, axis=0).T).sum()) > OPEN_COVER_MAX:
+            return False
+        xy = warp.apply(real)
+        return bool(in_town(towns, xy[:, 0], xy[:, 1]).all())
+
+    for group, pts, rws, name in chain_lines(data["lines"], town_open):
         for pc in warp_chain(group, pts, rws, name, mapper, play8):
             rivers.append(smooth_river(pc))
-    gaps = collect_gaps(data["lines"], mapper, play8)
+    gaps = collect_gaps(data["lines"], mapper, play8, town_open)
+    rivers, gaps, town_dropped = town_tidy(rivers, gaps, towns or [])
     river_geoms = []
     for pc in rivers:
         river_geoms.extend(river_polys(pc))
@@ -689,6 +863,8 @@ def build_land(land, path, mapper, play, edges=None, walks=None):
                 wet[cls].append(g)
     river_u = unary_union(river_geoms) if river_geoms else None
     lakes = shape_lakes(raw_lakes, river_u)
+    pools = terminal_pools(rivers, gaps, lakes, play)
+    lakes = lakes + pools
     pushed = 0
     if edges:
         urban_u = unary_union([land[k] for k in ("urban", "industrial", "commercial") if k in land and not land[k].is_empty])
@@ -704,13 +880,20 @@ def build_land(land, path, mapper, play, edges=None, walks=None):
         bank_cut = zone.buffer(BANK + SURF_GROW, quad_segs=3).difference(exempt)
         nl = []
         for k, g in lakes:
-            for q in as_polys(g.difference(bank_cut)):
-                if q.area >= MIN_AREA:
+            cut = g.difference(bank_cut)
+            ga = g.area
+            for q in as_polys(cut):
+                if q.area < MIN_AREA:
+                    continue
+                if k in STILL_KINDS and q.area < ga * 0.97:
+                    nl.extend((k, r) for r in round_cut(q))
+                else:
                     nl.append((k, q))
         lakes = nl
     real = unary_union([g for _, g in lakes] + river_geoms) if (lakes or river_geoms) else Polygon()
     if walks and not real.is_empty:
-        wc = walk_cuts(real, walks)
+        named = [g for pc in rivers if pc.get("open") for g in river_polys(pc)]
+        wc = walk_cuts(real, walks, unary_union(named).buffer(SURF_GROW) if named else None)
         if not wc.is_empty:
             real = real.difference(wc)
             nl = []
@@ -737,7 +920,7 @@ def build_land(land, path, mapper, play, edges=None, walks=None):
     for pc in rivers:
         km[pc["kind"]] = km.get(pc["kind"], 0.0) + LineString(pc["pts"]).length
     print("water: river pieces", len(rivers), {k: round(v / 1000.0, 1) for k, v in km.items()}, "game km",
-          "lake polygons", len(lakes), "raw", len(raw_lakes), "pushed rivers", pushed, "gaps", len(gaps), "area m2", round(real.area),
+          "lake polygons", len(lakes), "raw", len(raw_lakes), "pushed rivers", pushed, "town dropped", town_dropped, "pools", len(pools), "gaps", len(gaps), "area m2", round(real.area),
           "marsh m2", round(land["marsh"].area), "swamp m2", round(land["wetland"].area), "bog m2", round(land["bog"].area),
           round(time.time() - t0, 1), "s", flush=True)
     return land
@@ -833,6 +1016,35 @@ def railings(g, s0, s1, w, rtree):
     return out
 
 
+def rail_water_decks(real, rails, dropped):
+    out = []
+    if real.is_empty or not rails:
+        return out
+    wat = real.buffer(0.5, quad_segs=2)
+    shapely.prepare(wat)
+    for g in rails:
+        for ln in getattr(g, "geoms", [g]):
+            if ln.geom_type != "LineString" or ln.length < 3.0 or not wat.intersects(ln):
+                continue
+            inter = ln.intersection(wat)
+            for seg in getattr(inter, "geoms", [inter]):
+                if seg.geom_type != "LineString" or seg.length < 1.5 or seg.length > 70.0:
+                    continue
+                s0 = ln.project(Point(seg.coords[0]))
+                s1 = ln.project(Point(seg.coords[-1]))
+                if s0 > s1:
+                    s0, s1 = s1, s0
+                sub = substring(ln, max(0.0, s0 - 3.0), min(ln.length, s1 + 3.0))
+                if sub.geom_type == "LineString" and sub.length > 2.0:
+                    deck = sub.buffer(2.1, cap_style="flat")
+                    axis = deck_axis(deck)
+                    if sub.length >= 8.0 and axis is not None and math.dist(axis[0], axis[1]) >= 8.0:
+                        out.append(deck)
+                    else:
+                        dropped["short rail"] += 1
+    return out
+
+
 def culvert_lines(x, z, yaw, w):
     c, s = math.cos(yaw), math.sin(yaw)
     h = w * 0.5
@@ -874,7 +1086,7 @@ def clip_culvert(p, rpolys, rtree):
     return [best[1], best[2], yaw, kind, round(best[3], 2)] + list(p[5:])
 
 
-def culvert_props(cross, vis, zone_road, rv_tree, rv_lines, rv_dir, rv_w, rivers=()):
+def culvert_props(cross, vis, zone_road, rv_tree, rv_lines, rv_dir, rv_w, rivers=(), piped=None):
     props = []
     seen = []
     if vis.is_empty:
@@ -968,6 +1180,9 @@ def culvert_props(cross, vis, zone_road, rv_tree, rv_lines, rv_dir, rv_w, rivers
             ul = math.hypot(ux, uz)
             if ul < 1e-6 or any(math.hypot(ex - sx, ez - sz) < 2.5 for sx, sz in seen):
                 continue
+            ep = Point(ex, ez)
+            if zone_road.distance(ep) > 6.0 and (piped is None or piped.distance(ep) > POOL_GAP):
+                continue
             ux, uz = ux / ul, uz / ul
             cx, cz = ex - ux * 0.7, ez - uz * 0.7
             seg = LineString([(cx + uz * 10.0, cz - ux * 10.0), (cx - uz * 10.0, cz + ux * 10.0)])
@@ -1002,6 +1217,9 @@ def culvert_props(cross, vis, zone_road, rv_tree, rv_lines, rv_dir, rv_w, rivers
             ul = math.hypot(ux, uz)
             if ul < 1e-6 or any(math.hypot(ex - sx, ez - sz) < 2.5 for sx, sz in seen):
                 continue
+            ep = Point(ex, ez)
+            if zone_road.distance(ep) > 6.0 and (piped is None or piped.distance(ep) > POOL_GAP):
+                continue
             ux, uz = ux / ul, uz / ul
             cx, cz = ex - ux * 0.7, ez - uz * 0.7
             seg = LineString([(cx + uz * 10.0, cz - ux * 10.0), (cx - uz * 10.0, cz + ux * 10.0)])
@@ -1015,6 +1233,50 @@ def culvert_props(cross, vis, zone_road, rv_tree, rv_lines, rv_dir, rv_w, rivers
             seen.append((ex, ez))
             props.append([ex, ez, math.atan2(-ux, -uz), CULVERT_PROP, min(14.0, max(1.5, best.length + 1.0))])
     return props
+def coast_noise(x, z, ph):
+    return (0.5 * np.sin(x * 0.43 + z * 0.31 + ph[0]) + 0.32 * np.sin(-x * 0.27 + z * 0.71 + ph[1])
+            + 0.26 * np.sin(x * 1.31 - z * 0.89 + ph[2]) + 0.18 * np.sin(x * 0.67 + z * 2.1 + ph[3])) / 1.26
+
+
+def wobble_geom(g, protect, seed, a_narrow, a_wide, out_scale=1.0):
+    if g.is_empty:
+        return g
+    rng = np.random.default_rng(seed)
+    ph = rng.uniform(0.0, 2.0 * math.pi, 4)
+    wide = g.buffer(-2.2, quad_segs=2).buffer(3.0, quad_segs=2)
+    shapely.prepare(wide)
+    guard = protect.buffer(1.8, quad_segs=2) if protect is not None and not protect.is_empty else None
+    if guard is not None:
+        shapely.prepare(guard)
+    out = []
+    for p in as_polys(g):
+        p = orient(p, 1.0)
+        rings = []
+        for ring in [p.exterior] + list(p.interiors):
+            a = np.array(shapely.segmentize(LineString(ring.coords), 1.3).coords)[:-1]
+            if len(a) < 4:
+                rings.append(a)
+                continue
+            t = np.roll(a, -1, axis=0) - np.roll(a, 1, axis=0)
+            tl = np.maximum(np.hypot(t[:, 0], t[:, 1]), 1e-9)
+            nrm = np.stack([t[:, 1], -t[:, 0]], 1) / tl[:, None]
+            amp = np.where(shapely.contains_xy(wide, a[:, 0], a[:, 1]), a_wide, a_narrow)
+            d = amp * coast_noise(a[:, 0], a[:, 1], ph)
+            d = np.where(d > 0.0, d * out_scale, d)
+            if guard is not None:
+                d = np.where(shapely.contains_xy(guard, a[:, 0], a[:, 1]), 0.0, d)
+            rings.append(a + nrm * d[:, None])
+        try:
+            q = Polygon(rings[0], rings[1:])
+        except ValueError:
+            out.append(p)
+            continue
+        if not q.is_valid:
+            q = q.buffer(0)
+        out.extend(as_polys(q))
+    return unary_union(out) if out else Polygon()
+
+
 def shore_points(host, geom, rng, cov_at, step_lo, step_hi):
     xs, zs, nx, nz = [], [], [], []
     for p in host.as_polys(geom):
@@ -1054,7 +1316,7 @@ def shore_points(host, geom, rng, cov_at, step_lo, step_hi):
 
 
 def finish(host, land, roads_union, sidewalks, bfoot, urban, edges, decks, islands_g, play, centers, out_dir, seed,
-           extra_layers, chunk_hooks):
+           extra_layers, chunk_hooks, rails=None):
     t0 = time.time()
     CHUNK = host.CHUNK
     r2 = host.r2
@@ -1062,8 +1324,11 @@ def finish(host, land, roads_union, sidewalks, bfoot, urban, edges, decks, islan
     real = land["water"]
     rng = np.random.default_rng(seed + 31)
     deck_polys = [q for d in decks for q in as_polys(d)]
+    dropped = {"short road": 0, "roundabout": 0, "short rail": 0}
+    rail_decks = rail_water_decks(real, rails, dropped)
+    deck_polys += [q for d in rail_decks for q in as_polys(d)]
     deck_u = unary_union(deck_polys) if deck_polys else Polygon()
-    print("water finish: decks", len(deck_polys), flush=True)
+    print("water finish: decks", len(deck_polys), "rail decks", len(rail_decks), flush=True)
 
     marsh_all = unary_union([land["marsh"], land["bog"]])
     marsh_all = marsh_all.difference(real).difference(urban).intersection(play)
@@ -1075,11 +1340,12 @@ def finish(host, land, roads_union, sidewalks, bfoot, urban, edges, decks, islan
                 land[k] = land[k].difference(marsh_all)
     print("marsh m2", round(marsh_all.area), "open", round(marsh_open.area), "bog", round(land["bog"].area), flush=True)
 
-    cross = find_crossings(real, edges) + gap_crossings(wat.get("gaps", []), edges)
+    cross = find_crossings(real, edges, dropped) + gap_crossings(wat.get("gaps", []), edges)
+    print("bridges dropped", dropped, flush=True)
     road_side = sidewalks.intersection(roads_union.buffer(SW + 0.3, quad_segs=2)).difference(deck_u.buffer(0.5, quad_segs=2))
     zone_road = unary_union([roads_union, road_side])
     open_g = unary_union([c["rect"] for c in cross]) if cross else Polygon()
-    cuts = [roads_union, zone_road.buffer(BANK, quad_segs=3).difference(open_g), sidewalks.buffer(0.3, quad_segs=2), deck_u,
+    cuts = [roads_union, zone_road.buffer(BANK, quad_segs=3).difference(open_g), road_side.buffer(0.3, quad_segs=2), deck_u,
             islands_g.buffer(0.3, quad_segs=2)]
     for c in cross:
         if c["kind"] == "culvert":
@@ -1087,7 +1353,15 @@ def finish(host, land, roads_union, sidewalks, bfoot, urban, edges, decks, islan
     vis = real.buffer(SURF_GROW, quad_segs=3).difference(unary_union(cuts))
     vis = vis.buffer(-OPEN_R, quad_segs=4).buffer(OPEN_R, quad_segs=4).intersection(play)
     vis = drop_thin(vis, None)
-    shore_raw = vis.buffer(SHORE_OUT, quad_segs=3).difference(vis.buffer(-SHORE_IN, quad_segs=3)).intersection(play)
+    cuts_u = unary_union(cuts)
+    vis = wobble_geom(vis, cuts_u, seed + 5, WOBBLE_AMP, WOBBLE_WIDE, 0.35).difference(cuts_u).intersection(play)
+    vis = drop_thin(vis, None)
+    shore_out = wobble_geom(vis.buffer(1.05, quad_segs=3), cuts_u, seed + 7, 0.7, 0.7)
+    shore_raw = shore_out.union(vis.buffer(0.3, quad_segs=2)).difference(vis.buffer(-SHORE_IN, quad_segs=3)).intersection(play)
+    ov_road = roads_union.intersection(real.buffer(SURF_GROW, quad_segs=2)).difference(open_g.buffer(2.0, quad_segs=2) if not open_g.is_empty else Polygon())
+    ov_parts = [q for q in as_polys(ov_road) if q.area > 2.0]
+    print("water finish: road over water without crossing", len(ov_parts), "m2", round(sum(q.area for q in ov_parts)),
+          [(round(q.centroid.x), round(q.centroid.y)) for q in ov_parts[:10]], flush=True)
     print("water finish: crossings bridge", sum(1 for c in cross if c["kind"] == "bridge"), "culvert",
           sum(1 for c in cross if c["kind"] == "culvert"), "visible m2", round(vis.area), flush=True)
     roads_c = host.as_index(roads_union)
@@ -1097,6 +1371,29 @@ def finish(host, land, roads_union, sidewalks, bfoot, urban, edges, decks, islan
     isl_c = host.Clip(islands_g) if not islands_g.is_empty else host.Clip(Polygon())
     surf_c = host.Clip(vis)
     shore_c = host.Clip(shore_raw)
+
+    def mud_cov(x, z):
+        for gx, gz, rg, kind in centers:
+            if math.hypot(x - gx, z - gz) < rg * 1.1:
+                return 0.08
+        return 0.35
+
+    mud_rng = np.random.default_rng(seed + 41)
+    mxs, mzs, mnx, mnz = shore_points(host, vis, mud_rng, mud_cov, 8.0, 20.0)
+    blobs = []
+    for x, z, ax, az in zip(mxs.tolist(), mzs.tolist(), mnx.tolist(), mnz.tolist()):
+        off = float(mud_rng.uniform(0.2, 1.1))
+        rx = float(mud_rng.uniform(1.3, 3.0))
+        blobs.append(blob_poly(x + ax * off, z + az * off, rx, rx * float(mud_rng.uniform(0.5, 0.85)),
+                               float(mud_rng.uniform(0.0, math.pi)), int(mud_rng.integers(1, 2 ** 31 - 1))))
+    mud = unary_union(blobs) if blobs else Polygon()
+    if not mud.is_empty:
+        mud = mud.difference(vis.buffer(0.2, quad_segs=2)).difference(roads_union.buffer(0.6, quad_segs=2))
+        mud = mud.difference(road_side.buffer(0.4, quad_segs=2)).difference(deck_u.buffer(0.6, quad_segs=2))
+        mud = mud.difference(urban).intersection(play)
+        if not mud.is_empty:
+            marsh_all = unary_union([marsh_all, mud])
+    print("water finish: mud patches", len(blobs), "m2", round(mud.area), flush=True)
     marsh_c = host.Clip(marsh_all)
 
     rshr = roads_union.buffer(-0.2, quad_segs=2)
@@ -1145,7 +1442,9 @@ def finish(host, land, roads_union, sidewalks, bfoot, urban, edges, decks, islan
     rv_w = np.array(rv_w)
     rv_reach = np.array([max(w * 0.5 + 3.0, 12.0) if k in ("river", "canal") else w * 0.5 + 3.0 for w, k in zip(rv_w, rv_kind)])
     narrow = np.array([k in ("stream", "ditch") for k in rv_kind], dtype=bool)
-    culv = culvert_props(cross, vis, zone_road, rv_tree, rv_lines, rv_dir, rv_w, wat["rivers"])
+    gap_geoms = [LineString(g["pts"]) for g in wat.get("gaps", [])]
+    piped = unary_union(gap_geoms) if gap_geoms else None
+    culv = culvert_props(cross, vis, zone_road, rv_tree, rv_lines, rv_dir, rv_w, wat["rivers"], piped)
     culv = [q for q in (clip_culvert(p, rpolys, rtree) for p in culv) if q is not None]
     bridges, culv = tidy(bridges, culv)
     culv_b = {}
@@ -1209,6 +1508,19 @@ def finish(host, land, roads_union, sidewalks, bfoot, urban, edges, decks, islan
                 props.append([x, z, float(rng.uniform(-math.pi, math.pi)), 2 if c_ else 0, s])
     n_marsh = len(props) - n_shore
 
+    n_stone = 0
+    sxs, szs, snx, snz = shore_points(host, vis, np.random.default_rng(seed + 43), lambda x, z: 0.3, 4.0, 14.0)
+    if len(sxs):
+        srng = np.random.default_rng(seed + 47)
+        soff = srng.uniform(-0.3, 1.3, len(sxs))
+        spx, spz = sxs + snx * soff, szs + snz * soff
+        sok = ~blocked(spx, spz)
+        for x, z in zip(spx[sok].tolist(), spz[sok].tolist()):
+            for _ in range(int(srng.integers(1, 4))):
+                props.append([x + float(srng.uniform(-0.6, 0.6)), z + float(srng.uniform(-0.6, 0.6)),
+                              float(srng.uniform(-math.pi, math.pi)), STONE_PROP, float(srng.uniform(0.5, 1.3))])
+                n_stone += 1
+
     n_lily = 0
     for kind, poly in wat["lakes"]:
         if kind not in STILL_KINDS or poly.area < GROW_POND:
@@ -1234,7 +1546,7 @@ def finish(host, land, roads_union, sidewalks, bfoot, urban, edges, decks, islan
                 if shapely.contains_xy(inner, x, z):
                     props.append([x, z, float(rng.uniform(-math.pi, math.pi)), 1, float(rng.uniform(0.5, 0.9))])
                     n_lily += 1
-    print("wprops reed/cattail shore", n_shore, "marsh", n_marsh, "lily", n_lily, flush=True)
+    print("wprops reed/cattail shore", n_shore, "marsh", n_marsh, "stones", n_stone, "lily", n_lily, flush=True)
 
     def bucket(items, xi, zi):
         out = {}

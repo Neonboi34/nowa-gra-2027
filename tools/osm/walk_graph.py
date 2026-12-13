@@ -420,7 +420,7 @@ def _prune(edges):
     return edges
 
 
-def _connectors(nodes, edges, no_cross):
+def _connectors(nodes, edges, no_cross, reach=LINK_R):
     dg = _degrees(edges)
     lines = [LineString(e["pts"]) for e in edges]
     tree = STRtree(lines)
@@ -434,11 +434,11 @@ def _connectors(nodes, edges, no_cross):
                 continue
             p = Point(nodes[n])
             best = None
-            for j in tree.query(p.buffer(LINK_R)).tolist():
+            for j in tree.query(p.buffer(reach)).tolist():
                 if j == i or edges[j]["k"] == CROSSING:
                     continue
                 d = lines[j].distance(p)
-                if d < 0.02 or d > LINK_R:
+                if d < 0.02 or d > reach:
                     continue
                 if best is None or d < best[0]:
                     best = (d, j)
@@ -577,7 +577,7 @@ def _components(edges):
 
 
 def build_walks(nodes, edges, jr, deg, signals, ring_nodes, roads_union, roads_u, band, walks, park_lines,
-                blockers, osm_crossings, water=None, sw_widths=None, log=print):
+                blockers, osm_crossings, water=None, sw_widths=None, log=print, link_surface=None, plain_crossings=None):
     if water is None:
         water = blockers[1]
     shapely.prepare(water)
@@ -618,7 +618,7 @@ def build_walks(nodes, edges, jr, deg, signals, ring_nodes, roads_union, roads_u
     _classify(we, crossings, path_src, path_w)
     we = _prune(we)
     no_cross = Mask([roads_union] + list(blockers))
-    links = _connectors(wn, we, no_cross)
+    links = _connectors(wn, we, no_cross, JOIN_R if link_surface is not None else LINK_R)
     log("walk connectors", len(links))
     if links:
         parts = [LineString(e["pts"]) for e in we] + [g for g, _ in links]
@@ -637,6 +637,10 @@ def build_walks(nodes, edges, jr, deg, signals, ring_nodes, roads_union, roads_u
         we = _prune(we)
     we = _dissolve(we)
     we = _components(we)
+    if link_surface is not None and links:
+        retained = STRtree([LineString(e["pts"]) for e in we if e["k"] == PATH])
+        link_surface.extend(g.buffer(w * 0.5, quad_segs=3) for g, w in links
+                            if len(retained.query(g.interpolate(0.5, normalized=True), predicate="dwithin", distance=0.15)))
     sid = [e for e in we if e["k"] == SIDEWALK]
     if sw_widths is not None and sid and road_lines:
         mids = shapely.line_interpolate_point(np.array([LineString(e["pts"]) for e in sid], dtype=object), 0.5, normalized=True)
@@ -658,8 +662,22 @@ def build_walks(nodes, edges, jr, deg, signals, ring_nodes, roads_union, roads_u
             rec += [c["ei"], c["rn"], 1 if c["zebra"] else 0]
         out_edges.append(rec)
         kinds[e["k"]] += e["len"]
-    decks = [g.buffer(WALK_OFF, cap_style="flat") for g in curb_bridges]
-    decks += [g.buffer(w * 0.5, cap_style="flat") for g, w in path_bridges]
+    decks = []
+    short_paths = []
+    for line, width in path_bridges:
+        surface = line.buffer(width * 0.5, cap_style="flat")
+        axis = surface.minimum_rotated_rectangle
+        if line.length >= 8.0 and axis.geom_type == "Polygon" and max(
+            math.dist(a, b) for a, b in zip(list(axis.exterior.coords)[:-1], list(axis.exterior.coords)[1:])
+        ) >= 8.0:
+            decks.append(surface)
+        else:
+            short_paths.append(surface)
+    if plain_crossings is not None:
+        curbs, paths = plain_crossings
+        curbs.extend(g.buffer(WALK_OFF, cap_style="flat") for g in curb_bridges)
+        paths.extend(short_paths)
+    log("bridges dropped", {"sidewalk": len(curb_bridges), "short path": len(short_paths)})
     log("walk graph", len(used), "nodes", len(out_edges), "edges",
         {k: round(v / 1000.0, 1) for k, v in sorted(kinds.items())}, "km")
     return {"version": 1, "nodes": out_nodes, "edges": out_edges}, zebra_marks(crossings), decks

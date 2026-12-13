@@ -55,11 +55,13 @@ void fragment() {
 		vec3 base = vc.b > 0.5 ? paint2 : paint;
 		col = base * (vc.r * 2.0);
 		col = mix(col, vec3(1.0), vc.g);
-		rough = 0.45;
+		rough = mix(0.31, 0.57, clamp(wear.x + wear.z, 0.0, 1.0));
 		role = 3.0;
 	} else {
-		col = vc.rgb;
-		rough = 0.12;
+		float sky = smoothstep(0.55, 1.8, v_pos.y + v_pos.z * 0.14);
+		float edge = pow(1.0 - clamp(dot(normalize(NORMAL), VIEW), 0.0, 1.0), 3.0);
+		col = mix(vc.rgb * 0.72, vec3(0.24, 0.34, 0.43), 0.56 * sky + 0.37 * edge);
+		rough = 0.18;
 		spec = 0.9;
 		role = 0.0;
 	}
