@@ -1,6 +1,23 @@
 class_name Vehicle
 extends RigidBody3D
 
+const PLAYER_HANDLING := {
+	"micro": {"steer_headroom": 0.76, "steer_response": 1.04, "rear_balance": 1.030, "handbrake_grip": 0.68},
+	"compact": {"steer_headroom": 0.88, "steer_response": 1.02, "rear_balance": 1.015, "handbrake_grip": 0.61},
+	"sedan": {"steer_headroom": 0.96, "steer_response": 0.97, "rear_balance": 1.000, "handbrake_grip": 0.59},
+	"wagon": {"steer_headroom": 0.86, "steer_response": 0.91, "rear_balance": 1.035, "handbrake_grip": 0.64},
+	"sport": {"steer_headroom": 1.15, "steer_response": 1.1, "rear_balance": 0.990, "handbrake_grip": 0.54},
+	"luxury": {"steer_headroom": 0.82, "steer_response": 0.89, "rear_balance": 1.045, "handbrake_grip": 0.66},
+	"suv": {"steer_headroom": 0.75, "steer_response": 0.92, "rear_balance": 1.025, "handbrake_grip": 0.7},
+	"van": {"steer_headroom": 0.74, "steer_response": 0.9, "rear_balance": 1.040, "handbrake_grip": 0.78},
+	"truck": {"steer_headroom": 0.61, "steer_response": 0.87, "rear_balance": 1.025, "handbrake_grip": 0.86},
+	"bus": {"steer_headroom": 0.56, "steer_response": 0.85, "rear_balance": 1.040, "handbrake_grip": 0.9},
+	"tractor": {"steer_headroom": 0.94, "steer_response": 0.94, "rear_balance": 1.020, "handbrake_grip": 0.86},
+	"motorbike": {"steer_headroom": 0.81, "steer_response": 0.97, "rear_balance": 1.020, "handbrake_grip": 0.96},
+	"scooter": {"steer_headroom": 0.75, "steer_response": 0.87, "rear_balance": 1.025, "handbrake_grip": 0.97},
+	"bicycle": {"steer_headroom": 0.94, "steer_response": 0.94, "rear_balance": 1.010, "handbrake_grip": 0.98},
+}
+
 signal impact(strength: float)
 signal hit_vehicle(other: Vehicle, dv: float)
 signal exploded
@@ -81,6 +98,13 @@ var _door: MeshInstance3D
 var _door_angle := 0.0
 var steer := 0.0
 var steer_cap := 0.6
+var _player_steer_headroom := 0.96
+var _player_steer_response := 0.97
+var _player_rear_balance := 1.0
+var _player_handbrake_grip := 0.59
+var _player_grip_scale := 1.0
+var _handbrake_blend := 0.0
+var _contact_grip := 1.0
 var sliding := 0.0
 var rpm := 900.0
 var gear := 1
@@ -196,6 +220,16 @@ func _ready() -> void:
 		add_to_group("police_cars")
 	hp = max_hp
 	_spec = VehicleModels.spec(model)
+	var handling_class := String(_spec.get("handling_class", "sedan"))
+	var tuning: Dictionary = PLAYER_HANDLING.get(handling_class, PLAYER_HANDLING["sedan"])
+	_player_steer_headroom = tuning["steer_headroom"]
+	_player_steer_response = tuning["steer_response"]
+	_player_rear_balance = tuning["rear_balance"]
+	_player_handbrake_grip = tuning["handbrake_grip"]
+	if heavy or kind == "tractor":
+		_player_grip_scale = 0.25
+	elif two_wheel or handling_class == "van" or handling_class == "suv":
+		_player_grip_scale = 0.4
 	_eject_dv = float(_spec.get("eject_dv", 0.0))
 	fuel = fuel_capacity * randf_range(0.35, 0.95)
 	mass = vehicle_mass
@@ -1052,6 +1086,12 @@ func _tire_curve(alpha: float) -> float:
 	return sin(tire_shape * atan(b * alpha))
 
 
+func _player_tire_curve(alpha: float) -> float:
+	var slip := absf(alpha) / slip_peak
+	var force := slip * (2.0 - slip) if slip < 1.0 else lerpf(1.0, 0.78, smoothstep(1.0, 4.0, slip))
+	return signf(alpha) * force
+
+
 func can_rest() -> bool:
 	return driver == null and not is_instance_valid(entry_user) and not flooded and _burn_t <= 0.0 and not _explode_pending and _crash_dmg <= 0.0 and linear_velocity.length_squared() < 0.04 and angular_velocity.length_squared() < 0.01 and roll != null and not roll.tipped and roll.resting_upright()
 
@@ -1175,10 +1215,29 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 	var g := 9.81
 	var wet_grip := 1.0 - Atmosphere.wetness * (0.17 if surface_name == "asphalt" else 0.22)
 	var human := driver is Player
-	var grip := surface_grip * wet_grip * (player_grip if human else 1.0)
+	var grip := surface_grip * wet_grip
+	var steer_headroom := 1.6
+	if human:
+		var loose := surface_name == "yard" or surface_name == "gravel" or (surface_name == "asphalt" and surface_roll > 1.1)
+		var loose_grip := 0.97 if kind == "tractor" else 0.90
+		var target_grip := grip * (loose_grip if loose else 1.0)
+		_contact_grip = lerpf(_contact_grip, target_grip, minf(dt * 14.0, 1.0))
+		var grip_boost := lerpf(1.0, player_grip, _player_grip_scale)
+		grip = _contact_grip * grip_boost
+		steer_headroom = lerpf(1.6, _player_steer_headroom, smoothstep(8.33, 30.0, absf(vlong_body)))
+		_handbrake_blend = move_toward(_handbrake_blend, float(handbrake), dt * (8.0 if handbrake else 5.0))
+	else:
+		_contact_grip = grip
+		_handbrake_blend = 0.0
 	var v2 := maxf(vlong_body * vlong_body, 1.0)
-	var steer_lim := minf(steer_max, atan(wb * tire_mu * grip * g / v2) + slip_peak * 1.6)
-	if handbrake:
+	var steer_lim := minf(steer_max, atan(wb * tire_mu * grip * g / v2) + slip_peak * steer_headroom)
+	if human:
+		if two_wheel:
+			var lean_limit := atan(wb * g / v2) + slip_peak * lerpf(0.65, 0.22, smoothstep(18.0, 45.0, spd))
+			steer_lim = lerpf(steer_lim, minf(steer_lim, lean_limit), smoothstep(8.0, 16.0, spd))
+		else:
+			steer_lim = minf(steer_max, steer_lim * (1.0 + _handbrake_blend * 0.22))
+	elif handbrake:
 		steer_lim = minf(steer_max, steer_lim * 1.7 + 0.06)
 	steer_cap = steer_lim
 	var target_steer := steer_input * steer_lim
@@ -1186,17 +1245,16 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 		target_steer = clampf(target_steer + systems.pull, -steer_max, steer_max)
 	var vel_n := v.normalized() if spd > 0.5 else fwd
 	_beta = atan2(vel_n.dot(right), maxf(vel_n.dot(fwd), 0.05)) if spd > 3.0 and vlong_body > 0.0 else 0.0
-	if human and absf(_beta) > 0.08:
-		var align := clampf(_beta, -steer_max, steer_max) * self_align
-		if absf(steer_input) < 0.1:
-			target_steer = align
-		elif signf(steer_input) == signf(align):
-			target_steer = clampf(target_steer + align * 0.5, -steer_max, steer_max)
+	if human:
+		var excess_slip := signf(_beta) * maxf(absf(_beta) - 0.07, 0.0)
+		var align := clampf(excess_slip * self_align, -0.13, 0.13)
+		var assist := 1.0 - smoothstep(0.0, 0.65, absf(steer_input))
+		target_steer = clampf(target_steer + align * assist, -steer_lim, steer_lim)
 	if flooded:
 		target_steer = 0.0
 	var rate := steer_rate if absf(target_steer) > absf(steer) else steer_return
 	if human:
-		rate /= 1.0 + absf(vlong_body) / 50.0
+		rate *= _player_steer_response / (1.0 + absf(vlong_body) / 50.0)
 	if systems:
 		rate *= systems.steer_rate_k()
 	steer = move_toward(steer, target_steer, rate * dt)
@@ -1247,6 +1305,13 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 	var transfer := vehicle_mass * clampf(_accel_long + _scrub_long, -10.0, 10.0) * cg_height / wb
 	var fz_front := maxf(vehicle_mass * g * cg_to_rear / wb - transfer, vehicle_mass * g * 0.1)
 	var fz_rear := maxf(vehicle_mass * g * cg_to_front / wb + transfer, vehicle_mass * g * 0.1)
+	if human:
+		var normal_load := vehicle_mass * g
+		var longitudinal_accel := clampf(_fwd_f, -g * 1.3, g * 1.3)
+		fz_front = clampf(normal_load * cg_to_rear / wb - vehicle_mass * longitudinal_accel * cg_height / wb,
+			normal_load * 0.12, normal_load * 0.88)
+		fz_rear = normal_load - fz_front
+	var brake_bias := lerpf(brake_front_bias, fz_front / (vehicle_mass * g), 0.55) if human else brake_front_bias
 	var fz_static := vehicle_mass * g * 0.5
 
 	var total_slide := 0.0
@@ -1276,10 +1341,12 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 		var load_k := 1.0 - 0.08 * (fz / fz_static - 1.0)
 		var miss := 0 if parts == null else parts.axle_missing(is_front)
 		var mu := tire_mu * grip * load_k * (1.0 if is_front else rear_grip_factor) * (1.0 - 0.3 * miss) * (1.0 - 0.3 * bent)
-		var max_f := mu * fz * roll.grip_k * (1.0 - 0.65 * _shove)
+		if human and not is_front:
+			mu *= _player_rear_balance
+		var max_f := maxf(mu * fz * roll.grip_k * (1.0 - 0.65 * _shove), 0.01)
 
 		var alpha := atan2(vlat, maxf(absf(vlong), 4.0))
-		var f_lat_peak := -max_f * _tire_curve(alpha)
+		var f_lat_peak := -max_f * (_player_tire_curve(alpha) if human else _tire_curve(alpha))
 		var f_lat_low := clampf(-vlat * vehicle_mass * 0.5 * 9.0, -max_f, max_f)
 		var blend := clampf(pv.length() / 4.0, 0.0, 1.0)
 		var f_lat := lerpf(f_lat_low, f_lat_peak, blend)
@@ -1287,21 +1354,31 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 		var f_long := 0.0
 		var driven := (not is_front) if rear_drive else is_front
 		if driven:
-			f_long += drive * (1.0 - 0.35 * miss)
+			var drive_scale := 1.0 - 0.45 * _handbrake_blend if not is_front else 1.0
+			f_long += drive * (1.0 - 0.35 * miss) * drive_scale
 		if braking > 0.0:
-			var bf := brake_torque_force * braking * (brake_front_bias if is_front else 1.0 - brake_front_bias)
+			var bf := brake_torque_force * braking * (brake_bias if is_front else 1.0 - brake_bias)
 			f_long += clampf(-vlong * vehicle_mass * 0.5 / dt * 0.5, -bf, bf)
 		var locked := false
-		if handbrake and not is_front:
+		if human and not is_front:
+			var parking_force := handbrake_force * _handbrake_blend * (0.50 if two_wheel else 1.0)
+			f_long += clampf(-vlong * vehicle_mass * 0.25 / dt, -parking_force, parking_force)
+			f_lat *= lerpf(1.0, _player_handbrake_grip, _handbrake_blend)
+		elif handbrake and not is_front:
 			locked = absf(vlong) > 0.5
 			f_long += clampf(-vlong * vehicle_mass * 0.5 / dt * 0.5, -handbrake_force, handbrake_force)
 		f_long += -vlong * rolling_coef * surface_roll * fz / maxf(absf(vlong), 1.0)
 		if bent > 0.0:
 			f_long -= clampf(vlong, -1.0, 1.0) * fz * 0.3 * bent
 
-		var slide := 0.0
+		var slide := _handbrake_blend if not is_front else 0.0
 		var combined := Vector2(f_long / max_f, f_lat / max_f).length()
-		if combined > 1.0 or locked:
+		if human and combined > 1.0:
+			var force_scale := lerpf(1.0, 0.90, smoothstep(1.0, 2.4, combined)) / combined
+			f_long *= force_scale
+			f_lat *= force_scale
+			slide = maxf(slide, clampf(combined - 0.9, 0.0, 1.0))
+		elif combined > 1.0 or locked:
 			var kin := 0.82 if not locked else 0.7
 			var s := (1.0 / maxf(combined, 1.0)) * (kin if locked else lerpf(1.0, kin, clampf(combined - 1.0, 0.0, 1.0)))
 			f_long *= s
@@ -1310,7 +1387,7 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 		slide = maxf(slide, clampf((absf(alpha) - slip_peak) / (slip_peak * 2.0), 0.0, 1.0) * blend)
 		total_slide = maxf(total_slide, slide)
 		if driven:
-			drive_slide = slide
+			drive_slide = clampf(combined - 1.0, 0.0, 1.0) if human else slide
 		wheel_slip[axle * 2] = slide
 		wheel_slip[axle * 2 + 1] = slide
 		var tf := a_fwd * f_long + a_right * f_lat
@@ -1326,7 +1403,8 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 	if tipped:
 		state.apply_torque((Vector3(0, -state.angular_velocity.y * inertia.y * 2.2, 0)) * fk)
 	if traction_control and not handbrake and throttle_eff > 0.0 and drive_slide > 0.3:
-		_tc = move_toward(_tc, 0.6, 4.0 * dt)
+		var traction_target := lerpf(0.91, 0.66, smoothstep(0.3, 1.0, drive_slide)) if human else 0.6
+		_tc = move_toward(_tc, traction_target, 4.0 * dt)
 	else:
 		_tc = move_toward(_tc, 1.0, 2.0 * dt)
 
@@ -1348,17 +1426,20 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 			cv.y = 0.0
 			if cv.length() > 0.3:
 				state.apply_force((-cv.normalized() * vehicle_mass * 9.81 * 0.22) * fk, corner)
-	if stability > 0.0 and not handbrake and absf(vlong_body) > 4.0 and not tipped:
+	if stability > 0.0 and (human or not handbrake) and absf(vlong_body) > 4.0 and not tipped:
 		var yaw_cap := tire_mu * grip * g / absf(vlong_body)
 		var yaw_ref := clampf(-vlong_body * tan(steer) / wb, -yaw_cap, yaw_cap)
 		var err := state.angular_velocity.y - yaw_ref
 		var stab := stability
-		if driver is Player and throttle_eff > 0.5:
-			stab *= 1.0 - drift_stability_cut * clampf(absf(_beta) / 0.35, 0.0, 1.0)
+		if human:
+			var drift := smoothstep(0.05, 0.35, absf(_beta))
+			stab *= 1.0 + _handbrake_blend * (0.35 if two_wheel else -drift_stability_cut)
+			yaw_ref = lerpf(yaw_ref, 0.0, drift * (0.50 + 0.25 * _handbrake_blend))
+			err = state.angular_velocity.y - yaw_ref
 		state.apply_torque((Vector3(0, -err * inertia.y * stab, 0)) * fk)
 	if human and not tipped and spd > 1.5:
 		var wy := state.angular_velocity.y
-		var lim := spin_limit * (1.0 if handbrake else 1.25)
+		var lim := minf(spin_limit, lerpf(1.65, 0.92, smoothstep(10.0, 34.0, spd)))
 		if absf(wy) > lim:
 			state.apply_torque((Vector3(0, -signf(wy) * (absf(wy) - lim) * inertia.y * 6.0, 0)) * fk)
 	var scrub_long := 0.0
