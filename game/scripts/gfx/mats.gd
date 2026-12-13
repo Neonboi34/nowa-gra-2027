@@ -97,7 +97,7 @@ static var _mats: Dictionary = {}
 
 
 const SURFACE_PATTERN := {"road": 0, "sidewalk": 1, "curb": 2, "marks": 3, "rail": 4, "water": 5, "gravel": 6, "flower": 7,
-	"plaza": 8, "shore": 9, "marsh": 10, "parking_asphalt": 0, "parking_concrete": 0}
+	"plaza": 8, "shore": 9, "marsh": 10, "parking_asphalt": 0, "parking_concrete": 11}
 static var _surface_shader: Shader
 
 

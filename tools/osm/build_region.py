@@ -515,9 +515,41 @@ def boundary_poly(elements, name):
     raise SystemExit("boundary not found: " + name)
 
 
+BIRCH, OAK, PINE, SPRUCE, LINDEN, MAPLE, WILLOW, POPLAR, FRUIT, DEAD, SAPLING = range(2, 13)
+TREE_GENERA = {
+    "betula": BIRCH, "quercus": OAK, "pinus": PINE, "picea": SPRUCE, "tilia": LINDEN,
+    "acer": MAPLE, "salix": WILLOW, "populus": POPLAR, "malus": FRUIT, "pyrus": FRUIT,
+    "prunus": FRUIT,
+}
+FOREST_MIX = {
+    "broadleaved": (OAK, OAK, BIRCH, BIRCH, LINDEN, MAPLE, SAPLING),
+    "needleleaved": (PINE, PINE, PINE, SPRUCE, SPRUCE, PINE, DEAD),
+    "mixed": (PINE, PINE, SPRUCE, BIRCH, BIRCH, OAK, OAK, SAPLING, DEAD),
+}
+STREET_MIX = (LINDEN, LINDEN, MAPLE, MAPLE, POPLAR)
+OPEN_MIX = (BIRCH, OAK, BIRCH, LINDEN, MAPLE, POPLAR, SAPLING)
+
+
+def tagged_tree_kind(tags):
+    if tags.get("denotation") == "dead":
+        return DEAD
+    for key in ("genus", "species"):
+        genus = tags.get(key, "").strip().lower().split()
+        if genus and genus[0] in TREE_GENERA:
+            return TREE_GENERA[genus[0]]
+    return None
+
+
+def tree_roll(x, z):
+    a, b = round(x * 100), round(z * 100)
+    v = ((a * 73856093) ^ (b * 19349663)) & 0xFFFFFFFF
+    return (v ^ (v >> 16)) * 0x45D9F3B >> 16
+
+
 def collect_land(elements, mapper, play):
     layers = {k: [] for k in ("field", "grass", "forest", "wetland", "urban", "industrial", "commercial", "water")}
     rivers = []
+    forest_tags = {}
     for el in elements:
         tags = el.get("tags", {})
         if el["type"] == "way" and tags.get("waterway") in WATERWAY_WIDTH:
@@ -547,7 +579,12 @@ def collect_land(elements, mapper, play):
         else:
             continue
         layers[layer].extend(polys)
+        if layer == "forest":
+            profile = tagged_tree_kind(tags) or tags.get("leaf_type")
+            if profile in TREE_GENERA.values() or profile in FOREST_MIX or profile == DEAD:
+                forest_tags.update((id(poly), profile) for poly in polys)
     out = {}
+    forest_types = {}
     prep_play = play.buffer(60)
     prepare(prep_play)
     for k, polys in layers.items():
@@ -557,12 +594,18 @@ def collect_land(elements, mapper, play):
             tol = min(25.0, max(4.0, 0.5 / mapper.warp.local_scale(c.x, c.y)))
             if p.area * BASE * BASE < 2.0 and tol > 4.0:
                 continue
-            warped.append(mapper.geom(p.simplify(tol), 30.0))
-        warped = [g for g in warped if not g.is_empty and prep_play.intersects(g)]
+            piece = mapper.geom(p.simplify(tol), 30.0)
+            if piece.is_empty or not prep_play.intersects(piece):
+                continue
+            warped.append(piece)
+            profile = forest_tags.get(id(p))
+            if profile is not None:
+                forest_types.setdefault(profile, []).append(piece)
         g = unary_union(warped) if warped else Polygon()
         if not g.is_empty:
             g = g.buffer(1.0, quad_segs=2).buffer(-1.0, quad_segs=2)
         out[k] = g.intersection(play.buffer(4))
+    out["forest_types"] = {profile: unary_union(pieces) for profile, pieces in forest_types.items()}
     water_lines = []
     for line, width in rivers:
         g = mapper.geom(line, 20.0)
@@ -1862,7 +1905,7 @@ def gen_villages(lod1, edges, jr, roads_union, urban, water, rail_union, islands
                         tx, tz = P(rng.uniform(1.5, cl - 1.5), rng.uniform(1.5, D - 1.5), f0)
                         tp_ = Point(tx, tz)
                         if all(tp_.distance(p_) >= 2.0 for p_ in polys):
-                            vtrees.append([r2(tx), r2(tz), r2(rng.uniform(1.8, 2.8)), 1])
+                            vtrees.append([r2(tx), r2(tz), r2(rng.uniform(1.8, 2.8)), FRUIT])
                             break
                 avoid_v += [(q[0], q[1], q[2] * 0.95 + 0.3) for q in vtrees[t_first:]]
                 bias_v, site_v, decor_v = None, None, []
@@ -2502,7 +2545,7 @@ def load_parkdetail(path, mapper, play):
             if not area.contains(Point(x, z)):
                 continue
             if k == "tree":
-                out["trees"].append((x, z))
+                out["trees"].append((Point(x, z), it.get("tags", {})))
             elif k == "fountain":
                 out["fountains"].append((x, z, 1.8))
             elif k == "statue":
@@ -2514,7 +2557,10 @@ def load_parkdetail(path, mapper, play):
         if k in ("hedge", "tree_row"):
             line = mapper.geom(LineString(rp), 5.0).simplify(0.2)
             if not line.is_empty and area.intersects(line):
-                out["hedges" if k == "hedge" else "trees"].append(line)
+                if k == "hedge":
+                    out["hedges"].append(line)
+                else:
+                    out["trees"].append((line, tags))
             continue
         if k == "path":
             hw = tags.get("highway")
@@ -2739,19 +2785,40 @@ def unify_fountains(props, bfoot, roads_union, water, parks, plaza_zone):
     return others + kept
 
 
-def osm_trees(pd, rng, min_d=3.5, step=5.0):
+def osm_trees(pd, rng, water_near, min_d=3.5, step=5.0):
     raw = []
-    for t in pd["trees"]:
-        if isinstance(t, tuple):
-            raw.append((t[0], t[1]))
-        elif t.length >= 2.0:
-            for part in (t.geoms if hasattr(t, "geoms") else [t]):
+    for geom, tags in pd["trees"]:
+        if geom.geom_type == "Point":
+            raw.append((geom.x, geom.y, tags, False))
+        elif geom.length >= 2.0:
+            for part in (geom.geoms if hasattr(geom, "geoms") else [geom]):
                 n = max(1, int(part.length // step))
                 for s_ in (np.arange(n) + 0.5) * part.length / n:
                     p = part.interpolate(float(s_))
-                    raw.append((p.x, p.y))
+                    raw.append((p.x, p.y, tags, True))
     pts = dedupe_pts(raw, min_d)
-    return [[r2(x), r2(z), r2(rng.uniform(1.8, 3.2)), 1] for x, z in pts]
+    xy = np.array([(x, z) for x, z, _, _ in pts], dtype=float).reshape(-1, 2)
+    wet = water_near.contains_xy(xy[:, 0], xy[:, 1])
+    garden = Clip(unary_union(pd["gardens"])).contains_xy(xy[:, 0], xy[:, 1])
+    trees = []
+    for (x, z, tags, row), near_water, in_garden in zip(pts, wet, garden):
+        roll = tree_roll(x, z)
+        kind = tagged_tree_kind(tags)
+        leaf = tags.get("leaf_type")
+        if kind is None:
+            if leaf == "needleleaved":
+                kind = (PINE, SPRUCE)[roll % 2]
+            elif near_water:
+                kind = WILLOW
+            elif in_garden:
+                kind = FRUIT
+            elif row or tags.get("denotation") == "avenue":
+                kind = STREET_MIX[roll % len(STREET_MIX)]
+            else:
+                mix = FOREST_MIX.get(leaf, OPEN_MIX)
+                kind = mix[roll % len(mix)]
+        trees.append([r2(x), r2(z), r2(rng.uniform(1.8, 3.2)), kind])
+    return trees
 
 
 def merge_osm_trees(trees, osm, pd_props, parks, bfoot, rng):
@@ -3606,7 +3673,7 @@ def yard_greenery(plot, house, gate):
         circ = shapely.maximum_inscribed_circle(free, 0.5)
         if circ.length >= 3.2:
             ctr = circ.coords[0]
-            trees.append([r2(ctr[0]), r2(ctr[1]), r2(r.uniform(1.9, 2.7)), 1])
+            trees.append([r2(ctr[0]), r2(ctr[1]), r2(r.uniform(1.9, 2.7)), FRUIT])
     return bushes, trees
 
 
@@ -4291,10 +4358,12 @@ def pole_clearance_filter(trees, props, power_chunks, signals, edges, jr):
     return kept
 
 
-def gen_trees(land, blocked, buildings, edges, urban, rng):
+def gen_trees(land, blocked, buildings, edges, urban, rng, water_near):
     trees = []
     bunion = Clip(unary_union([Polygon(b["ring"]).buffer(1.2) for b in buildings]) if buildings else Polygon())
     blocked = [as_index(z) for z in blocked]
+    forest_types = sorted(land.get("forest_types", {}).items(), key=lambda pair: isinstance(pair[0], int))
+    forest_types = [(profile, as_index(geom)) for profile, geom in forest_types]
     specs = [("forest", 5.0, 1.0, 0), ("grass", 11.0, 0.35, 1), ("wetland", 9.0, 0.4, 1), ("bog", 9.0, 0.1, 1), ("yards", 13.0, 0.3, 1),
              ("park", 8.0, 0.45, 1)]
     nrng = np.random.default_rng(rng.randrange(1 << 30))
@@ -4319,7 +4388,27 @@ def gen_trees(land, blocked, buildings, edges, urban, rng):
             px, pz = px[ok], pz[ok]
             lo, hi = (2.2, 4.0) if var == 0 else (1.8, 3.2)
             ss = nrng.uniform(lo, hi, px.size)
-            trees.extend([r2(a), r2(b), r2(c), var] for a, b, c in zip(px.tolist(), pz.tolist(), ss.tolist()))
+            picks = [tree_roll(x, z) for x, z in zip(px, pz)]
+            if layer == "forest":
+                mixed = FOREST_MIX["mixed"]
+                kinds = [mixed[pick % len(mixed)] for pick in picks]
+                for profile, index in forest_types:
+                    for i in np.flatnonzero(index.contains_xy(px, pz)):
+                        if isinstance(profile, int):
+                            kinds[i] = profile
+                        else:
+                            mix = FOREST_MIX[profile]
+                            kinds[i] = mix[picks[i] % len(mix)]
+            elif layer in ("wetland", "bog"):
+                kinds = [WILLOW if pick % 4 else POPLAR for pick in picks]
+            elif layer == "yards":
+                kinds = [FRUIT] * len(picks)
+            else:
+                kinds = [OPEN_MIX[pick % len(OPEN_MIX)] for pick in picks]
+            for i in np.flatnonzero(water_near.contains_xy(px, pz)):
+                if layer != "forest" or picks[i] % 3 == 0:
+                    kinds[i] = WILLOW
+            trees.extend([r2(a), r2(b), r2(c), kind] for a, b, c, kind in zip(px.tolist(), pz.tolist(), ss.tolist(), kinds))
         print("trees", layer, len(trees), flush=True)
     cand = []
     for e in edges:
@@ -4339,7 +4428,8 @@ def gen_trees(land, blocked, buildings, edges, urban, rng):
     if cand:
         c = np.array(cand, dtype=float)
         ok = Clip(urban).contains_xy(c[:, 0], c[:, 1]) & ~bunion.contains_xy(c[:, 0], c[:, 1])
-        trees.extend([r2(x), r2(z), r2(sz), 1] for (x, z, sz), k in zip(cand, ok.tolist()) if k)
+        trees.extend([r2(x), r2(z), r2(sz), STREET_MIX[tree_roll(x, z) % len(STREET_MIX)]]
+                     for (x, z, sz), k in zip(cand, ok.tolist()) if k)
     return trees
 
 
@@ -5189,7 +5279,7 @@ def main():
         all_parks = all_parks.difference(plz.zone)
         extra_layers["plaza"] = plz.furnish(bfoot, roads_union, water, walks, args.seed)
     gravel, flower, gravel_cut = Polygon(), Polygon(), Polygon()
-    pd_props, pd_trees = [], []
+    pd_props = []
     wl_ = [LineString(w_["pts"]) for w_ in walks]
     wtree_ = STRtree(wl_) if wl_ else None
 
@@ -5210,7 +5300,6 @@ def main():
         flower = unary_union(pdet["flowers"]).intersection(play) if pdet["flowers"] else Polygon()
         flower = fencefix.clip_flowers(flower, fencefix.footprint(buildings, bfoot)).difference(roads_union).difference(water)
         flower = flower.difference(islands_g)
-        pd_trees = osm_trees(pdet, random.Random(args.seed + 19))
     side_band = sidewalks
     ppaths, park_lines = park_paths(all_parks, rng, skip_gen, [as_index(side_band), as_index(walk_union)])
     fe_bench = []
@@ -5319,7 +5408,8 @@ def main():
     blocked = [Zone.roads(edges, nodes, wmax, deg, 1.5, widened), Near(as_index(rail_union), 1.0), as_index(water_vis),
                as_index(sidewalks), as_index(mapped_paving)]
     pd_block = [as_index(g_) for g_ in (gravel, flower, marsh_open) if not g_.is_empty]
-    trees = gen_trees(land, blocked + pd_block, buildings, edges, urban, rng)
+    water_near = Near(as_index(water_vis), 8.0)
+    trees = gen_trees(land, blocked + pd_block, buildings, edges, urban, rng, water_near)
     trees += vtrees
     del blocked
     if pdet is not None:
@@ -5327,10 +5417,11 @@ def main():
                                     [(as_index(sidewalks), 0.5), (as_index(gravel), 0.5), (as_index(water_vis), 0.3),
                                      (as_index(bfoot), 0.4), (as_index(rail_union), 0.8),
                                      (Zone.roads(edges, nodes, wmax, deg, 0.6, widened), 0.0)])
+        pd_trees = osm_trees(pdet, random.Random(args.seed + 19), water_near)
         trees = merge_osm_trees(trees, pd_trees, pd_props, all_parks, bfoot, random.Random(args.seed + 23))
     for ix, iz, ir, iw in islands:
         if ir - iw * 0.5 > 4.0:
-            trees.append([r2(ix), r2(iz), 2.4, 1])
+            trees.append([r2(ix), r2(iz), 2.4, LINDEN])
     if args.fields:
         import fields as fields_mod
         f_strips, f_trees = fields_mod.build(
