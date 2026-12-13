@@ -383,7 +383,8 @@ func _build_task(k: Vector2i, path: String, ctx: Dictionary, with_src: bool, zon
 		built["origin"] = data["origin"]
 		if with_src:
 			built["src"] = {"buildings": src_data.get("buildings", []), "props": src_data.get("props", []), "trees": src_data.get("trees", [])}
-		WorldChunk.prepare(built)
+		if DisplayServer.get_name() != "headless":
+			WorldChunk.prepare(built)
 	Prof.add_async(&"chunk_build", t0)
 	_mutex.lock()
 	_ready_queue.append([k, built])
@@ -476,6 +477,8 @@ func _begin_next() -> bool:
 		return true
 	if built.is_empty():
 		return true
+	if DisplayServer.get_name() == "headless":
+		WorldChunk.prepare(built)
 	if _loaded.has(k):
 		var old: WorldChunk = _loaded[k]
 		remove_child(old)
