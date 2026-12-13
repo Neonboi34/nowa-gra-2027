@@ -4,6 +4,9 @@ extends Node3D
 var key: Vector2i
 var splat_image: Image
 var size := 256.0
+const WINDOW_POOL_SHADER := preload("res://shaders/window_pool.gdshader")
+
+static var _window_pool_material: ShaderMaterial
 var _tree_body := RID()
 var _water_reg := false
 var _sight_reg := false
@@ -32,6 +35,12 @@ static func prepare(built: Dictionary) -> void:
 		xm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, em["arrays"])
 		em["mesh"] = xm
 		em.erase("arrays")
+	var pools: Array = built.get("window_pools", [])
+	if not pools.is_empty():
+		var pm := ArrayMesh.new()
+		pm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, pools)
+		built["window_pool_mesh"] = pm
+	built.erase("window_pools")
 	var walls: Array = built["walls"]
 	if not walls.is_empty():
 		var bm := ArrayMesh.new()
@@ -170,6 +179,17 @@ func _apply_visuals(built: Dictionary) -> void:
 		if not em.get("shadow", false):
 			xmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(xmi)
+	if built.has("window_pool_mesh"):
+		if _window_pool_material == null:
+			_window_pool_material = ShaderMaterial.new()
+			_window_pool_material.shader = WINDOW_POOL_SHADER
+		var pools := MeshInstance3D.new()
+		pools.mesh = built["window_pool_mesh"]
+		pools.material_override = _window_pool_material
+		pools.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		pools.add_to_group("window_light_pools")
+		pools.visible = Atmosphere.night > 0.15
+		add_child(pools)
 	if built.has("building_mesh"):
 		var bm: ArrayMesh = built["building_mesh"]
 		bm.surface_set_material(0, Mats.walls())

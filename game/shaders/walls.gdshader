@@ -3,6 +3,7 @@ render_mode cull_disabled;
 
 uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 #include "res://shaders/egg_inc.gdshaderinc"
+#include "res://shaders/window_lights.gdshaderinc"
 
 global uniform float night;
 global uniform float wetness;
@@ -37,6 +38,7 @@ void fragment() {
 	float grain = texture(tex, vec2(along, wpos.y) * 0.35).r;
 	float streak = texture(tex, vec2(along * 0.9, wpos.y * 0.04)).r;
 	float seed = floor(COLOR.a * 997.0);
+	int light_seed = int(round(COLOR.a * 255.0));
 	vec3 base = COLOR.rgb * (0.88 + 0.16 * grain) * (0.92 + 0.12 * streak);
 	float dirt = 1.0 - smoothstep(0.0, 1.5, UV.y);
 	base *= 1.0 - 0.2 * dirt * (0.4 + grain);
@@ -133,7 +135,7 @@ void fragment() {
 		arch = !ground && fract(st * 5.31) > 0.45;
 	}
 	if ((kd == 2 || kd == 3 || (rynek && kd == 1)) && ground) {
-		if (kd == 3 || hash(vec3(cell.x, 5.0, seed)) < 0.7) {
+		if (kd == 3 || window_random(ivec3(int(cell.x), 5, light_seed)) < 70) {
 			ww = 0.86;
 			wh = 0.6;
 			sill = 0.1;
@@ -273,9 +275,8 @@ void fragment() {
 	ROUGHNESS = mix(0.9, 0.25, inwin);
 	SPECULAR = mix(0.3, 0.6, inwin);
 
-	float lit_thr = shopwin ? 0.35 : 0.55;
-	float lit = step(lit_thr, hash(vec3(cell, seed)));
-	float warm = hash(vec3(cell.yx, 3.0));
-	vec3 lamp = mix(vec3(1.0, 0.66, 0.34), vec3(0.8, 0.88, 1.0), step(0.86, warm));
+	float lit = window_random(ivec3(ivec2(cell), light_seed)) >= (shopwin ? 35 : 55) ? 1.0 : 0.0;
+	bool cool = window_random(ivec3(ivec2(cell.yx), 3)) >= 86;
+	vec3 lamp = cool ? vec3(0.8, 0.88, 1.0) : vec3(1.0, 0.66, 0.34);
 	EMISSION = lamp * inwin * lit * smoothstep(0.15, 0.6, night) * 1.0;
 }

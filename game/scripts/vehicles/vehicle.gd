@@ -790,13 +790,11 @@ func _make_lights() -> void:
 		_lamp_shader = load("res://shaders/car_lamp.gdshader")
 	var reach := beam_reach
 	var cone := MeshInstance3D.new()
-	var q := QuadMesh.new()
-	q.size = Vector2(beam_width, reach)
-	q.orientation = PlaneMesh.FACE_Y
-	q.subdivide_width = 2
-	q.subdivide_depth = 8
+	var q := BoxMesh.new()
+	q.size = Vector3(beam_width, 10.0, reach)
 	cone.mesh = q
 	cone.material_override = _cone_mat
+	cone.set_instance_shader_parameter("beam_size", Vector2(beam_width, reach))
 	cone.position = Vector3(0, 0.3, -(length * 0.5 + reach * 0.5 - 0.3))
 	cone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	cone.extra_cull_margin = 4.0
@@ -854,8 +852,6 @@ func _update_lights() -> void:
 	if _cone.visible != beams:
 		_cone.visible = beams
 		_cone_key = Vector3(INF, 0.0, 0.0)
-	if beams:
-		_fit_cone()
 	if beams and heads_ok == 1 and _heads.size() > 1 and _cone.scale.x > 0.9:
 		var side := 1.0
 		for h in _heads:
@@ -863,6 +859,9 @@ func _update_lights() -> void:
 				side = signf(h.position.x)
 		_cone.scale = Vector3(0.55, 1.0, 0.85)
 		_cone.position.x = side * width * 0.3
+		_cone_key = Vector3(INF, 0.0, 0.0)
+	if beams:
+		_fit_cone()
 	var want_spot := driver is Player and Atmosphere.night > 0.25 and heads_ok > 0 and roll.wheels_down > 0
 	if want_spot and _spot == null:
 		_spot = SpotLight3D.new()
@@ -892,16 +891,16 @@ func _fit_cone() -> void:
 	var r := Vector3(-f.z, 0.0, f.x)
 	var base := global_transform * _cone.position
 	var reach := _cone_reach * _cone.scale.z
-	var off := r * _cone.position.x
+	var up := global_transform.basis.y
 	var hs := PackedFloat32Array()
 	for i in 5:
 		var k := float(i) / 4.0
-		var c := base + off + f * reach * (k - 0.5)
-		var hw := 4.5 * _cone.scale.x * lerpf(0.4, 1.0, k)
-		var h := Terrain.height(c.x, c.z)
-		h = maxf(h, Terrain.height(c.x + r.x * hw, c.z + r.z * hw))
-		h = maxf(h, Terrain.height(c.x - r.x * hw, c.z - r.z * hw))
-		hs.append(maxf(h - p.y + 0.2 - _cone.position.y, -1.5))
+		var c := base - global_transform.basis.z * reach * (k - 0.5)
+		var hw := beam_width * 0.5 * _cone.scale.x * lerpf(0.4, 1.0, k)
+		var h := (Terrain.height(c.x, c.z)
+			+ Terrain.height(c.x + r.x * hw, c.z + r.z * hw)
+			+ Terrain.height(c.x - r.x * hw, c.z - r.z * hw)) / 3.0
+		hs.append(clampf((h + Mats.LAYER_HEIGHT["road"] - c.y) / maxf(up.y, 0.5), -3.0, 3.0))
 	_cone.set_instance_shader_parameter("h0", hs[0])
 	_cone.set_instance_shader_parameter("hgt", Vector4(hs[1], hs[2], hs[3], hs[4]))
 

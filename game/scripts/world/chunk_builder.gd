@@ -4,6 +4,9 @@ extends RefCounted
 const GROUND_LAYERS := ["shore", "marsh", "rail", "road", "parking_asphalt", "parking_concrete", "gravel", "flower", "plaza", "sidewalk", "curb", "marks"]
 const SUB_LEN := 4.0
 const DRAPE_TOL := 0.35
+const WINDOW_POOL_LIMIT := 192
+const BUILDING_WINDOW_POOL_LIMIT := 24
+const WINDOW_POOL_VERTICES := 8
 
 const RES_COLORS := [
 	Color(0.62, 0.6, 0.56), Color(0.7, 0.69, 0.66), Color(0.55, 0.56, 0.57), Color(0.78, 0.76, 0.7),
@@ -141,6 +144,7 @@ static func build(data: Dictionary) -> Dictionary:
 	var b := _building_arrays(data.get("buildings", []), origin)
 	out["walls"] = b[0]
 	out["roofs"] = b[1]
+	out["window_pools"] = b[3]
 	var faces: PackedVector3Array = b[2]
 	var extra: Array = []
 	for part: Dictionary in [WaterBuilder.build(data, origin), CropBuilder.build(data, origin)]:
@@ -453,6 +457,13 @@ class BldAcc:
 	var wu := PackedVector2Array()
 	var wu2 := PackedVector2Array()
 	var wc := PackedColorArray()
+	var pool_verts := PackedVector3Array()
+	var pool_uv := PackedVector2Array()
+	var pool_info := PackedVector2Array()
+	var pool_colors := PackedColorArray()
+	var pool_indices := PackedInt32Array()
+	var building_pool_start := 0
+	var origin := Vector2.ZERO
 	var rv := PackedVector3Array()
 	var rn := PackedVector3Array()
 	var ru := PackedVector2Array()
@@ -468,7 +479,7 @@ class BldAcc:
 		wn.append(n)
 		wu.append(Vector2(u, (p.y - lo) / fh))
 		wu2.append(Vector2(kind_id + (8.0 if nowin else 0.0), style))
-		wc.append(col)
+		wc.append(Color(col.r, col.g, col.b, minf((roundf(col.a * 255.0) + 0.25) / 255.0, 1.0)))
 
 	func w_quad(p0: Vector2, p1: Vector2, y0: float, y1: float, n: Vector3, u0: float, u1: float, c0: Color, c1: Color, nowin: bool, collide: bool) -> void:
 		var a := Vector3(p0.x, y0, p0.y)
@@ -497,6 +508,39 @@ class BldAcc:
 			faces.append(a)
 			faces.append(b)
 			faces.append(c)
+
+	func window_pools(p0: Vector2, p1: Vector2, u0: float, u1: float, outward: Vector2, top: float, tint: Color) -> void:
+		if int(kind_id) == 6 or is_equal_approx(u0, u1) or top < lo + fh * 0.55:
+			return
+		var seed := roundi(tint.a * 255.0)
+		var kind := int(kind_id)
+		var rynek := kind != 7 and style >= 1.95
+		for cell in range(ceili(minf(u0, u1) - 0.5), ceili(maxf(u0, u1) - 0.5)):
+			if (pool_verts.size() >= WINDOW_POOL_LIMIT * WINDOW_POOL_VERTICES
+					or pool_verts.size() - building_pool_start >= BUILDING_WINDOW_POOL_LIMIT * WINDOW_POOL_VERTICES):
+				return
+			var shop := kind == 3 or ((kind == 2 or (rynek and kind == 1)) and ChunkBuilder._window_random(cell, 5, seed) < 70)
+			if ChunkBuilder._window_random(cell, 0, seed) < (35 if shop else 55):
+				continue
+			var center := p0.lerp(p1, (float(cell) + 0.5 - u0) / (u1 - u0))
+			var side := Vector2(-outward.y, outward.x) * 1.8
+			var end := center + outward * 4.2
+			var sample := center + origin + outward * 1.6
+			var height := Terrain.height(sample.x, sample.y) + Mats.LAYER_HEIGHT["sidewalk"]
+			var cool := ChunkBuilder._window_random(0, cell, 3) >= 86
+			var first := pool_verts.size()
+			for y: float in [height - 1.8, height + 1.6]:
+				for p: Vector2 in [center + side, center - side, end - side, end + side]:
+					pool_verts.append(Vector3(p.x, y, p.y))
+					pool_uv.append(center)
+					pool_info.append(Vector2(outward.angle(), height))
+					pool_colors.append(Color(1.0 if cool else 0.0, 0.0, 0.0))
+			pool_indices.append_array(PackedInt32Array([first, first + 2, first + 1, first, first + 3, first + 2,
+				first + 4, first + 5, first + 6, first + 4, first + 6, first + 7]))
+			for i in 4:
+				var a := first + i
+				var b := first + (i + 1) % 4
+				pool_indices.append_array(PackedInt32Array([a, b, b + 4, a, b + 4, a + 4]))
 
 	func r_vert(p: Vector3, n: Vector3, uv: Vector2, col: Color) -> void:
 		rv.append(p)
@@ -553,7 +597,15 @@ class BldAcc:
 		roofs[Mesh.ARRAY_NORMAL] = rn
 		roofs[Mesh.ARRAY_TEX_UV] = ru
 		roofs[Mesh.ARRAY_COLOR] = rc
-		return [walls if wv.size() > 0 else [], roofs if rv.size() > 0 else [], faces]
+		var pools: Array = []
+		if not pool_verts.is_empty():
+			pools.resize(Mesh.ARRAY_MAX)
+			pools[Mesh.ARRAY_VERTEX] = pool_verts
+			pools[Mesh.ARRAY_TEX_UV] = pool_uv
+			pools[Mesh.ARRAY_TEX_UV2] = pool_info
+			pools[Mesh.ARRAY_COLOR] = pool_colors
+			pools[Mesh.ARRAY_INDEX] = pool_indices
+		return [walls if wv.size() > 0 else [], roofs if rv.size() > 0 else [], faces, pools]
 
 
 class BldCtx:
@@ -626,11 +678,20 @@ static func _v3(v: Vector2, y: float) -> Vector3:
 	return Vector3(v.x, y, v.y)
 
 
+static func _window_random(x: int, y: int, seed: int) -> int:
+	const MASK := 0xffffffff
+	var n := ((x * 73856093) ^ (y * 19349663) ^ (seed * 83492791)) & MASK
+	n = (((n >> 16) ^ n) * 73244475) & MASK
+	n = (((n >> 16) ^ n) * 73244475) & MASK
+	return ((n >> 16) ^ n) % 100
+
+
 static func _building_arrays(blds: Array, origin: Array) -> Array:
 	var ox: float = origin[0]
 	var oz: float = origin[1]
 	var terrain := Terrain.loaded()
 	var acc := BldAcc.new()
+	acc.origin = Vector2(ox, oz)
 	for b in blds:
 		var ring: Array = b["r"]
 		var tris: Array = b["t"]
@@ -656,6 +717,7 @@ static func _building_arrays(blds: Array, origin: Array) -> Array:
 				var gh := Terrain.height(pts[i].x + ox, pts[i].y + oz)
 				lo = minf(lo, gh)
 				hi = maxf(hi, gh)
+		acc.building_pool_start = acc.pool_verts.size()
 		_add_building(acc, pts, tris, h, kind, hs, lo, hi, 1.0 if area >= 0.0 else -1.0, b)
 	return acc.finish()
 
@@ -1275,12 +1337,15 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 		var c_hi := _shade(wall_col, shade * 0.93, seed_a)
 		if kid == 7:
 			acc.w_quad(p0, p1, base_y, wall_top, nrm, lm_u0[i], lm_u1[i], c_lo, c_hi, lm_nw[i] > 0.5, true)
+			if lm_nw[i] <= 0.5:
+				acc.window_pools(p0, p1, lm_u0[i], lm_u1[i], nrm2, wall_top, c_lo)
 			var co := nrm2 * 0.2
 			var tcol := _shade(trim_col, shade, seed_a)
 			acc.w_quad(p0 + co, p1 + co, wall_top - 0.6, wall_top, nrm, u0, u1, tcol, tcol, true, false)
 			acc.r_flat_quad(p0 + co, p1 + co, p1, p0, wall_top, trim_col)
 		else:
 			acc.w_quad(p0, p1, base_y, wall_top, nrm, u0, u1, c_lo, c_hi, false, true)
+			acc.window_pools(p0, p1, u0, u1, nrm2, wall_top, c_lo)
 			if rynek:
 				var rco := nrm2 * 0.18
 				var rtc := _shade(trim_col, shade, seed_a)
