@@ -31,6 +31,18 @@ anti_aliasing/quality/msaa_3d=2
 
 [shader_globals]
 
+plant_discs={
+"type": "sampler2D",
+"value": ""
+}
+plant_disc_count={
+"type": "int",
+"value": 0
+}
+plant_disc_bounds={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
 nature_season={
 "type": "int",
 "value": 0

@@ -18,7 +18,7 @@ ARCHETYPES = ("farmer", "gardener", "family", "handyman", "dog_lover", "griller"
 GARAGE_SIZE = {GARAGE_BRICK: (2.9, 4.8), GARAGE_TIN: (2.7, 4.5), GARAGE_DOUBLE: (5.2, 4.8)}
 GARAGE_NAMES = {GARAGE_BRICK: "garage_brick", GARAGE_TIN: "garage_tin", GARAGE_DOUBLE: "garage_double", DECOR_SLOT: "decor_slot"}
 
-FP = {GARAGE_BRICK: (1.45, 2.4), GARAGE_TIN: (1.35, 2.25), GARAGE_DOUBLE: (2.6, 2.4), DECOR_SLOT: (0.5, 0.5),
+FP = {GARAGE_BRICK: (1.45, 2.4), GARAGE_TIN: (1.35, 2.25), GARAGE_DOUBLE: (2.6, 2.4), DECOR_SLOT: (0.85, 0.85),
       WOODPILE: (1.0, 0.55), PALLET: (0.65, 0.5)}
 MODE = {WOODPILE: "house", PALLET: "back"}
 WEIGHT = {WOODPILE: 1.0, PALLET: 0.8}
@@ -384,6 +384,7 @@ class PlotModel:
         free = inner.difference(unary_union(cut)) if not inner.is_empty else inner
         if free.is_empty:
             return []
+        free = free.buffer(-math.hypot(*FP[DECOR_SLOT]))
         lim = street.distance(plot) + 3.2
         out = []
         for _ in range(n):
@@ -405,7 +406,7 @@ class PlotModel:
             i = int(np.nonzero(m)[0][rng.randrange(int(m.sum()))])
             x, z = float(px[i]), float(pz[i])
             out.append([round(x, 2), round(z, 2), round(rng.uniform(-math.pi, math.pi), 2), DECOR_SLOT, rng.randrange(1, 65535)])
-            free = free.difference(Point(x, z).buffer(1.7, quad_segs=3))
+            free = free.difference(Point(x, z).buffer(2.48, quad_segs=8))
         self.count("decor", len(out))
         return out
 

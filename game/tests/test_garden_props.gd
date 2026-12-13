@@ -117,7 +117,7 @@ func _init() -> void:
 
 	var all_props: Array = []
 	for k in range(40, 49):
-		all_props.append([20.0 + float(k), 30.0, 0.5, k, 1])
+		all_props.append([20.0 + float(k - 40) * 8.0, 30.0, 0.5, k, 1])
 	var mixed := ChunkBuilder.build(_data(all_props))
 	var mp: Dictionary = mixed["props"]
 	var kinds := 0
