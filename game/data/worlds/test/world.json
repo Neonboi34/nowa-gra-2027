@@ -1,0 +1,14 @@
+{
+  "pieces": [
+    {
+      "region": "testbed",
+      "own": [
+        0.0,
+        0.0,
+        1536.0,
+        1536.0
+      ]
+    }
+  ],
+  "spawn_region": "testbed"
+}

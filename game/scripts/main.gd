@@ -1,8 +1,14 @@
 extends Node3D
 
-const WORLD_DIR := "res://data/worlds/normal"
-const REGION_DIR := WORLD_DIR + "/podlasie_south"
+const WORLDS_DIR := "res://data/worlds"
+const DEFAULT_WORLD := "normal"
+const DEFAULT_REGION := "podlasie_south"
 
+@export var world := DEFAULT_WORLD
+
+var world_name := DEFAULT_WORLD
+var world_dir := ""
+var region_dir := ""
 var streamer: WorldStreamer
 var player: Player
 var cam: TopDownCamera
@@ -43,6 +49,10 @@ func _ready() -> void:
 	if OS.get_cmdline_user_args().has("--editor"):
 		get_tree().change_scene_to_file.call_deferred("res://scenes/map_editor.tscn")
 		return
+	world_name = _pick_world()
+	world_dir = WORLDS_DIR.path_join(world_name)
+	region_dir = world_dir.path_join(String(WorldPieces.read_json(world_dir.path_join("world.json")).get("spawn_region", DEFAULT_REGION)))
+	SaveGame.world = "" if world_name == DEFAULT_WORLD else world_name
 	InputSetup.ensure()
 	Settings.load_all()
 	if OS.is_debug_build():
@@ -65,7 +75,7 @@ func _ready() -> void:
 	streamer = WorldStreamer.new()
 	streamer.name = "World"
 	add_child(streamer)
-	if not streamer.load_world(WORLD_DIR, REGION_DIR):
+	if not streamer.load_world(world_dir, region_dir):
 		return
 	var sp: Array = streamer.region["spawn"]
 	var spawn := Vector3(sp[0], 0, sp[1])
@@ -221,6 +231,13 @@ func _ready() -> void:
 		b.setup(player, streamer)
 
 
+func _pick_world() -> String:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--world="):
+			return arg.trim_prefix("--world=")
+	return world
+
+
 func _setup_perf() -> void:
 	if perf == null or not is_instance_valid(perf):
 		return
@@ -260,7 +277,7 @@ func _debug_teleport(p: Vector2) -> void:
 
 
 func _debug_state() -> Dictionary:
-	var d := {"region": REGION_DIR}
+	var d := {"region": region_dir}
 	if player == null or not is_instance_valid(player):
 		return d
 	var p := player.global_position
