@@ -167,12 +167,12 @@ func rebuild() -> void:
 	setup(vehicle)
 
 
-func hit(local: Vector3, dv: float) -> void:
+func hit(local: Vector3, dv: float, keep_wheels := false) -> void:
 	if dv < 1.2:
 		return
 	var lost := []
 	for p in parts:
-		if not p.has("node"):
+		if not p.has("node") or (keep_wheels and p["kind"] == WHEEL):
 			continue
 		var pp: Vector3 = p["pos"]
 		var d := Vector2(pp.x - local.x, pp.z - local.z).length()

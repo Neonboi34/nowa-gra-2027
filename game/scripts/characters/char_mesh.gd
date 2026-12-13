@@ -20,6 +20,7 @@ const END := [SPINE, CHEST, NECK, HEAD, -1, UARM_L, LARM_L, HAND_L, -1, UARM_R, 
 static var _cache: Dictionary = {}
 static var _mat: StandardMaterial3D
 static var _outline_mat: StandardMaterial3D
+static var _entry_mat: ShaderMaterial
 
 var _v := PackedVector3Array()
 var _n := PackedVector3Array()
@@ -49,6 +50,14 @@ static func outline_material() -> StandardMaterial3D:
 		sm.shader = load("res://shaders/char_outline.gdshader") as Shader
 		_outline_mat.next_pass = sm
 	return _outline_mat
+
+
+static func entry_material() -> ShaderMaterial:
+	if _entry_mat == null:
+		_entry_mat = ShaderMaterial.new()
+		_entry_mat.shader = preload("res://shaders/char_entry.gdshader")
+		_entry_mat.next_pass = outline_material().next_pass
+	return _entry_mat
 
 
 static func set_outline(sk: Skeleton3D, a: float) -> void:
@@ -89,7 +98,7 @@ static func joints(l: CharLook) -> PackedVector3Array:
 		p[cl + 3] = Vector3(side * (sw + 0.015), 0.86, 0.0) * s
 		var ul := ULEG_L if side < 0.0 else ULEG_R
 		p[ul] = Vector3(side * hw, 0.93, 0) * s
-		p[ul + 1] = Vector3(side * hw, 0.5, 0.005) * s
+		p[ul + 1] = Vector3(side * hw, 0.5, -0.015) * s
 		p[ul + 2] = Vector3(side * hw, 0.075, 0) * s
 	return p
 
@@ -214,13 +223,16 @@ func _build(l: CharLook) -> ArrayMesh:
 		var ul := ULEG_L if side < 0.0 else ULEG_R
 		var lx: float = jp[ul].x / s
 		_flex_on = true
-		_tube(ul, lx, [[0.475, 0.04 * lt, 0.042 * lt, 0.0], [0.5, 0.055 * lt, 0.058 * lt, 0.0], [0.7, 0.071 * lt * (1.0 + f * 0.08), 0.075 * lt, 0.0],
-			[0.88, 0.08 * lt * hp, 0.084 * lt, 0.0], [0.97, 0.074 * lt, 0.08 * lt, 0.0]], 8, l.trousers, s)
-		_tube(ul + 1, lx, [[0.085, 0.037 * lt, 0.04 * lt, 0.0], [0.27, 0.05 * lt, 0.056 * lt, 0.008], [0.4, 0.053 * lt, 0.058 * lt, 0.006],
-			[0.52, 0.054 * lt, 0.056 * lt, 0.0], [0.545, 0.037 * lt, 0.039 * lt, 0.0]], 8, l.skin if l.lower == CharLook.Lower.SKIRT else l.trousers, s)
+		var leg_col := l.skin if l.lower == CharLook.Lower.SKIRT else l.trousers
+		_tube(ul, lx, [[0.083, 0.036 * lt, 0.041 * lt, 0.0], [0.16, 0.039 * lt, 0.044 * lt, 0.007],
+			[0.31, 0.054 * lt, 0.061 * lt, 0.014], [0.43, 0.051 * lt, 0.052 * lt, -0.003],
+			[0.50, 0.053 * lt, 0.055 * lt, -0.014], [0.56, 0.058 * lt, 0.059 * lt, -0.012],
+			[0.71, 0.072 * lt * (1.0 + f * 0.08), 0.077 * lt, -0.006],
+			[0.88, 0.08 * lt * hp, 0.084 * lt, 0.0], [0.97, 0.072 * lt, 0.079 * lt, 0.0]], 8, leg_col, s)
 		_flex_on = false
-		_box(ul + 2, Vector3(lx, 0.035, -0.055) * s, Vector3(0.095, 0.07, 0.27) * s, l.shoes)
-		_box(ul + 2, Vector3(lx, 0.075, 0.0) * s, Vector3(0.08, 0.055, 0.1) * s, l.shoes.lightened(0.05))
+		_tube(ul + 2, lx, [[0.002, 0.049, 0.137, -0.055], [0.019, 0.052, 0.144, -0.055],
+			[0.041, 0.05, 0.14, -0.054], [0.066, 0.045, 0.098, -0.032],
+			[0.103, 0.038, 0.047, 0.002]], 8, l.shoes, s)
 	_skin(jp, s, l)
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
@@ -275,6 +287,9 @@ func _skin(jp: PackedVector3Array, s: float, l: CharLook) -> void:
 	var drape := 0.42 if l.lower != CharLook.Lower.NONE else 0.22
 	for i in nv:
 		var bone := _bone[i]
+		# Each leg is one surface. Choose the skinning region at the knee.
+		if (bone == ULEG_L or bone == ULEG_R) and _v[i].y < jp[bone + 1].y:
+			bone += 1
 		var ids := PackedInt32Array([bone, 0, 0, 0])
 		var ws := PackedFloat32Array([1.0, 0.0, 0.0, 0.0])
 		if _flex[i] == 1:

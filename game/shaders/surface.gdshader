@@ -50,19 +50,42 @@ void fragment() {
 	vec3 col = mix(base_color, base_color_b, look);
 	float rough = roughness_v;
 	float wet_k = 1.0;
+	float fw = fwidth(p.x) + fwidth(p.y);
+	float fade = clamp(1.0 - fw * 1.5, 0.0, 1.0);
+	float moss = smoothstep(0.5, 0.75, texture(detail, p * 0.23 + vec2(0.9, 0.3)).r);
+	float dirt = smoothstep(0.55, 0.8, texture(detail, p * 0.09 + vec2(0.2, 0.7)).r);
 	if (pattern == 0) {
 		float patch_n = smoothstep(0.55, 0.75, texture(detail, p * 0.006 + vec2(0.5, 0.2)).r);
 		col *= 0.9 + 0.16 * n1 + 0.08 * (n2 - 0.5);
 		col = mix(col, col * 1.12, patch_n * 0.6);
+		float worn = smoothstep(0.5, 0.8, texture(detail, p * 0.035 + vec2(0.8, 0.4)).r);
+		col = mix(col, col * 1.3 + vec3(0.02), worn * 0.5);
+		float repair = smoothstep(0.6, 0.63, texture(detail, p * 0.11 + vec2(0.1, 0.9)).r);
+		col *= 1.0 - 0.25 * repair;
+		float cr = abs(texture(detail, p * 0.75 + vec2(0.3, 0.1)).r - 0.5);
+		float crack = (1.0 - smoothstep(0.0, 0.012, cr)) * step(0.5, texture(detail, p * 0.09 + vec2(0.4, 0.2)).r);
+		col *= 1.0 - 0.45 * crack * fade;
+		float stain = smoothstep(0.72, 0.88, texture(detail, p * 0.27 + vec2(0.6, 0.5)).r);
+		col *= 1.0 - 0.22 * stain;
 	} else if (pattern == 1) {
 		vec2 tile = p * vec2(2.0, 2.0);
 		vec2 cell = floor(tile);
 		tile.x += mod(cell.y, 2.0) * 0.5;
 		vec2 f = fract(tile);
-		float grout = step(0.07, f.x) * step(0.07, f.y);
-		float tint = 0.93 + 0.12 * hash(floor(tile));
-		col *= tint * (0.92 + 0.1 * n1);
-		col = mix(col * 0.72, col, grout);
+		vec2 sid = floor(tile);
+		float hid = hash(sid);
+		float gw = 0.05 + 0.04 * hash(sid + 2.2);
+		float grout = step(gw, f.x) * step(gw, f.y);
+		col *= (0.82 + 0.3 * hid) * (0.92 + 0.1 * n1);
+		float edge = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y));
+		col *= mix(0.86, 1.0, smoothstep(0.0, 0.25, edge));
+		float diag = abs(f.x - f.y * (0.6 + 0.8 * hash(sid + 5.1)) - 0.2 * hid);
+		float crack = (1.0 - smoothstep(0.0, 0.025, diag)) * step(0.8, hid);
+		col *= 1.0 - 0.4 * crack * fade;
+		vec3 gcol = mix(col * 0.6, vec3(0.15, 0.26, 0.09) * (0.8 + 0.4 * n2), moss * 0.85);
+		col = mix(col, col * vec3(0.78, 0.92, 0.62), moss * 0.35 * step(0.5, hid));
+		col = mix(col, vec3(0.38, 0.31, 0.22) * (0.8 + 0.3 * n2), dirt * 0.35);
+		col = mix(gcol, col, grout);
 	} else if (pattern == 2) {
 		col *= 0.95 + 0.1 * n2;
 	} else if (pattern == 3) {
@@ -77,6 +100,8 @@ void fragment() {
 		float gr2 = hash(floor(p * 5.0) + 3.7);
 		col *= 0.9 + 0.16 * gr + 0.08 * gr2;
 		col *= 0.95 + 0.1 * n2;
+		col = mix(col, vec3(0.3, 0.26, 0.18) * (0.8 + 0.4 * n2), dirt * 0.4);
+		col = mix(col, vec3(0.14, 0.26, 0.08), moss * 0.25);
 		wet_k = 0.7;
 	} else if (pattern == 7) {
 		vec2 g = p * 3.5;
@@ -113,7 +138,10 @@ void fragment() {
 		stone *= 0.95 + 0.1 * n2;
 		float bd = abs(fract(pq.y * 0.0714286) - 0.5) * 14.0;
 		stone *= mix(0.86, 1.0, smoothstep(0.25, 0.45, bd));
-		col = mix(stone * 0.62, stone, pgrout) * (0.95 + 0.1 * n1);
+		vec3 pg = mix(stone * 0.62, vec3(0.14, 0.24, 0.08) * (0.8 + 0.4 * n2), moss * 0.7);
+		stone = mix(stone, vec3(0.36, 0.3, 0.21) * (0.8 + 0.3 * n2), dirt * 0.3);
+		stone *= 1.0 - 0.18 * smoothstep(0.72, 0.88, texture(detail, p * 0.27 + vec2(0.6, 0.5)).r);
+		col = mix(pg, stone, pgrout) * (0.95 + 0.1 * n1);
 		wet_k = 0.9;
 	} else if (pattern == 9) {
 		float sand = smoothstep(0.25, 0.75, texture(detail, p * 0.05 + vec2(0.2, 0.9)).r) * 0.7;

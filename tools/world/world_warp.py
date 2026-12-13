@@ -36,6 +36,9 @@ NORM_M = 100000.0
 LAKE_MIN_AREA = 20
 RIVER_OPEN = 5
 RIVER_ZONE = 19
+FILL_MIN_VALUE = 45
+CUT_WIDTH = 3
+SEED_MAX_D = 8.0
 
 
 def puwg92_np(lat, lon):
@@ -120,9 +123,10 @@ def river_zone(rivers_px, width, height):
     return np.asarray(img) > 0
 
 
-def load_sketch(path, rivers_px):
+def load_sketch(path, rivers_px, cuts=()):
     img = Image.open(path).convert("RGBA")
-    alpha = np.asarray(img)[:, :, 3]
+    arr = np.asarray(img)
+    alpha = arr[:, :, 3]
     h, w = alpha.shape
     pad = RIVER_OPEN // 2
     raw = alpha < 128
@@ -141,7 +145,20 @@ def load_sketch(path, rivers_px):
         if m.sum() >= LAKE_MIN_AREA:
             lakes |= m
     land = ~sea
-    return {"alpha": alpha, "water": water, "sea": sea, "lakes": lakes, "land": land, "width": w, "height": h}
+    fill = (alpha >= 128) & (arr[:, :, :3].max(axis=2) > FILL_MIN_VALUE)
+    if cuts:
+        cut_img = Image.new("L", (w, h), 0)
+        cut_draw = ImageDraw.Draw(cut_img)
+        for pts in cuts:
+            cut_draw.line([tuple(p) for p in pts], fill=255, width=CUT_WIDTH)
+        fill &= np.asarray(cut_img) == 0
+    dark = (alpha >= 128) & ~fill
+    dark_lab, _ = ndimage.label(dark)
+    touching = np.unique(dark_lab[ndimage.binary_dilation(fill, iterations=2) & dark])
+    lone = dark & ~np.isin(dark_lab, touching)
+    blobs, _ = ndimage.label(fill | lone)
+    return {"alpha": alpha, "water": water, "sea": sea, "lakes": lakes, "land": land, "width": w, "height": h,
+            "blobs": blobs, "fill_blobs": blobs > 0}
 
 
 def mask_to_polygon(mask):
@@ -160,22 +177,42 @@ def mask_to_polygon(mask):
     return polygonal(shapely.union_all(geoms).simplify(0.5))
 
 
-def sketch_pieces(sk, seeds):
-    comp, _ = ndimage.label(sk["land"])
+def sketch_pieces(sk, seeds, separate=(), gap=0.0):
+    blobs = sk["blobs"]
+    dist, idx = ndimage.distance_transform_edt(blobs == 0, return_indices=True)
+    nearest = blobs[idx[0], idx[1]]
     ids = {}
-    for name, (sx, sy) in seeds.items():
-        sx = int(sx)
-        sy = int(sy)
-        if sk["sea"][sy, sx]:
-            raise ValueError("seed of piece %s at %d,%d is in the sea" % (name, sx, sy))
-        ids[name] = int(comp[sy, sx])
-    if len(set(ids.values())) != len(ids):
-        raise ValueError("seeds share one land component: %s" % ids)
+    for name, pts in seeds.items():
+        got = set()
+        for sx, sy in pts:
+            sx = int(sx)
+            sy = int(sy)
+            if dist[sy, sx] > SEED_MAX_D:
+                raise ValueError("seed of piece %s at %d,%d is %.1f px from any fill" % (name, sx, sy, dist[sy, sx]))
+            got.add(int(nearest[sy, sx]))
+        ids[name] = got
+    used = {}
+    for name, got in ids.items():
+        for b in got:
+            if b in used:
+                raise ValueError("pieces %s and %s share a sketch fill blob" % (used[b], name))
+            used[b] = name
     out = {}
-    for name, cid in ids.items():
-        mask = (comp == cid) & ~sk["lakes"]
-        out[name] = (mask, mask_to_polygon(mask))
-    return out
+    for name, got in ids.items():
+        mask = np.isin(nearest, list(got)) & (dist <= SEED_MAX_D) & sk["land"] & ~sk["lakes"]
+        out[name] = (mask, None)
+    if separate and gap > 0:
+        names = list(out)
+        dists = {n: ndimage.distance_transform_edt(~out[n][0]) for n in names}
+        cut = {n: out[n][0].copy() for n in names}
+        for i, a in enumerate(names):
+            for b in names[i + 1:]:
+                if a not in separate and b not in separate:
+                    continue
+                cut[a] &= ~(dists[b] <= gap / 2.0)
+                cut[b] &= ~(dists[a] <= gap / 2.0)
+        out = {n: (cut[n], None) for n in names}
+    return {n: (m, mask_to_polygon(m)) for n, (m, _) in out.items()}
 
 
 def umeyama(src, dst):
@@ -329,10 +366,24 @@ def split_by_river(poly, river_name, keep_pts, notes):
     return shapely.union_all(keep)
 
 
+def part_code_list(part):
+    return list(part["codes"]) if "codes" in part else [part["code"]]
+
+
+def ll_polygons(polys):
+    out = []
+    for rings in polys:
+        out.append(Polygon(rings[0], rings[1:]))
+    return clean(project_geom(shapely.union_all(out)))
+
+
 def load_regions(extent_cfg):
     notes = []
     parts_cfg = extent_cfg.get("admin1_parts", [])
-    part_codes = [p["code"] for p in parts_cfg]
+    helpers = list(extent_cfg.get("helper_admin1", []))
+    part_codes = []
+    for p in parts_cfg:
+        part_codes.extend(part_code_list(p))
     regions = {}
     a0 = read_features("ne_10m_admin_0_countries", ["ADM0_A3"], keep=lambda d: d["ADM0_A3"] in extent_cfg["admin0"])
     found = {}
@@ -344,33 +395,44 @@ def load_regions(extent_cfg):
         regions[code] = clean(project_geom(shapely.union_all(found[code])))
     a1 = read_features("ne_10m_admin_1_states_provinces", ["iso_3166_2", "adm0_a3", "name"],
                        keep=lambda d: d["iso_3166_2"] in extent_cfg["admin1"] or d["iso_3166_2"] in part_codes
-                       or d["adm0_a3"] == "POL")
+                       or d["iso_3166_2"] in helpers or d["adm0_a3"] == "POL")
     found1 = {}
     voiv = {}
     for d, g in a1:
-        if d["iso_3166_2"] in extent_cfg["admin1"] or d["iso_3166_2"] in part_codes:
+        if d["iso_3166_2"] in extent_cfg["admin1"] or d["iso_3166_2"] in part_codes or d["iso_3166_2"] in helpers:
             found1.setdefault(d["iso_3166_2"], []).append(g)
         if d["adm0_a3"] == "POL":
             voiv.setdefault("PL " + d["name"], []).append(g)
-    for code in list(extent_cfg["admin1"]) + part_codes:
+    for code in list(extent_cfg["admin1"]) + part_codes + helpers:
         if code not in found1:
             raise ValueError("admin1 %s not found" % code)
-    for code in extent_cfg["admin1"]:
+    for code in list(extent_cfg["admin1"]) + helpers:
         regions[code] = clean(project_geom(shapely.union_all(found1[code])))
     kinds = {code: "admin0" for code in extent_cfg["admin0"]}
     kinds.update({code: "admin1" for code in extent_cfg["admin1"]})
+    kinds.update({code: "helper" for code in helpers})
     for part in parts_cfg:
-        base = clean(project_geom(shapely.union_all(found1[part["code"]])))
+        base = clean(project_geom(shapely.union_all([g for c in part_code_list(part) for g in found1[c]])))
         if "within_ll" in part:
             ring = clean(project_geom(Polygon(part["within_ll"])))
             geom = base.intersection(ring)
+            if "pad_ll" in part:
+                pe, pn = puwg92_np(part["pad_ll"][1], part["pad_ll"][0])
+                geom = clean(geom.union(Point(float(pe), float(pn)).buffer(part["pad_ll"][2])))
             notes.append("part %s: %s within ring, %.0f km2 of %.0f km2" % (
-                part["name"], part["code"], geom.area / 1e6, base.area / 1e6))
+                part["name"], "+".join(part_code_list(part)), geom.area / 1e6, base.area / 1e6))
         elif "split_by_river" in part:
             keep_pts = [tuple(float(v) for v in puwg92_np(lat, lon)) for lon, lat in part["keep_ll"]]
             geom = split_by_river(base, part["split_by_river"], keep_pts, notes)
+        elif "minus" in part:
+            geom = base
         else:
             raise ValueError("unknown admin1 part spec %s" % part["name"])
+        if "minus" in part:
+            before = geom.area
+            geom = geom.difference(shapely.union_all([regions[m] for m in part["minus"]]))
+            notes.append("part %s: minus %s, %.0f km2 of %.0f km2" % (
+                part["name"], ", ".join(part["minus"]), geom.area / 1e6, before / 1e6))
         regions[part["name"]] = clean(geom)
         kinds[part["name"]] = "admin1"
     for name, gs in voiv.items():
@@ -457,6 +519,27 @@ def islet_geometry(spec, extent, regions, area, notes, name):
     return seg.buffer(r, quad_segs=32), "capsule L=%.1f km r=%.1f km" % (length / 1000.0, r / 1000.0)
 
 
+def fill_holes(geom):
+    return clean(shapely.union_all([Polygon(p.exterior) for p in polygonal(geom).geoms]))
+
+
+def tps_region(spec, regions):
+    geom = None
+    if "region_ll" in spec:
+        geom = clean(project_geom(Polygon(spec["region_ll"])))
+    if "region_names" in spec:
+        names = clean(shapely.union_all([regions[n] for n in spec["region_names"]]))
+        geom = names if geom is None else clean(geom.intersection(names))
+    if "cell_ll" in spec:
+        cell = ll_polygons(spec["cell_ll"])
+        geom = cell if geom is None else clean(geom.intersection(cell))
+    if geom is None:
+        raise ValueError("piece has no region")
+    if "exclude_names" in spec:
+        geom = clean(geom.difference(shapely.union_all([regions[n] for n in spec["exclude_names"]])))
+    return geom
+
+
 class WorldWarp:
     def __init__(self):
         self.pieces = {}
@@ -474,18 +557,16 @@ class WorldWarp:
         self.main_name = None
 
     @classmethod
-    def load(cls, layout_path, smoothing=1e-3):
+    def prepare(cls, layout):
         self = cls()
-        with open(layout_path, "r", encoding="utf-8") as f:
-            layout = json.load(f)
         if layout.get("version") != 2:
             raise ValueError("layout version 2 required")
         self.layout = layout
-        self.smoothing = smoothing
-        sk = load_sketch(os.path.join(ROOT, layout["sketch"]), layout["rivers_px"])
+        sk = load_sketch(os.path.join(ROOT, layout["sketch"]), layout["rivers_px"], layout.get("cuts_px", ()))
         self.sketch = sk
         specs = layout["pieces"]
-        masks = sketch_pieces(sk, {k: v["seed_px"] for k, v in specs.items()})
+        self.masks = sketch_pieces(sk, {k: v["seeds_px"] for k, v in specs.items()}, set(layout.get("separate_pieces", [])),
+                                   layout.get("separate_gap", 0.0))
         self.regions, self.region_kinds, region_notes = load_regions(layout["extent"])
         self.notes.extend(region_notes)
         ext_names = list(layout["extent"]["admin0"]) + list(layout["extent"]["admin1"])
@@ -494,39 +575,50 @@ class WorldWarp:
         rest = [k for k, v in specs.items() if v.get("rest")]
         if len(rest) != 1:
             raise ValueError("exactly one piece needs rest: true")
-        self.m0 = main_scale(specs[rest[0]])
+        self.main_name = rest[0]
+        self.m0 = layout.get("metres_per_px") or main_scale(specs[rest[0]])
         remaining = self.extent
-        reals = {}
-        hows = {}
+        self.reals = {}
+        self.hows = {}
         for name, spec in specs.items():
             if spec["kind"] != "islet":
                 continue
-            area = masks[name][1].area * self.m0 ** 2
+            area = self.masks[name][1].area * self.m0 ** 2
             geom, how = islet_geometry(spec, self.extent, self.regions, area, self.notes, name)
-            reals[name] = clean(geom)
-            hows[name] = how
-            remaining = clean(remaining.difference(reals[name]))
+            self.reals[name] = clean(geom)
+            self.hows[name] = how
+            remaining = clean(remaining.difference(self.reals[name]))
         for name, spec in specs.items():
             if spec["kind"] != "tps":
                 continue
             if spec.get("rest"):
-                reals[name] = remaining
+                self.reals[name] = remaining
             else:
-                ring = clean(project_geom(Polygon(spec["region_ll"])))
-                reals[name] = clean(remaining.intersection(ring))
-                remaining = clean(remaining.difference(reals[name]))
+                self.reals[name] = clean(remaining.intersection(tps_region(spec, self.regions)))
+                remaining = clean(remaining.difference(self.reals[name]))
+                if spec.get("fill_holes"):
+                    self.reals[name] = fill_holes(self.reals[name])
+        return self
+
+    @classmethod
+    def load(cls, layout_path, smoothing=1e-3):
+        with open(layout_path, "r", encoding="utf-8") as f:
+            layout = json.load(f)
+        self = cls.prepare(layout)
+        self.smoothing = smoothing
+        specs = layout["pieces"]
         for name, spec in specs.items():
             if spec["kind"] == "tps":
-                self.pieces[name] = Piece(name, spec, reals[name], masks[name][0], masks[name][1], smoothing)
+                self.pieces[name] = Piece(name, spec, self.reals[name], self.masks[name][0], self.masks[name][1], spec.get("smoothing", smoothing))
                 self.tps_names.append(name)
-        main = self.pieces[rest[0]]
+        main = self.pieces[self.main_name]
         for name, spec in specs.items():
             if spec["kind"] == "islet":
-                self.pieces[name] = Islet(name, reals[name], masks[name][0], masks[name][1], main.sim_rot, hows[name])
+                self.pieces[name] = Islet(name, self.reals[name], self.masks[name][0], self.masks[name][1], main.sim_rot,
+                                          self.hows[name])
                 self.islet_names.append(name)
         self.order = list(specs.keys())
-        self.main_name = rest[0]
-        self.metres_per_px = main.metres_per_px
+        self.metres_per_px = layout.get("metres_per_px") or main.metres_per_px
         self.sketch_land = shapely.union_all([self.pieces[n].sketch_poly for n in self.order])
         return self
 

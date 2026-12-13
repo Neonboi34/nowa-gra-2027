@@ -43,6 +43,10 @@ func take_body() -> CharBody:
 	return b
 
 
+func chest_position() -> Vector3:
+	return body.skel.to_global(body.skel.get_bone_global_pose(CharMesh.CHEST).origin)
+
+
 func _process(delta: float) -> void:
 	if not is_instance_valid(vehicle) or vehicle.driver == null or not is_instance_valid(vehicle.driver):
 		queue_free()

@@ -71,7 +71,7 @@ func _spot_ok(i: int) -> bool:
 		return _verdict[i]
 	var sp: Array = _spots[i]
 	var p := Vector2(sp[0], sp[1])
-	var ok := not _near_junction(p) and not _on_bend(p)
+	var ok := sp.size() > 4 or (not _near_junction(p) and not _on_bend(p))
 	_verdict[i] = ok
 	return ok
 
@@ -213,12 +213,27 @@ func _spawn(i: int, p: Vector2, dir: Vector2) -> void:
 	var h2 := sin(float(i) * 31.417 + 5.3) * 24634.6345
 	h2 -= floorf(h2)
 	var pk := _mix.parked_pick(_mix.area_at(p), h, h2)
+	var spot: Array = _spots[i]
+	var spec := VehicleModels.spec(pk["model"])
+	var kerb: bool = spot.size() > 4 and spot[4] == "kerb"
+	if spot.size() > 4 and (float(spec["W"]) > 2.4 or (kerb and float(spec["L"]) > 5.15)):
+		pk = {"model": "wagon", "livery": ""}
+		spec = VehicleModels.spec("wagon")
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 90210 + i * 7919
 	var car := VehicleFactory.make(pk["model"], rng, pk["livery"])
 	car.name = "Parked%d" % i
 	add_child(car)
-	car.global_transform = Transform3D(Basis(Vector3.UP, atan2(-dir.x, -dir.y)), Terrain.at2(p))
+	var basis := Basis(Vector3.UP, atan2(-dir.x, -dir.y))
+	var position_on_ground := Terrain.at2(p)
+	if spot.size() > 4:
+		if kerb and spot.size() > 5 and spot[5]:
+			var rise: float = Mats.LAYER_HEIGHT["sidewalk"] - Mats.LAYER_HEIGHT["road"]
+			basis *= Basis(Vector3.BACK, atan2(rise, float(spec["track"])))
+			position_on_ground.y += Mats.LAYER_HEIGHT["road"] + rise * 0.5
+		else:
+			position_on_ground.y += Mats.LAYER_HEIGHT["road"]
+	car.global_transform = Transform3D(basis, position_on_ground)
 	car.auto_reverse = false
 	car.set_controls(0, 0, 0, true)
 	car.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC

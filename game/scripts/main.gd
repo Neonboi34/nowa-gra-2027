@@ -1,6 +1,7 @@
 extends Node3D
 
-const REGION_DIR := "res://data/worlds/normal/podlasie_south"
+const WORLD_DIR := "res://data/worlds/normal"
+const REGION_DIR := WORLD_DIR + "/podlasie_south"
 
 var streamer: WorldStreamer
 var player: Player
@@ -62,7 +63,7 @@ func _ready() -> void:
 	streamer = WorldStreamer.new()
 	streamer.name = "World"
 	add_child(streamer)
-	if not streamer.load_region(REGION_DIR):
+	if not streamer.load_world(WORLD_DIR, REGION_DIR):
 		return
 	var sp: Array = streamer.region["spawn"]
 	var spawn := Vector3(sp[0], 0, sp[1])
@@ -85,7 +86,7 @@ func _ready() -> void:
 	add_child(skids)
 
 	_spawn_bus()
-	if bus_driver:
+	if bus_driver and (streamer.world_pieces == null or not (streamer.world_pieces.spawn["info"].get("bus_routes", []) as Array).is_empty()):
 		var bp := bus_driver.point_at(0.0)
 		var bq := bus_driver.point_at(6.0)
 		var bd := (bq - bp).normalized()
@@ -175,7 +176,10 @@ func _ready() -> void:
 	hud.atmosphere = atmosphere
 	add_child(hud)
 	hud.set_credit(streamer.region.get("attribution", ""))
-	hud.minimap.setup(REGION_DIR, streamer.region)
+	if streamer.world_pieces == null:
+		hud.minimap.setup(streamer.region_dir, streamer.region)
+	else:
+		hud.minimap.setup_pieces(streamer.world_pieces.pieces)
 	hud.minimap.player = player
 	if not hud.minimap.apply_road_edits(streamer.road_edits()):
 		hud.minimap.overlay_roads = streamer.overlay_polylines()
@@ -388,7 +392,7 @@ func _quick_save() -> void:
 	if missions.active():
 		hud.toast("You can't save during a mission.")
 		return
-	var data := {"player": player.to_dict(), "hour": Atmosphere.hour, "raining": atmosphere.raining,
+	var data := {"player": player.to_dict(), "hour": Atmosphere.hour, "date": GameDate.to_dict(), "raining": atmosphere.raining,
 		"kills": combat.kills, "wrecks": combat.wrecks, "missions": missions.to_dict()}
 	if SaveGame.write(1, data):
 		hud.toast("Game saved.")
@@ -411,6 +415,7 @@ func _quick_load() -> void:
 	player.place_at(Vector3(float(pos[0]), 0, float(pos[1])))
 	player.from_dict(pd)
 	Atmosphere.hour = float(data.get("hour", Atmosphere.hour))
+	GameDate.from_dict(data.get("date", {}))
 	atmosphere.raining = bool(data.get("raining", false))
 	combat.kills = int(data.get("kills", 0))
 	combat.wrecks = int(data.get("wrecks", 0))

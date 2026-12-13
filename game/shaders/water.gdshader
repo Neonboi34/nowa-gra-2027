@@ -122,15 +122,15 @@ void fragment() {
 
 	float fn = vnoise(p * 1.3 + vec2(TIME * 0.15, 0.0)).x;
 	float wet_bank = 1.0 - smoothstep(0.0, 0.6, thick);
-	col = mix(col, vec3(0.13, 0.12, 0.085) * mix(1.0, 0.4, night), wet_bank * 0.5);
+	col = mix(col, vec3(0.13, 0.12, 0.085) * mix(1.0, 0.4, night), wet_bank * 0.6);
 	float rim = (1.0 - smoothstep(0.0, 0.05 + 0.04 * fn, thick)) * smoothstep(0.0, 0.01, thick);
 	float fast = smoothstep(1.0, 2.2, fm) * smoothstep(0.55, 0.85, vnoise(p * 1.7 - vflow * TIME * 0.5).x);
 	float foam = clamp(rim * 0.3 + fast * 0.45, 0.0, 1.0);
 	vec3 foam_col = mix(rim_color, col, 0.5) * mix(1.0, 0.4, night);
 	col = mix(col, foam_col, foam);
 
-	float alpha = mix(0.8, 0.97, k);
-	alpha *= smoothstep(0.0, 0.22, thick);
+	float alpha = mix(0.9, 0.98, k);
+	alpha *= smoothstep(0.0, 0.16, thick);
 	alpha = max(alpha, foam * 0.5 * smoothstep(0.0, 0.01, thick));
 
 	float vis = sight_vis(p);

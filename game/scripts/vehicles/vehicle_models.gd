@@ -361,9 +361,20 @@ static func _car(o: Dictionary) -> Dictionary:
 	var rz0: float = gz0 + float(gin[0])
 	var rz1: float = gz1 - float(gin[1])
 	blocks.append(_b(rx, rz0, rz1, gy, roof, {"r": gr, "lift": 0.12}))
+	# Keep the fascia between the rounded corners and above the bumper.
+	var grille_w := minf(hw - r - 0.03, hw * (0.50 if chrome else 0.42))
+	var grille_y := belt - 0.065
+	blocks.append(_b(grille_w, -bhl - 0.018, -bhl + 0.008, grille_y - 0.040, grille_y + 0.035,
+		{"side": "dark", "top": "trim", "r": 0.008}))
+	blocks.append(_b(grille_w - 0.035, -bhl - 0.024, -bhl - 0.012, grille_y - 0.005, grille_y + 0.008,
+		{"side": "chrome" if chrome else "trim", "top": "chrome" if chrome else "trim"}))
+	blocks.append(_b(0.17, bhl - 0.007, bhl + 0.016, grille_y - 0.043, grille_y + 0.035,
+		{"side": "dark", "top": "trim", "r": 0.006}))
+	blocks.append(_b(0.145, bhl + 0.011, bhl + 0.022, grille_y - 0.031, grille_y + 0.023,
+		{"side": "white", "top": "white", "r": 0.004}))
 	var lens_x := hw - 0.44
 	var decals := [
-		_dr(-0.35, -bhl + 0.35, 0.35, gz0 - 0.1, belt, "paint", {"shade": 0.92}),
+		_dr(-0.35, -bhl + 0.35, 0.35, gz0 - 0.1, belt, "paint", {"shade": 0.96, "r": 0.10}),
 		_dr(-0.45, -bhl + 0.02, 0.45, -bhl + 0.1, belt, "chrome" if chrome else "trim"),
 		_dr(lens_x - 0.14, -bhl + 0.04, lens_x + 0.14, -bhl + 0.15, belt, "light"),
 		_dr(-lens_x - 0.14, -bhl + 0.04, -lens_x + 0.14, -bhl + 0.15, belt, "light"),
@@ -941,10 +952,10 @@ static func _m_scooter() -> Dictionary:
 		"W": 0.68, "body_h": 1.05, "track": 0.8, "cgf": 0.62, "cgr": 0.55, "cgh": 0.45, "wr": 0.2, "belt": 0.62, "roof_w": 0.15,
 		"bottom": 0.0, "vmax_kmh": 47.0, "ai_vmax": 12.0, "blocks": bl, "decals": [], "opts": opts, "liv": [], "anchors": {},
 		"engine": {"cyl": 1, "sound": "two_stroke"}, "stiff_k": 0.5, "part_hp_k": 0.6, "crash_k": 1.5, "beam": [4.0, 12.0],
-		"phys": _ph("moto", 165.0, {"drag_coef": 0.22, "gears": PackedFloat32Array([2.2, 1.5, 1.0]), "redline": 7500.0, "peak_rpm": 5000.0, "max_hp": 150.0, "fuel_capacity": 7.0}),
+		"phys": _ph("moto", 165.0, {"drag_coef": 0.22, "gears": PackedFloat32Array([2.2, 1.5, 1.0]), "redline": 7500.0, "peak_rpm": 5000.0, "max_hp": 150.0, "fuel_capacity": 7.0, "tire_mu": 1.23, "steer_rate": 4.4, "steer_return": 4.0}),
 		"lamps": {"head": [[0.0, 0.86, -0.58]], "tail": [[0.0, 0.64, 0.82]], "size": [0.16, 0.08]},
 		"bumpers": {"style": "none"}, "mirrors": [],
-		"eject_dv": 4.0,
+		"eject_dv": 4.6,
 		"ride": {"kind": "scooter", "seat": [0.84, 0.2], "bars": [0.9, -0.58, 0.25], "feet": [0.26, -0.1, 0.15], "lean": 0.22},
 		"axles": [_ax(-0.62, 0.2, 0.09, 0.0, 0), _ax(0.55, 0.2, 0.1, 0.0, 1)]}
 
@@ -968,10 +979,10 @@ static func _m_bicycle() -> Dictionary:
 		"vmax_kmh": 26.0, "ai_vmax": 5.5, "blocks": bl, "decals": [], "opts": opts, "liv": [], "anchors": {},
 		"engine": {"cyl": 1, "sound": "none"}, "uses_fuel": false, "stiff_k": 0.4, "part_hp_k": 0.5, "crash_k": 1.8,
 		"beam": [3.0, 8.0],
-		"phys": _ph("bike", 92.0, {"drag_coef": 0.3}),
+		"phys": _ph("bike", 92.0, {"drag_coef": 0.3, "tire_mu": 1.28, "steer_rate": 4.3, "steer_return": 4.0}),
 		"lamps": {"head": [], "tail": [], "size": [0.1, 0.06]},
 		"bumpers": {"style": "none"}, "mirrors": [],
-		"eject_dv": 3.0,
+		"eject_dv": 3.8,
 		"ride": {"kind": "pedal", "seat": [0.98, 0.3], "bars": [0.97, -0.42, 0.2], "feet": [0.34, 0.12, 0.12], "lean": 0.31, "crank": 0.17},
 		"axles": [_ax(-0.55, 0.34, 0.04, 0.0, 0), _ax(0.55, 0.34, 0.04, 0.0, 1)]}
 

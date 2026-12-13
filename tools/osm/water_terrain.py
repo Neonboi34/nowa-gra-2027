@@ -12,13 +12,14 @@ from shapely.geometry import LineString, Polygon
 from shapely.ops import unary_union
 from shapely.strtree import STRtree
 
-DEPTH = {"river": 1.8, "canal": 1.5, "stream": 0.45, "ditch": 0.25, "pond": 1.2, "oxbow": 1.2, "basin": 1.5,
+DEPTH = {"river": 1.8, "canal": 1.5, "stream": 0.55, "ditch": 0.3, "pond": 1.2, "oxbow": 1.2, "basin": 1.5,
          "wastewater": 1.5, "lake": 2.5, "reservoir": 2.5}
-SLOPE = {"river": 0.5, "canal": 0.5, "stream": 0.6, "ditch": 0.5, "pond": 0.35, "oxbow": 0.35, "basin": 0.35,
-         "wastewater": 0.35, "lake": 0.35, "reservoir": 0.35}
+SLOPE = {"river": 0.5, "canal": 0.5, "stream": 0.6, "ditch": 0.5, "pond": 0.5, "oxbow": 0.5, "basin": 0.5,
+         "wastewater": 0.5, "lake": 0.4, "reservoir": 0.4}
 RIVERISH = {"river", "canal", "stream", "ditch"}
 HW_MIN = 2.9
-CARVE_PAD = 1.0
+CARVE_PAD = 2.2
+LAKE_GROW = 1.2
 FLAT_FRAC = 0.35
 FLAT_NARROW = 0.6
 BANK_OFF = 2.0
@@ -26,7 +27,7 @@ LEVEL_DROP = 0.3
 BANK_W = 2.5
 BANK_UP = 0.08
 SMALL_POND = 80.0
-SMALL_PAD = 2.0
+SMALL_PAD = 1.0
 BANK_SLOPE = 0.45
 LEVEL_NONE = -1000.0
 DILATE = 3
@@ -93,7 +94,8 @@ class WaterModel:
                 p = p.buffer(0)
             for q in ([p] if p.geom_type == "Polygon" else list(getattr(p, "geoms", []))):
                 if not q.is_empty and q.geom_type == "Polygon" and q.area > 0.5:
-                    self.lakes.append({"kind": lk["kind"], "poly": q})
+                    g = q.buffer(LAKE_GROW, quad_segs=3)
+                    self.lakes.append({"kind": lk["kind"], "poly": g if g.geom_type == "Polygon" else q})
         self.decks = wd.get("decks", [])
         self.log("water model: rivers", len(self.rivers), "samples", sum(len(r["x"]) for r in self.rivers),
                  "lakes", len(self.lakes), "decks", len(self.decks), flush=True)

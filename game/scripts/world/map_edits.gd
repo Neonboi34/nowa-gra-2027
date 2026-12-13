@@ -9,6 +9,7 @@ const PROP_KINDS := {
 	"grave": 10, "gate": 11, "fence": 12, "wall": 13, "grass": 14, "trash_bag": 15, "container": 16, "hydrant": 17,
 	"shrine": 18, "carpet_beater": 19, "playground": 20, "hay_bale": 21, "woodpile": 22, "power_pole": 23,
 	"sign": 24, "pallet": 25,
+	"garage_brick": 50, "garage_tin": 51, "garage_double": 52, "decor_slot": 53,
 }
 const TREE_KINDS := {"tree": 0, "tree_alt": 1}
 const URBAN := ["residential", "tertiary", "secondary", "primary", "unclassified"]

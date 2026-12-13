@@ -3,8 +3,8 @@ import math
 import numpy as np
 import shapely
 from shapely import STRtree
-from shapely.geometry import Point, Polygon
-from shapely.ops import unary_union
+from shapely.geometry import LineString, Point, Polygon
+from shapely.ops import nearest_points, unary_union
 
 GATE, FENCE, WALL, HEDGE, PICKET = 11, 12, 13, 26, 37
 BUSH, FLOWERS = 3, 4
@@ -15,6 +15,26 @@ LANDMARK_EAVE = 0.7
 TREE_AREA = 400.0
 SIDE_PROBES = ((-1.0, 1.5), (0.0, 1.5), (1.0, 1.5), (-1.0, -1.5), (0.0, -1.5), (1.0, -1.5))
 GATE_SHIFTS = (0.35, -0.35, 0.7, -0.7, 1.2, -1.2)
+
+
+def yard_frontage(point, yaw, owner, houses, house_tree, plot, road, plot_tree):
+    wall = nearest_points(point, houses[owner])[1]
+    street = road.interpolate(road.project(point))
+    normal = np.array([math.sin(yaw), math.cos(yaw)])
+    inward = np.subtract(wall.coords[0], point.coords[0])
+    outward = np.subtract(street.coords[0], point.coords[0])
+    if np.dot(normal, inward) < 0:
+        normal = -normal
+    if (np.dot(normal, inward) < 0.55 * np.linalg.norm(inward)
+            or np.dot(normal, outward) > -0.55 * np.linalg.norm(outward)):
+        return False
+    inside = LineString([point, wall])
+    outside = LineString([point, street])
+    return (plot.buffer(0.2).covers(inside)
+            and all(i == owner for i in house_tree.query(inside, predicate="intersects"))
+            and not len(house_tree.query(outside, predicate="intersects"))
+            and all(other is plot or outside.intersection(other).length < 0.3
+                    for i in plot_tree.query(outside, predicate="intersects") for other in [plot_tree.geometries[i]]))
 
 
 def _polys(g):
