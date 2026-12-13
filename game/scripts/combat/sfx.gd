@@ -95,6 +95,11 @@ func _build() -> void:
 		st["ph"] += (70.0 * exp(-t * 2.0) + 25.0) / RATE
 		var e := exp(-t * 3.0)
 		return tanh((st["lp2"] * 4.0 + sin(st["ph"] * TAU) * 0.9) * e) * 0.95)
+	_streams["door_latch"] = _make(0.09, func(t: float, st: Dictionary) -> float:
+		var second := maxf(t - 0.036, 0.0)
+		return sin(t * TAU * 410.0) * exp(-t * 95.0) * 0.31 + sin(second * TAU * 760.0) * exp(-second * 135.0) * 0.16)
+	_streams["door_close"] = _make(0.18, func(t: float, st: Dictionary) -> float:
+		return sin(t * TAU * (118.0 - t * 160.0)) * exp(-t * 29.0) * 0.55 + sin(t * TAU * 515.0) * exp(-t * 85.0) * 0.21)
 	_streams["punch"] = _make(0.14, func(t: float, st: Dictionary) -> float:
 		st["ph"] += maxf(140.0 - t * 600.0, 30.0) / RATE
 		return (sin(st["ph"] * TAU) * 0.9 + _rnd() * 0.3) * exp(-t * 30.0))

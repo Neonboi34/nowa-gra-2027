@@ -47,6 +47,10 @@ func add_shake(amount: float) -> void:
 var _ground := 0.0
 
 
+func focus_height() -> float:
+	return _ground
+
+
 func snap() -> void:
 	if target:
 		_ground = target.global_position.y

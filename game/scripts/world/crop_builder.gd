@@ -17,84 +17,25 @@ static func build(data: Dictionary, origin: Array) -> Dictionary:
 	var crops: Array = data.get("crops", [])
 	if crops.is_empty():
 		return out
-	var ox: float = origin[0]
-	var oz: float = origin[1]
-	var terrain := Terrain.loaded()
-	var lim2 := SUB_LEN * SUB_LEN
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var cols := PackedColorArray()
 	var uv := PackedVector2Array()
 	var uv2 := PackedVector2Array()
-	var st := PackedVector2Array()
-	var cache := {}
 	for strip: Array in crops:
 		var id := clampi(int(strip[0]), 0, COLORS.size() - 1)
 		var ang := float(strip[1])
-		var dir := Vector2(cos(ang), sin(ang))
-		var side := Vector2(-dir.y, dir.x)
-		var sum := Vector2.ZERO
-		var cnt := 0
-		for i in range(2, strip.size() - 1, 2):
-			sum += Vector2(float(strip[i]), float(strip[i + 1]))
-			cnt += 1
-		var centre := sum / float(maxi(cnt, 1))
-		var hv := _hash(centre + Vector2(ox, oz))
+		var hv := _hash(Vector2(float(id), ang * 1000.0))
 		var col := _jitter(COLORS[id], hv)
 		var tag := Vector2(float(id), float((hv >> 12) % 1000) / 1000.0)
-		var tris := (strip.size() - 2) / 6
-		for t in tris:
-			var k := 2 + t * 6
-			var a := Vector2(float(strip[k]), float(strip[k + 1]))
-			var b := Vector2(float(strip[k + 2]), float(strip[k + 3]))
-			var c := Vector2(float(strip[k + 4]), float(strip[k + 5]))
-			if not terrain:
-				for p: Vector2 in [a, b, c]:
-					verts.append(Vector3(p.x, LIFT, p.y))
-					normals.append(Vector3.UP)
-					cols.append(col)
-					var lp := p - centre
-					uv.append(Vector2(lp.dot(dir), lp.dot(side)))
-					uv2.append(tag)
-				continue
-			st.append(a)
-			st.append(b)
-			st.append(c)
-			while not st.is_empty():
-				var m := st.size()
-				a = st[m - 3]
-				b = st[m - 2]
-				c = st[m - 1]
-				st.resize(m - 3)
-				var ab := a.distance_squared_to(b)
-				var bc := b.distance_squared_to(c)
-				var ca := c.distance_squared_to(a)
-				var mx := maxf(ab, maxf(bc, ca))
-				if mx > lim2:
-					if mx == ab:
-						var mid := (a + b) * 0.5
-						st.append_array(PackedVector2Array([a, mid, c, mid, b, c]))
-					elif mx == bc:
-						var mid := (b + c) * 0.5
-						st.append_array(PackedVector2Array([a, b, mid, a, mid, c]))
-					else:
-						var mid := (c + a) * 0.5
-						st.append_array(PackedVector2Array([a, b, mid, mid, b, c]))
-					continue
-				for p: Vector2 in [a, b, c]:
-					var g: Vector4 = cache.get(p, Vector4.INF)
-					if g.x == INF:
-						var wx: float = p.x + ox
-						var wz: float = p.y + oz
-						var nr := Terrain.normal(wx, wz, 2.0)
-						g = Vector4(Terrain.height(wx, wz), nr.x, nr.y, nr.z)
-						cache[p] = g
-					verts.append(Vector3(p.x, g.x + LIFT, p.y))
-					normals.append(Vector3(g.y, g.z, g.w))
-					cols.append(col)
-					var lp := p - centre
-					uv.append(Vector2(lp.dot(dir), lp.dot(side)))
-					uv2.append(tag)
+		var arrays := ChunkBuilder._ground_arrays(strip.slice(2), LIFT, 1.0, origin, ang, SUB_LEN)
+		var positions: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		verts.append_array(positions)
+		normals.append_array(arrays[Mesh.ARRAY_NORMAL])
+		uv.append_array(arrays[Mesh.ARRAY_TEX_UV])
+		for i in positions.size():
+			cols.append(col)
+			uv2.append(tag)
 	if verts.is_empty():
 		return out
 	var arr := []

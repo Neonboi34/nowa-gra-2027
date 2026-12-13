@@ -5,6 +5,7 @@ const ARC_STEPS := 4
 const DECAL_STEP := 0.006
 
 static var _cache: Dictionary = {}
+static var _entry_cache: Dictionary = {}
 static var _mat: ShaderMaterial
 
 
@@ -53,6 +54,68 @@ static func mesh(model_id: String, livery: String = "", variant: int = 0) -> Arr
 	return m
 
 
+# The moving panel uses the original paint and window geometry of the cabin.
+static func entry_meshes(model_id: String, livery: String, variant: int) -> Dictionary:
+	var key := "%s|%s|%d" % [model_id, livery, variant]
+	if _entry_cache.has(key):
+		return _entry_cache[key]
+	var layout := _door_layout(VehicleModels.spec(model_id))
+	if layout.is_empty():
+		return {"body": mesh(model_id, livery, variant)}
+	var parts := VehicleModels.assemble(model_id, livery, variant)
+	var shell := [PackedVector3Array(), PackedVector3Array(), PackedColorArray()]
+	var panel := [PackedVector3Array(), PackedVector3Array(), PackedColorArray()]
+	for block: Dictionary in parts["blocks"]:
+		_block(block, shell[0], shell[1], shell[2], layout, panel)
+	_decals(parts["decals"], shell[0], shell[1], shell[2])
+	var h: Vector3 = layout["handle"]
+	var side: float = layout["side"]
+	var x := h.x - side * 0.042
+	_block({"x": [minf(x, h.x), maxf(x, h.x)], "y": [h.y - 0.021, h.y + 0.021],
+		"z": [h.z - 0.073, h.z + 0.073], "side": "trim", "top": "trim", "r": 0.012},
+		panel[0], panel[1], panel[2])
+	layout["body"] = _surface(shell[0], shell[1], shell[2])
+	layout["door"] = _surface(panel[0], panel[1], panel[2])
+	_entry_cache[key] = layout
+	return layout
+
+
+static func _door_layout(spec: Dictionary) -> Dictionary:
+	if spec["two_wheel"]:
+		return {}
+	var side := 1.0 if spec["kind"] == "bus" else -1.0
+	for cabin: Dictionary in spec["blocks"]:
+		var windows: Array = cabin.get("win", [])
+		if windows.is_empty() and cabin.get("front") != "glass":
+			continue
+		var yr: Array = cabin["y"]
+		var zr: Array = cabin["z"]
+		var xr: Array = cabin["x"]
+		var inset := float(cabin.get("r", 0.0)) + 0.018
+		var span: Array = zr if windows.is_empty() else windows[0]
+		var front := maxf(float(zr[0]) + inset, float(span[0]) - 0.09)
+		var rear := minf(float(zr[1]) - inset, float(span[1]) + 0.095)
+		var x := absf(float(xr[0]))
+		var sill := float(yr[0])
+		var panel_x := x
+		for lower: Dictionary in spec["blocks"]:
+			var ly: Array = lower["y"]
+			var lz: Array = lower["z"]
+			var lx: Array = lower["x"]
+			if not is_equal_approx(float(ly[1]), float(yr[0])) or float(lz[0]) >= front or float(lz[1]) <= rear:
+				continue
+			if absf(float(lx[0])) < x - 0.04 or absf(float(lx[0])) > x + 0.23:
+				continue
+			sill = float(ly[0])
+			panel_x = absf(float(lx[0]))
+			break
+		var handle_y := lerpf(sill, float(yr[0]), 0.87)
+		return {"side": side, "front": front, "rear": rear, "sill": sill, "top": float(yr[1]),
+			"hinge": Vector3(side * panel_x, sill, front),
+			"handle": Vector3(side * (panel_x + 0.035), handle_y, rear - 0.12)}
+	return {}
+
+
 static func build(blocks: Array, decals: Array) -> ArrayMesh:
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
@@ -60,6 +123,10 @@ static func build(blocks: Array, decals: Array) -> ArrayMesh:
 	for b in blocks:
 		_block(b, verts, norms, cols)
 	_decals(decals, verts, norms, cols)
+	return _surface(verts, norms, cols)
+
+
+static func _surface(verts: PackedVector3Array, norms: PackedVector3Array, cols: PackedColorArray) -> ArrayMesh:
 	var m := ArrayMesh.new()
 	if verts.is_empty():
 		return m
@@ -122,7 +189,7 @@ static func _ring(x0: float, x1: float, z0: float, z1: float, r: float, steps: i
 	return pts
 
 
-static func _block(b: Dictionary, verts: PackedVector3Array, norms: PackedVector3Array, cols: PackedColorArray) -> void:
+static func _block(b: Dictionary, verts: PackedVector3Array, norms: PackedVector3Array, cols: PackedColorArray, door: Dictionary = {}, panel: Array = []) -> void:
 	var xr: Array = b["x"]
 	var zr: Array = b["z"]
 	var yr: Array = b["y"]
@@ -149,13 +216,24 @@ static func _block(b: Dictionary, verts: PackedVector3Array, norms: PackedVector
 			var z: float = e
 			if z > z0 + r + 0.005 and z < z1 - r - 0.005 and not cut_list.has(z):
 				cut_list.append(z)
+	var door_tag := 0
+	if not door.is_empty() and y0 >= float(door["sill"]) - 0.001 and y1 <= float(door["top"]) + 0.001:
+		var side: float = door["side"]
+		var edge := x1 if side > 0.0 else -x0
+		var front: float = door["front"]
+		var rear: float = door["rear"]
+		if edge > absf(float(door["hinge"].x)) - 0.24 and front > z0 + r and rear < z1 - r:
+			door_tag = 1 if side > 0.0 else 3
+			for z: float in [front, front + 0.009, rear - 0.009, rear]:
+				if not cut_list.has(z):
+					cut_list.append(z)
 	cut_list.sort()
 	var cb := PackedFloat32Array()
 	var ct := PackedFloat32Array()
-	for z in cut_list:
+	for z: float in cut_list:
 		cb.append(z)
-		var s: float = (z - z0) / (z1 - z0)
-		ct.append(clampf(tz0 + s * (tz1 - tz0), tz0 + rt, tz1 - rt))
+		var along := (z - z0 - r) / maxf(z1 - z0 - 2.0 * r, 0.001)
+		ct.append(lerpf(tz0 + rt, tz1 - rt, along))
 	var tags := PackedInt32Array()
 	var tags2 := PackedInt32Array()
 	var base := _ring(x0, x1, z0, z1, r, steps, cb, tags)
@@ -170,6 +248,7 @@ static func _block(b: Dictionary, verts: PackedVector3Array, norms: PackedVector
 	var top_role: String = b.get("top", "paint")
 	var cx := (x0 + x1) * 0.5
 	var cz := (z0 + z1) * 0.5
+	var underside := role_color("trim", 1.0, 0.0)
 	for i in n:
 		var j := (i + 1) % n
 		var pa := Vector3(base[i].x, y0, base[i].y)
@@ -194,8 +273,19 @@ static func _block(b: Dictionary, verts: PackedVector3Array, norms: PackedVector
 		var hint := Vector3(mid.x - cx, 0.0, mid.z - cz)
 		if hint.length_squared() < 1e-8:
 			hint = Vector3(0.0, 0.0, 1.0)
-		_tri(verts, norms, cols, pa, pb, tb, col, hint)
-		_tri(verts, norms, cols, pa, tb, ta, col, hint)
+		if door_tag != 0 and tag == door_tag and mid.z > float(door["front"]) and mid.z < float(door["rear"]):
+			# Leave a narrow shut line at both vertical edges.
+			if mid.z > float(door["front"]) + 0.009 and mid.z < float(door["rear"]) - 0.009:
+				_tri(panel[0], panel[1], panel[2], pa, pb, tb, col, hint)
+				_tri(panel[0], panel[1], panel[2], pa, tb, ta, col, hint)
+				var lining := col if role == "glass" else role_color("trim", 1.0, 0.0)
+				var inset_x := Vector3(-float(door["side"]) * 0.018, 0.0, 0.0)
+				_tri(panel[0], panel[1], panel[2], pa + inset_x, pb + inset_x, tb + inset_x, lining, -hint)
+				_tri(panel[0], panel[1], panel[2], pa + inset_x, tb + inset_x, ta + inset_x, lining, -hint)
+		else:
+			_tri(verts, norms, cols, pa, pb, tb, col, hint)
+			_tri(verts, norms, cols, pa, tb, ta, col, hint)
+		_tri(verts, norms, cols, Vector3(cx, y0, cz), pa, pb, underside, Vector3.DOWN)
 	if top_role != "":
 		var tcol := role_color(top_role, tshade, lift)
 		var cen := Vector3(cx + (tx0 + tx1 - x0 - x1) * 0.5, y1, cz + (tz0 + tz1 - z0 - z1) * 0.5)

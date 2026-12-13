@@ -3,7 +3,25 @@ extends RefCounted
 
 const IDS := ["sedan", "micro", "hatch", "wagon", "suv", "mpv", "coupe", "old_sedan", "old_wagon", "luxury",
 	"pickup", "ute68", "van_small", "van", "minibus", "box_truck", "tipper", "timber", "curtain", "fire_truck",
-	"garbage", "bus", "tractor_old", "tractor_big", "moto_sport", "moto_old", "scooter", "bicycle"]
+	"garbage", "bus", "tractor_old", "tractor_big", "moto_sport", "moto_old", "scooter", "bicycle",
+	"pipra", "kantrel", "lentara", "brenska", "pacznik", "pomost"]
+
+const HANDLING_CLASSES := {
+	"micro": "micro", "pipra": "micro",
+	"hatch": "compact", "kantrel": "compact",
+	"wagon": "wagon", "old_wagon": "wagon", "lentara": "wagon",
+	"suv": "suv", "pickup": "suv", "brenska": "suv",
+	"mpv": "van", "van_small": "van", "van": "van", "minibus": "van", "pacznik": "van",
+	"coupe": "sport", "ute68": "sport",
+	"luxury": "luxury",
+	"box_truck": "truck", "tipper": "truck", "timber": "truck", "curtain": "truck",
+	"fire_truck": "truck", "garbage": "truck", "pomost": "truck",
+	"bus": "bus",
+	"tractor_old": "tractor", "tractor_big": "tractor",
+	"moto_sport": "motorbike", "moto_old": "motorbike",
+	"scooter": "scooter",
+	"bicycle": "bicycle",
+}
 
 const LIVERIES := {
 	"taxi_w": {"paint": Color(0.93, 0.93, 0.92)},
@@ -18,6 +36,12 @@ const LIVERIES := {
 }
 
 const PALETTES := {
+	"pipra": [[4.0, Color("#d35c40")], [3.0, Color("#82b9b1")], [2.0, Color("#ddd2a4")], [2.0, Color("#515f7d")]],
+	"kantrel": [[4.0, Color("#b26b48")], [3.0, Color("#d6c6a9")], [2.0, Color("#53716a")], [2.0, Color("#635978")]],
+	"lentara": [[4.0, Color("#504b66")], [3.0, Color("#aea99e")], [2.0, Color("#365052")], [2.0, Color("#732d3d")]],
+	"brenska": [[4.0, Color("#7b8161")], [3.0, Color("#2e4b69")], [2.0, Color("#c7a382")], [2.0, Color("#c5c8c3")]],
+	"pacznik": [[4.0, Color("#e9e5d6")], [3.0, Color("#bc6e3f")], [2.0, Color("#415e62")], [2.0, Color("#606982")]],
+	"pomost": [[4.0, Color("#a95932")], [3.0, Color("#ded6b7")], [2.0, Color("#496e86")], [2.0, Color("#6c7954")]],
 	"modern": [[14.0, Color(0.72, 0.73, 0.75)], [12.0, Color(0.28, 0.29, 0.31)], [15.0, Color(0.93, 0.93, 0.92)],
 		[12.0, Color(0.06, 0.06, 0.07)], [7.0, Color(0.55, 0.56, 0.58)], [8.0, Color(0.08, 0.14, 0.30)],
 		[7.0, Color(0.60, 0.07, 0.08)], [5.0, Color(0.07, 0.22, 0.14)], [3.0, Color(0.45, 0.32, 0.22)],
@@ -95,6 +119,12 @@ static func spec(id: String) -> Dictionary:
 		"moto_old": s = _m_moto_old()
 		"scooter": s = _m_scooter()
 		"bicycle": s = _m_bicycle()
+		"pipra": s = _m_pipra()
+		"kantrel": s = _m_kantrel()
+		"lentara": s = _m_lentara()
+		"brenska": s = _m_brenska()
+		"pacznik": s = _m_pacznik()
+		"pomost": s = _m_pomost()
 		_:
 			return spec("sedan")
 	var d := _defaults()
@@ -102,6 +132,7 @@ static func spec(id: String) -> Dictionary:
 	if d["kind"] == "":
 		d["kind"] = d["cat"]
 	d["id"] = id
+	d["handling_class"] = HANDLING_CLASSES.get(id, "sedan")
 	_tune(d)
 	_cache[id] = d
 	return d
@@ -361,9 +392,27 @@ static func _car(o: Dictionary) -> Dictionary:
 	var rz0: float = gz0 + float(gin[0])
 	var rz1: float = gz1 - float(gin[1])
 	blocks.append(_b(rx, rz0, rz1, gy, roof, {"r": gr, "lift": 0.12}))
+	# Keep the fascia between the rounded corners and above the bumper.
+	var grille_w := minf(hw - r - 0.03, hw * (0.50 if chrome else 0.42))
+	var grille_y := belt - 0.065
+	blocks.append(_b(grille_w, -bhl - 0.018, -bhl + 0.008, grille_y - 0.040, grille_y + 0.035,
+		{"side": "dark", "top": "trim", "r": 0.008}))
+	blocks.append(_b(grille_w - 0.035, -bhl - 0.024, -bhl - 0.012, grille_y - 0.005, grille_y + 0.008,
+		{"side": "chrome" if chrome else "trim", "top": "chrome" if chrome else "trim"}))
+	blocks.append(_b(0.17, bhl - 0.007, bhl + 0.016, grille_y - 0.043, grille_y + 0.035,
+		{"side": "dark", "top": "trim", "r": 0.006}))
+	blocks.append(_b(0.145, bhl + 0.011, bhl + 0.022, grille_y - 0.031, grille_y + 0.023,
+		{"side": "white", "top": "white", "r": 0.004}))
+	var marker_x := minf(hw - r - 0.065, hw * 0.67)
+	for side in [-1.0, 1.0]:
+		var mx := marker_x * float(side)
+		blocks.append(_bx(mx - 0.048, mx + 0.048, -bhl - 0.020, -bhl + 0.006,
+			grille_y - 0.025, grille_y + 0.018, {"side": "amber", "top": "amber", "r": 0.009}))
+		blocks.append(_bx(mx - 0.045, mx + 0.045, bhl - 0.006, bhl + 0.016,
+			grille_y - 0.082, grille_y - 0.052, {"side": "red", "top": "red", "r": 0.006}))
 	var lens_x := hw - 0.44
 	var decals := [
-		_dr(-0.35, -bhl + 0.35, 0.35, gz0 - 0.1, belt, "paint", {"shade": 0.92}),
+		_dr(-0.35, -bhl + 0.35, 0.35, gz0 - 0.1, belt, "paint", {"shade": 0.96, "r": 0.10}),
 		_dr(-0.45, -bhl + 0.02, 0.45, -bhl + 0.1, belt, "chrome" if chrome else "trim"),
 		_dr(lens_x - 0.14, -bhl + 0.04, lens_x + 0.14, -bhl + 0.15, belt, "light"),
 		_dr(-lens_x - 0.14, -bhl + 0.04, -lens_x + 0.14, -bhl + 0.15, belt, "light"),
@@ -941,10 +990,10 @@ static func _m_scooter() -> Dictionary:
 		"W": 0.68, "body_h": 1.05, "track": 0.8, "cgf": 0.62, "cgr": 0.55, "cgh": 0.45, "wr": 0.2, "belt": 0.62, "roof_w": 0.15,
 		"bottom": 0.0, "vmax_kmh": 47.0, "ai_vmax": 12.0, "blocks": bl, "decals": [], "opts": opts, "liv": [], "anchors": {},
 		"engine": {"cyl": 1, "sound": "two_stroke"}, "stiff_k": 0.5, "part_hp_k": 0.6, "crash_k": 1.5, "beam": [4.0, 12.0],
-		"phys": _ph("moto", 165.0, {"drag_coef": 0.22, "gears": PackedFloat32Array([2.2, 1.5, 1.0]), "redline": 7500.0, "peak_rpm": 5000.0, "max_hp": 150.0, "fuel_capacity": 7.0}),
+		"phys": _ph("moto", 165.0, {"drag_coef": 0.22, "gears": PackedFloat32Array([2.2, 1.5, 1.0]), "redline": 7500.0, "peak_rpm": 5000.0, "max_hp": 150.0, "fuel_capacity": 7.0, "tire_mu": 1.23, "steer_rate": 4.4, "steer_return": 4.0}),
 		"lamps": {"head": [[0.0, 0.86, -0.58]], "tail": [[0.0, 0.64, 0.82]], "size": [0.16, 0.08]},
 		"bumpers": {"style": "none"}, "mirrors": [],
-		"eject_dv": 4.0,
+		"eject_dv": 4.6,
 		"ride": {"kind": "scooter", "seat": [0.84, 0.2], "bars": [0.9, -0.58, 0.25], "feet": [0.26, -0.1, 0.15], "lean": 0.22},
 		"axles": [_ax(-0.62, 0.2, 0.09, 0.0, 0), _ax(0.55, 0.2, 0.1, 0.0, 1)]}
 
@@ -968,12 +1017,77 @@ static func _m_bicycle() -> Dictionary:
 		"vmax_kmh": 26.0, "ai_vmax": 5.5, "blocks": bl, "decals": [], "opts": opts, "liv": [], "anchors": {},
 		"engine": {"cyl": 1, "sound": "none"}, "uses_fuel": false, "stiff_k": 0.4, "part_hp_k": 0.5, "crash_k": 1.8,
 		"beam": [3.0, 8.0],
-		"phys": _ph("bike", 92.0, {"drag_coef": 0.3}),
+		"phys": _ph("bike", 92.0, {"drag_coef": 0.3, "tire_mu": 1.28, "steer_rate": 4.3, "steer_return": 4.0}),
 		"lamps": {"head": [], "tail": [], "size": [0.1, 0.06]},
 		"bumpers": {"style": "none"}, "mirrors": [],
-		"eject_dv": 3.0,
+		"eject_dv": 3.8,
 		"ride": {"kind": "pedal", "seat": [0.98, 0.3], "bars": [0.97, -0.42, 0.2], "feet": [0.34, 0.12, 0.12], "lean": 0.31, "crank": 0.17},
 		"axles": [_ax(-0.55, 0.34, 0.04, 0.0, 0), _ax(0.55, 0.34, 0.04, 0.0, 1)]}
+
+
+static func _m_pipra() -> Dictionary:
+	var s := _car({"L": 3.48, "W": 1.59, "r": 0.26, "belt": 0.68, "gy": 1.12, "roof": 1.17,
+		"gz0": -0.85, "gz1": 1.57, "gin": [0.57, 0.18, 0.095], "win": [[-0.77, 0.03], [0.14, 1.37]]})
+	s.merge({"palette": "pipra", "vmax_kmh": 138.0, "track": 1.34, "cgf": 1.05, "cgr": 1.14, "cgh": 0.47,
+		"wr": 0.28, "phys": _ph("car", 880.0, {"rear_drive": false, "drag_coef": 0.42}),
+		"axles": [_ax(-1.05, 0.28, 0.17, 0.72, 0), _ax(1.14, 0.28, 0.17, 0.72, 1)]}, true)
+	return s
+
+
+static func _m_kantrel() -> Dictionary:
+	var s := _car({"L": 3.78, "W": 1.63, "r": 0.09, "belt": 0.68, "gy": 1.06, "roof": 1.10,
+		"gz0": -0.61, "gz1": 1.65, "gr": 0.07, "gin": [0.26, 0.20, 0.09],
+		"win": [[-0.58, 0.36], [0.48, 1.52]], "opts": [["rack", 0.22]]})
+	s.merge({"palette": "kantrel", "era": "old", "vmax_kmh": 146.0, "track": 1.35, "cgf": 1.09, "cgr": 1.21,
+		"cgh": 0.51, "wr": 0.28, "phys": _ph("old", 935.0, {"rear_drive": false}),
+		"axles": [_ax(-1.09, 0.28, 0.18, 0.74, 0), _ax(1.21, 0.28, 0.18, 0.74, 1)]}, true)
+	return s
+
+
+static func _m_lentara() -> Dictionary:
+	var s := _car({"L": 4.84, "W": 1.86, "r": 0.18, "belt": 0.73, "gy": 1.10, "roof": 1.16,
+		"gz0": -0.94, "gz1": 2.19, "gin": [0.50, 0.23, 0.095], "win": [[-0.89, 0.05], [0.17, 1.05], [1.18, 2.05]],
+		"opts": [["rails", 0.60]]})
+	s.merge({"palette": "lentara", "vmax_kmh": 190.0, "track": 1.59, "cgf": 1.34, "cgr": 1.49, "cgh": 0.55,
+		"wr": 0.32, "engine": {"cyl": 4, "sound": "diesel"}, "phys": _ph("diesel", 1550.0, {"rear_drive": false}),
+		"axles": [_ax(-1.34, 0.32, 0.22, 0.85, 0), _ax(1.49, 0.32, 0.22, 0.85, 1)]}, true)
+	return s
+
+
+static func _m_brenska() -> Dictionary:
+	var s := _car({"L": 4.21, "W": 1.82, "bhl": 2.07, "r": 0.20, "sill": 0.29, "y0": 0.49, "belt": 0.86,
+		"gy": 1.29, "roof": 1.35, "gz0": -0.88, "gz1": 1.86, "gin": [0.43, 0.26, 0.11],
+		"win": [[-0.82, 0.09], [0.21, 1.02], [1.12, 1.71]], "opts": [["rails", 0.43]]})
+	s.merge({"palette": "brenska", "vmax_kmh": 167.0, "track": 1.55, "cgf": 1.20, "cgr": 1.34, "cgh": 0.64,
+		"wr": 0.35, "bottom": 0.29, "phys": _ph("car", 1420.0, {"rear_drive": false, "drag_coef": 0.60}),
+		"axles": [_ax(-1.20, 0.35, 0.23, 0.84, 0), _ax(1.34, 0.35, 0.23, 0.84, 1)]}, true)
+	s["bumpers"]["y"] = 0.48
+	return s
+
+
+static func _m_pacznik() -> Dictionary:
+	var s := _m_van_small()
+	s.merge({"palette": "pacznik", "roof": 1.86, "body_h": 2.02, "vmax_kmh": 145.0, "cgh": 0.75,
+		"liv": ["delivery"], "phys": _ph("van", 1710.0, {"rear_drive": false, "drag_coef": 0.78})}, true)
+	s["blocks"].append(_b(0.85, -0.66, 2.14, 1.62, 1.86, {"r": 0.13, "in": [0.25, 0.06, 0.035], "top": "paint2"}))
+	s["anchors"]["roof"] = [-0.75, -0.36, 0.75, 1.98, 1.86]
+	s["opts"] = []
+	return s
+
+
+static func _m_pomost() -> Dictionary:
+	var s := _m_box_truck()
+	var blocks: Array = s["blocks"]
+	blocks.pop_back()
+	blocks.append(_b(1.11, -1.79, 3.68, 0.82, 1.02, {"r": 0.045, "side": "paint2", "top": "#45474b"}))
+	blocks.append(_b(1.07, -1.78, -1.64, 1.02, 1.64, {"r": 0.025, "side": "trim", "top": "trim"}))
+	for x in [-1.04, 1.04]:
+		blocks.append(_bx(x - 0.04, x + 0.04, -1.60, 3.57, 1.02, 1.065, {"side": "trim", "top": "trim"}))
+	s.merge({"palette": "pomost", "roof": 2.45, "body_h": 2.45, "vmax_kmh": 98.0, "ai_vmax": 21.0, "cgh": 0.91,
+		"phys": _ph("truck", 5100.0, {"drag_coef": 1.28})}, true)
+	s["lamps"]["tail"] = [[0.88, 0.99, 3.60], [-0.88, 0.99, 3.60]]
+	return s
+
 
 
 static func _livery_parts(id: String, a: Dictionary) -> Dictionary:

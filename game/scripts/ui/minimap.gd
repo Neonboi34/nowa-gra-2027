@@ -3,9 +3,8 @@ extends Control
 
 signal teleport_requested(world: Vector2)
 
-var tex: Texture2D
-var origin := Vector2.ZERO
-var mpp := 2.0
+const LABEL_MERGE_DISTANCE := 2.0
+
 var player: Player
 var markers: Array = []
 var labels: Array = []
@@ -15,152 +14,120 @@ var font: Font
 var overlay_roads: Array = []
 var debug_teleport := false
 
+var _pieces: Array[MapPiece] = []
+var _bounds := Rect2()
+
 
 func setup(region_dir: String, region: Dictionary) -> void:
-	var mm: Dictionary = region.get("minimap", {})
-	if mm.is_empty():
-		return
-	var path := region_dir.path_join("minimap.png")
-	if ResourceLoader.exists(path):
-		tex = load(path)
-	else:
-		var img := Image.load_from_file(ProjectSettings.globalize_path(path))
-		if img:
-			tex = ImageTexture.create_from_image(img)
-	origin = Vector2(mm["origin"][0], mm["origin"][1])
-	mpp = mm["mpp"]
-	for c in region.get("centers", []):
-		if c["kind"] != "village":
-			labels.append([c["name"], Vector2(c["pos"][0], c["pos"][1]), c["kind"]])
+	setup_pieces([{"dir": region_dir, "info": region}])
+
+
+func setup_pieces(pieces: Array) -> void:
+	_pieces.clear()
+	_bounds = Rect2()
+	labels.clear()
 	font = ThemeDB.fallback_font
+	var prior_ownership: Array[Rect2] = []
+	for entry: Dictionary in pieces:
+		var region: Dictionary = entry["info"]
+		_append_labels(region)
+		var piece := _load_piece(entry, prior_ownership)
+		if piece != null:
+			_pieces.append(piece)
+			for clip in piece.clips:
+				_bounds = _bounds.merge(clip) if _bounds.has_area() else clip
+		if entry.has("own"):
+			prior_ownership.append(entry["own"])
 
 
-const ROAD_RGB := Color8(232, 228, 216)
-const BG_RGB := Color8(88, 112, 66)
+func _append_labels(region: Dictionary) -> void:
+	for center: Dictionary in region.get("centers", []):
+		if center["kind"] == "village":
+			continue
+		var point := MapEdits.v2(center["pos"])
+		var duplicate := labels.any(func(label: Array) -> bool:
+			return label[0] == center["name"] and point.distance_to(label[1]) <= LABEL_MERGE_DISTANCE)
+		if not duplicate:
+			labels.append([center["name"], point, center["kind"]])
+
+
+static func _load_piece(entry: Dictionary, prior_ownership: Array[Rect2]) -> MapPiece:
+	var mm: Dictionary = entry["info"].get("minimap", {})
+	if mm.is_empty() or float(mm["mpp"]) <= 0.0:
+		return null
+	var texture: Texture2D = entry.get("texture")
+	if texture == null:
+		var path: String = entry["dir"].path_join("minimap.png")
+		if ResourceLoader.exists(path):
+			texture = load(path) as Texture2D
+		else:
+			var img := Image.load_from_file(ProjectSettings.globalize_path(path))
+			if img != null:
+				texture = ImageTexture.create_from_image(img)
+	if texture == null:
+		return null
+	var piece := MapPiece.new()
+	piece.tex = texture
+	piece.origin = MapEdits.v2(mm["origin"])
+	piece.mpp = float(mm["mpp"])
+	var bounds := Rect2(piece.origin, texture.get_size() * piece.mpp)
+	var own: Rect2 = entry.get("own", bounds)
+	var clip := bounds.intersection(own)
+	if clip.has_area():
+		piece.clips.append(clip)
+	for prior in prior_ownership:
+		var remaining: Array[Rect2] = []
+		for part in piece.clips:
+			_subtract_rect(part, prior, remaining)
+		piece.clips = remaining
+	return piece
+
+
+static func _subtract_rect(rect: Rect2, cut: Rect2, result: Array[Rect2]) -> void:
+	var overlap := rect.intersection(cut)
+	if not overlap.has_area():
+		result.append(rect)
+		return
+	var strips: Array[Rect2] = [
+		Rect2(rect.position, Vector2(rect.size.x, overlap.position.y - rect.position.y)),
+		Rect2(rect.position.x, overlap.end.y, rect.size.x, rect.end.y - overlap.end.y),
+		Rect2(rect.position.x, overlap.position.y, overlap.position.x - rect.position.x, overlap.size.y),
+		Rect2(overlap.end.x, overlap.position.y, rect.end.x - overlap.end.x, overlap.size.y),
+	]
+	for strip in strips:
+		if strip.has_area():
+			result.append(strip)
 
 
 func apply_road_edits(edit: Dictionary) -> bool:
-	if tex == null:
+	if not _bounds.has_area():
 		return false
 	if edit.is_empty():
 		return true
-	var src := tex.get_image()
-	if src == null:
-		return false
-	var img := src.duplicate() as Image
-	if img.is_compressed():
-		img.decompress()
-	var keeps: Array = edit.get("keep_roads", [])
-	for r in edit.get("del_roads", []):
-		_erase_road(img, r["pts"], float(r["w"]) * 0.5 + 1.5, keeps)
-	for e in (edit["merged"] as Dictionary).get("edges", []):
-		if e.get("ov", false):
-			_paint_road(img, MapEdits._pack(e["pts"]), float(e["w"]) * 0.5)
-	tex = ImageTexture.create_from_image(img)
-	return true
-
-
-func _px_range(a: Vector2, b: Vector2, grow: float, img: Image) -> Rect2i:
-	var r := Rect2(a, Vector2.ZERO).expand(b).grow(grow)
-	var lo := Vector2i(_world_to_tex(r.position).floor())
-	var hi := Vector2i(_world_to_tex(r.end).ceil())
-	var mx := img.get_size() - Vector2i.ONE
-	lo = lo.clamp(Vector2i.ZERO, mx)
-	hi = hi.clamp(Vector2i.ZERO, mx)
-	return Rect2i(lo, hi - lo)
-
-
-func _px_world(px: int, py: int) -> Vector2:
-	return origin + (Vector2(px, py) + Vector2(0.5, 0.5)) * mpp
-
-
-static func _roadish(c: Color) -> bool:
-	return absf(c.r - ROAD_RGB.r) + absf(c.g - ROAD_RGB.g) + absf(c.b - ROAD_RGB.b) < 0.2
-
-
-static func _covered(p: Vector2, keeps: Array) -> bool:
-	for r in keeps:
-		if not (r["box"] as Rect2).has_point(p):
-			continue
-		var pts: PackedVector2Array = r["pts"]
-		var lim := float(r["w"]) * 0.5 + 0.75
-		for j in pts.size() - 1:
-			if Geometry2D.get_closest_point_to_segment(p, pts[j], pts[j + 1]).distance_to(p) <= lim:
-				return true
-	return false
-
-
-func _sample_out(img: Image, q: Vector2, dir: Vector2, half: float) -> Color:
-	var mx := img.get_size()
-	for sgn in [1.0, -1.0]:
-		var dist := half + mpp
-		while dist < half + 14.0:
-			var t := Vector2i(_world_to_tex(q + dir * dist * sgn).floor())
-			if t.x >= 0 and t.y >= 0 and t.x < mx.x and t.y < mx.y:
-				var c := img.get_pixelv(t)
-				if not _roadish(c):
-					return c
-			dist += mpp
-	return BG_RGB
-
-
-func _erase_road(img: Image, pts: PackedVector2Array, half: float, keeps: Array) -> void:
-	var near: Array = []
-	var box := Rect2(pts[0], Vector2.ZERO)
-	for p in pts:
-		box = box.expand(p)
-	box = box.grow(half + 2.0)
-	for r in keeps:
-		if (r["box"] as Rect2).intersects(box):
-			near.append(r)
-	for j in pts.size() - 1:
-		var a := pts[j]
-		var b := pts[j + 1]
-		var rr := _px_range(a, b, half, img)
-		for py in range(rr.position.y, rr.end.y + 1):
-			for px in range(rr.position.x, rr.end.x + 1):
-				var w := _px_world(px, py)
-				var q := Geometry2D.get_closest_point_to_segment(w, a, b)
-				if q.distance_to(w) > half or not _roadish(img.get_pixel(px, py)) or _covered(w, near):
-					continue
-				var dir := (w - q).normalized() if w.distance_to(q) > 0.01 else (b - a).orthogonal().normalized()
-				img.set_pixel(px, py, _sample_out(img, q, dir, half))
-
-
-func _paint_road(img: Image, pts: PackedVector2Array, half: float) -> void:
-	for j in pts.size() - 1:
-		var a := pts[j]
-		var b := pts[j + 1]
-		var rr := _px_range(a, b, half, img)
-		for py in range(rr.position.y, rr.end.y + 1):
-			for px in range(rr.position.x, rr.end.x + 1):
-				var w := _px_world(px, py)
-				if Geometry2D.get_closest_point_to_segment(w, a, b).distance_to(w) <= half:
-					img.set_pixel(px, py, ROAD_RGB)
+	var success := true
+	for piece in _pieces:
+		if not piece.clips.is_empty() and not piece.apply_road_edits(edit):
+			success = false
+	return success
 
 
 func _process(_delta: float) -> void:
 	queue_redraw()
 
 
-func _world_to_tex(p: Vector2) -> Vector2:
-	return (p - origin) / mpp
-
-
 func _big_area() -> Rect2:
 	var vp := get_viewport_rect().size
-	var ts := tex.get_size()
-	var k := minf((vp.x - 80) / ts.x, (vp.y - 80) / ts.y)
-	return Rect2((vp - ts * k) * 0.5, ts * k)
+	var k := minf((vp.x - 80) / _bounds.size.x, (vp.y - 80) / _bounds.size.y)
+	return Rect2((vp - _bounds.size * k) * 0.5, _bounds.size * k)
 
 
 func _screen_to_world(sp: Vector2) -> Vector2:
 	var area := _big_area()
-	return origin + (sp - area.position) / area.size * tex.get_size() * mpp
+	return _bounds.position + (sp - area.position) / area.size * _bounds.size
 
 
 func _input(event: InputEvent) -> void:
-	if not big or not debug_teleport or tex == null:
+	if not big or not debug_teleport or not _bounds.has_area():
 		return
 	var mb := event as InputEventMouseButton
 	if mb and mb.pressed and mb.button_index == MOUSE_BUTTON_RIGHT and _big_area().has_point(mb.position):
@@ -175,26 +142,33 @@ func _draw() -> void:
 
 
 func _minimap_draw() -> void:
-	if tex == null or player == null:
+	if not _bounds.has_area() or player == null:
 		return
 	var pp := Vector2(player.global_position.x, player.global_position.z)
 	var area: Rect2
-	var src: Rect2
+	var world_view: Rect2
 	if big:
 		var vp := get_viewport_rect().size
 		area = _big_area()
-		src = Rect2(Vector2.ZERO, tex.get_size())
+		world_view = _bounds
 		draw_rect(Rect2(Vector2.ZERO, vp), Color(0, 0, 0, 0.75))
 	else:
 		area = Rect2(Vector2.ZERO, size)
-		var half := view_m / mpp * 0.5
-		var c := _world_to_tex(pp)
-		src = Rect2(c - Vector2(half, half), Vector2(half, half) * 2.0)
+		var extent := Vector2(view_m, view_m)
+		world_view = Rect2(pp - extent * 0.5, extent)
 		draw_rect(area.grow(3), Color(0.05, 0.05, 0.06, 0.85))
-	draw_texture_rect_region(tex, area, src, Color(1, 1, 1, 0.95))
+	var scale_to_screen := area.size / world_view.size
+	for piece in _pieces:
+		for clip in piece.clips:
+			var visible := clip.intersection(world_view)
+			if not visible.has_area():
+				continue
+			var dest := Rect2(area.position + (visible.position - world_view.position) * scale_to_screen,
+				visible.size * scale_to_screen)
+			var pixels := Rect2(piece._world_to_tex(visible.position), visible.size / piece.mpp)
+			draw_texture_rect_region(piece.tex, dest, pixels, Color(1, 1, 1, 0.95))
 	var to_screen := func(world: Vector2) -> Vector2:
-		var t := _world_to_tex(world)
-		return area.position + (t - src.position) / src.size * area.size
+		return area.position + (world - world_view.position) * scale_to_screen
 	for pl: PackedVector2Array in overlay_roads:
 		for i in pl.size() - 1:
 			var s0: Vector2 = to_screen.call(pl[i])
@@ -263,3 +237,112 @@ func _minimap_draw() -> void:
 		draw_string(font, Vector2(size.x * 0.5 - 4, 14), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 1, 1, 0.8))
 		draw_string_outline(font, Vector2(4, size.y + 18), "M: map", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.8))
 		draw_string(font, Vector2(4, size.y + 18), "M: map", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1, 1, 1, 0.75))
+
+
+class MapPiece:
+	const ROAD_RGB := Color8(232, 228, 216)
+	const BG_RGB := Color8(88, 112, 66)
+
+	var tex: Texture2D
+	var origin: Vector2
+	var mpp: float
+	var clips: Array[Rect2] = []
+
+	func _world_to_tex(p: Vector2) -> Vector2:
+		return (p - origin) / mpp
+
+
+	func apply_road_edits(edit: Dictionary) -> bool:
+		var src := tex.get_image()
+		if src == null:
+			return false
+		var img := src.duplicate() as Image
+		if img.is_compressed():
+			img.decompress()
+		var keeps: Array = edit.get("keep_roads", [])
+		for r in edit.get("del_roads", []):
+			_erase_road(img, r["pts"], float(r["w"]) * 0.5 + 1.5, keeps)
+		for e in (edit["merged"] as Dictionary).get("edges", []):
+			if e.get("ov", false):
+				_paint_road(img, MapEdits._pack(e["pts"]), float(e["w"]) * 0.5)
+		tex = ImageTexture.create_from_image(img)
+		return true
+
+
+	func _px_range(a: Vector2, b: Vector2, grow: float, img: Image) -> Rect2i:
+		var r := Rect2(a, Vector2.ZERO).expand(b).grow(grow)
+		var lo := Vector2i(_world_to_tex(r.position).floor())
+		var hi := Vector2i(_world_to_tex(r.end).ceil())
+		var mx := img.get_size() - Vector2i.ONE
+		lo = lo.clamp(Vector2i.ZERO, mx)
+		hi = hi.clamp(Vector2i.ZERO, mx)
+		return Rect2i(lo, hi - lo)
+
+
+	func _px_world(px: int, py: int) -> Vector2:
+		return origin + (Vector2(px, py) + Vector2(0.5, 0.5)) * mpp
+
+
+	static func _roadish(c: Color) -> bool:
+		return absf(c.r - ROAD_RGB.r) + absf(c.g - ROAD_RGB.g) + absf(c.b - ROAD_RGB.b) < 0.2
+
+
+	static func _covered(p: Vector2, keeps: Array) -> bool:
+		for r in keeps:
+			if not (r["box"] as Rect2).has_point(p):
+				continue
+			var pts: PackedVector2Array = r["pts"]
+			var lim := float(r["w"]) * 0.5 + 0.75
+			for j in pts.size() - 1:
+				if Geometry2D.get_closest_point_to_segment(p, pts[j], pts[j + 1]).distance_to(p) <= lim:
+					return true
+		return false
+
+
+	func _sample_out(img: Image, q: Vector2, dir: Vector2, half: float) -> Color:
+		var mx := img.get_size()
+		for sgn in [1.0, -1.0]:
+			var dist := half + mpp
+			while dist < half + 14.0:
+				var t := Vector2i(_world_to_tex(q + dir * dist * sgn).floor())
+				if t.x >= 0 and t.y >= 0 and t.x < mx.x and t.y < mx.y:
+					var c := img.get_pixelv(t)
+					if not _roadish(c):
+						return c
+				dist += mpp
+		return BG_RGB
+
+
+	func _erase_road(img: Image, pts: PackedVector2Array, half: float, keeps: Array) -> void:
+		var near: Array = []
+		var box := Rect2(pts[0], Vector2.ZERO)
+		for p in pts:
+			box = box.expand(p)
+		box = box.grow(half + 2.0)
+		for r in keeps:
+			if (r["box"] as Rect2).intersects(box):
+				near.append(r)
+		for j in pts.size() - 1:
+			var a := pts[j]
+			var b := pts[j + 1]
+			var rr := _px_range(a, b, half, img)
+			for py in range(rr.position.y, rr.end.y + 1):
+				for px in range(rr.position.x, rr.end.x + 1):
+					var w := _px_world(px, py)
+					var q := Geometry2D.get_closest_point_to_segment(w, a, b)
+					if q.distance_to(w) > half or not _roadish(img.get_pixel(px, py)) or _covered(w, near):
+						continue
+					var dir := (w - q).normalized() if w.distance_to(q) > 0.01 else (b - a).orthogonal().normalized()
+					img.set_pixel(px, py, _sample_out(img, q, dir, half))
+
+
+	func _paint_road(img: Image, pts: PackedVector2Array, half: float) -> void:
+		for j in pts.size() - 1:
+			var a := pts[j]
+			var b := pts[j + 1]
+			var rr := _px_range(a, b, half, img)
+			for py in range(rr.position.y, rr.end.y + 1):
+				for px in range(rr.position.x, rr.end.x + 1):
+					var w := _px_world(px, py)
+					if Geometry2D.get_closest_point_to_segment(w, a, b).distance_to(w) <= half:
+						img.set_pixel(px, py, ROAD_RGB)

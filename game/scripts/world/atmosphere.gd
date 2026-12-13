@@ -70,7 +70,9 @@ func _ready() -> void:
 
 
 func skip_hours(h: float) -> void:
-	hour = fposmod(hour + h, 24.0)
+	var total := hour + h
+	GameDate.advance(int(floorf(total / 24.0)))
+	hour = fposmod(total, 24.0)
 
 
 func toggle_rain() -> void:
@@ -101,7 +103,10 @@ func _process(delta: float) -> void:
 
 
 func _atmosphere_step(delta: float) -> void:
+	var prev_hour := hour
 	hour = fposmod(hour + delta * 24.0 / (day_minutes * 60.0), 24.0)
+	if hour < prev_hour:
+		GameDate.advance()
 	_weather_t -= delta
 	if _weather_t <= 0.0:
 		raining = _rng.randf() < (0.35 if not raining else 0.45)

@@ -130,10 +130,15 @@ func _check_mesh(v: Vehicle, sp: Dictionary, tag: String) -> void:
 func _setup_drive() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 11
+	var rider := Node.new()
+	root.add_child(rider)
 	for i in ids.size():
 		var v := VehicleFactory.make(ids[i], rng, "", Color(0, 0, 0, 0), 0)
 		root.add_child(v)
 		v.collision_mask = 0
+		if v.two_wheel:
+			v.driver = rider
+			v.set_process(false)
 		v.position = Vector3(float(i) * 30.0, 0.0, 0.0)
 		cars.append(v)
 		top.append(0.0)
@@ -288,7 +293,7 @@ func _dump_entry(v: Vehicle, label: String, cat: String) -> Dictionary:
 					nodes.append([sub, (ch as Node3D).transform * (sub as Node3D).transform])
 	for e in nodes:
 		var mi := e[0] as MeshInstance3D
-		if mi == v._body or mi == v._under:
+		if mi == v._body:
 			continue
 		var col := Color(0.1, 0.1, 0.1)
 		var mat := mi.material_override
@@ -298,7 +303,7 @@ func _dump_entry(v: Vehicle, label: String, cat: String) -> Dictionary:
 			col = Color(0.9, 0.86, 0.72)
 		elif v.lamp_tails().has(mi):
 			col = Color(0.65, 0.04, 0.03)
-		_flat(tris, e[1], mi.mesh, col, v, false)
+		_flat(tris, e[1], mi.mesh, col, v, mi == v._door)
 	return {"label": label, "cat": cat, "L": v.length, "W": v.width, "tris": tris}
 
 

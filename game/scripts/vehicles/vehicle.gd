@@ -1,6 +1,23 @@
 class_name Vehicle
 extends RigidBody3D
 
+const PLAYER_HANDLING := {
+	"micro": {"steer_headroom": 0.76, "steer_response": 1.04, "rear_balance": 1.030, "handbrake_grip": 0.68},
+	"compact": {"steer_headroom": 0.88, "steer_response": 1.02, "rear_balance": 1.015, "handbrake_grip": 0.61},
+	"sedan": {"steer_headroom": 0.96, "steer_response": 0.97, "rear_balance": 1.000, "handbrake_grip": 0.59},
+	"wagon": {"steer_headroom": 0.86, "steer_response": 0.91, "rear_balance": 1.035, "handbrake_grip": 0.64},
+	"sport": {"steer_headroom": 1.15, "steer_response": 1.1, "rear_balance": 0.990, "handbrake_grip": 0.54},
+	"luxury": {"steer_headroom": 0.82, "steer_response": 0.89, "rear_balance": 1.045, "handbrake_grip": 0.66},
+	"suv": {"steer_headroom": 0.75, "steer_response": 0.92, "rear_balance": 1.025, "handbrake_grip": 0.7},
+	"van": {"steer_headroom": 0.74, "steer_response": 0.9, "rear_balance": 1.040, "handbrake_grip": 0.78},
+	"truck": {"steer_headroom": 0.61, "steer_response": 0.87, "rear_balance": 1.025, "handbrake_grip": 0.86},
+	"bus": {"steer_headroom": 0.56, "steer_response": 0.85, "rear_balance": 1.040, "handbrake_grip": 0.9},
+	"tractor": {"steer_headroom": 0.94, "steer_response": 0.94, "rear_balance": 1.020, "handbrake_grip": 0.86},
+	"motorbike": {"steer_headroom": 0.81, "steer_response": 0.97, "rear_balance": 1.020, "handbrake_grip": 0.96},
+	"scooter": {"steer_headroom": 0.75, "steer_response": 0.87, "rear_balance": 1.025, "handbrake_grip": 0.97},
+	"bicycle": {"steer_headroom": 0.94, "steer_response": 0.94, "rear_balance": 1.010, "handbrake_grip": 0.98},
+}
+
 signal impact(strength: float)
 signal hit_vehicle(other: Vehicle, dv: float)
 signal exploded
@@ -75,8 +92,19 @@ var steer_input := 0.0
 var handbrake := false
 var auto_reverse := true
 var driver: Node = null
+var entry_user: Player
+var _entry_geometry: Dictionary
+var _door: MeshInstance3D
+var _door_angle := 0.0
 var steer := 0.0
 var steer_cap := 0.6
+var _player_steer_headroom := 0.96
+var _player_steer_response := 0.97
+var _player_rear_balance := 1.0
+var _player_handbrake_grip := 0.59
+var _player_grip_scale := 1.0
+var _handbrake_blend := 0.0
+var _contact_grip := 1.0
 var sliding := 0.0
 var rpm := 900.0
 var gear := 1
@@ -143,7 +171,6 @@ var _lamp_home: Dictionary = {}
 var _dent_hit: Array = []
 var roll: CarRoll
 var _tilt: Node3D
-var _under: MeshInstance3D
 var _side_f := 0.0
 var _fwd_f := 0.0
 var _shove := 0.0
@@ -162,6 +189,8 @@ var _hy_z := 0.0
 var _hy := 0.0
 var _hy_age := 0
 var _tick_vel := Vector3.ZERO
+var _pre_impact_velocity := Vector3.ZERO
+var _impact_frame := -1
 var flooded := false
 var _flood_t := 0.0
 var _soak_t := 0.0
@@ -191,6 +220,16 @@ func _ready() -> void:
 		add_to_group("police_cars")
 	hp = max_hp
 	_spec = VehicleModels.spec(model)
+	var handling_class := String(_spec.get("handling_class", "sedan"))
+	var tuning: Dictionary = PLAYER_HANDLING.get(handling_class, PLAYER_HANDLING["sedan"])
+	_player_steer_headroom = tuning["steer_headroom"]
+	_player_steer_response = tuning["steer_response"]
+	_player_rear_balance = tuning["rear_balance"]
+	_player_handbrake_grip = tuning["handbrake_grip"]
+	if heavy or kind == "tractor":
+		_player_grip_scale = 0.25
+	elif two_wheel or handling_class == "van" or handling_class == "suv":
+		_player_grip_scale = 0.4
 	_eject_dv = float(_spec.get("eject_dv", 0.0))
 	fuel = fuel_capacity * randf_range(0.35, 0.95)
 	mass = vehicle_mass
@@ -228,11 +267,17 @@ func _ready() -> void:
 	roll = CarRoll.new()
 	roll.setup(self)
 	_body = MeshInstance3D.new()
-	_body.mesh = VehicleBody.mesh(model, livery, variant)
+	_entry_geometry = VehicleBody.entry_meshes(model, livery, variant)
+	_body.mesh = _entry_geometry["body"]
 	_body.material_override = VehicleBody.material()
 	_tilt.add_child(_body)
+	if _entry_geometry.has("door"):
+		_door = MeshInstance3D.new()
+		_door.name = "DriverDoor"
+		_door.mesh = _entry_geometry["door"]
+		_door.material_override = VehicleBody.material()
+		_tilt.add_child(_door)
 	_apply_paint()
-	_make_underbody()
 	_make_lights()
 	_bar_kind = VehicleModels.bar_kind(_spec, livery, variant)
 	if _bar_kind != "":
@@ -242,8 +287,9 @@ func _ready() -> void:
 	_tilt.add_child(parts)
 	parts.setup(self)
 	deform = CarDeform.new(self)
-	systems = CarSystems.new()
-	systems.setup(self)
+	if kind != "bike":
+		systems = CarSystems.new()
+		systems.setup(self)
 	_settle_ground.call_deferred()
 
 
@@ -327,7 +373,7 @@ func lamp_is_broken(lamp: MeshInstance3D) -> bool:
 
 
 func engine_running() -> bool:
-	return not wrecked and not flooded and fuel > 0.0 and (systems == null or systems.alive())
+	return not wrecked and not flooded and (not uses_fuel or fuel > 0.0) and (systems == null or systems.alive())
 
 
 func _restore_lamps() -> void:
@@ -407,7 +453,12 @@ func take_damage(amount: float, info: Dictionary) -> void:
 	if wrecked or flooded:
 		return
 	var crash: bool = info.get("kind", "") == "crash"
-	hp = maxf(hp - amount, 1.0) if crash else hp - amount
+	if crash:
+		# A fall can damage these frames without making them unrideable.
+		var floor_hp := minf(hp, max_hp * 0.25) if _keeps_wheels_in_crashes() else 1.0
+		hp = maxf(hp - amount, floor_hp)
+	else:
+		hp -= amount
 	if parts and info.has("from") and not crash:
 		parts.hit_from(info["from"], amount / 12.0)
 		if systems:
@@ -420,7 +471,7 @@ func take_damage(amount: float, info: Dictionary) -> void:
 		if police and _crime_cd <= 0.0 and driver != src:
 			_crime_cd = 1.0
 			Wanted.crime_at(0.5, global_position)
-	if hp <= max_hp * 0.15 and _burn_t <= 0.0:
+	if uses_fuel and hp <= max_hp * 0.15 and _burn_t <= 0.0:
 		_burn_t = 0.001
 	if hp <= 0.0:
 		_explode_pending = true
@@ -462,10 +513,16 @@ func repaint(col: Color) -> void:
 
 
 func _apply_paint() -> void:
-	_body.set_instance_shader_parameter("paint", Vector3(body_color.r, body_color.g, body_color.b))
-	_body.set_instance_shader_parameter("paint2", Vector3(paint2.r, paint2.g, paint2.b))
-	_body.set_instance_shader_parameter("wear", wear)
-	_body.set_instance_shader_parameter("dims", Vector4(width * 0.5, length * 0.5, 1.0 if wrecked else 0.0, 0.0))
+	_paint_mesh(_body)
+	if _door:
+		_paint_mesh(_door)
+
+
+func _paint_mesh(mesh: MeshInstance3D) -> void:
+	mesh.set_instance_shader_parameter("paint", Vector3(body_color.r, body_color.g, body_color.b))
+	mesh.set_instance_shader_parameter("paint2", Vector3(paint2.r, paint2.g, paint2.b))
+	mesh.set_instance_shader_parameter("wear", wear)
+	mesh.set_instance_shader_parameter("dims", Vector4(width * 0.5, length * 0.5, 1.0 if wrecked else 0.0, 0.0))
 
 
 func _burn_fuel(delta: float) -> void:
@@ -663,37 +720,46 @@ func _eject_driver() -> void:
 		Combat.inst.pedestrians.spawn_loose(Vector2(spot.x, spot.z), Vector2(global_position.x, global_position.z))
 
 
-func _throw_rider(dv: float, dir: Vector3) -> void:
+func _throw_rider(dv: float, dir: Vector3) -> Node3D:
 	var drv := driver
 	if drv == null or not is_instance_valid(drv):
-		return
+		return null
 	var lv := Vector3(linear_velocity.x, 0.0, linear_velocity.z)
 	var push := lv * 0.8 + Vector3.UP * 2.0 + dir * dv * 0.4
 	var spot := global_position
+	if is_instance_valid(entry_user):
+		spot += dir * (width * 0.5 + 0.15)
 	clear_controls()
 	handbrake = true
 	if drv is Player:
 		(drv as Player).knock_off(push, clampf((dv - 2.0) * 3.0, 3.0, 70.0))
-		return
+		return drv
 	driver = null
 	if drv.has_method("release"):
 		drv.call("release")
 	var body: CharBody = null
 	if rider != null and is_instance_valid(rider):
 		body = rider.take_body()
-	if Combat.inst == null:
-		return
-	if drv is PoliceDriver:
-		Combat.inst.spawn_fighter("police", Terrain.at(spot), WeaponDefs.PISTOL, 70.0, 0.0)
-	elif Combat.inst.pedestrians:
+		rider = null
+	if Combat.inst == null or drv is PoliceDriver or Combat.inst.pedestrians == null:
+		if body:
+			body.queue_free()
+		if Combat.inst and drv is PoliceDriver:
+			var cop := Combat.inst.spawn_fighter("police", Terrain.at(spot), WeaponDefs.PISTOL, 70.0, 0.0)
+			cop.body.ragdoll(push, 0.8, 0.75, false, 1.4, self)
+			return cop
+		return null
+	else:
 		var ped := Combat.inst.pedestrians.spawn_loose(Vector2(spot.x, spot.z), Vector2(spot.x, spot.z) - Vector2(dir.x, dir.z), body)
 		ped.thrown(push, dv, self)
+		return ped
+	return null
 
 
-func knock_rider(dv: float, from: Vector3) -> void:
+func knock_rider(dv: float, from: Vector3) -> Node3D:
 	var away := global_position - from
 	away.y = 0.0
-	_throw_rider(dv, away.normalized() if away.length() > 0.01 else Vector3.ZERO)
+	return _throw_rider(dv, away.normalized() if away.length() > 0.01 else Vector3.ZERO)
 
 
 func _mount_rider() -> void:
@@ -744,26 +810,6 @@ func _make_fx(fire: bool) -> CPUParticles3D:
 	fx.position = Vector3(0, roof_height + 0.1, -length * 0.32)
 	add_child(fx)
 	return fx
-
-
-static var _under_mat: StandardMaterial3D
-
-
-func _make_underbody() -> void:
-	if two_wheel:
-		return
-	if _under_mat == null:
-		_under_mat = StandardMaterial3D.new()
-		_under_mat.albedo_color = Color(0.09, 0.09, 0.1)
-		_under_mat.roughness = 0.95
-	var bm := BoxMesh.new()
-	bm.size = Vector3(width * 0.94, 0.05, length * 0.95)
-	_under = MeshInstance3D.new()
-	_under.mesh = bm
-	_under.material_override = _under_mat
-	_under.position = Vector3(0, bottom + 0.03, 0)
-	_under.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_tilt.add_child(_under)
 
 
 func is_tipped() -> bool:
@@ -902,6 +948,11 @@ func speed() -> float:
 
 
 func set_controls(t: float, b: float, s: float, hb: bool) -> void:
+	if is_instance_valid(entry_user):
+		t = 0.0
+		b = 1.0
+		s = 0.0
+		hb = true
 	if wrecked:
 		t = 0.0
 		b = 1.0
@@ -919,6 +970,67 @@ func set_controls(t: float, b: float, s: float, hb: bool) -> void:
 
 func clear_controls() -> void:
 	set_controls(0, 0, 0, false)
+
+
+func entry_side(from: Vector3) -> float:
+	if _door:
+		return _entry_geometry["side"]
+	return -1.0 if to_local(from).x <= 0.0 else 1.0
+
+
+func entry_stand(side: float) -> Vector3:
+	var z: float = _entry_geometry["handle"].z + 0.12 if _door else _spec.get("ride", {}).get("seat", [0.0, 0.0])[1]
+	return Vector3(side * (width * 0.5 + 0.5), 0.0, z)
+
+
+func entry_sill(side: float) -> Vector3:
+	if _door:
+		var hinge: Vector3 = _entry_geometry["hinge"]
+		var middle := (float(_entry_geometry["front"]) + float(_entry_geometry["rear"])) * 0.5
+		return Vector3(hinge.x - side * 0.15, hinge.y, middle)
+	return Vector3(0.0, 0.0, entry_stand(side).z)
+
+
+func entry_roof_height(side: float) -> float:
+	var sill := entry_sill(side)
+	sill.y = minf(float(_entry_geometry["top"]), roof_height)
+	return _tilt.to_global(sill).y
+
+
+func has_entry_door() -> bool:
+	return _door != null
+
+
+func entry_grip(angle: float, side: float) -> Vector3:
+	if _door:
+		return _tilt.to_global(_door_transform(angle) * Vector3(_entry_geometry["handle"]))
+	var ride: Dictionary = _spec.get("ride", {})
+	var bars: Array = ride.get("bars", [1.0, -0.5, 0.22])
+	return _tilt.to_global(Vector3(side * float(bars[2]), float(bars[0]), float(bars[1])))
+
+
+func _door_transform(angle: float) -> Transform3D:
+	var pivot: Vector3 = _entry_geometry["hinge"]
+	var swing := Basis(Vector3.UP, float(_entry_geometry["side"]) * angle)
+	return Transform3D(swing, pivot - swing * pivot)
+
+
+func set_entry_door(angle: float) -> void:
+	if _door and not is_equal_approx(angle, _door_angle):
+		_door_angle = angle
+		_door.transform = _door_transform(angle)
+
+
+func entry_driver_position(side: float) -> Vector3:
+	if two_wheel:
+		if is_instance_valid(rider) and rider.body:
+			return rider.chest_position()
+		var ride: Dictionary = _spec["ride"]
+		var seat: Array = ride["seat"]
+		return _tilt.to_global(Vector3(0.0, float(seat[0]) + 0.55, float(seat[1])))
+	var p := entry_sill(side)
+	p.x = side * (width * 0.5 - 0.03)
+	return _tilt.to_global(p)
 
 
 func exit_point(side: int = -1) -> Vector3:
@@ -962,7 +1074,7 @@ func _torque_at(r: float) -> float:
 
 
 func _engine_k() -> float:
-	if wrecked or flooded or fuel <= 0.0:
+	if wrecked or flooded or (uses_fuel and fuel <= 0.0):
 		return 0.0
 	var r := health_ratio()
 	var k := 1.0 if r > 0.4 else lerpf(0.5, 1.0, r / 0.4)
@@ -974,8 +1086,14 @@ func _tire_curve(alpha: float) -> float:
 	return sin(tire_shape * atan(b * alpha))
 
 
+func _player_tire_curve(alpha: float) -> float:
+	var slip := absf(alpha) / slip_peak
+	var force := slip * (2.0 - slip) if slip < 1.0 else lerpf(1.0, 0.78, smoothstep(1.0, 4.0, slip))
+	return signf(alpha) * force
+
+
 func can_rest() -> bool:
-	return driver == null and not flooded and _burn_t <= 0.0 and not _explode_pending and _crash_dmg <= 0.0 and linear_velocity.length_squared() < 0.04 and angular_velocity.length_squared() < 0.01 and roll != null and not roll.tipped and roll.resting_upright()
+	return driver == null and not is_instance_valid(entry_user) and not flooded and _burn_t <= 0.0 and not _explode_pending and _crash_dmg <= 0.0 and linear_velocity.length_squared() < 0.04 and angular_velocity.length_squared() < 0.01 and roll != null and not roll.tipped and roll.resting_upright()
 
 
 func _resting() -> bool:
@@ -1044,8 +1162,9 @@ func _vehicle_step(delta: float) -> void:
 	_update_damage(delta)
 	_burn_fuel(delta)
 	if parts:
+		var keep_wheels := _keeps_wheels_in_crashes()
 		for h in _part_hits:
-			parts.hit(h[0], h[1])
+			parts.hit(h[0], h[1], keep_wheels)
 	_part_hits.clear()
 	if deform and not _dent_hit.is_empty():
 		deform.dent(_dent_hit[0], _dent_hit[1], _body)
@@ -1073,7 +1192,6 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 		state.transform = Transform3D(state.transform.basis, Vector3(o.x, gy, o.z))
 	var v := state.linear_velocity
 	var dvt := v - _tick_vel
-	_tick_vel = v
 	var fwd := -state.transform.basis.z
 	fwd.y = 0
 	fwd = fwd.normalized()
@@ -1097,10 +1215,29 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 	var g := 9.81
 	var wet_grip := 1.0 - Atmosphere.wetness * (0.17 if surface_name == "asphalt" else 0.22)
 	var human := driver is Player
-	var grip := surface_grip * wet_grip * (player_grip if human else 1.0)
+	var grip := surface_grip * wet_grip
+	var steer_headroom := 1.6
+	if human:
+		var loose := surface_name == "yard" or surface_name == "gravel" or (surface_name == "asphalt" and surface_roll > 1.1)
+		var loose_grip := 0.97 if kind == "tractor" else 0.90
+		var target_grip := grip * (loose_grip if loose else 1.0)
+		_contact_grip = lerpf(_contact_grip, target_grip, minf(dt * 14.0, 1.0))
+		var grip_boost := lerpf(1.0, player_grip, _player_grip_scale)
+		grip = _contact_grip * grip_boost
+		steer_headroom = lerpf(1.6, _player_steer_headroom, smoothstep(8.33, 30.0, absf(vlong_body)))
+		_handbrake_blend = move_toward(_handbrake_blend, float(handbrake), dt * (8.0 if handbrake else 5.0))
+	else:
+		_contact_grip = grip
+		_handbrake_blend = 0.0
 	var v2 := maxf(vlong_body * vlong_body, 1.0)
-	var steer_lim := minf(steer_max, atan(wb * tire_mu * grip * g / v2) + slip_peak * 1.6)
-	if handbrake:
+	var steer_lim := minf(steer_max, atan(wb * tire_mu * grip * g / v2) + slip_peak * steer_headroom)
+	if human:
+		if two_wheel:
+			var lean_limit := atan(wb * g / v2) + slip_peak * lerpf(0.65, 0.22, smoothstep(18.0, 45.0, spd))
+			steer_lim = lerpf(steer_lim, minf(steer_lim, lean_limit), smoothstep(8.0, 16.0, spd))
+		else:
+			steer_lim = minf(steer_max, steer_lim * (1.0 + _handbrake_blend * 0.22))
+	elif handbrake:
 		steer_lim = minf(steer_max, steer_lim * 1.7 + 0.06)
 	steer_cap = steer_lim
 	var target_steer := steer_input * steer_lim
@@ -1108,29 +1245,29 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 		target_steer = clampf(target_steer + systems.pull, -steer_max, steer_max)
 	var vel_n := v.normalized() if spd > 0.5 else fwd
 	_beta = atan2(vel_n.dot(right), maxf(vel_n.dot(fwd), 0.05)) if spd > 3.0 and vlong_body > 0.0 else 0.0
-	if human and absf(_beta) > 0.08:
-		var align := clampf(_beta, -steer_max, steer_max) * self_align
-		if absf(steer_input) < 0.1:
-			target_steer = align
-		elif signf(steer_input) == signf(align):
-			target_steer = clampf(target_steer + align * 0.5, -steer_max, steer_max)
+	if human:
+		var excess_slip := signf(_beta) * maxf(absf(_beta) - 0.07, 0.0)
+		var align := clampf(excess_slip * self_align, -0.13, 0.13)
+		var assist := 1.0 - smoothstep(0.0, 0.65, absf(steer_input))
+		target_steer = clampf(target_steer + align * assist, -steer_lim, steer_lim)
 	if flooded:
 		target_steer = 0.0
 	var rate := steer_rate if absf(target_steer) > absf(steer) else steer_return
 	if human:
-		rate /= 1.0 + absf(vlong_body) / 50.0
+		rate *= _player_steer_response / (1.0 + absf(vlong_body) / 50.0)
 	if systems:
 		rate *= systems.steer_rate_k()
 	steer = move_toward(steer, target_steer, rate * dt)
 
-	var want_reverse := auto_reverse and brake > 0.1 and vlong_body < 0.8 and throttle < 0.1
+	var entering := is_instance_valid(entry_user)
+	var want_reverse := not entering and auto_reverse and brake > 0.1 and vlong_body < 0.8 and throttle < 0.1
 	if want_reverse and gear > 0:
 		gear = -1
 	elif gear < 0 and throttle > 0.1 and vlong_body > -0.8:
 		gear = 1
 	var braking := 0.0
 	var throttle_eff := throttle
-	if gear < 0:
+	if gear < 0 and not entering:
 		throttle_eff = brake
 		braking = throttle
 	else:
@@ -1168,6 +1305,13 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 	var transfer := vehicle_mass * clampf(_accel_long + _scrub_long, -10.0, 10.0) * cg_height / wb
 	var fz_front := maxf(vehicle_mass * g * cg_to_rear / wb - transfer, vehicle_mass * g * 0.1)
 	var fz_rear := maxf(vehicle_mass * g * cg_to_front / wb + transfer, vehicle_mass * g * 0.1)
+	if human:
+		var normal_load := vehicle_mass * g
+		var longitudinal_accel := clampf(_fwd_f, -g * 1.3, g * 1.3)
+		fz_front = clampf(normal_load * cg_to_rear / wb - vehicle_mass * longitudinal_accel * cg_height / wb,
+			normal_load * 0.12, normal_load * 0.88)
+		fz_rear = normal_load - fz_front
+	var brake_bias := lerpf(brake_front_bias, fz_front / (vehicle_mass * g), 0.55) if human else brake_front_bias
 	var fz_static := vehicle_mass * g * 0.5
 
 	var total_slide := 0.0
@@ -1197,10 +1341,12 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 		var load_k := 1.0 - 0.08 * (fz / fz_static - 1.0)
 		var miss := 0 if parts == null else parts.axle_missing(is_front)
 		var mu := tire_mu * grip * load_k * (1.0 if is_front else rear_grip_factor) * (1.0 - 0.3 * miss) * (1.0 - 0.3 * bent)
-		var max_f := mu * fz * roll.grip_k * (1.0 - 0.65 * _shove)
+		if human and not is_front:
+			mu *= _player_rear_balance
+		var max_f := maxf(mu * fz * roll.grip_k * (1.0 - 0.65 * _shove), 0.01)
 
 		var alpha := atan2(vlat, maxf(absf(vlong), 4.0))
-		var f_lat_peak := -max_f * _tire_curve(alpha)
+		var f_lat_peak := -max_f * (_player_tire_curve(alpha) if human else _tire_curve(alpha))
 		var f_lat_low := clampf(-vlat * vehicle_mass * 0.5 * 9.0, -max_f, max_f)
 		var blend := clampf(pv.length() / 4.0, 0.0, 1.0)
 		var f_lat := lerpf(f_lat_low, f_lat_peak, blend)
@@ -1208,21 +1354,31 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 		var f_long := 0.0
 		var driven := (not is_front) if rear_drive else is_front
 		if driven:
-			f_long += drive * (1.0 - 0.35 * miss)
+			var drive_scale := 1.0 - 0.45 * _handbrake_blend if not is_front else 1.0
+			f_long += drive * (1.0 - 0.35 * miss) * drive_scale
 		if braking > 0.0:
-			var bf := brake_torque_force * braking * (brake_front_bias if is_front else 1.0 - brake_front_bias)
+			var bf := brake_torque_force * braking * (brake_bias if is_front else 1.0 - brake_bias)
 			f_long += clampf(-vlong * vehicle_mass * 0.5 / dt * 0.5, -bf, bf)
 		var locked := false
-		if handbrake and not is_front:
+		if human and not is_front:
+			var parking_force := handbrake_force * _handbrake_blend * (0.50 if two_wheel else 1.0)
+			f_long += clampf(-vlong * vehicle_mass * 0.25 / dt, -parking_force, parking_force)
+			f_lat *= lerpf(1.0, _player_handbrake_grip, _handbrake_blend)
+		elif handbrake and not is_front:
 			locked = absf(vlong) > 0.5
 			f_long += clampf(-vlong * vehicle_mass * 0.5 / dt * 0.5, -handbrake_force, handbrake_force)
 		f_long += -vlong * rolling_coef * surface_roll * fz / maxf(absf(vlong), 1.0)
 		if bent > 0.0:
 			f_long -= clampf(vlong, -1.0, 1.0) * fz * 0.3 * bent
 
-		var slide := 0.0
+		var slide := _handbrake_blend if not is_front else 0.0
 		var combined := Vector2(f_long / max_f, f_lat / max_f).length()
-		if combined > 1.0 or locked:
+		if human and combined > 1.0:
+			var force_scale := lerpf(1.0, 0.90, smoothstep(1.0, 2.4, combined)) / combined
+			f_long *= force_scale
+			f_lat *= force_scale
+			slide = maxf(slide, clampf(combined - 0.9, 0.0, 1.0))
+		elif combined > 1.0 or locked:
 			var kin := 0.82 if not locked else 0.7
 			var s := (1.0 / maxf(combined, 1.0)) * (kin if locked else lerpf(1.0, kin, clampf(combined - 1.0, 0.0, 1.0)))
 			f_long *= s
@@ -1231,7 +1387,7 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 		slide = maxf(slide, clampf((absf(alpha) - slip_peak) / (slip_peak * 2.0), 0.0, 1.0) * blend)
 		total_slide = maxf(total_slide, slide)
 		if driven:
-			drive_slide = slide
+			drive_slide = clampf(combined - 1.0, 0.0, 1.0) if human else slide
 		wheel_slip[axle * 2] = slide
 		wheel_slip[axle * 2 + 1] = slide
 		var tf := a_fwd * f_long + a_right * f_lat
@@ -1247,7 +1403,8 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 	if tipped:
 		state.apply_torque((Vector3(0, -state.angular_velocity.y * inertia.y * 2.2, 0)) * fk)
 	if traction_control and not handbrake and throttle_eff > 0.0 and drive_slide > 0.3:
-		_tc = move_toward(_tc, 0.6, 4.0 * dt)
+		var traction_target := lerpf(0.91, 0.66, smoothstep(0.3, 1.0, drive_slide)) if human else 0.6
+		_tc = move_toward(_tc, traction_target, 4.0 * dt)
 	else:
 		_tc = move_toward(_tc, 1.0, 2.0 * dt)
 
@@ -1269,17 +1426,20 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 			cv.y = 0.0
 			if cv.length() > 0.3:
 				state.apply_force((-cv.normalized() * vehicle_mass * 9.81 * 0.22) * fk, corner)
-	if stability > 0.0 and not handbrake and absf(vlong_body) > 4.0 and not tipped:
+	if stability > 0.0 and (human or not handbrake) and absf(vlong_body) > 4.0 and not tipped:
 		var yaw_cap := tire_mu * grip * g / absf(vlong_body)
 		var yaw_ref := clampf(-vlong_body * tan(steer) / wb, -yaw_cap, yaw_cap)
 		var err := state.angular_velocity.y - yaw_ref
 		var stab := stability
-		if driver is Player and throttle_eff > 0.5:
-			stab *= 1.0 - drift_stability_cut * clampf(absf(_beta) / 0.35, 0.0, 1.0)
+		if human:
+			var drift := smoothstep(0.05, 0.35, absf(_beta))
+			stab *= 1.0 + _handbrake_blend * (0.35 if two_wheel else -drift_stability_cut)
+			yaw_ref = lerpf(yaw_ref, 0.0, drift * (0.50 + 0.25 * _handbrake_blend))
+			err = state.angular_velocity.y - yaw_ref
 		state.apply_torque((Vector3(0, -err * inertia.y * stab, 0)) * fk)
 	if human and not tipped and spd > 1.5:
 		var wy := state.angular_velocity.y
-		var lim := spin_limit * (1.0 if handbrake else 1.25)
+		var lim := minf(spin_limit, lerpf(1.65, 0.92, smoothstep(10.0, 34.0, spd)))
 		if absf(wy) > lim:
 			state.apply_torque((Vector3(0, -signf(wy) * (absf(wy) - lim) * inertia.y * 6.0, 0)) * fk)
 	var scrub_long := 0.0
@@ -1300,7 +1460,7 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 	var push := 0.0
 	if human and roll.wheels_down < 2 and spd < 4.0 and absf(steer_input) > 0.2:
 		push = signf(steer_input) * (9.0 if roll.tipped else 5.0)
-	roll.rider = driver != null and is_instance_valid(driver)
+	roll.rider = is_instance_valid(driver) or (two_wheel and is_instance_valid(entry_user))
 	roll.spd = spd
 	roll.step(dt, a_roll, _fwd_f, push)
 	if spd >= 0.25 or throttle_eff != 0.0:
@@ -1313,49 +1473,108 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 	_impacts(state, dvt, right)
 
 
+func _keeps_wheels_in_crashes() -> bool:
+	return kind == "bike" or model == "scooter"
+
+
 func _impacts(state: PhysicsDirectBodyState3D, dvt: Vector3, right: Vector3) -> void:
-	if _impact_cool <= 0.0 and state.get_contact_count() > 0:
-		var imp := 0.0
-		for i in state.get_contact_count():
-			imp += state.get_contact_impulse(i).length()
-		var dv := imp / vehicle_mass
-		if dv > 1.5:
-			_impact_cool = 0.25
-			impact.emit(dv)
-			var hc := 0.5
-			var by_veh := false
-			for i in state.get_contact_count():
-				var oc := state.get_contact_collider_object(i)
-				if oc is Vehicle:
-					hc = (oc as Vehicle).roof_height * 0.45
-					by_veh = true
-					break
-			if two_wheel and driver != null and _throw.is_empty() and dv > (2.5 if by_veh else _eject_dv):
-				var away := Vector3(-dvt.x, 0.0, -dvt.z)
-				_throw = [dv, away.normalized() if away.length() > 0.01 else Vector3.ZERO]
-			hc = clampf(hc, 0.3, roof_height * 0.9)
-			var dvl := dvt.dot(right) - _side_f * state.step
-			roll.crash(dvl, hc)
-			if absf(dvl) > 2.5:
-				_shove = maxf(_shove, minf(absf(dvl) * 0.09, 1.0))
-			var inv := state.transform.affine_inverse()
-			var best := -1.0
-			for i in state.get_contact_count():
-				var dvi := state.get_contact_impulse(i).length() / vehicle_mass
-				var lp := inv * state.get_contact_local_position(i)
-				_part_hits.append([lp, maxf(dvi, dv * 0.6)])
-				if dvi > best:
-					best = dvi
-					_dent_hit = [lp, dv]
-			if dv > 3.5:
-				var c := dv - 3.5
-				_crash_dmg += minf(c * c * 1.4 * crash_k, max_hp * 0.2)
-			for i in state.get_contact_count():
-				var o := state.get_contact_collider_object(i)
-				if o is Vehicle:
-					_crash_other = o as Vehicle
-					_crash_dv = dv
-					break
+	var frame := Engine.get_physics_frames()
+	var before := _tick_vel
+	_pre_impact_velocity = before
+	_impact_frame = frame
+	if state.get_contact_count() == 0:
+		_tick_vel = state.linear_velocity
+		return
+	var solved_velocity := state.linear_velocity
+	var strongest := 0.0
+	var physical_dv := 0.0
+	var physical_impulse := 0.0
+	var hit := Vector3.ZERO
+	var other: Vehicle
+	var paid: Array[Breakables.Prop] = []
+	var inv := state.transform.affine_inverse()
+	for i in state.get_contact_count():
+		var normal := state.get_contact_local_normal(i)
+		normal.y = 0.0
+		if normal.length_squared() < 0.01:
+			continue
+		normal = normal.normalized()
+		var collider := state.get_contact_collider_object(i)
+		var rid := state.get_contact_collider(i)
+		var prop := Breakables.lookup(collider, state.get_contact_collider_shape(i))
+		var impulse := state.get_contact_impulse(i)
+		var impulse_speed := absf(impulse.dot(normal)) / vehicle_mass
+		var other_velocity := state.get_contact_collider_velocity_at_position(i)
+		var reduced_ratio := 1.0
+		if collider is Vehicle:
+			var target := collider as Vehicle
+			reduced_ratio = target.vehicle_mass / (vehicle_mass + target.vehicle_mass)
+			if not target.freeze:
+				other_velocity = target._pre_impact_velocity if target._impact_frame == frame else target._tick_vel
+		elif collider is RigidBody3D and not (collider as RigidBody3D).freeze:
+			var other_mass := (collider as RigidBody3D).mass
+			reduced_ratio = other_mass / (vehicle_mass + other_mass)
+		var closing := maxf(0.0, -(before - other_velocity).dot(normal))
+		var solver_closing := -(solved_velocity - other_velocity).dot(normal) + impulse_speed
+		closing = maxf(closing, solver_closing)
+		var stiffness := 1.0
+		if prop != null:
+			if prop in paid:
+				continue
+			var energy := Breakables.impact_energy(vehicle_mass, closing)
+			if Breakables.strike(prop, energy, before):
+				paid.append(prop)
+				var loss := minf(energy * 0.8, prop.profile.y * prop.profile.z)
+				var exit_speed := sqrt(maxf(0.0, 2.0 * (energy - loss) / vehicle_mass))
+				var correction := -exit_speed - state.linear_velocity.dot(normal)
+				state.linear_velocity += normal * minf(0.0, correction)
+				stiffness = 0.035 if prop.profile.x == Breakables.MaterialClass.SOFT else 0.08
+			else:
+				stiffness = 0.16 if prop.profile.x == Breakables.MaterialClass.SOFT else 0.32
+		var layer := PhysicsServer3D.body_get_collision_layer(rid) if rid.is_valid() else 0
+		if collider is Pedestrian or (layer & (4 | 8 | CharRagdoll.LAYER)) != 0:
+			reduced_ratio = minf(reduced_ratio, 75.0 / (vehicle_mass + 75.0))
+			stiffness = 0.12
+		if prop == null or not prop.broken:
+			var response := maxf(impulse_speed, dvt.dot(normal))
+			physical_impulse += impulse.length()
+			if response <= 0.5:
+				continue
+			physical_dv = maxf(physical_dv, response)
+			if collider is Vehicle:
+				other = collider
+		var damage_speed := closing * sqrt(reduced_ratio * stiffness)
+		if damage_speed > strongest:
+			strongest = damage_speed
+			hit = inv * state.get_contact_local_position(i)
+	_tick_vel = state.linear_velocity
+	if _impact_cool > 0.0:
+		return
+	physical_dv = maxf(physical_dv, physical_impulse / vehicle_mass)
+	if physical_dv <= 1.5 and strongest <= 3.5:
+		return
+	_impact_cool = 0.25
+	if physical_dv > 1.5:
+		impact.emit(physical_dv)
+		var hc := other.roof_height * 0.45 if other else 0.5
+		var eject_threshold := _eject_dv
+		if other:
+			eject_threshold = _eject_dv * 0.8 if _keeps_wheels_in_crashes() else 2.5
+		if two_wheel and driver != null and _throw.is_empty() and physical_dv > eject_threshold:
+			var away := Vector3(-dvt.x, 0.0, -dvt.z)
+			_throw = [physical_dv, away.normalized() if away.length() > 0.01 else Vector3.ZERO]
+		var dvl := dvt.dot(right) - _side_f * state.step
+		roll.crash(dvl, clampf(hc, 0.3, roof_height * 0.9))
+		if absf(dvl) > 2.5:
+			_shove = maxf(_shove, minf(absf(dvl) * 0.09, 1.0))
+		if other:
+			_crash_other = other
+			_crash_dv = physical_dv
+	if strongest > 3.5:
+		_part_hits.append([hit, strongest])
+		_dent_hit = [hit, strongest]
+		var excess := strongest - 3.5
+		_crash_dmg += minf(excess * excess * 1.4 * crash_k, max_hp * 0.2)
 
 
 func _update_skids() -> void:

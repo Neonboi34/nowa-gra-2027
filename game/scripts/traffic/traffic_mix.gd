@@ -11,6 +11,7 @@ const TABLES := {
 		"old_sedan": 3.0, "micro": 1.0, "pickup": 1.0, "van_small": 7.0, "van": 5.0, "minibus": 1.0,
 		"box_truck": 2.5, "garbage": 0.6, "moto_sport": 1.5, "scooter": 2.5, "bicycle": 3.0, "@taxi": 7.0,
 		"@police": 2.5, "@ambulance": 0.8, "fire_truck": 0.3, "@school": 2.0,
+		"pipra": 1.3, "brenska": 0.7, "pacznik": 0.6,
 	},
 	TOWN: {
 		"hatch": 14.0, "sedan": 12.0, "wagon": 16.0, "suv": 7.0, "mpv": 5.0, "old_sedan": 7.0, "old_wagon": 2.0,
@@ -18,17 +19,20 @@ const TABLES := {
 		"box_truck": 2.5, "tipper": 1.0, "timber": 1.0, "garbage": 0.4, "moto_old": 1.5, "moto_sport": 1.0,
 		"scooter": 1.5, "bicycle": 4.0, "tractor_old": 1.5, "tractor_big": 0.7, "@taxi": 3.0, "@police": 2.0,
 		"@ambulance": 0.6, "fire_truck": 0.2, "@school": 1.0,
+		"kantrel": 1.1, "pipra": 0.8, "lentara": 0.8, "brenska": 0.6, "pacznik": 0.7, "pomost": 0.3,
 	},
 	VILLAGE: {
 		"wagon": 14.0, "sedan": 9.0, "hatch": 8.0, "old_sedan": 12.0, "old_wagon": 5.0, "micro": 4.0, "suv": 5.0,
 		"pickup": 7.0, "van_small": 7.0, "van": 2.0, "minibus": 1.5, "tipper": 1.5, "timber": 1.5, "moto_old": 3.0,
 		"scooter": 1.0, "bicycle": 7.0, "tractor_old": 8.0, "tractor_big": 4.0, "@police": 1.0, "@ambulance": 0.3,
+		"kantrel": 1.2, "lentara": 0.8, "pomost": 0.35,
 	},
 	RURAL: {
 		"sedan": 12.0, "wagon": 16.0, "hatch": 9.0, "suv": 8.0, "old_sedan": 7.0, "old_wagon": 2.0, "pickup": 5.0,
 		"coupe": 1.5, "luxury": 1.5, "van_small": 6.0, "van": 6.0, "minibus": 2.0, "box_truck": 3.0, "curtain": 4.0,
 		"tipper": 2.5, "timber": 3.0, "moto_sport": 2.0, "moto_old": 1.5, "bicycle": 2.0, "tractor_old": 3.0,
 		"tractor_big": 2.0, "@police": 1.5, "@ambulance": 0.4,
+		"lentara": 1.0, "brenska": 0.8, "pacznik": 0.55, "pomost": 0.45,
 	},
 }
 
@@ -37,18 +41,22 @@ const PARKED := {
 		"hatch": 20.0, "sedan": 16.0, "wagon": 16.0, "suv": 12.0, "mpv": 7.0, "coupe": 2.0, "luxury": 3.0,
 		"old_sedan": 3.0, "micro": 1.5, "van_small": 7.0, "van": 3.0, "pickup": 1.0, "@taxi": 2.5, "@police": 1.0,
 		"@school": 1.0,
+		"pipra": 1.3, "brenska": 0.75, "pacznik": 0.5,
 	},
 	TOWN: {
 		"hatch": 15.0, "sedan": 14.0, "wagon": 18.0, "suv": 8.0, "mpv": 5.0, "old_sedan": 7.0, "old_wagon": 3.0,
 		"micro": 2.0, "pickup": 4.0, "van_small": 8.0, "van": 3.0, "luxury": 1.0, "@taxi": 1.5, "@police": 0.8,
+		"kantrel": 0.9, "pipra": 0.8, "lentara": 0.9, "brenska": 0.6,
 	},
 	VILLAGE: {
 		"wagon": 16.0, "sedan": 10.0, "hatch": 8.0, "old_sedan": 12.0, "old_wagon": 6.0, "micro": 4.0, "suv": 6.0,
 		"pickup": 9.0, "van_small": 8.0, "van": 2.0, "tractor_old": 6.0, "tractor_big": 2.0,
+		"kantrel": 1.1, "lentara": 0.75, "pomost": 0.25,
 	},
 	RURAL: {
 		"wagon": 16.0, "sedan": 10.0, "hatch": 8.0, "old_sedan": 12.0, "old_wagon": 6.0, "micro": 4.0, "suv": 6.0,
 		"pickup": 9.0, "van_small": 8.0, "van": 2.0, "tractor_old": 6.0, "tractor_big": 2.0,
+		"kantrel": 1.1, "lentara": 0.75, "pomost": 0.25,
 	},
 }
 
