@@ -4,9 +4,15 @@ extends RefCounted
 const VERSION := 1
 const DIR := "user://saves"
 
+static var world := ""
+
+
+static func _dir() -> String:
+	return DIR if world.is_empty() else DIR.path_join(world)
+
 
 static func path(slot: int) -> String:
-	return DIR.path_join("slot%d.json" % slot)
+	return _dir().path_join("slot%d.json" % slot)
 
 
 static func exists(slot: int) -> bool:
@@ -14,7 +20,7 @@ static func exists(slot: int) -> bool:
 
 
 static func write(slot: int, data: Dictionary) -> bool:
-	DirAccess.make_dir_recursive_absolute(DIR)
+	DirAccess.make_dir_recursive_absolute(_dir())
 	data["version"] = VERSION
 	data["saved_at"] = Time.get_datetime_string_from_system()
 	var f := FileAccess.open(path(slot), FileAccess.WRITE)

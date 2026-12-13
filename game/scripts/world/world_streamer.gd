@@ -44,6 +44,7 @@ const CLEAR_CELL := 16.0
 const CLEAR_MAX := 3.2
 const CLEAR_KINDS := [0, 1, 2, 5, 16, 17, 18, 21, 23, 24, 28]
 
+var _surfaces: Array = []
 var _clear_zones: Dictionary = {}
 var _focus := Vector2.ZERO
 
@@ -92,6 +93,7 @@ func load_region(dir: String) -> bool:
 
 
 func _finish_load() -> bool:
+	_surfaces = region.get("surfaces", [])
 	edits = MapEdits.load_for(region_dir)
 	roads = edits.apply_roads(roads_base)
 	_patch_ctx = edits.make_ctx(roads_base, roads)
@@ -239,6 +241,10 @@ func surface_at(pos: Vector3) -> Dictionary:
 			return {"name": "asphalt", "grip": 1.0, "roll": 1.0}
 		if rd["dist"] <= half + 2.6:
 			return {"name": "asphalt", "grip": 0.95, "roll": 1.3}
+	for s: Dictionary in _surfaces:
+		var r: Array = s["rect"]
+		if pos.x >= r[0] and pos.x <= r[2] and pos.z >= r[1] and pos.z <= r[3]:
+			return {"name": s["name"], "grip": s["grip"], "roll": s["roll"]}
 	var ch := chunk_at(pos)
 	if ch == null:
 		return {"name": "grass", "grip": 0.7, "roll": 4.0}

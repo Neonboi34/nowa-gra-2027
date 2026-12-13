@@ -306,3 +306,20 @@ The breakable chunk hooks cover streamed props and tree trunks, including kind 2
 - `GameDate` (`game/scripts/world/game_date.gd`): year 2027, day of year (default 121 = 1 May, set it from the story with `GameDate.set_day`), advanced by `Atmosphere` when the clock passes midnight, `month()`, `season()`, saved in the quick save as `date`.
 - Look: `_add_building` tints house and farm walls and roofs by tier when `wt` is present (tier 0 greyer and darker, tier 4 cleaner and brighter).
 - Check: `audit_region.py` prints tier, archetype, garage and decor counts after the garden section. Tests: `game/tests/test_plots.gd`.
+
+## Test world (sandbox for new mechanics)
+- Empty flat world in the same data format as a real region: `game/data/worlds/test/world.json` (one piece `testbed`, own == bounds, so the streamer takes the single-region path) and `game/data/worlds/test/testbed/` (`region.json`, `roads.json`, `walks.json.gz`, `chunks/c_X_Z.json.gz`, `height.bin` flat 0, `minimap.png`). The normal world stays the default.
+- Regenerate: `tools/.venv/Scripts/python.exe -I tools/testmap/build_testmap.py` (seconds, deterministic, byte-identical on rerun, no OSM data and no attribution). The layout is data at the top of the script (`ROADS`, `BLOCK_PLAN`, `PAD`, `SURFACES`, `TOWN`, `SIGNALS`, `SPAWN`). Run `--import` afterwards so `minimap.png.import` exists.
+- Run: open `game/scenes/testmap.tscn` in the editor and press F6, or start the game with `-- --world=<name>` (user arg wins over the exported `world` var of `main.gd`; the region comes from the world's `world.json` `spawn_region`). Quick saves of a non-normal world go to `user://saves/<world>/` and map edits are already keyed by world directory, so nothing leaks into normal.
+- Coordinates (1 unit = 1 m, +X east, -Z north, 6x6 chunks = 0..1536 on both axes, border walls on the bounds):
+  - Ring road (two-way, tertiary, 7 m, sidewalks) at x/z = 64..1472, corner radius 100.
+  - NW town "Testowo" (centre 400,400, core 260): 4x4 street grid at 160/320/480/640 on both axes (Main Street x=320 and Market Street z=320 are linked to the ring), 3x3 blocks (houses, kamienica, blocks, mixed, a park in the middle), signalised 4-way at (320,320), T-junctions on the loop, street trees, lamps, benches.
+  - NE quadrant: open grass with no roads, in practice everything inside the ring with x > 660 and z < 1050 (about 800 x 980 m).
+  - South link x=480 from the town (z=640) to Test Avenue (z=1060, ring to ring).
+  - Speedway: straight primary road, 10 m wide, z=1300, x 64..1472 (1408 m, no junctions between the ring ends).
+  - Serpentine: secondary road with R=60 sweeps, branches off Test Avenue at (700,1060) and rejoins at (1250,1060).
+  - SW pad: asphalt 200x200 m at x 120..320, z 1070..1270 with a 25 m marked grid, drawn in the `parking_asphalt` layer and given asphalt grip by the region key `surfaces` (`rect` [x0,z0,x1,z1], `name`, `grip`, `roll`, read by `WorldStreamer.surface_at`). It sits next to Test Avenue without a road edge of its own.
+  - Spawn (326,348), on Main Street south of the signalised junction.
+- Region key `sandbox: true` makes `MissionManager` create no giver (story missions reference real towns). `SpecialVehicles` logs "not resolved" for the Hajnowka ute and spawns nothing; there are no bus routes, stations or parking spots (so no parked cars).
+- Add a zone: add road dicts to `ROADS` (endpoints must land on another road, junctions are found by intersection, sidewalks and the walk graph with crossings are generated per edge), put new buildings/props in `make_town`-style helpers or a new generator before the chunk loop, extend `SURFACES` for non-road surfaces, rerun the script and `tests/test_testmap.gd` (checks road and walk connectivity, builds every chunk and boots the scene for 600+ frames, fails on any engine error).
+- Export: there is no `game/export_presets.cfg` in the repo yet, so nothing is filtered today. When one is added, the include filter must list `*.json, *.json.gz, *.bin`; that would also pack `data/worlds/test`, exclude it if the test world must not ship.
