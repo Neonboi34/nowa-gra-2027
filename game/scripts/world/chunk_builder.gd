@@ -123,6 +123,7 @@ static func build(data: Dictionary) -> Dictionary:
 	if Terrain.loaded():
 		out["terrain"] = _terrain_arrays(origin, float(data.get("size", 256.0)))
 	var ground := {}
+	var lane_ctx := RoadDetail.chunk_ctx(origin, float(data.get("size", 256.0)))
 	for layer in GROUND_LAYERS:
 		var flat: Array = layers.get(layer, []) if layers.has(layer) else data.get(layer, [])
 		if layer == "curb" and layers.has("sidewalk_end"):
@@ -131,8 +132,9 @@ static func build(data: Dictionary) -> Dictionary:
 			continue
 		var uv_rot := float(data.get("plaza_axis", 0.0)) if layer == "plaza" else 0.0
 		var fine: bool = layer == "flower" or layer == "gravel"
-		ground[layer] = _ground_arrays(flat, Mats.LAYER_HEIGHT[layer] + (0.03 if fine else 0.0), Mats.LAYER_UV[layer], origin, uv_rot, 2.0 if fine else SUB_LEN)
+		ground[layer] = _ground_arrays(flat, Mats.LAYER_HEIGHT[layer] + (0.03 if fine else 0.0), Mats.LAYER_UV[layer], origin, uv_rot, 2.0 if fine else SUB_LEN, lane_ctx if RoadDetail.LANE_LAYERS.has(layer) else {})
 	out["ground"] = ground
+	out["road_detail"] = RoadDetail.build(data, lane_ctx)
 	if data.has("splat"):
 		var img := Image.new()
 		if img.load_png_from_buffer(Marshalls.base64_to_raw(data["splat"])) == OK:
@@ -311,7 +313,8 @@ static func _terrain_arrays(origin: Array, size: float) -> Array:
 	return arr
 
 
-static func _ground_arrays(flat: Array, lh: float, uvs: float, origin: Array, uv_rot: float = 0.0, sub_len: float = SUB_LEN) -> Array:
+static func _ground_arrays(flat: Array, lh: float, uvs: float, origin: Array, uv_rot: float = 0.0, sub_len: float = SUB_LEN, lane: Dictionary = {}) -> Array:
+	var cols := PackedColorArray()
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var uv := PackedVector2Array()
@@ -326,6 +329,8 @@ static func _ground_arrays(flat: Array, lh: float, uvs: float, origin: Array, uv
 	var rs := sin(uv_rot)
 	var tris := flat.size() / 6
 	for t in tris:
+		if not lane.is_empty() and t > 0:
+			RoadDetail.lane_paint(lane, cols, verts, flat, t - 1)
 		var a := Vector2(flat[t * 6], flat[t * 6 + 1])
 		var b := Vector2(flat[t * 6 + 2], flat[t * 6 + 3])
 		var c := Vector2(flat[t * 6 + 4], flat[t * 6 + 5])
@@ -375,11 +380,15 @@ static func _ground_arrays(flat: Array, lh: float, uvs: float, origin: Array, uv
 				verts.append(Vector3(p.x, g.x + lh, p.y))
 				normals.append(Vector3(g.y, g.z, g.w))
 				uv.append(Vector2(wx * rc + wz * rs, wz * rc - wx * rs) * uvs)
+	if not lane.is_empty() and tris > 0:
+		RoadDetail.lane_paint(lane, cols, verts, flat, tris - 1)
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = verts
 	arr[Mesh.ARRAY_NORMAL] = normals
 	arr[Mesh.ARRAY_TEX_UV] = uv
+	if not lane.is_empty():
+		arr[Mesh.ARRAY_COLOR] = cols
 	return arr
 
 

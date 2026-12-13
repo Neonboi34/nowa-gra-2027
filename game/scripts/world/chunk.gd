@@ -172,6 +172,7 @@ func _apply_visuals(built: Dictionary) -> void:
 		mi.material_override = Mats.ground(layer)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
+	RoadDetail.apply(self, built.get("road_detail", {}))
 	for em: Dictionary in built.get("extra", []):
 		var xmi := MeshInstance3D.new()
 		xmi.mesh = em["mesh"]

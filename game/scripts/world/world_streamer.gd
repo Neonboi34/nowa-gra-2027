@@ -592,6 +592,7 @@ func is_area_loaded(pos: Vector3) -> bool:
 
 
 func _index_roads() -> void:
+	RoadDetail.set_roads(roads)
 	var edges: Array = roads["edges"]
 	for i in edges.size():
 		var pts: Array = edges[i]["pts"]

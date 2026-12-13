@@ -69,6 +69,9 @@ void fragment() {
 	float moss = smoothstep(0.06, 0.46, sp.g) * smoothstep(0.38, 0.66, n2);
 	grass = mix(grass, vec3(0.16, 0.25, 0.08), moss * 0.88);
 	grass *= (0.86 + 0.28 * n2) * (0.92 + 0.16 * n4);
+	float big = texture(detail, wpos.xz * 0.0042 + vec2(0.17, 0.43)).r;
+	grass *= mix(vec3(0.95, 0.99, 0.93), vec3(1.07, 1.03, 0.93), smoothstep(0.35, 0.65, big));
+	grass = mix(grass, vec3(dot(grass, vec3(0.34, 0.5, 0.16))), 0.1);
 	if (nature_season == 0) {
 		grass *= vec3(1.02, 1.12, 0.91);
 	} else if (nature_season == 2) {
@@ -92,6 +95,13 @@ void fragment() {
 	float meadow = smoothstep(0.43, 0.61, n1 + 0.25 * (n3 - 0.5)) * (1.0 - max(clover, soil));
 	float bloom = nature_season == 0 || nature_season == 1 ? 1.0 : 0.0;
 	grass = mix(grass, spc, spk * meadow * bloom * 0.85);
+	vec2 cg = wpos.xz * 4.1;
+	vec2 cc = floor(cg);
+	vec2 cf = fract(cg) - 0.5;
+	float ch = hash(cc + 19.4);
+	vec2 co = (vec2(hash(cc + 5.1), hash(cc + 9.3)) - 0.5) * 0.5;
+	float cspk = step(length(cf - co), 0.085) * step(0.86, ch) * sfade * clover * (1.0 - soil);
+	grass = mix(grass, ch < 0.93 ? vec3(0.78, 0.8, 0.7) : vec3(0.6, 0.45, 0.58), cspk * bloom * 0.7);
 
 	vec2 cell = floor((wpos.xz + (n3 - 0.5) * 20.0) / 64.0);
 	float h = hash(cell);
