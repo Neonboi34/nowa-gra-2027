@@ -35,7 +35,7 @@ func setup(pos: Vector3, yaw: float, pitch: float, metal: bool, tint: Color) -> 
 	var body := StaticBody3D.new()
 	body.collision_layer = 1
 	body.collision_mask = 0
-	for sx in [-1.62, 1.62]:
+	for sx in [-1.6, 1.6]:
 		var ps := CollisionShape3D.new()
 		ps.shape = _post_shape
 		ps.position = Vector3(sx, 0.7, 0.0)

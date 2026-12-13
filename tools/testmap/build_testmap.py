@@ -15,8 +15,9 @@ from shapely.geometry import LinearRing, LineString, MultiPolygon, Point, Polygo
 from shapely.ops import substring, unary_union
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "osm"))
-from build_region import GARDEN_KINDS, _sections, yard_items
-from street_clearance import clear_street_trees
+from build_region import GARDEN_KINDS, GATE_POST, sections_flush, yard_items
+from street_clearance import EntranceGuard, clear_street_trees, prop_footprint, relocate
+from shapely.ops import nearest_points
 
 CHUNK = 256.0
 GRID = 6
@@ -457,7 +458,7 @@ def make_town(road_zone, rng):
 
 
 def house_plots(buildings, road_zone):
-    yards, paths, drives, plots = [], [], [], []
+    yards, paths, drives, plots, entrances = [], [], [], [], []
     for b in buildings:
         if b["k"] != "house":
             continue
@@ -474,13 +475,14 @@ def house_plots(buildings, road_zone):
         door = (r2((x0 + x1) * 0.5), z0 if front == -1 else z1)
         gate = (door[0], frontage)
         path = LineString([door, gate]).buffer(0.7, cap_style="flat")
-        dx = x1 + 2.65
-        drive = box(dx - 1.65, min(frontage, door[1] - front * 1.8),
-                    dx + 1.65, max(frontage, door[1] - front * 1.8))
+        dx = x1 + 2.65 if isolated else east - GATE_POST
+        drive = box(dx - GATE_POST, min(frontage, door[1] - front * 1.8),
+                    dx + GATE_POST, max(frontage, door[1] - front * 1.8))
         boundary = LinearRing(plot.exterior.coords)
-        gaps = [Point(gate).buffer(1.7), Point(dx, frontage).buffer(1.7)]
+        gaps = [Point(gate).buffer(GATE_POST), Point(dx, frontage).buffer(GATE_POST)]
+        entrances.extend([door, gate, (dx, frontage)])
         for section in boundary.difference(unary_union(gaps)).geoms:
-            samples = _sections(section)
+            samples = sections_flush(section, [gate, (dx, frontage)])
             if samples is not None:
                 yards.extend([r2(x), r2(z), r2(yaw), 12] for x, z, yaw in zip(*samples))
         yards.extend([[*gate, 0, 11], [dx, frontage, 0, 11]])
@@ -492,40 +494,58 @@ def house_plots(buildings, road_zone):
         yards.extend(items)
         paths.append(path)
         apron = frontage + front * (10 if isolated else 6)
-        drives.append(drive.union(box(dx - 1.65, min(frontage, apron),
-                                     dx + 1.65, max(frontage, apron))).difference(road_zone))
+        drives.append(drive.union(box(dx - GATE_POST, min(frontage, apron),
+                                     dx + GATE_POST, max(frontage, apron))).difference(road_zone))
         b["door"] = door
-    return yards, unary_union(paths), unary_union(drives), plots
+    return yards, unary_union(paths), unary_union(drives), plots, entrances
 
 
-def street_props_showcase(signals):
+SHOWCASE = [
+    [176, 314.6, 0, 54],
+    [185, 314.6, 0, 55],
+    [198, 313.2, 0, 56, 0],
+    [199, 313.2, 0, 56, 1],
+    [200, 313.2, 0, 57, 2],
+    [201, 313.2, 0, 57, 3],
+    [207, 313.2, 0, 58, 0],
+    [238, 314.5, 0, 60, 3],
+    [270, 313.2, 0, 62, 5],
+    [280, 313.2, 0, 63, 1],
+    [297, 314.5, 0, 64, 1],
+    [303, 325.5, math.pi, 64, 2],
+    [344, 325.5, math.pi, 65],
+    [354, 325.5, math.pi, 66],
+    [364, 325.5, math.pi, 67, 1],
+    [374, 325.5, math.pi, 68],
+    *[[x, 323.9, math.pi, 69] for x in (389, 391.5, 394, 396.5)],
+]
+BILLBOARD_SPOT = [112.0, 330.0, math.pi, 59, 2]
+BANNER_ROW_X = 247.0
+
+
+def street_props_showcase(signals, guard, taken, yard_props, frontages):
     for signal in signals:
         if signal["pos"] == [320.0, 320.0]:
             signal["direction_plate"] = [0, -1, 0]
-    return [
-        [176, 314.6, 0, 54],
-        [185, 314.6, 0, 55],
-        [198, 313.2, 0, 56, 0],
-        [199, 313.2, 0, 56, 1],
-        [200, 313.2, 0, 57, 2],
-        [201, 313.2, 0, 57, 3],
-        [207, 313.2, 0, 58, 0],
-        [222, 312.8, 0, 59, 2],
-        [238, 314.5, 0, 60, 3],
-        [246, 313.2, 0, 12],
-        [248.5, 313.2, 0, 12],
-        [246, 313.2, 0, 61, 0],
-        [248.5, 313.2, 0, 61, 1],
-        [270, 313.2, 0, 62, 5],
-        [280, 313.2, 0, 63, 1],
-        [297, 314.5, 0, 64, 1],
-        [303, 325.5, math.pi, 64, 2],
-        [344, 325.5, math.pi, 65],
-        [354, 325.5, math.pi, 66],
-        [364, 325.5, math.pi, 67, 1],
-        [374, 325.5, math.pi, 68],
-        *[[x, 323.9, math.pi, 69] for x in (389, 391.5, 394, 396.5)],
-    ]
+    placed = []
+    footprints = list(taken)
+    for item in [*SHOWCASE, BILLBOARD_SPOT]:
+        spot = relocate(item, guard, footprints, (1.0, 0.0))
+        if spot is None:
+            raise SystemExit("no clear spot for street prop %s" % item)
+        placed.append(spot)
+        footprints.append(prop_footprint(spot))
+    sections = [p for p in yard_props
+                if p[3] == 12 and abs(math.sin(p[2])) < 0.01 and any(abs(p[1] - f) < 0.02 for f in frontages)
+                and 176.0 <= p[0] <= 396.0 and not guard.blocked([p[0], p[1], p[2], 61], ignore_lots=True)]
+    if len(sections) < 2:
+        raise SystemExit("no fence run for banners")
+    first = min(sections, key=lambda p: abs(p[0] - BANNER_ROW_X))
+    rest = [p for p in sections if abs(p[1] - first[1]) < 0.02 and abs(p[0] - first[0]) >= 2.5]
+    second = min(rest, key=lambda p: abs(abs(p[0] - first[0]) - 2.5))
+    for k, host in enumerate((first, second)):
+        placed.append([host[0], host[1], host[2], 61, k])
+    return placed
 
 
 def along(pts, spacing, start):
@@ -744,14 +764,22 @@ def main():
         b = rect_building(x, z, x + 15, z + 11, 6.3, "house", rng.randrange(1, 1 << 20))
         b.update(front=front, frontage=76 if front == -1 else 1460, isolated=True)
         buildings.append(b)
-    yard_props, paths, drives, plots = house_plots(buildings, road_zone)
+    yard_props, paths, drives, plots, entrances = house_plots(buildings, road_zone)
     for b in buildings:
         if box(*b["box"]).intersects(pad_poly):
             raise SystemExit("building on pad")
     building_geoms = unary_union([box(*b["box"]) for b in buildings])
     street_props, street_trees = street_furniture(nodes, edges, jr, road_zone, building_geoms, rng)
     plot_zone = unary_union(plots)
-    props = town_props + [p for p in street_props if not plot_zone.covers(Point(p[:2]))] + street_props_showcase(signals)
+    gates = [p[:2] for p in yard_props if p[3] == 11]
+    corridors = [LineString([g, nearest_points(Point(g), road_zone)[1].coords[0]]).buffer(1.7, cap_style="flat") for g in gates]
+    guard = EntranceGuard(entrances, corridors, [paths.buffer(0.5), drives.buffer(1.0)],
+                          [box(*b["box"]) for b in buildings if b["k"] == "house"], plots)
+    street_props = [p for p in street_props if not plot_zone.covers(Point(p[:2])) and not guard.blocked(p)]
+    frontages = sorted({b["frontage"] for b in buildings if b["k"] == "house" and b["front"] == 1})
+    taken = [prop_footprint(p) for p in town_props + street_props]
+    showcase = street_props_showcase(signals, guard, taken, yard_props, frontages)
+    props = town_props + street_props + showcase
     arboretum_trees, arboretum_paving, arboretum_splat = make_arboretum()
     props += yard_props
     trees = clear_street_trees([t for t in town_trees + street_trees if not plot_zone.covers(Point(t[:2]))]

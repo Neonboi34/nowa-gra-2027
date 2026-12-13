@@ -17,6 +17,7 @@ const OVER_Y := 4.95
 const PED_POS := Vector3(-0.17, 2.3, 0.0)
 
 static var _cache: Dictionary = {}
+static var _ped_post: ArrayMesh
 
 
 static func head_xforms(arm: float) -> Array[Transform3D]:
@@ -26,8 +27,33 @@ static func head_xforms(arm: float) -> Array[Transform3D]:
 	return out
 
 
-static func ped_xform() -> Transform3D:
+static func ped_xform(mirror := false) -> Transform3D:
+	if mirror:
+		return Transform3D(Basis(Vector3.UP, PI * 0.5), Vector3(-PED_POS.x, PED_POS.y, PED_POS.z))
 	return Transform3D(Basis(Vector3.UP, -PI * 0.5), PED_POS)
+
+
+static func ped_sites(end: Vector2, dir: Vector2, width: float, lane_off: float) -> Array[Vector2]:
+	var right := Vector2(-dir.y, dir.x)
+	var near := end + right * (width * 0.5 - lane_off + 0.9) + dir * 0.6
+	var far := end - right * (lane_off + width * 0.5 + 0.9) + dir * 0.6
+	return [near, far]
+
+
+static func ped_post() -> ArrayMesh:
+	if _ped_post != null:
+		return _ped_post
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var id := Transform3D.IDENTITY
+	PropMeshes._cyl(st, Vector3.ZERO, 0.09, 0.07, 2.75, POLE, 8)
+	_box(st, id, Vector3(0.0, 2.75, 0.0), Vector3(0.14, 0.1, 0.14), POLE)
+	_ped(st, ped_xform(true))
+	_box(st, id, Vector3(0.1, 1.15, 0.0), Vector3(0.1, 0.22, 0.1), BUTTON_BOX)
+	_box(st, id, Vector3(0.155, 1.2, 0.0), Vector3(0.02, 0.06, 0.06), PLATE)
+	st.generate_normals()
+	_ped_post = st.commit()
+	return _ped_post
 
 
 static func post(arm: float) -> ArrayMesh:
