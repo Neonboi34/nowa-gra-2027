@@ -553,6 +553,14 @@ static func _refresh_view(vp: Viewport) -> void:
 	if cam == null:
 		_view_half = Vector2(INF, INF)
 		return
+	if cam is TopDownCamera and (cam as TopDownCamera).iso_blend() > 0.0:
+		var tc := cam as TopDownCamera
+		var fp := tc.focus_point()
+		var r := tc.ground_rect(fp.y)
+		_view_c = fp
+		_view_half = Vector2(maxf(fp.x - r.position.x, r.end.x - fp.x), maxf(fp.z - r.position.y, r.end.y - fp.z)) + Vector2(6.0, 6.0)
+		_view_high = tc.view_height() > 55.0
+		return
 	var cp := cam.global_position
 	var h := maxf(cp.y - Terrain.height(cp.x, cp.z), 5.0)
 	var t := tan(deg_to_rad(cam.fov) * 0.5) * h
