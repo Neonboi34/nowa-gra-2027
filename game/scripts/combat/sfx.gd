@@ -136,6 +136,7 @@ func _build() -> void:
 		st["ph2"] += 494.0 / RATE
 		return (_sq(st["ph"]) + _sq(st["ph2"])) * 0.16
 	var horn := _make(0.5, honk, false)
+	_streams["traffic_horn"] = horn.duplicate()
 	horn.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	horn.loop_begin = 0
 	horn.loop_end = int(0.5 * RATE)

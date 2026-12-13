@@ -28,6 +28,13 @@ var longest_free := 0.0
 var free_info := ""
 var red_stop := {}
 var free_stop := {}
+var last_speed: Dictionary = {}
+var last_speed_trend: Dictionary = {}
+var passing: Dictionary = {}
+var speed_reversals := 0
+var completed_passes := 0
+var speed_ratio_sum := 0.0
+var speed_ratio_samples := 0
 
 
 func _init() -> void:
@@ -133,6 +140,33 @@ func _tmi(key: String) -> int:
 	return 0 if v == null else int(v)
 
 
+func _sample_driving(car: Vehicle, speed: float) -> void:
+	var driver := car.driver as TrafficDriver
+	if driver == null:
+		return
+	var id := car.get_instance_id()
+	var change := speed - float(last_speed.get(id, speed))
+	last_speed[id] = speed
+	if absf(change) >= 0.35:
+		var trend := signf(change)
+		if trend != float(last_speed_trend.get(id, trend)):
+			speed_reversals += 1
+		last_speed_trend[id] = trend
+	var limit := driver._limit_at(driver.progress)
+	if limit > 0.0 and limit < INF:
+		speed_ratio_sum += speed / limit
+		speed_ratio_samples += 1
+	if driver._ot_state == 1:
+		passing[id] = driver._ot_lead_id
+	elif passing.has(id):
+		var lead := instance_from_id(int(passing[id])) as Vehicle
+		if is_instance_valid(lead):
+			var rel := lead.global_position - car.global_position
+			if rel.dot(car.forward()) < -(car.length + lead.length) * 0.5:
+				completed_passes += 1
+		passing.erase(id)
+
+
 func _physics_process(delta: float) -> bool:
 	frame += 1
 	var t := frame * delta
@@ -144,6 +178,7 @@ func _physics_process(delta: float) -> bool:
 		for c in tm.cars:
 			if is_instance_valid(c):
 				var s: float = absf(c.speed())
+				_sample_driving(c, s)
 				speed_sum += s
 				speed_n += 1
 				var key: String = c.name
@@ -225,6 +260,7 @@ func _physics_process(delta: float) -> bool:
 		for k in [&"traffic_ai", &"traffic", &"bus_ai", &"police_ai"]:
 			if prof_calls.has(k):
 				print("PROF %s avg_per_physics_frame=%.3f ms per_call=%.3f ms" % [k, float(prof_us[k]) / 1000.0 / frame, float(prof_us[k]) / 1000.0 / maxi(int(prof_calls[k]), 1)])
+		print("DRIVING speed_reversals_per_car_min=%.2f sampled_passes=%d mean_speed_limit_pct=%.1f" % [speed_reversals * 60.0 / maxf(speed_n * STEP, 1.0), completed_passes, speed_ratio_sum * 100.0 / maxf(speed_ratio_samples, 1)])
 		print("LONGEST ", longest_info)
 		print("LONGEST_NONRED %.0fs %s" % [longest_free, free_info])
 		print("DONE")

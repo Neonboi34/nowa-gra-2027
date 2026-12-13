@@ -49,6 +49,8 @@ func setup(s: WorldStreamer, t: TrafficManager, focus_node: Node3D, cam: Camera3
 		net_ok = net.load_data(streamer.world_pieces.merge_walks(), streamer.road_edits())
 	if not net_ok:
 		push_warning("No walk network in " + streamer.region_dir)
+	else:
+		traffic.register_zebras(net)
 
 
 func _focus_pos() -> Vector2:

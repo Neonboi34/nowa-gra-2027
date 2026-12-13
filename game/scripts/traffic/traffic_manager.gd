@@ -28,6 +28,7 @@ var deadlocks_found := 0
 var deadlocks_resolved := 0
 var deadlock_nudges := 0
 var offscreen_despawns := 0
+var zebras_by_edge: Dictionary = {}
 
 var _rng := RandomNumberGenerator.new()
 var _mix := TrafficMix.new()
@@ -90,6 +91,20 @@ func setup(s: WorldStreamer, focus_node: Node3D, cam: Camera3D) -> void:
 func _exit_tree() -> void:
 	if net.turns != null:
 		net.turns.stop_warm()
+
+
+func register_zebras(walks: PedNetwork) -> void:
+	zebras_by_edge.clear()
+	for i in walks.e_zebra.size():
+		var edge := walks.e_road[i]
+		if walks.e_zebra[i] == 0 or edge < 0 or edge >= net.edges.size():
+			continue
+		var points := walks.e_pts[i]
+		if points.size() < 2:
+			continue
+		if not zebras_by_edge.has(edge):
+			zebras_by_edge[edge] = []
+		(zebras_by_edge[edge] as Array).append(points)
 
 
 func _physics_process(delta: float) -> void:
@@ -469,12 +484,12 @@ func _index_obstacles() -> void:
 					box_occ[root].append(v)
 
 
-func near_obstacles(p: Vector2, r: float) -> Array:
-	var out := []
+func near_obstacles(p: Vector2, r: float, out: Array = []) -> Array:
+	out.clear()
 	for ix in range(floori((p.x - r) / 48.0), floori((p.x + r) / 48.0) + 1):
 		for iy in range(floori((p.y - r) / 48.0), floori((p.y + r) / 48.0) + 1):
-			var cell: Array = _obs_grid.get(Vector2i(ix, iy), [])
-			if not cell.is_empty():
+			var cell: Variant = _obs_grid.get(Vector2i(ix, iy))
+			if cell != null:
 				out.append_array(cell)
 	return out
 
