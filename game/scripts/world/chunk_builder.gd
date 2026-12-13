@@ -2,6 +2,7 @@ class_name ChunkBuilder
 extends RefCounted
 
 const GROUND_LAYERS := ["shore", "marsh", "rail", "road", "parking_asphalt", "parking_concrete", "gravel", "flower", "plaza", "sidewalk", "curb", "marks"]
+const GROUND_GRID_DIVISIONS := 32
 const SUB_LEN := 4.0
 const DRAPE_TOL := 0.35
 const WINDOW_POOL_LIMIT := 192
@@ -116,15 +117,17 @@ const ROOF_HOUSE := [
 ]
 
 
-static func build(data: Dictionary) -> Dictionary:
-	var out := {}
+static func build(data: Dictionary, build_contact := true) -> Dictionary:
+	var size := float(data.get("size", 256.0))
+	var out := {"size": size}
 	var layers: Dictionary = data.get("layers", {})
 	var origin: Array = data["origin"]
 	if Terrain.loaded():
-		out["terrain"] = _terrain_arrays(origin, float(data.get("size", 256.0)))
+		out["terrain"] = _terrain_arrays(origin, size)
 	var ground := {}
 	var lane_ctx := RoadDetail.chunk_ctx(origin, float(data.get("size", 256.0)))
-	for layer in GROUND_LAYERS:
+	var contact: Dictionary = {}
+	for layer: String in GROUND_LAYERS:
 		var flat: Array = layers.get(layer, []) if layers.has(layer) else data.get(layer, [])
 		if layer == "curb" and layers.has("sidewalk_end"):
 			flat = flat + layers["sidewalk_end"]
@@ -132,9 +135,14 @@ static func build(data: Dictionary) -> Dictionary:
 			continue
 		var uv_rot := float(data.get("plaza_axis", 0.0)) if layer == "plaza" else 0.0
 		var fine: bool = layer == "flower" or layer == "gravel"
-		ground[layer] = _ground_arrays(flat, Mats.LAYER_HEIGHT[layer] + (0.03 if fine else 0.0), Mats.LAYER_UV[layer], origin, uv_rot, 2.0 if fine else SUB_LEN, lane_ctx if RoadDetail.LANE_LAYERS.has(layer) else {})
+		var layer_height: float = Mats.LAYER_HEIGHT[layer] + (0.03 if fine else 0.0)
+		ground[layer] = _ground_arrays(flat, layer_height, Mats.LAYER_UV[layer], origin, uv_rot, 2.0 if fine else SUB_LEN, lane_ctx if RoadDetail.LANE_LAYERS.has(layer) else {})
+		if build_contact and layer != "shore" and layer != "marsh":
+			contact[layer] = [flat, layer_height]
 	out["ground"] = ground
 	out["road_detail"] = RoadDetail.build(data, lane_ctx)
+	if not contact.is_empty():
+		out["ground_contact"] = _index_ground(contact, size)
 	if data.has("splat"):
 		var img := Image.new()
 		if img.load_png_from_buffer(Marshalls.base64_to_raw(data["splat"])) == OK:
@@ -313,6 +321,46 @@ static func _terrain_arrays(origin: Array, size: float) -> Array:
 	arr[Mesh.ARRAY_TEX_UV] = uv
 	arr[Mesh.ARRAY_INDEX] = idx
 	return arr
+
+
+static func _index_ground(source: Dictionary, size_m: float) -> Array:
+	var vertices := PackedVector2Array()
+	var offsets := PackedFloat64Array()
+	var cells: Array[PackedInt32Array] = []
+	if source.is_empty():
+		return [vertices, offsets, cells]
+	var buckets: Array[Array] = []
+	buckets.resize(GROUND_GRID_DIVISIONS * GROUND_GRID_DIVISIONS)
+	for cell in buckets.size():
+		buckets[cell] = []
+	var cells_per_metre := GROUND_GRID_DIVISIONS / size_m
+	for layer: Array in source.values():
+		var points: Array = layer[0]
+		var triangle := offsets.size()
+		var layer_offsets := PackedFloat64Array()
+		layer_offsets.resize(points.size() / 6)
+		layer_offsets.fill(layer[1])
+		offsets.append_array(layer_offsets)
+		for i in range(0, points.size(), 6):
+			var a := Vector2(points[i], points[i + 1])
+			var b := Vector2(points[i + 2], points[i + 3])
+			var c := Vector2(points[i + 4], points[i + 5])
+			vertices.append(a)
+			vertices.append(b)
+			vertices.append(c)
+			var low := Vector2i((a.min(b).min(c) * cells_per_metre).floor())
+			var high := Vector2i((a.max(b).max(c) * cells_per_metre).floor())
+			if low == high and low.x >= 0 and low.y >= 0 and low.x < GROUND_GRID_DIVISIONS and low.y < GROUND_GRID_DIVISIONS:
+				buckets[low.y * GROUND_GRID_DIVISIONS + low.x].append(triangle)
+			else:
+				for z in range(maxi(0, low.y), mini(GROUND_GRID_DIVISIONS, high.y + 1)):
+					var row := z * GROUND_GRID_DIVISIONS
+					for cell in range(row + maxi(0, low.x), row + mini(GROUND_GRID_DIVISIONS, high.x + 1)):
+						buckets[cell].append(triangle)
+			triangle += 1
+	for bucket: Array in buckets:
+		cells.append(PackedInt32Array(bucket))
+	return [vertices, offsets, cells]
 
 
 static func _ground_arrays(flat: Array, lh: float, uvs: float, origin: Array, uv_rot: float = 0.0, sub_len: float = SUB_LEN, lane: Dictionary = {}) -> Array:

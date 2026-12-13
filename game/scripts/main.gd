@@ -111,6 +111,7 @@ func _ready() -> void:
 	if edited_spawn.size() == 2:
 		player.global_position = Terrain.at2(Vector2(edited_spawn[0], edited_spawn[1]))
 		spawn = player.global_position
+	player._snap_ground(0.0)
 
 	cam = TopDownCamera.new()
 	cam.target = player

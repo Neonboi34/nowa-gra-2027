@@ -1,6 +1,9 @@
 class_name CharMesh
 extends RefCounted
 
+const SHOE_SOLE := Vector4(0.002, 0.049, 0.137, -0.055)
+const SHOE_SIDES := 8
+
 enum { HIPS, SPINE, CHEST, NECK, HEAD, CLAV_L, UARM_L, LARM_L, HAND_L, CLAV_R, UARM_R, LARM_R, HAND_R,
 	ULEG_L, LLEG_L, FOOT_L, ULEG_R, LLEG_R, FOOT_R, COUNT }
 
@@ -230,9 +233,9 @@ func _build(l: CharLook) -> ArrayMesh:
 			[0.71, 0.072 * lt * (1.0 + f * 0.08), 0.077 * lt, -0.006],
 			[0.88, 0.08 * lt * hp, 0.084 * lt, 0.0], [0.97, 0.072 * lt, 0.079 * lt, 0.0]], 8, leg_col, s)
 		_flex_on = false
-		_tube(ul + 2, lx, [[0.002, 0.049, 0.137, -0.055], [0.019, 0.052, 0.144, -0.055],
+		_tube(ul + 2, lx, [[SHOE_SOLE.x, SHOE_SOLE.y, SHOE_SOLE.z, SHOE_SOLE.w], [0.019, 0.052, 0.144, -0.055],
 			[0.041, 0.05, 0.14, -0.054], [0.066, 0.045, 0.098, -0.032],
-			[0.103, 0.038, 0.047, 0.002]], 8, l.shoes, s)
+			[0.103, 0.038, 0.047, 0.002]], SHOE_SIDES, l.shoes, s)
 	_skin(jp, s, l)
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)

@@ -27,6 +27,7 @@ var aiming := false
 var target: CharBody
 
 var body: CharBody
+var _surface := WorldChunk.SurfaceCache.new()
 var _last_push := Vector3.ZERO
 var _gun: MeshInstance3D
 var _audio: EngineAudio
@@ -331,8 +332,20 @@ func _update_target(delta: float) -> void:
 		CharMesh.set_outline(b.skel, ease(a, 0.4))
 
 
-func _snap_ground() -> void:
-	global_position.y = Terrain.height(global_position.x, global_position.z)
+func _snap_ground(delta: float) -> void:
+	var was_swimming := is_swimming()
+	if Terrain.has_water():
+		_update_water(delta)
+	else:
+		water_state = WaterState.DRY
+	var snap := was_swimming != is_swimming()
+	var bob := sin(_bob_t * 3.0) * 0.04
+	global_position.y = WaterState.foot_y(global_position, water_state, _surface, 0.0 if snap else delta, bob)
+
+
+func _place_on_surface(pos: Vector3) -> void:
+	global_position = pos
+	_snap_ground(0.0)
 
 
 func is_swimming() -> bool:
@@ -354,8 +367,6 @@ func _update_water(delta: float) -> void:
 		return
 	if water_state == WaterState.SWIM:
 		_bob_t += delta
-		var lv := Terrain.water_level(p.x, p.z)
-		global_position.y = WaterState.swim_y(lv) + sin(_bob_t * 3.0) * 0.04
 	if velocity.length() < 0.3:
 		return
 	_splash_t -= delta
@@ -379,7 +390,7 @@ func water_eject(v: Vehicle, spot: Vector3) -> void:
 		return
 	_tumble_t = 0.0
 	velocity = Vector3.ZERO
-	global_position = Terrain.at(spot)
+	_place_on_surface(spot)
 	visible = true
 	_set_collisions(true)
 	vehicle_changed.emit(null)
@@ -400,7 +411,7 @@ func _move_on_foot(delta: float) -> void:
 		_roll_t -= delta
 		velocity = Vector3(_roll_dir.x, 0, _roll_dir.y) * roll_speed
 		move_and_slide()
-		_snap_ground()
+		_snap_ground(delta)
 		return
 	if Input.is_action_just_pressed("dodge") and _roll_cd <= 0.0 and stamina >= 25.0 and dir.length() > 0.2 and water_state == WaterState.DRY:
 		_roll_t = 0.35
@@ -427,9 +438,7 @@ func _move_on_foot(delta: float) -> void:
 	velocity = Vector3(dir.x, 0, dir.y) * spd + _knock
 	_knock = _knock.move_toward(Vector3.ZERO, 18.0 * delta)
 	move_and_slide()
-	_snap_ground()
-	if Terrain.has_water():
-		_update_water(delta)
+	_snap_ground(delta)
 	if aiming:
 		rotation.y = atan2(-_aim_dir.x, -_aim_dir.y)
 	elif dir.length() > 0.1:
@@ -592,7 +601,7 @@ func respawn(pos: Vector3, was_busted: bool) -> int:
 		if c is MeshInstance3D and c != _gun and (c as MeshInstance3D).mesh is QuadMesh:
 			c.queue_free()
 	body.reset()
-	global_position = Terrain.at(pos)
+	_place_on_surface(pos)
 	visible = true
 	_set_collisions(true)
 	_refresh_gun()
@@ -606,7 +615,7 @@ func place_at(pos: Vector3) -> void:
 	velocity = Vector3.ZERO
 	if body.is_down() and not dead:
 		body.reset()
-	global_position = Terrain.at(pos)
+	_place_on_surface(pos)
 	visible = true
 	_set_collisions(true)
 
@@ -624,12 +633,12 @@ func _leave_vehicle_now() -> void:
 		vehicle = null
 		_stop_engine_audio()
 		var spot := v.exit_point(-1)
-		global_position = Terrain.at(spot)
+		_place_on_surface(spot)
 		vehicle_changed.emit(null)
 	if riding:
 		var spot2 := riding.exit_point(1)
 		riding = null
-		global_position = Terrain.at(spot2)
+		_place_on_surface(spot2)
 		vehicle_changed.emit(null)
 
 
@@ -781,9 +790,7 @@ func _step_entry(delta: float) -> void:
 	velocity = direction.limit_length(walk_speed * delta) / delta
 	rotation.y = atan2(-direction.x, -direction.z)
 	move_and_slide()
-	_snap_ground()
-	if Terrain.has_water():
-		_update_water(delta)
+	_snap_ground(delta)
 
 
 func _animate_entry(v: Vehicle, delta: float) -> void:
@@ -875,7 +882,7 @@ func _cancel_entry(restore_position := true) -> void:
 	if _entry_time >= 0.0:
 		if is_instance_valid(_entry_car) and _entry_car.entry_user == self:
 			if restore_position:
-				global_position = Terrain.at(_entry_car.to_global(_entry_car.entry_stand(_entry_side)))
+				_place_on_surface(_entry_car.to_global(_entry_car.entry_stand(_entry_side)))
 			_entry_car.set_entry_door(0.0)
 			_entry_car.entry_user = null
 			_entry_car.clear_controls()
@@ -947,7 +954,7 @@ func _alight() -> void:
 		if _blocked(spot):
 			return
 	riding = null
-	global_position = Terrain.at(spot)
+	_place_on_surface(spot)
 	visible = true
 	_busy = true
 	await get_tree().physics_frame
@@ -1027,7 +1034,7 @@ func _bail_out() -> void:
 	vehicle = null
 	_update_horn(0.0, false)
 	_stop_engine_audio()
-	global_position = Terrain.at(spot)
+	_place_on_surface(spot)
 	visible = true
 	vehicle_changed.emit(null)
 	var side := spot - v.global_position
@@ -1055,7 +1062,7 @@ func knock_off(push: Vector3, dmg: float) -> void:
 	_stop_engine_audio()
 	_busy = true
 	velocity = Vector3.ZERO
-	global_position = Terrain.at(v.global_position)
+	_place_on_surface(v.global_position)
 	visible = true
 	vehicle_changed.emit(null)
 	_knockdown(push, 2.0, v)
@@ -1086,7 +1093,7 @@ func _exit_vehicle() -> void:
 	_update_horn(0.0, false)
 	_stop_engine_audio()
 	velocity = Vector3.ZERO
-	global_position = Terrain.at(spot)
+	_place_on_surface(spot)
 	visible = true
 	vehicle_changed.emit(null)
 	await get_tree().physics_frame

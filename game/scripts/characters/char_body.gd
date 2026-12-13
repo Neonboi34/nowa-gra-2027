@@ -63,6 +63,9 @@ var _eul := PackedVector3Array()
 var _hip_off := Vector3.ZERO
 var _prev := Vector3.ZERO
 var _has_prev := false
+var _idle_sample_position := Vector3.INF
+var _idle_sample_yaw := INF
+var _idle_surfaces := Vector2.ZERO
 var _vel := Vector3.ZERO
 var _acc := Vector3.ZERO
 var _yaw_prev := 0.0
@@ -770,11 +773,56 @@ func _gait_legs(direction: Vector3, step: float, weight: float, run: float) -> v
 		var ankle := _jp[root + 2] + direction * (along * weight)
 		ankle.x += sign_x * 0.018 * _s
 		ankle.y += lift * weight + sole
+		var hip := pelvis * _rest[root]
+		var reach := _rest[root + 1].length() + _rest[root + 2].length() - 0.005
+		var offset := ankle - hip
+		if offset.length_squared() > reach * reach:
+			var horizontal := Vector2(offset.x, offset.z).limit_length(sqrt(maxf(reach * reach - offset.y * offset.y, 0.0)))
+			ankle.x = hip.x + horizontal.x
+			ankle.z = hip.z + horizontal.y
 		var pole := Vector3.FORWARD.lerp(direction, weight * 0.45) + Vector3.RIGHT * sign_x * 0.17
 		var pose := _limb_pose(root, ankle, pole, pelvis, foot)
 		for i in 3:
 			_tq[root + i] = pose[i]
 
+
+func _plant_idle_feet(weight: float) -> void:
+	var xf := skel.global_transform
+	var yaw := xf.basis.get_euler().y
+	var sample_feet := xf.origin.distance_squared_to(_idle_sample_position) > 0.0001 \
+		or absf(angle_difference(_idle_sample_yaw, yaw)) > 0.03
+	if sample_feet:
+		_idle_sample_position = xf.origin
+		_idle_sample_yaw = yaw
+	var pelvis := skel.get_bone_global_pose(CharMesh.HIPS)
+	var drop := 0.0
+	var ankles := PackedVector3Array()
+	var rotations: Array[Quaternion] = []
+	var sole := CharMesh.SHOE_SOLE
+	for side in 2:
+		var sign_x := -1.0 if side == 0 else 1.0
+		var leg := CharMesh.ULEG_L if side == 0 else CharMesh.ULEG_R
+		var foot := Quaternion(Vector3.UP, -sign_x * 0.09)
+		var ankle := _jp[leg + 2] + Vector3.RIGHT * sign_x * 0.018 * _s
+		var center := ankle + foot * (Vector3(0.0, sole.x, sole.w) * _s - Vector3.UP * _jp[leg + 2].y)
+		var world_center := xf * center
+		if sample_feet:
+			var surface := -INF
+			for longitudinal: float in [-0.85, 0.0, 0.85]:
+				var sample := xf * (center + foot * (Vector3.BACK * longitudinal * sole.z * _s))
+				surface = maxf(surface, WorldChunk.ground_height(sample.x, sample.z))
+			_idle_surfaces[side] = surface
+		var lift := _idle_surfaces[side] - world_center.y
+		ankle += xf.basis.inverse() * (Vector3.UP * lift)
+		ankles.append(ankle)
+		rotations.append(foot)
+		var reach := _rest[leg + 1].length() + _rest[leg + 2].length() - 0.005
+		var delta := pelvis * _rest[leg] - ankle
+		var vertical_reach := sqrt(maxf(reach * reach - delta.x * delta.x - delta.z * delta.z, 0.0))
+		drop = maxf(drop, delta.y - vertical_reach)
+	skel.set_bone_pose_position(CharMesh.HIPS, pelvis.origin - Vector3.UP * minf(drop, 0.14) * weight)
+	_ik(CharMesh.ULEG_L, ankles[0], Vector3.FORWARD - Vector3.RIGHT * 0.17, rotations[0], false, weight)
+	_ik(CharMesh.ULEG_R, ankles[1], Vector3.FORWARD + Vector3.RIGHT * 0.17, rotations[1], false, weight)
 
 func _update_vis_yaw(dt: float) -> void:
 	if rig_owner == null:
@@ -961,7 +1009,12 @@ func _animate(dt: float) -> void:
 			_g_out = true
 	if _entry_active:
 		_animate_entry_pose()
+	var plant := not _entry_active and _getup_t < 0.0 and _g != Gesture.ROLL and spd < 0.12 and w < 0.1 and WaterState.depth_at(global_position.x, global_position.z) <= WaterState.SWIM_OUT
 	_write(dt)
+	if plant:
+		_plant_idle_feet(1.0 - smoothstep(0.0, 0.1, w))
+	else:
+		_idle_sample_position = Vector3.INF
 	if _entry_active:
 		if not _entry_bike:
 			_set_entry_clearance()

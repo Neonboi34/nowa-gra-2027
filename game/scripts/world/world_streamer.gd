@@ -375,9 +375,9 @@ func _build_task(k: Vector2i, path: String, ctx: Dictionary, with_src: bool, zon
 	var built := {}
 	if data is Dictionary:
 		var src_data: Dictionary = data
-		data = MapEdits.patch_chunk(k, src_data, ctx)
+		data = MapEdits.patch_chunk(k, src_data, ctx).duplicate()
+		data["size"] = chunk_size
 		if not zones.is_empty():
-			data = (data as Dictionary).duplicate()
 			data["trees"] = _clear_items(data.get("trees", []), data["origin"], zones, 0.35, [])
 			data["props"] = _clear_items(data.get("props", []), data["origin"], zones, 0.3, CLEAR_KINDS)
 		built = ChunkBuilder.build(data)
@@ -401,8 +401,8 @@ func _process(_delta: float) -> void:
 func _apply_step(_delta: float) -> void:
 	var budget := APPLY_BUDGET_US
 	if not _stage_queue.is_empty():
-		var head: WorldChunk = _stage_queue[0][0]
-		if is_instance_valid(head) and _chunk_dist(head.key, _focus) < chunk_size:
+		var head: Variant = _stage_queue[0][0]
+		if is_instance_valid(head) and _chunk_dist((head as WorldChunk).key, _focus) < chunk_size:
 			budget = NEAR_BUDGET_US
 	var t_end := Time.get_ticks_usec() + budget
 	while true:
@@ -502,8 +502,11 @@ func _begin_next() -> bool:
 
 func _run_stage(t_end: int) -> void:
 	var item: Array = _stage_queue.pop_front()
-	var chunk: WorldChunk = item[0]
-	if not is_instance_valid(chunk) or _loaded.get(chunk.key) != chunk:
+	var candidate: Variant = item[0]
+	if not is_instance_valid(candidate):
+		return
+	var chunk := candidate as WorldChunk
+	if _loaded.get(chunk.key) != chunk:
 		return
 	var stage: int = item[2]
 	var ta := Time.get_ticks_usec()
