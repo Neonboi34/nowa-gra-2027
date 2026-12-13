@@ -3304,6 +3304,60 @@ def _sections(ring, step=2.5):
     return pos[:, 0], pos[:, 1], np.arctan2(-u[:, 1], u[:, 0])
 
 
+GATE_POST = 1.6
+
+
+def sections_flush(line, anchors, step=2.5, tol=0.02):
+    c = np.asarray(line.coords, dtype=float)
+    if len(c) < 2:
+        return None
+    fl_a = any(abs(math.hypot(c[0][0] - a[0], c[0][1] - a[1]) - GATE_POST) < tol for a in anchors)
+    fl_b = any(abs(math.hypot(c[-1][0] - a[0], c[-1][1] - a[1]) - GATE_POST) < tol for a in anchors)
+    xs, zs, ys = [], [], []
+    last = len(c) - 2
+    for i in range(len(c) - 1):
+        d = c[i + 1] - c[i]
+        ln = float(math.hypot(d[0], d[1]))
+        if ln < 0.3:
+            continue
+        u = d / ln
+        ns = max(1, int(math.ceil(ln / step - 0.15)))
+        half = step * 0.5
+        a_flush = fl_a and i == 0
+        b_flush = fl_b and i == last
+        if ns == 1:
+            offs = [ln * 0.5 if a_flush == b_flush else (half if a_flush else ln - half)]
+        else:
+            lo = half if a_flush else ln / ns * 0.5
+            hi = ln - half if b_flush else ln - ln / ns * 0.5
+            offs = [lo + (hi - lo) * k / (ns - 1) for k in range(ns)]
+        for o in offs:
+            q = c[i] + u * o
+            xs.append(q[0])
+            zs.append(q[1])
+            ys.append(math.atan2(-u[1], u[0]))
+    if not xs:
+        return None
+    return np.array(xs), np.array(zs), np.array(ys)
+
+
+def snap_gate_neighbours(fx, fz, fy, fid, isg, plots):
+    reach = GATE_POST + 1.25
+    for k in np.flatnonzero(isg).tolist():
+        gx, gz, gy = float(fx[k]), float(fz[k]), float(fy[k])
+        ux, uz = math.cos(gy), -math.sin(gy)
+        near = np.flatnonzero((fid == fid[k]) & ~isg & (np.hypot(fx - gx, fz - gz) < reach + 1.2))
+        for j in near.tolist():
+            dx, dz = float(fx[j]) - gx, float(fz[j]) - gz
+            along = dx * ux + dz * uz
+            if abs(dx * uz - dz * ux) > 0.05 or abs(math.sin(float(fy[j]) - gy)) > 0.05 or abs(along) > reach + 1.0:
+                continue
+            sgn = 1.0 if along > 0 else -1.0
+            nx, nz = gx + ux * reach * sgn, gz + uz * reach * sgn
+            if plots[int(fid[k])].exterior.distance(Point(nx, nz)) < 0.1:
+                fx[j], fz[j] = nx, nz
+
+
 def _nearest_edge(tree, lines, xs, zs):
     pts = shapely.points(xs, zs)
     ii, ti = tree.query_nearest(pts, all_matches=False)
@@ -3895,6 +3949,7 @@ def gen_extra(edges, nodes, deg, jr, wmax, land, urban, sidewalks, band, walk_pa
                     selected.add(owner)
                     isg[k] = True
                     fx[k], fz[k] = gx_[j], gz_[j]
+            snap_gate_neighbours(fx, fz, fy, fid, isg, plots)
             emit(GATE, fx[isg], fz[isg], fy[isg])
             fm = keep & ~isg
             fm_e = fm.copy()

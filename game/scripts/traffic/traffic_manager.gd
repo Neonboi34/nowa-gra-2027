@@ -754,6 +754,8 @@ func _build_light(si: int) -> Node3D:
 	add_child(root)
 	var mats := {}
 	var s: Dictionary = net.signals[si]
+	var poles: Array = []
+	var far_heads: Array = []
 	for lane in s["phase"]:
 		var pts := net.lane_points(lane)
 		var end := pts[pts.size() - 1]
@@ -761,7 +763,8 @@ func _build_light(si: int) -> Node3D:
 		var right := Vector2(-dir.y, dir.x)
 		var e: Dictionary = net.edges[lane >> 1]
 		var side := float(e["w"]) * 0.5 - net.lane_offset(lane) + 0.9
-		var p := _off_road(end + right * side + dir * 0.6, right)
+		var sites := SignalMeshes.ped_sites(end, dir, float(e["w"]), net.lane_offset(lane))
+		var p := _off_road(sites[0], right)
 		if p.x == INF:
 			continue
 		var arm := 0.0
@@ -771,6 +774,7 @@ func _build_light(si: int) -> Node3D:
 		root.add_child(pole)
 		pole.position = Terrain.at2(p, -0.15)
 		pole.rotation.y = atan2(-dir.x, -dir.y)
+		poles.append([p, pole])
 		var pm := MeshInstance3D.new()
 		pm.mesh = SignalMeshes.post(arm)
 		pm.material_override = _post_mat
@@ -803,9 +807,50 @@ func _build_light(si: int) -> Node3D:
 		pole.add_child(pn)
 		var ped := _lens_pair(pn, _ped_lens_mesh, Vector3(0, SignalMeshes.PED_Y[1], 0.108), _ped_glow_mesh, Vector3(0, 0.286, 0))
 		var ph: int = s["phase"][lane]
-		mats["%d_%d" % [ph, lane]] = {"lane": lane, "heads": heads, "ped": ped, "st": -1}
+		var key := "%d_%d" % [ph, lane]
+		mats[key] = {"lane": lane, "heads": heads, "ped": ped, "far": [], "st": -1}
+		far_heads.append([key, sites[1], right])
+	for fh: Array in far_heads:
+		var far := _off_road(fh[1], -(fh[2] as Vector2))
+		if far.x == INF:
+			continue
+		mats[fh[0]]["far"] = _build_far_ped(root, poles, far, fh[2])
 	_lamp_mats[si] = mats
 	return root
+
+
+func _build_far_ped(root: Node3D, poles: Array, site: Vector2, right: Vector2) -> Array:
+	var host: Node3D = null
+	for entry: Array in poles:
+		if (entry[0] as Vector2).distance_to(site) < 1.5:
+			host = entry[1]
+			break
+	var pn := Node3D.new()
+	if host != null:
+		var face := Vector3(right.x, 0.0, right.y)
+		var local := Basis(Vector3.UP, -host.rotation.y) * face
+		pn.transform = Transform3D(Basis(Vector3.UP, atan2(local.x, local.z)), Vector3(0.0, SignalMeshes.PED_POS.y, 0.0) + local * 0.17)
+		host.add_child(pn)
+	else:
+		host = Node3D.new()
+		root.add_child(host)
+		host.position = Terrain.at2(site, -0.15)
+		host.rotation.y = atan2(-right.y, right.x)
+		var pm := MeshInstance3D.new()
+		pm.mesh = SignalMeshes.ped_post()
+		pm.material_override = _post_mat
+		host.add_child(pm)
+		var body := StaticBody3D.new()
+		body.collision_layer = 1
+		body.collision_mask = 0
+		var cs := CollisionShape3D.new()
+		cs.shape = _pole_shape
+		cs.position = Vector3(0, 1.7, 0)
+		body.add_child(cs)
+		host.add_child(body)
+		pn.transform = SignalMeshes.ped_xform(true)
+		host.add_child(pn)
+	return _lens_pair(pn, _ped_lens_mesh, Vector3(0, SignalMeshes.PED_Y[1], 0.108), _ped_glow_mesh, Vector3(0, 0.286, 0))
 
 
 func _lens_pair(parent: Node3D, lens_mesh: Mesh, lens_pos: Vector3, glow_mesh: Mesh, glow_pos: Vector3) -> Array:
@@ -837,6 +882,8 @@ func _paint_lamps() -> void:
 				_set_lens(h, SignalMeshes.LENS_Y[st], st)
 			var go := st == 2
 			_set_lens(entry["ped"], SignalMeshes.PED_Y[0] if go else SignalMeshes.PED_Y[1], 0 if go else 2)
+			if not (entry["far"] as Array).is_empty():
+				_set_lens(entry["far"], SignalMeshes.PED_Y[0] if go else SignalMeshes.PED_Y[1], 0 if go else 2)
 
 
 func _set_lens(pair: Array, y: float, st: int) -> void:

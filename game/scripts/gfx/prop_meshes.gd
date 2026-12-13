@@ -361,11 +361,11 @@ static func _build_extra(st: SurfaceTool, kind: int) -> void:
 		CANDLE:
 			_cyl(st, Vector3.ZERO, 0.07, 0.065, 0.22, Color.WHITE)
 		GATE_WOOD:
-			for sx in [-1.62, 1.62]:
+			for sx in [-1.6, 1.6]:
 				_box(st, Vector3(sx, 0.8, 0), Vector3(0.22, 1.9, 0.22), wood_l * 0.85)
 				_box(st, Vector3(sx, 1.78, 0), Vector3(0.3, 0.07, 0.3), wood_l * 0.7)
 		GATE_METAL:
-			for sx in [-1.65, 1.65]:
+			for sx in [-1.6, 1.6]:
 				_box(st, Vector3(sx, 0.95, 0), Vector3(0.4, 2.0, 0.4), Color(0.88, 0.85, 0.8))
 				_box(st, Vector3(sx, 1.97, 0), Vector3(0.5, 0.1, 0.5), Color(0.8, 0.78, 0.74))
 		GATE_WOOD_L, GATE_WOOD_R:

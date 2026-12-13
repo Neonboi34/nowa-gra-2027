@@ -105,6 +105,9 @@ func _run() -> void:
 	_check(_clear_trees(trees, props), "street prop and tree footprints are clear across chunk boundaries")
 	_check(doors.size() == houses and _door_paths(doors, props, paths), "all %d house doors connect to their gates on gravel" % houses)
 	_test_zebras(marks)
+	_test_gates(props)
+	_test_street_clearance(props, doors)
+	_test_ped_heads()
 	_test_solar_fixtures()
 	_check(solar_ok and panels > 0, "%d panel faces point within 45 degrees of south" % panels)
 	quit(0 if failures == 0 else 1)
@@ -123,6 +126,170 @@ func _clear_trees(trees: Array, props: Array) -> bool:
 			if (local - half).max(Vector2.ZERO).length() < radius:
 				return false
 	return true
+
+
+func _fence_ends(props: Array) -> Array[Vector2]:
+	var ends: Array[Vector2] = []
+	for p: Array in props:
+		if int(p[2]) != 12:
+			continue
+		var pos: Vector2 = p[0]
+		var yaw := float(p[1])
+		var along := Vector2(cos(yaw), -sin(yaw)) * 1.25
+		ends.append(pos + along)
+		ends.append(pos - along)
+	return ends
+
+
+func _test_gates(props: Array) -> void:
+	var ends := _fence_ends(props)
+	var gates := 0
+	var loose := 0
+	var inside := 0
+	for g: Array in props:
+		if int(g[2]) != 11:
+			continue
+		gates += 1
+		var gp: Vector2 = g[0]
+		for sx in [-1.0, 1.0]:
+			var post := gp + Vector2(1.6 * sx, 0.0)
+			var best := INF
+			for e in ends:
+				best = minf(best, e.distance_to(post))
+			if best >= 0.05:
+				loose += 1
+		for p: Array in props:
+			if int(p[2]) != 12:
+				continue
+			var pos: Vector2 = p[0]
+			if absf(pos.y - gp.y) < 0.3 and absf(sin(float(p[1]))) < 0.01 and absf(pos.x - gp.x) < 6.0:
+				var lo := pos.x - 1.25
+				var hi := pos.x + 1.25
+				if hi > gp.x - 1.55 and lo < gp.x + 1.55:
+					inside += 1
+	_check(gates > 0 and loose == 0, "%d gates: every gate post meets a fence end (gap < 0.05 m), %d loose" % [gates, loose])
+	_check(inside == 0, "no fence section reaches into a gate opening (%d)" % inside)
+
+
+func _rect_distance(p: Array, point: Vector2) -> float:
+	var half: Vector2 = PROP_HALF_SIZES[p[2]] if PROP_HALF_SIZES.has(p[2]) else Vector2(0.6, 0.6)
+	var local := (point - (p[0] as Vector2)).rotated(float(p[1])).abs()
+	return (local - half).max(Vector2.ZERO).length()
+
+
+func _test_street_clearance(props: Array, doors: Array[Vector2]) -> void:
+	var roads: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(REGION + "roads.json"))
+	var entrances: Array[Vector2] = doors.duplicate()
+	var street: Array = []
+	var banners_on_fence := true
+	var ends := _fence_ends(props)
+	for p: Array in props:
+		var kind := int(p[2])
+		if kind == 11:
+			entrances.append(p[0])
+		if kind in [0, 1, 2, 5, 24, 33] or (kind >= 54 and kind <= 69):
+			street.append(p)
+		if kind == 61:
+			var host := false
+			for q: Array in props:
+				if int(q[2]) == 12 and (q[0] as Vector2).distance_to(p[0]) < 0.05 and absf(float(q[1]) - float(p[1])) < 0.01:
+					host = true
+			banners_on_fence = banners_on_fence and host
+	var blocked := 0
+	var corridor := 0
+	var crowded := 0
+	for p: Array in street:
+		var need := 6.0 if int(p[2]) == 59 else 3.0
+		for e in entrances:
+			if _rect_distance(p, e) < need - 0.001:
+				blocked += 1
+				break
+	for gate in entrances:
+		var nearest := Vector2.INF
+		for edge: Dictionary in roads["edges"]:
+			var pts: Array = edge["pts"]
+			for i in pts.size() - 1:
+				var a := Vector2(pts[i][0], pts[i][1])
+				var b := Vector2(pts[i + 1][0], pts[i + 1][1])
+				var c := Geometry2D.get_closest_point_to_segment(gate, a, b)
+				if c.distance_to(gate) < nearest.distance_to(gate):
+					nearest = c
+		if gate.distance_to(nearest) > 25.0:
+			continue
+		for p: Array in street:
+			for k in 21:
+				if _rect_distance(p, gate.lerp(nearest, float(k) / 20.0)) < 1.0:
+					corridor += 1
+					break
+	for i in street.size():
+		var a: Array = street[i]
+		for j in range(i + 1, street.size()):
+			var b: Array = street[j]
+			if (a[0] as Vector2).distance_to(b[0]) > 8.0:
+				continue
+			var half_a: Vector2 = PROP_HALF_SIZES.get(a[2], Vector2(0.6, 0.6))
+			var half_b: Vector2 = PROP_HALF_SIZES.get(b[2], Vector2(0.6, 0.6))
+			if _overlap(_rect(a, half_a), _rect(b, half_b)) > 0.01:
+				crowded += 1
+	_check(blocked == 0, "no street prop within 3 m (billboards 6 m) of a gate or door (%d)" % blocked)
+	_check(corridor == 0, "no street prop on a gate-to-road corridor (%d)" % corridor)
+	_check(crowded == 0, "street props do not overlap each other (%d)" % crowded)
+	_check(banners_on_fence and ends.size() > 0, "fence banners sit on a fence section")
+	var billboards := 0
+	for p: Array in street:
+		if int(p[2]) == 59:
+			billboards += 1
+	_check(billboards >= 1, "billboard present")
+
+
+func _rect(p: Array, half: Vector2) -> PackedVector2Array:
+	var c := cos(float(p[1]))
+	var s := sin(float(p[1]))
+	var pos: Vector2 = p[0]
+	var out := PackedVector2Array()
+	for k in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+		var a: float = k.x * half.x
+		var b: float = k.y * half.y
+		out.append(pos + Vector2(c * a + s * b, -s * a + c * b))
+	return out
+
+
+func _test_ped_heads() -> void:
+	var roads: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(REGION + "roads.json"))
+	var walk: Dictionary = JSON.parse_string(FileAccess.get_file_as_bytes(REGION + "walks.json.gz")
+		.decompress_dynamic(-1, FileAccess.COMPRESSION_GZIP).get_string_from_utf8())
+	var net := RoadNetwork.new()
+	net.setup(roads)
+	var heads := 0
+	var crossings := 0
+	var good := true
+	for si in net.signals.size():
+		var node := -1
+		for n in net.signals[si]["members"]:
+			node = int(n)
+		for lane in net.signals[si]["phase"]:
+			var pts := net.lane_points(lane)
+			var end := pts[pts.size() - 1]
+			var dir := net.lane_end_dir(lane)
+			var edge: Dictionary = net.edges[lane >> 1]
+			var sites := SignalMeshes.ped_sites(end, dir, float(edge["w"]), net.lane_offset(lane))
+			var right := Vector2(-dir.y, dir.x)
+			var span := (sites[0] - sites[1]).dot(right)
+			good = good and span > float(edge["w"]) and absf((sites[0] - sites[1]).dot(dir)) < 0.01
+			for row: Array in walk["edges"]:
+				if int(row[2]) == 2 and int(row[5]) == lane >> 1 and int(row[6]) == node:
+					crossings += 1
+					var xy: Array = row[4]
+					var ends := [Vector2(xy[0], xy[1]), Vector2(xy[2], xy[3])]
+					var matched := 0
+					for site in sites:
+						for e: Vector2 in ends:
+							if site.distance_to(e) < 2.5:
+								matched += 1
+								break
+					heads += matched
+					good = good and matched == 2
+	_check(good and crossings == 4 and heads == 8, "%d signalised crossings carry %d pedestrian heads on opposite kerbs" % [crossings, heads])
 
 
 func _door_paths(doors: Array[Vector2], props: Array, paths: Array[PackedVector2Array]) -> bool:
