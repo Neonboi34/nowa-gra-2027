@@ -97,7 +97,7 @@ static var _mats: Dictionary = {}
 
 
 const SURFACE_PATTERN := {"road": 0, "sidewalk": 1, "curb": 2, "marks": 3, "rail": 4, "water": 5, "gravel": 6, "flower": 7,
-	"plaza": 8, "shore": 9, "marsh": 10, "parking_asphalt": 0, "parking_concrete": 0}
+	"plaza": 8, "shore": 9, "marsh": 10, "parking_asphalt": 0, "parking_concrete": 11}
 static var _surface_shader: Shader
 
 
@@ -136,15 +136,12 @@ static func walls() -> Material:
 	return m
 
 
-static func roofs() -> StandardMaterial3D:
+static func roofs() -> Material:
 	if _mats.has("_roofs"):
 		return _mats["_roofs"]
-	var m := StandardMaterial3D.new()
-	m.vertex_color_use_as_albedo = true
-	m.albedo_texture = ProcTex.roof()
-	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	m.roughness = 1.0
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var m := ShaderMaterial.new()
+	m.shader = load("res://shaders/roofs.gdshader")
+	m.set_shader_parameter("tex", ProcTex.roof())
 	_mats["_roofs"] = m
 	return m
 

@@ -16,6 +16,7 @@ static var show_help := true
 static var outline := true
 static var look := true
 static var sight := true
+static var iso_view := false
 static var adaptive_difficulty := true
 static var difficulty := Difficulty.NORMAL
 
@@ -29,6 +30,7 @@ static func load_all() -> void:
 		outline = bool(cf.get_value("video", "outline", outline))
 		look = bool(cf.get_value("video", "look", look))
 		sight = bool(cf.get_value("video", "sight", sight))
+		iso_view = bool(cf.get_value("video", "iso_view", iso_view))
 		volume = clampf(float(cf.get_value("audio", "volume", volume)), 0.0, 1.0)
 		radio_volume = clampf(float(cf.get_value("audio", "radio_volume", radio_volume)), 0.0, 1.0)
 		show_help = bool(cf.get_value("ui", "show_help", show_help))
@@ -48,6 +50,7 @@ static func save_all() -> void:
 	cf.set_value("video", "outline", outline)
 	cf.set_value("video", "look", look)
 	cf.set_value("video", "sight", sight)
+	cf.set_value("video", "iso_view", iso_view)
 	cf.set_value("audio", "volume", volume)
 	cf.set_value("audio", "radio_volume", radio_volume)
 	cf.set_value("ui", "show_help", show_help)

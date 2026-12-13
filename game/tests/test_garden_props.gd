@@ -59,7 +59,7 @@ func _init() -> void:
 				break
 		_check(m.get_surface_count() == 1 and faces.size() >= 36 and finite, "mesh %d builds with finite vertices" % id)
 		_check(PropMeshes.material(id) != null, "material %d exists" % id)
-	_check(PropMeshes.COUNT == PropMeshes.DECOR_SPRUCE + 1, "COUNT follows the last id")
+	_check(PropMeshes.DECOR_SPRUCE == 98, "existing prop mesh ids stay stable through DECOR_SPRUCE")
 
 	var gh := PropMeshes.mesh(PropMeshes.GREENHOUSE).get_aabb()
 	_check(absf(gh.size.x - 6.0) < 0.2 and absf(gh.size.z - 3.0) < 0.2 and gh.size.y > 1.4 and gh.size.y < 2.0, "greenhouse is about 6 x 3 x 1.7 m")
@@ -117,7 +117,7 @@ func _init() -> void:
 
 	var all_props: Array = []
 	for k in range(40, 49):
-		all_props.append([20.0 + float(k), 30.0, 0.5, k, 1])
+		all_props.append([20.0 + float(k - 40) * 8.0, 30.0, 0.5, k, 1])
 	var mixed := ChunkBuilder.build(_data(all_props))
 	var mp: Dictionary = mixed["props"]
 	var kinds := 0

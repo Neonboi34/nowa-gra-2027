@@ -30,10 +30,12 @@ var _stage_queue: Array = []
 var _unrevealed: Array = []
 var _mutex := Mutex.new()
 var _road_grid: Dictionary = {}
+var _carriageway_grid: Dictionary = {}
 var _edge_box: Array = []
 var _base_tiles: Dictionary = {}
 var _base_rect := Rect2()
 const ROAD_CELL := 64.0
+const CARRIAGEWAY_CELL := 16.0
 const BASE_TILE := 512.0
 const BASE_STEP := 16.0
 const BASE_LOAD := 900.0
@@ -44,6 +46,7 @@ const CLEAR_CELL := 16.0
 const CLEAR_MAX := 3.2
 const CLEAR_KINDS := [0, 1, 2, 5, 16, 17, 18, 21, 23, 24, 28]
 
+var _surfaces: Array = []
 var _clear_zones: Dictionary = {}
 var _focus := Vector2.ZERO
 
@@ -92,6 +95,7 @@ func load_region(dir: String) -> bool:
 
 
 func _finish_load() -> bool:
+	_surfaces = region.get("surfaces", [])
 	edits = MapEdits.load_for(region_dir)
 	roads = edits.apply_roads(roads_base)
 	_patch_ctx = edits.make_ctx(roads_base, roads)
@@ -117,7 +121,7 @@ func _prewarm_gfx() -> void:
 	Mats.walls()
 	Mats.roofs()
 	Mats.ground_terrain()
-	for kind in 3:
+	for kind in TreeMeshes.COUNT:
 		TreeMeshes.mesh(kind)
 		TreeMeshes.material(kind)
 	for kind in PropMeshes.COUNT:
@@ -237,8 +241,12 @@ func surface_at(pos: Vector3) -> Dictionary:
 		var half: float = float(rd["edge"]["w"]) * 0.5
 		if rd["dist"] <= half + 0.3:
 			return {"name": "asphalt", "grip": 1.0, "roll": 1.0}
-		if rd["dist"] <= half + 2.6:
+		if bool(rd["edge"].get("sidewalk", true)) and rd["dist"] <= half + 2.6:
 			return {"name": "asphalt", "grip": 0.95, "roll": 1.3}
+	for s: Dictionary in _surfaces:
+		var r: Array = s["rect"]
+		if pos.x >= r[0] and pos.x <= r[2] and pos.z >= r[1] and pos.z <= r[3]:
+			return {"name": s["name"], "grip": s["grip"], "roll": s["roll"]}
 	var ch := chunk_at(pos)
 	if ch == null:
 		return {"name": "grass", "grip": 0.7, "roll": 4.0}
@@ -512,6 +520,7 @@ func reload_edits() -> void:
 		if not _available.has(k):
 			_available[k] = region_dir
 	_road_grid.clear()
+	_carriageway_grid.clear()
 	_edge_box.clear()
 	_index_roads()
 	edits_changed.emit()
@@ -583,18 +592,61 @@ func _index_roads() -> void:
 	var edges: Array = roads["edges"]
 	for i in edges.size():
 		var pts: Array = edges[i]["pts"]
+		var half := float(edges[i]["w"]) * 0.5
 		var bb := Rect2(Vector2(pts[0][0], pts[0][1]), Vector2.ZERO)
 		for p in pts:
 			bb = bb.expand(Vector2(p[0], p[1]))
 		_edge_box.append(bb)
 		var seen := {}
-		for p in pts:
-			var ck := Vector2i(int(floor(p[0] / ROAD_CELL)), int(floor(p[1] / ROAD_CELL)))
-			if not seen.has(ck):
-				seen[ck] = true
-				if not _road_grid.has(ck):
-					_road_grid[ck] = []
-				_road_grid[ck].append(i)
+		for j in pts.size() - 1:
+			var a := MapEdits.v2(pts[j])
+			var b := MapEdits.v2(pts[j + 1])
+			if a != b:
+				_index_carriageway(i, a, b, half)
+			var low := (a.min(b) / ROAD_CELL).floor()
+			var high := (a.max(b) / ROAD_CELL).floor()
+			for x in range(int(low.x), int(high.x) + 1):
+				for z in range(int(low.y), int(high.y) + 1):
+					var cell := Vector2i(x, z)
+					if seen.has(cell):
+						continue
+					seen[cell] = true
+					if not _road_grid.has(cell):
+						_road_grid[cell] = []
+					_road_grid[cell].append(i)
+
+
+func _index_carriageway(i: int, a: Vector2, b: Vector2, half: float) -> void:
+	var pad := Vector2.ONE * half
+	var low := ((a.min(b) - pad) / CARRIAGEWAY_CELL).floor()
+	var high := ((a.max(b) + pad) / CARRIAGEWAY_CELL).floor()
+	var segment := [i, a, b, half * half]
+	for x in range(int(low.x), int(high.x) + 1):
+		for z in range(int(low.y), int(high.y) + 1):
+			var cell := Vector2i(x, z)
+			if not _carriageway_grid.has(cell):
+				_carriageway_grid[cell] = []
+			(_carriageway_grid[cell] as Array).append(segment)
+
+
+func carriageway_at(p: Vector2) -> Dictionary:
+	var cell := Vector2i((p / CARRIAGEWAY_CELL).floor())
+	var best: Array = []
+	var point := Vector2.ZERO
+	var best_d2 := INF
+	for segment: Array in _carriageway_grid.get(cell, []):
+		var q := Geometry2D.get_closest_point_to_segment(p, segment[1], segment[2])
+		var d2 := p.distance_squared_to(q)
+		if d2 <= float(segment[3]) and d2 < best_d2:
+			best = segment
+			point = q
+			best_d2 = d2
+	if best.is_empty():
+		return {}
+	var index: int = best[0]
+	var a: Vector2 = best[1]
+	var b: Vector2 = best[2]
+	return {"edge": roads["edges"][index], "index": index, "point": point, "dir": a.direction_to(b), "dist": sqrt(best_d2)}
 
 
 func nearest_road(pos: Vector3, max_dist := 40.0) -> Dictionary:

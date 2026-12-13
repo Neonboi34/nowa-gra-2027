@@ -371,7 +371,7 @@ func _draw_world_labels(vp: Vector2) -> void:
 		if lb == null or lb.text.is_empty() or not lb.is_visible_in_tree():
 			continue
 		var wp := lb.global_position
-		var depth := cp.y - wp.y
+		var depth := (cp - wp).dot(camera.global_basis.z)
 		if depth <= 0.5:
 			continue
 		var sp := camera.unproject_position(wp)

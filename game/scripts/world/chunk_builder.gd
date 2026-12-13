@@ -151,7 +151,7 @@ static func build(data: Dictionary) -> Dictionary:
 	out["extra"] = extra
 	var hk := _hash_keys(data.get("hk", []))
 	out["trees"] = Breakables.build_trees(_clear_pole_trees(data), origin, hk, _tree_transforms)
-	var props := Breakables.build_props(data.get("props", []), origin, hk, _prop_buffers)
+	var props := Breakables.build_props(_fit_yard_props(data.get("props", [])), origin, hk, _prop_buffers)
 	var tc: PackedVector3Array = out["trees"]["cols"]
 	tc.append_array(props["cols"])
 	out["trees"]["cols"] = tc
@@ -595,6 +595,20 @@ class BldCtx:
 	var sign_col := Color.WHITE
 	var slab_col := Color.WHITE
 	var n := 4
+	var roof_items: Array[Rect2] = []
+	var roof_center := Vector2.ZERO
+	var roof_x := Vector2.RIGHT
+	var roof_z := Vector2.DOWN
+
+	func reserve_roof(center: Vector2, half_size: Vector2, clearance: float = 0.12) -> bool:
+		var offset := center - roof_center
+		var local := Vector2(offset.dot(roof_x), offset.dot(roof_z))
+		var footprint := Rect2(local - half_size, half_size * 2.0)
+		for item: Rect2 in roof_items:
+			if item.intersects(footprint.grow(clearance)):
+				return false
+		roof_items.append(footprint)
+		return true
 
 
 static func _bh(hs: int, k: int) -> float:
@@ -1289,6 +1303,9 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 	if not plan.is_empty():
 		_emit_inset(acc, plan, wall_top, roof_col)
 		return
+	cx.roof_center = cen
+	cx.roof_x = ux
+	cx.roof_z = wx
 	if pitched > 0:
 		var ov := 0.15 if hall else (0.5 if (barn or rvar == 4) else 0.4)
 		if rvar == 5:
@@ -1297,8 +1314,8 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 			_roof_halfhip(acc, q, wall_top, ridge, ov, roof_col, wall_col, seed_a)
 		else:
 			_roof_pitched(acc, q, wall_top, ridge, pitched == 2, ov, roof_col, wall_col, seed_a)
-		if kid == 0 and rect and not barn:
-			_house_roof_extras(acc, cx, cen, ux, wx, hl, hw, ridge, rvar, gablet, ov)
+		if gablet:
+			_gablet(acc, cx, cen, ux, wx, hl, hw, wall_top, ridge)
 		if kid == 0 and rvar != 5:
 			var r := _bh(hs, 9)
 			var cnt := 0 if r < 0.15 else (1 if r < 0.65 else 2)
@@ -1310,10 +1327,14 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 				var along := sgn * minf(hl * 0.3 * (0.5 + 0.5 * _bh(hs, 10 + ci)), half_r * 0.8)
 				var wo := hw * 0.25 * (1.0 if _bh(hs, 12 + ci) < 0.5 else -1.0)
 				var c := cen + ux * along + wx * wo
+				if not cx.reserve_roof(c, Vector2(0.28, 0.28)):
+					continue
 				var y_roof := ridge - absf(wo) * slope
 				acc.r_box(c, ux, 0.28, 0.28, y_roof - 0.3, ridge + 0.8, brick, brick * 0.7)
+		if kid == 0 and rect and not barn:
+			_house_roof_extras(acc, cx, cen, ux, wx, hl, hw, ridge, rvar, gablet, ov)
 		if rf and kid >= 1 and kid <= 3:
-			_add_dormers(acc, cen, ux, wx, hl, hw, wall_top, ridge, wall_col, roof_col)
+			_add_dormers(acc, cx, cen, ux, wx, hl, hw, wall_top, ridge)
 		return
 	for k in range(0, tris.size(), 2):
 		var pr := Vector3(tris[k], wall_top, tris[k + 1])
@@ -1326,12 +1347,14 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 			var bz := minf(1.2 + 0.4 * _bh(hs, 23 + bi), hw * 0.4)
 			var c := cen + ux * (sgn * hl * 0.45 * (0.6 + 0.4 * _bh(hs, 25 + bi))) + wx * (hw * 0.3 * (_bh(hs, 27 + bi) - 0.5) * 2.0)
 			var bh := 2.3 + 0.5 * _bh(hs, 29 + bi)
-			acc.r_box(c, ux, bx, bz, wall_top - 0.1, wall_top + bh, _shade(wall_col, 0.82, 1.0), CAP_COL)
+			if cx.reserve_roof(c, Vector2(bx, bz)):
+				acc.r_box(c, ux, bx, bz, wall_top - 0.1, wall_top + bh, _shade(wall_col, 0.82, 1.0), CAP_COL)
 		_blok_roof(acc, cx, cen, ux, wx, hl, hw)
 	elif rect and hall:
 		if _bh(hs, 31) < 0.55:
 			var c := cen + ux * (hl * 0.3 * (_bh(hs, 32) - 0.5) * 2.0)
-			acc.r_box(c, ux, 0.9, 0.9, wall_top - 0.1, wall_top + 1.0, _shade(wall_col, 0.8, 1.0), CAP_COL)
+			if cx.reserve_roof(c, Vector2(0.9, 0.9)):
+				acc.r_box(c, ux, 0.9, 0.9, wall_top - 0.1, wall_top + 1.0, _shade(wall_col, 0.8, 1.0), CAP_COL)
 		_hall_roof(acc, cx, cen, ux, wx, hl, hw)
 	elif rect and kid == 3:
 		_shop_roof(acc, cx, cen, ux, wx, hl, hw)
@@ -1644,7 +1667,8 @@ static func _blok_roof(acc: BldAcc, cx: BldCtx, cen: Vector2, ux: Vector2, wx: V
 		for k in cnt:
 			var c := cen + ux * (hl * 0.6 * (_bh(hs, 120 + k) * 2.0 - 1.0)) + wx * (hw * 0.5 * (_bh(hs, 122 + k) * 2.0 - 1.0))
 			var tall := _bh(hs, 124 + k) > 0.75
-			_antenna(acc, c, ux, cx.wall_top, 5.5 if tall else 2.6, IRON_COL if tall else Color(0.62, 0.64, 0.66))
+			if cx.reserve_roof(c, Vector2(0.03 if tall else 0.6, 0.03)):
+				_antenna(acc, c, ux, cx.wall_top, 5.5 if tall else 2.6, IRON_COL if tall else Color(0.62, 0.64, 0.66))
 
 
 static func _shop_roof(acc: BldAcc, cx: BldCtx, cen: Vector2, ux: Vector2, wx: Vector2, hl: float, hw: float) -> void:
@@ -1654,7 +1678,8 @@ static func _shop_roof(acc: BldAcc, cx: BldCtx, cen: Vector2, ux: Vector2, wx: V
 	var cnt := 1 + (1 if _bh(hs, 126) < 0.4 else 0)
 	for k in cnt:
 		var c := cen + ux * (hl * 0.5 * (_bh(hs, 127 + k) * 2.0 - 1.0)) + wx * (hw * 0.4 * (_bh(hs, 129 + k) * 2.0 - 1.0))
-		acc.r_box(c, ux, 0.6, 0.45, cx.wall_top, cx.wall_top + 0.8, AC_COL.darkened(0.08), AC_COL.darkened(0.3))
+		if cx.reserve_roof(c, Vector2(0.6, 0.45)):
+			acc.r_box(c, ux, 0.6, 0.45, cx.wall_top, cx.wall_top + 0.8, AC_COL.darkened(0.08), AC_COL.darkened(0.3))
 
 
 static func _hall_roof(acc: BldAcc, cx: BldCtx, cen: Vector2, ux: Vector2, wx: Vector2, hl: float, hw: float) -> void:
@@ -1665,11 +1690,14 @@ static func _hall_roof(acc: BldAcc, cx: BldCtx, cen: Vector2, ux: Vector2, wx: V
 		var side := _shade(Color(0.84, 0.85, 0.84), 1.0, 1.0)
 		for k in cnt:
 			var c := cen + ux * (-hl * 0.7 + (float(k) + 0.5) * pitch)
-			acc.r_box(c, ux, minf(1.1, pitch * 0.35), minf(0.9, hw * 0.25), cx.wall_top, cx.wall_top + 0.25, side, SKY_COL)
+			var half_size := Vector2(minf(1.1, pitch * 0.35), minf(0.9, hw * 0.25))
+			if cx.reserve_roof(c, half_size):
+				acc.r_box(c, ux, half_size.x, half_size.y, cx.wall_top, cx.wall_top + 0.25, side, SKY_COL)
 	var vc := int(_bh(hs, 92) * 3.0)
 	for k in vc:
 		var c := cen + ux * (hl * 0.7 * (_bh(hs, 131 + k) * 2.0 - 1.0)) + wx * (hw * 0.6 * (_bh(hs, 134 + k) * 2.0 - 1.0))
-		acc.r_box(c, ux, 0.22, 0.22, cx.wall_top, cx.wall_top + 0.6 + 0.5 * _bh(hs, 137 + k), Color(0.6, 0.62, 0.64), Color(0.45, 0.46, 0.48))
+		if cx.reserve_roof(c, Vector2(0.22, 0.22)):
+			acc.r_box(c, ux, 0.22, 0.22, cx.wall_top, cx.wall_top + 0.6 + 0.5 * _bh(hs, 137 + k), Color(0.6, 0.62, 0.64), Color(0.45, 0.46, 0.48))
 
 
 static func _house_roof_extras(acc: BldAcc, cx: BldCtx, cen: Vector2, ux: Vector2, wx: Vector2, hl: float, hw: float, ridge: float, rvar: int, gablet: bool, ov: float) -> void:
@@ -1678,11 +1706,9 @@ static func _house_roof_extras(acc: BldAcc, cx: BldCtx, cen: Vector2, ux: Vector
 	if rvar == 5 or ridge - eaves < 0.8:
 		return
 	var gable_like := cx.pitched == 1 and rvar == 0
-	if gablet:
-		_gablet(acc, cx, cen, ux, wx, hl, hw, eaves, ridge)
-	elif rvar == 0 and hw >= 3.4 and ridge - eaves >= 1.6 and _bh(hs, 44) < 0.25:
+	if not gablet and rvar == 0 and hw >= 3.4 and ridge - eaves >= 1.6 and _bh(hs, 44) < 0.25:
 		var hl2 := hw + hl * 0.7 if gable_like else hl
-		_add_dormers(acc, cen, ux, wx, hl2, hw, eaves, ridge, cx.wall_col, cx.roof_col)
+		_add_dormers(acc, cx, cen, ux, wx, hl2, hw, eaves, ridge)
 	if rvar != 4 and not gablet and _bh(hs, 65) < 0.17:
 		var lim := hl - 0.5 if gable_like else (hl - hw * 0.6 if rvar == 3 else hl - hw * 0.85)
 		if lim >= 1.3:
@@ -1701,10 +1727,22 @@ static func _solar(acc: BldAcc, cx: BldCtx, cen: Vector2, ux: Vector2, wx: Vecto
 	var hs := cx.hs
 	var slope := (ridge - eaves) / hw
 	var sg := 1.0 if (wx.y if absf(wx.y) > 0.25 else wx.x) >= 0.0 else -1.0
-	var z0 := hw * 0.34
-	var z1 := hw * 0.86
-	var half := minf(lim, 1.2 + 1.4 * _bh(hs, 66))
-	var xo := (lim - half) * (_bh(hs, 94) * 2.0 - 1.0)
+	var z0 := maxf(hw * 0.34, 0.16)
+	var z1 := minf(hw * 0.86, hw - 0.16)
+	if z1 - z0 < 0.3:
+		return
+	var half := minf(lim - 0.06, 1.2 + 1.4 * _bh(hs, 66))
+	var travel := lim - half - 0.06
+	var xs: Array[float] = [travel * (_bh(hs, 94) * 2.0 - 1.0), -travel, travel]
+	for side: float in [sg, -sg]:
+		for xo: float in xs:
+			var center := cen + ux * xo + wx * (side * (z0 + z1) * 0.5)
+			if cx.reserve_roof(center, Vector2(half + 0.06, (z1 - z0) * 0.5 + 0.06), 0.4):
+				_emit_solar(acc, cen, ux, wx, side, slope, ridge, xo, half, z0, z1)
+				return
+
+
+static func _emit_solar(acc: BldAcc, cen: Vector2, ux: Vector2, wx: Vector2, sg: float, slope: float, ridge: float, xo: float, half: float, z0: float, z1: float) -> void:
 	_slope_quad(acc, cen, ux, wx, sg, slope, ridge, xo - half - 0.06, xo + half + 0.06, z0 - 0.06, z1 + 0.06, 0.05, SOLAR_FRAME)
 	var mods := clampi(roundi(half * 2.0 / 1.15), 1, 4)
 	var mw := half * 2.0 / float(mods)
@@ -1733,6 +1771,8 @@ static func _gablet(acc: BldAcc, cx: BldCtx, cen: Vector2, ux: Vector2, wx: Vect
 	var slope := (ridge - eaves) / hw
 	var z_in := (ridge - ry) / slope
 	var zo := hw + 1.0
+	if not cx.reserve_roof(cen + ux * offx + wx * (s * (z_in + zo) * 0.5), Vector2(bw, (zo - z_in) * 0.5)):
+		return
 	var wc := _shade(cx.wall_col, 0.95, cx.seed_a)
 	var out := wx * s
 	var out3 := Vector3(out.x, 0.0, out.y)
@@ -1902,7 +1942,7 @@ static func _townhall_cupola(acc: BldAcc, c: Vector2, ux: Vector2, uz: Vector2, 
 	acc.r_box(c, ux, 0.3, 0.04, yl2 + 0.9 * rr, yl2 + 0.96 * rr, gold, gold)
 
 
-static func _add_dormers(acc: BldAcc, cen: Vector2, ux: Vector2, wx: Vector2, hl: float, hw: float, eaves: float, ridge: float, wall_col: Color, roof_col: Color) -> void:
+static func _add_dormers(acc: BldAcc, cx: BldCtx, cen: Vector2, ux: Vector2, wx: Vector2, hl: float, hw: float, eaves: float, ridge: float) -> void:
 	var half_r := hl - hw
 	if half_r < 2.0 or ridge - eaves < 1.6:
 		return
@@ -1913,7 +1953,7 @@ static func _add_dormers(acc: BldAcc, cen: Vector2, ux: Vector2, wx: Vector2, hl
 	var step := half_r * 2.0 / float(cnt)
 	var wo := hw * 0.55
 	var glass := Color(0.14, 0.17, 0.21)
-	var wall := wall_col.lightened(0.05)
+	var wall := cx.wall_col.lightened(0.05)
 	for si in 2:
 		var sg := 1.0 if si == 0 else -1.0
 		var out := wx * sg
@@ -1921,8 +1961,10 @@ static func _add_dormers(acc: BldAcc, cen: Vector2, ux: Vector2, wx: Vector2, hl
 		for k in cnt:
 			var along := -half_r + (float(k) + 0.5) * step
 			var c := cen + ux * along + out * wo
+			if not cx.reserve_roof(c, Vector2(0.58, 0.58)):
+				continue
 			var yb := ridge - wo * slope - 0.6 * slope - 0.1
-			acc.r_box(c, ux, 0.5, 0.5, yb, yb + 1.3, wall, roof_col)
+			acc.r_box(c, ux, 0.5, 0.5, yb, yb + 1.3, wall, cx.roof_col)
 			var fc := c + out * 0.52
 			acc.r_side(fc - ux * 0.25, fc + ux * 0.25, yb + 0.25, yb + 1.0, out3, glass)
 			var apex := _v3(c, yb + 1.9)
@@ -1932,7 +1974,7 @@ static func _add_dormers(acc: BldAcc, cen: Vector2, ux: Vector2, wx: Vector2, hl
 			var k3 := c - ux * 0.58 + out * 0.58
 			var ks: Array[Vector2] = [k0, k1, k2, k3]
 			for i in 4:
-				acc.r_pitch_tri(_v3(ks[i], yb + 1.3), _v3(ks[(i + 1) % 4], yb + 1.3), apex, roof_col, ux, wx)
+				acc.r_pitch_tri(_v3(ks[i], yb + 1.3), _v3(ks[(i + 1) % 4], yb + 1.3), apex, cx.roof_col, ux, wx)
 
 
 static func _roof_pitched(acc: BldAcc, q: Array[Vector2], eaves: float, ridge: float, hip: bool, ov: float, roof_col: Color, wall_col: Color, seed_a: float) -> void:
@@ -2068,7 +2110,8 @@ static func _tree_transforms(trees: Array, origin: Array, hk: Dictionary = {}) -
 	var cols := PackedVector3Array()
 	var blob := PackedFloat32Array()
 	var conifer := PackedFloat32Array()
-	for t in trees:
+	var species := {}
+	for t: Array in trees:
 		var x: float = t[0]
 		var z: float = t[1]
 		var s: float = t[2]
@@ -2079,6 +2122,19 @@ static func _tree_transforms(trees: Array, origin: Array, hk: Dictionary = {}) -
 		var h2 := _h(hp.x, hp.y, 2.0)
 		var h3 := _h(hp.x, hp.y, 3.0)
 		var yaw := h1 * TAU
+		if TreeMeshes.is_species(v):
+			var width := s * lerpf(0.82, 1.17, h2)
+			var height := s * lerpf(0.90, 1.12, h3)
+			var shade := Color(0.86, 0.94, 0.91).lerp(Color(1.13, 1.06, 0.97), h3)
+			var xf := _xf(yaw, width, height, Vector3(x, gy - 0.15, z), shade)
+			var lean := (h2 - 0.5) * 0.16 * height
+			xf[1] = cos(yaw) * lean
+			xf[9] = -sin(yaw) * lean
+			var instances: PackedFloat32Array = species.get(v, PackedFloat32Array())
+			instances.append_array(xf)
+			species[v] = instances
+			cols.append(Vector3(x, z, width * float(TreeMeshes.TRUNK_RADII[v])))
+			continue
 		var is_conifer := h2 < (0.72 if v == 0 else 0.06)
 		if is_conifer:
 			var r := s * 0.82
@@ -2102,7 +2158,8 @@ static func _tree_transforms(trees: Array, origin: Array, hk: Dictionary = {}) -
 			var bark := Color(0.3, 0.22, 0.15) if h1 > 0.2 else Color(0.7, 0.68, 0.63)
 			trunk.append_array(_xf(yaw, 0.1 + s * 0.05, cy + 0.2, Vector3(x, gy - 0.2, z), bark))
 			cols.append(Vector3(x, z, 0.1 + s * 0.05))
-	return {TreeMeshes.TRUNK: trunk, TreeMeshes.BLOB: blob, TreeMeshes.CONIFER: conifer, "cols": cols}
+	species.merge({TreeMeshes.TRUNK: trunk, TreeMeshes.BLOB: blob, TreeMeshes.CONIFER: conifer, "cols": cols})
+	return species
 
 
 static func _clear_pole_trees(data: Dictionary) -> Array:
@@ -2137,6 +2194,47 @@ static func _clear_pole_trees(data: Dictionary) -> Array:
 	return out
 
 
+const YARD_HALF_SIZES := {
+	22: Vector2(1.0, 0.55), 25: Vector2(0.65, 0.5),
+	40: Vector2(2.5, 1.5), 41: Vector2(3.12, 1.62), 42: Vector2(2.1, 0.6),
+	43: Vector2(1.48, 0.6), 44: Vector2(1.3, 1.3), 45: Vector2(0.45, 0.49),
+	46: Vector2(0.6, 0.6), 47: Vector2(1.3, 0.85), 48: Vector2(0.43, 0.4),
+	50: Vector2(1.6, 2.6), 51: Vector2(1.5, 2.5), 52: Vector2(2.75, 2.6), 53: Vector2(0.85, 0.85),
+}
+
+
+static func _fit_yard_props(props: Array) -> Array:
+	var out: Array = []
+	var footprints: Array[PackedVector2Array] = []
+	var bounds: Array[Rect2] = []
+	for pr: Array in props:
+		var kind := int(pr[3])
+		if YARD_HALF_SIZES.has(kind):
+			var variant := int(pr[4]) if pr.size() > 4 else 2
+			if kind == 53 and decor_choice(variant, GameDate.season()) < 0:
+				continue
+			var half_size: Vector2 = YARD_HALF_SIZES[kind]
+			if kind == 47 and variant == 1:
+				half_size = Vector2(1.6, 1.6)
+			var transform := Transform2D(-float(pr[2]), Vector2(float(pr[0]), float(pr[1])))
+			var footprint := transform * PackedVector2Array([
+				-half_size, Vector2(half_size.x, -half_size.y), half_size, Vector2(-half_size.x, half_size.y)])
+			var aabb := Rect2(footprint[0], Vector2.ZERO)
+			for point: Vector2 in footprint:
+				aabb = aabb.expand(point)
+			var blocked := false
+			for i in bounds.size():
+				if aabb.intersects(bounds[i]) and not Geometry2D.intersect_polygons(footprint, footprints[i]).is_empty():
+					blocked = true
+					break
+			if blocked:
+				continue
+			bounds.append(aabb)
+			footprints.append(footprint)
+		out.append(pr)
+	return out
+
+
 static func _prop_buffers(props: Array, origin: Array, hk: Dictionary = {}) -> Dictionary:
 	var cols := PackedVector3Array()
 	var bench := PackedFloat32Array()
@@ -2167,6 +2265,10 @@ static func _prop_buffers(props: Array, origin: Array, hk: Dictionary = {}) -> D
 		var hp := _hash_pos(hk, x, z)
 		var h1 := _h(hp.x, hp.y, 11.0)
 		var h2 := _h(hp.x, hp.y, 12.0)
+		if kind >= 54 and kind <= 69:
+			var seed_v := int(pr[4]) if pr.size() > 4 else int(hash(Vector2i(roundi(hp.x * 100.0), roundi(hp.y * 100.0))))
+			_street_prop(ex, runs, kind, yaw, pos, seed_v, origin)
+			continue
 		if kind >= 10:
 			var rad: float = float(pr[4]) if pr.size() > 4 else 2.0
 			if kind == 14:
@@ -2201,7 +2303,7 @@ static func _prop_buffers(props: Array, origin: Array, hk: Dictionary = {}) -> D
 			3:
 				var r := 0.55 + 0.6 * h1
 				var col: Color = BUSH_COLS[int(h2 * BUSH_COLS.size()) % BUSH_COLS.size()]
-				var sy := r * (0.7 + 0.2 * h2)
+				var sy := minf(0.65, r * (0.7 + 0.2 * h2))
 				var gb := _ground_max(x, z, r * 0.8, origin)
 				bush.append_array(_xf(yaw, r, sy, Vector3(x, gb + sy * 0.85, z), col))
 			4:
@@ -2221,7 +2323,7 @@ static func _prop_buffers(props: Array, origin: Array, hk: Dictionary = {}) -> D
 			8:
 				var s := 0.8 + 0.9 * h1
 				pos.y = _ground_max(x, z, 0.3 * s, origin)
-				tuft.append_array(_xf(yaw, s, s * (0.8 + 0.5 * h2), pos, Color(0.42, 0.56, 0.26).lerp(Color(0.62, 0.62, 0.32), h2)))
+				tuft.append_array(_xf(yaw, s, minf(1.45, s * (0.8 + 0.5 * h2)), pos, Color(0.42, 0.56, 0.26).lerp(Color(0.62, 0.62, 0.32), h2)))
 			9:
 				var s := 0.8 + 0.6 * h1
 				pos.y = _ground_max(x, z, 0.3 * s, origin)
@@ -2274,6 +2376,24 @@ const BARREL_TINTS := [Color(0.3, 0.45, 0.75), Color(0.25, 0.55, 0.4), Color(0.4
 const COMPOST_TINTS := [Color(0.85, 0.75, 0.6), Color(0.7, 0.6, 0.45), Color(0.95, 0.9, 0.8), Color(0.55, 0.5, 0.4)]
 const CANOPY_TINTS := [Color(0.35, 0.6, 0.4), Color(0.85, 0.3, 0.28), Color(0.3, 0.45, 0.78), Color(0.92, 0.86, 0.66)]
 const TRAMP_TINTS := [Color(0.2, 0.35, 0.75), Color(0.15, 0.5, 0.3), Color(0.8, 0.2, 0.2), Color(0.12, 0.12, 0.14)]
+
+
+static func _street_prop(ex: Dictionary, runs: BoxRuns, kind: int, yaw: float, pos: Vector3, seed_v: int, origin: Array) -> void:
+	const SORT_COLORS := [Color("#368451"), Color("#e8bf30"), Color("#2778ba"), Color("#80523d")]
+	var mesh_id := PropMeshes.BIN_SLATTED + kind - 54
+	var tint := Color.WHITE
+	if mesh_id in [PropMeshes.WHEELIE_120, PropMeshes.WHEELIE_240, PropMeshes.CONTAINER_1100]:
+		tint = SORT_COLORS[posmod(seed_v, SORT_COLORS.size())]
+	var transform_data := _xf(yaw, 1.0, 1.0, pos, tint)
+	if kind == 61 or kind == 69:
+		transform_data = _xf_fence(pos, yaw, tint, origin, StreetPropMeshes.RAIL_SPAN * 0.5)
+	if StreetPropMeshes.printed(mesh_id):
+		transform_data[15] = (float(posmod(seed_v, ProcTex.STREET_VARIANTS)) + 0.5) / ProcTex.STREET_VARIANTS
+	_push(ex, mesh_id, transform_data)
+	if kind == 59:
+		_push(ex, PropMeshes.BILLBOARD_LAMPS, _xf(yaw, 1.0, 1.0, pos, Color.WHITE))
+	for dims: Vector4 in Breakables.STREET_BOXES.get(kind, []):
+		runs.add(kind, pos.x + dims.x * cos(yaw), pos.z - dims.x * sin(yaw), yaw, dims.y, dims.z, dims.w)
 
 
 static func _push(ex: Dictionary, id: int, arr: PackedFloat32Array) -> void:
@@ -2382,7 +2502,7 @@ static func _extra_prop(ex: Dictionary, cols: PackedVector3Array, kind: int, yaw
 		14:
 			var s := 0.9 + 0.9 * h1
 			var col := Color(0.42, 0.54, 0.27).lerp(Color(0.66, 0.62, 0.34), h2 * h2)
-			_push(ex, PropMeshes.GRASS, _xf_n(yaw, s, s * (0.8 + 0.6 * h2), pos, col, gn))
+			_push(ex, PropMeshes.GRASS, _xf_n(yaw, s, minf(1.4, s * (0.8 + 0.6 * h2)), pos, col, gn))
 		15:
 			var id := PropMeshes.BAG_ONE if h1 < 0.5 else PropMeshes.BAG_PILE
 			var s := 0.85 + 0.3 * h2

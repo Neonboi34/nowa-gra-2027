@@ -89,6 +89,8 @@ func setup(roads: Dictionary) -> void:
 		signals.append({"members": members, "pos": Vector2(sigs[si]["pos"][0], sigs[si]["pos"][1]),
 			"phase": {}, "offset": fmod(float(si) * 7.31, GREEN * 2.0 + YELLOW * 2.0 + ALL_RED * 2.0),
 			"phases_used": [false, false]})
+		if sigs[si].has("direction_plate"):
+			signals[si]["direction_plate"] = sigs[si]["direction_plate"]
 	_build_clusters()
 	for si in signals.size():
 		_build_phases(si)

@@ -31,6 +31,23 @@ anti_aliasing/quality/msaa_3d=2
 
 [shader_globals]
 
+plant_discs={
+"type": "sampler2D",
+"value": ""
+}
+plant_disc_count={
+"type": "int",
+"value": 0
+}
+plant_disc_bounds={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+nature_season={
+"type": "int",
+"value": 0
+}
+
 night={
 "type": "float",
 "value": 0.0
@@ -58,4 +75,24 @@ los_eye={
 los_mask={
 "type": "sampler2D",
 "value": ""
+}
+egg_cam={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+egg_r={
+"type": "vec4",
+"value": Vector4(1, 0, 0, 4)
+}
+egg_u={
+"type": "vec4",
+"value": Vector4(0, 1, 0, 0)
+}
+egg_f={
+"type": "vec4",
+"value": Vector4(0, 0, -1, 0)
+}
+egg_p={
+"type": "vec4",
+"value": Vector4(0, 0, 10, 0)
 }

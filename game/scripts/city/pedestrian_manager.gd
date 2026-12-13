@@ -5,6 +5,9 @@ const CROSS_PEN := 10.0
 const SKIRT_OFFS := [0.0, 0.8, 1.6, 2.4, 3.2, -0.8, -1.6]
 const PLANS_PER_FRAME := 3
 const PLAN_BUDGET_US := 1500
+const CROSS_SPEED := 1.65
+const STOP_RADIUS := 24.0
+const SPAWN_SAMPLE := 12.0
 
 var streamer: WorldStreamer
 var traffic: TrafficManager
@@ -34,6 +37,9 @@ var _skirt_t := 0.0
 var _crowd_t := 0.0
 var _plan_queue: Array = []
 var _cars: Array = []
+var _stops := PackedVector2Array()
+var _near_stops := PackedVector2Array()
+var _crossings := PackedVector2Array()
 
 
 func setup(s: WorldStreamer, t: TrafficManager, focus_node: Node3D, cam: Camera3D) -> void:
@@ -49,6 +55,68 @@ func setup(s: WorldStreamer, t: TrafficManager, focus_node: Node3D, cam: Camera3
 		net_ok = net.load_data(streamer.world_pieces.merge_walks(), streamer.road_edits())
 	if not net_ok:
 		push_warning("No walk network in " + streamer.region_dir)
+	else:
+		_validate_walks()
+	for stop: Dictionary in streamer.region.get("bus_stops", []):
+		var p: Array = stop["pos"]
+		_stops.append(Vector2(p[0], p[1]))
+
+
+func _validate_walks() -> void:
+	var excluded := PackedInt32Array()
+	for ei in net.e_pts.size():
+		var pts := net.e_pts[ei]
+		if pts.size() < 2:
+			excluded.append(ei)
+			continue
+		var crossing := net.e_kind[ei] == PedNetwork.CROSSING
+		var valid := not crossing or (not on_road(pts[0]) and not on_road(pts[-1]))
+		for i in pts.size() - 1:
+			if not valid:
+				break
+			var dir := (pts[i + 1] - pts[i]).normalized()
+			var count := maxi(1, ceili(pts[i].distance_to(pts[i + 1]) / 1.5))
+			for j in count + 1:
+				var road := streamer.carriageway_at(pts[i].lerp(pts[i + 1], float(j) / count))
+				if not road.is_empty() and (not crossing or absf(dir.dot(road["dir"])) > 0.55):
+					valid = false
+					break
+		if not valid:
+			excluded.append(ei)
+	net.exclude_edges(excluded)
+
+
+func on_road(p: Vector2) -> bool:
+	return not streamer.carriageway_at(p).is_empty()
+
+
+func _off_road_link(a: Vector2, b: Vector2) -> bool:
+	var count := maxi(1, ceili(a.distance_to(b) / 0.75))
+	for i in count:
+		if on_road(a.lerp(b, float(i + 1) / count)):
+			return false
+	return true
+
+
+func road_exit(p: Vector2) -> Vector2:
+	var road := streamer.carriageway_at(p)
+	var centre: Vector2 = road["point"]
+	var along: Vector2 = road["dir"]
+	var normal := Vector2(-along.y, along.x)
+	if normal.dot(p - centre) < 0.0:
+		normal = -normal
+	var width := float(road["edge"]["w"]) * 0.5
+	var best := net.nearest(p, width + 5.0) if net_ok else []
+	if not best.is_empty():
+		var walk: Vector2 = best[2]
+		if not on_road(walk) and absf(p.direction_to(walk).dot(along)) < 0.55:
+			return walk
+	for dist in [width + 0.7, width + 2.0, width + 5.0, width + 9.0]:
+		for side in [1.0, -1.0]:
+			var verge := centre + normal * (float(dist) * float(side))
+			if not on_road(verge):
+				return verge
+	return centre + normal * (width + 12.0)
 
 
 func _focus_pos() -> Vector2:
@@ -61,7 +129,7 @@ func _focus_pos() -> Vector2:
 func _view_radius() -> float:
 	var h := 40.0
 	if camera:
-		h = camera.global_position.y - Terrain.height(camera.global_position.x, camera.global_position.z)
+		h = TopDownCamera.view_height_of(camera)
 	return clampf(h * 1.25, 55.0, 130.0)
 
 
@@ -86,7 +154,6 @@ func _peds_step(delta: float) -> void:
 	if _skirt_t <= 0.0:
 		_skirt_t = 0.15
 		_update_skirts()
-		_update_crossers()
 	_crowd_t -= delta
 	if _crowd_t <= 0.0:
 		_crowd_t = 0.1
@@ -195,7 +262,9 @@ func crossing_go(ped: Pedestrian) -> float:
 		return 1.0
 	var a := ped.path[0]
 	var b := ped.path[ped.path.size() - 1]
-	var need := ped.path_len / maxf(ped.walk_speed() * 1.15, 0.6) + 1.5
+	var need := ped.path_len / maxf(ped.walk_speed() * CROSS_SPEED, 0.6) + 0.5
+	if not _corridor_free(a, b, need):
+		return 0.0
 	var rn := net.e_rnode[ei]
 	var re := net.e_road[ei]
 	var rnet := traffic.net
@@ -204,18 +273,11 @@ func crossing_go(ped: Pedestrian) -> float:
 		if lane >= 0 and rnet.approach_signal.has(lane):
 			var left := rnet.red_left(int(rnet.approach_signal[lane]), lane, traffic.time)
 			if left >= 0.0:
-				if left < need or not _corridor_free(a, b, 1.2):
-					return 0.0
-				return 1.15 if left > need + 4.0 else 1.4
-	var horizon := 4.2
-	if ped.wait_t > 15.0:
-		horizon = 2.4
-	elif ped.wait_t > 6.0:
-		horizon = 3.2
-	return 1.15 if _corridor_free(a, b, horizon, ped.wait_t > 3.0) else 0.0
+				return CROSS_SPEED if left >= need else 0.0
+	return CROSS_SPEED
 
 
-func _corridor_free(a: Vector2, b: Vector2, horizon: float, skip_still := false) -> bool:
+func _corridor_free(a: Vector2, b: Vector2, horizon: float) -> bool:
 	var mid := (a + b) * 0.5
 	var span := a.distance_to(b) * 0.5
 	for c in _cars:
@@ -232,8 +294,6 @@ func _corridor_free(a: Vector2, b: Vector2, horizon: float, skip_still := false)
 		var fw := Vector2(f3.x, f3.z).normalized()
 		var hl := veh.length * 0.5
 		if spd < 0.8:
-			if skip_still and spd < 0.3:
-				continue
 			if _box_gap(cp, fw, hl, a, b) < veh.width * 0.5 + 0.5:
 				return false
 			continue
@@ -359,180 +419,12 @@ func _skirt_free(samples: Array, off: float, near: Array) -> bool:
 		var sp: Vector2 = smp[0]
 		var sd: Vector2 = smp[1]
 		var q := sp + Vector2(-sd.y, sd.x) * off
+		if not _off_road_link(sp, q):
+			return false
 		for c in near:
 			var local: Vector3 = (c[0] as Transform3D) * Vector3(q.x, 0.0, q.y)
 			if absf(local.x) < c[2] and absf(local.z) < c[3]:
 				return false
-	return true
-
-
-func _update_crossers() -> void:
-	for o in peds:
-		var ped := o as Pedestrian
-		if not is_instance_valid(ped) or ped.state != Pedestrian.State.WALK or ped.mode != Pedestrian.Mode.MOVE:
-			continue
-		if ped.cur_kind != PedNetwork.CROSSING or ped.path.size() < 2 or not ped.detour.is_empty():
-			continue
-		ped.car_hold = false
-		var look := minf(10.0, ped.path_len - ped.path_d)
-		if look < 0.3:
-			continue
-		var q0: Vector2 = ped.path_point(ped.path_d)[0]
-		var q1: Vector2 = ped.path_point(ped.path_d + look)[0]
-		var blk := _blocking_car(q0, q1, look)
-		if blk.is_empty():
-			continue
-		var veh: Vehicle = blk[0]
-		if veh.linear_velocity.length() > 0.5:
-			ped.car_hold = float(blk[1]) * look < 2.5
-			continue
-		var route := _detour_route(ped, veh, q0, q1, look, float(blk[1]), float(blk[2]))
-		if route.is_empty():
-			ped.car_hold = true
-		else:
-			ped.set_detour(route[0], float(route[1]))
-
-
-func _car_frame(veh: Vehicle) -> Array:
-	var f3 := veh.forward()
-	var f := Vector2(f3.x, f3.z).normalized()
-	return [Vector2(veh.global_position.x, veh.global_position.z), f, Vector2(-f.y, f.x)]
-
-
-func _to_local(fr: Array, q: Vector2) -> Vector2:
-	var d: Vector2 = q - fr[0]
-	return Vector2(d.dot(fr[2]), d.dot(fr[1]))
-
-
-func _to_world(fr: Array, l: Vector2) -> Vector2:
-	return (fr[0] as Vector2) + (fr[2] as Vector2) * l.x + (fr[1] as Vector2) * l.y
-
-
-func _clip_box(p0: Vector2, p1: Vector2, hw: float, hl: float) -> Vector2:
-	var t0 := 0.0
-	var t1 := 1.0
-	var d := p1 - p0
-	var ps := [-d.x, d.x, -d.y, d.y]
-	var qs := [p0.x + hw, hw - p0.x, p0.y + hl, hl - p0.y]
-	for k in 4:
-		var p: float = ps[k]
-		var q: float = qs[k]
-		if absf(p) < 0.000001:
-			if q < 0.0:
-				return Vector2(-1.0, -1.0)
-			continue
-		var r := q / p
-		if p < 0.0:
-			t0 = maxf(t0, r)
-		else:
-			t1 = minf(t1, r)
-	if t0 > t1:
-		return Vector2(-1.0, -1.0)
-	return Vector2(t0, t1)
-
-
-func _blocking_car(q0: Vector2, q1: Vector2, look: float) -> Array:
-	var best := []
-	var best_t := INF
-	var mid := (q0 + q1) * 0.5
-	for c in _cars:
-		var veh := c[0] as Vehicle
-		if not is_instance_valid(veh):
-			continue
-		var reach := look * 0.5 + veh.length * 0.5 + 2.0
-		if (c[1] as Vector2).distance_squared_to(mid) > reach * reach:
-			continue
-		var fr := _car_frame(veh)
-		var hit := _clip_box(_to_local(fr, q0), _to_local(fr, q1), veh.width * 0.5 + 0.45, veh.length * 0.5 + 0.45)
-		if hit.x < 0.0 or hit.x * look > 4.0:
-			continue
-		if hit.x < best_t:
-			best_t = hit.x
-			best = [veh, hit.x, hit.y]
-	return best
-
-
-func _perim_t(p: Vector2, hw: float, hl: float) -> float:
-	if absf(absf(p.y) - hl) <= absf(absf(p.x) - hw):
-		if p.y > 0.0:
-			return clampf((hw - p.x) / (2.0 * hw), 0.0, 1.0)
-		return 2.0 + clampf((p.x + hw) / (2.0 * hw), 0.0, 1.0)
-	if p.x < 0.0:
-		return 1.0 + clampf((hl - p.y) / (2.0 * hl), 0.0, 1.0)
-	return 3.0 + clampf((p.y + hl) / (2.0 * hl), 0.0, 1.0)
-
-
-func _detour_route(ped: Pedestrian, veh: Vehicle, q0: Vector2, q1: Vector2, look: float, t_in: float, t_out: float) -> Array:
-	var fr := _car_frame(veh)
-	var hw := veh.width * 0.5 + 0.7
-	var hl := veh.length * 0.5 + 0.75
-	var corners := [Vector2(hw, hl), Vector2(-hw, hl), Vector2(-hw, -hl), Vector2(hw, -hl)]
-	var l0 := _to_local(fr, q0)
-	var l1 := _to_local(fr, q1)
-	var clip := _clip_box(l0, l1, hw, hl)
-	if clip.x < 0.0:
-		clip = Vector2(t_in, t_out)
-	if clip.y >= 0.999:
-		return []
-	var te := _perim_t(l0.lerp(l1, clip.x), hw, hl)
-	var tx := _perim_t(l0.lerp(l1, clip.y), hw, hl)
-	var resume_d := ped.path_d + clip.y * look + 0.5
-	var rp: Array = ped.path_point(resume_d)
-	var rdir: Vector2 = rp[1]
-	var rejoin: Vector2 = (rp[0] as Vector2) + Vector2(-rdir.y, rdir.x) * ped.keep * 0.6
-	var fwd_c := []
-	var hi := tx if tx > te else tx + 4.0
-	var n := floori(te) + 1
-	while float(n) < hi - 0.001:
-		fwd_c.append(corners[posmod(n, 4)])
-		n += 1
-	var back_c := []
-	var lo := tx if tx < te else tx - 4.0
-	n = ceili(te) - 1
-	while float(n) > lo + 0.001:
-		back_c.append(corners[posmod(n, 4)])
-		n -= 1
-	var opts := []
-	for cs in [fwd_c, back_c]:
-		if cs.is_empty():
-			continue
-		var front := 0.0
-		for l in cs:
-			front += (l as Vector2).y
-		var pts := PackedVector2Array()
-		for l in cs:
-			pts.append(_to_world(fr, l))
-		pts.append(rejoin)
-		opts.append([front / float(cs.size()), pts])
-	opts.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) > float(b[0]))
-	for op in opts:
-		var pts: PackedVector2Array = op[1]
-		if _detour_free(ped.pos2(), pts, veh):
-			return [pts, resume_d]
-	return []
-
-
-func _detour_free(start: Vector2, pts: PackedVector2Array, skip: Vehicle) -> bool:
-	var a := start
-	for b in pts:
-		for c in _cars:
-			var veh := c[0] as Vehicle
-			if veh == skip or not is_instance_valid(veh):
-				continue
-			var cp: Vector2 = c[1]
-			var reach := a.distance_to(b) + veh.length + 2.0
-			if cp.distance_squared_to((a + b) * 0.5) > reach * reach:
-				continue
-			var f3 := veh.forward()
-			var fw := Vector2(f3.x, f3.z).normalized()
-			var hl := veh.length * 0.5
-			var lim := veh.width * 0.5 + 0.35
-			if _box_gap(cp, fw, hl, a, b) < lim:
-				return false
-			var cv: Vector2 = c[2]
-			if cv.length() > 0.5 and _box_gap(cp + cv * 1.5, fw, hl, a, b) < lim + 0.5:
-				return false
-		a = b
 	return true
 
 
@@ -571,7 +463,7 @@ func _vehicle_check(ped: Pedestrian, cars: Array, avoid: bool) -> void:
 		if t <= 0.0 or t > (1.0 if crossing else 1.6):
 			continue
 		var closest := rel - cv * t
-		if closest.length() < veh.width * 0.5 + 1.0:
+		if not crossing and closest.length() < veh.width * 0.5 + 1.0:
 			var perp := Vector2(-cv.y, cv.x).normalized()
 			if perp.dot(closest) < 0.0:
 				perp = -perp
@@ -645,10 +537,10 @@ func rejoin(ped: Pedestrian) -> void:
 		return
 	var pp := ped.pos2()
 	var best := net.nearest(pp, 30.0)
-	if not best.is_empty() and (best[2] as Vector2).distance_to(pp) > 1.0 and ped.ray_hit(pp, best[2]):
-		var alt := net.nearest(pp, 30.0, int(best[0]))
-		if not alt.is_empty() and not ped.ray_hit(pp, alt[2]):
-			best = alt
+	if not best.is_empty() and not _can_rejoin(ped, pp, best[2]):
+		best = net.nearest(pp, 30.0, int(best[0]))
+		if not best.is_empty() and not _can_rejoin(ped, pp, best[2]):
+			best = []
 	if best.is_empty():
 		ped.clear_route()
 		return
@@ -663,6 +555,10 @@ func rejoin(ped: Pedestrian) -> void:
 	request_plan(ped, ped.goal >= 0)
 
 
+func _can_rejoin(ped: Pedestrian, p: Vector2, target: Vector2) -> bool:
+	return _off_road_link(p, target) and (p.distance_to(target) <= 1.0 or not ped.ray_hit(p, target))
+
+
 func _cleanup() -> void:
 	var fp := _focus_pos()
 	var vr := _view_radius()
@@ -672,7 +568,7 @@ func _cleanup() -> void:
 			continue
 		var ped := p as Pedestrian
 		var d := ped.pos2().distance_to(fp)
-		var stale := ped.path.size() < 2 and ped.state == Pedestrian.State.WALK and not ped.plan_pending and d > vr
+		var stale := ped.path.size() < 2 and ped.state == Pedestrian.State.WALK and not ped.plan_pending and d > vr and not ped.recovering_road()
 		var old_body := ped.state == Pedestrian.State.DOWN and ped.down_time > 45.0 and d > vr
 		if d > despawn_dist or stale or old_body:
 			ped.queue_free()
@@ -686,18 +582,66 @@ func _refresh_near(fp: Vector2) -> void:
 		return
 	_near_at = fp
 	_near_t = _time
-	_near = []
+	_near.clear()
+	_near_stops.clear()
+	_crossings.clear()
+	for p in _stops:
+		if p.distance_to(fp) <= spawn_max + STOP_RADIUS:
+			_near_stops.append(p)
 	var metres := 0.0
 	for ei in net.edges_near(fp, spawn_max):
-		if net.e_kind[ei] == PedNetwork.CROSSING:
-			continue
 		var pts := net.e_pts[ei]
-		if pts[pts.size() / 2].distance_to(fp) > spawn_max + 20.0:
+		if net.e_kind[ei] == PedNetwork.CROSSING:
+			_crossings.append(pts[0])
+			_crossings.append(pts[-1])
 			continue
-		_near.append(ei)
-		metres += net.e_len[ei] * (PATH_SHARE if net.e_kind[ei] == PedNetwork.PATH else 1.0)
-	var k := traffic.density_at(fp) * (1.0 - 0.6 * Atmosphere.night) * (1.0 - 0.5 * Atmosphere.rain)
-	_target = clampi(int(metres / 60.0 * k), 0, max_peds)
+		var length := net.e_len[ei]
+		if length < 0.2:
+			continue
+		var count := maxi(1, ceili(length / SPAWN_SAMPLE))
+		var span := length / count
+		for i in count:
+			var start := i * span
+			var middle := start + span * 0.5
+			var p := RoadNetwork.sub_line(pts, middle, middle)[0]
+			if p.distance_to(fp) > spawn_max:
+				continue
+			var weight := _spawn_density(p, int(net.e_kind[ei]))
+			if weight > 0.0:
+				_near.append([ei, start, span])
+				metres += span * weight
+	var weather := (1.0 - 0.6 * Atmosphere.night) * (1.0 - 0.5 * Atmosphere.rain)
+	_target = clampi(ceili(metres / 60.0 * weather), 0, max_peds)
+
+
+func _near_stop(p: Vector2) -> bool:
+	for stop in _near_stops:
+		if p.distance_squared_to(stop) < STOP_RADIUS * STOP_RADIUS:
+			return true
+	return false
+
+
+func _spawn_density(p: Vector2, kind: int) -> float:
+	var density := traffic.pedestrian_density_at(p)
+	if density == 0.0 and _near_stop(p):
+		density = 0.025
+	return density * (PATH_SHARE if kind == PedNetwork.PATH else 1.0)
+
+
+func _spawn_preference(p: Vector2) -> float:
+	if _near_stop(p):
+		return 1.0
+	for q in _crossings:
+		if p.distance_squared_to(q) < 144.0:
+			return 1.0
+	return 1.0 if Sight.near_building(p, 18.0) else 0.35
+
+
+func _in_view(p: Vector3) -> bool:
+	if camera == null or camera.is_position_behind(p):
+		return false
+	var rect := camera.get_viewport().get_visible_rect().grow(16.0)
+	return rect.has_point(camera.unproject_position(p)) or rect.has_point(camera.unproject_position(p + Vector3.UP * 2.0))
 
 
 func _spawn_some() -> void:
@@ -712,29 +656,30 @@ func _spawn_some() -> void:
 	if alive >= _target or _near.is_empty() or not LookPool.available(LookPool.Mode.RANDOM):
 		return
 	var vr := _view_radius()
-	var made := 0
 	for attempt in 16:
-		if made >= 1 or alive + made >= _target:
-			break
-		var ei: int = _near[_rng.randi() % _near.size()]
+		var sample: Array = _near[_rng.randi() % _near.size()]
+		var ei: int = sample[0]
 		var ln := net.e_len[ei]
-		if ln < 4.0:
-			continue
-		if net.e_kind[ei] == PedNetwork.PATH and _rng.randf() > PATH_SHARE:
-			continue
-		var d := _rng.randf_range(0.5, ln - 0.5)
-		var p := RoadNetwork.sub_line(net.e_pts[ei], d, d + 0.3)[0]
+		var d := clampf(float(sample[1]) + _rng.randf() * float(sample[2]), 0.1, ln - 0.1)
+		var p := RoadNetwork.sub_line(net.e_pts[ei], d, d)[0]
 		var dist := p.distance_to(fp)
 		if dist < vr * 0.9 or dist > spawn_max:
+			continue
+		var kind := net.e_kind[ei]
+		var chance := _spawn_density(p, kind) * minf(float(sample[2]) / SPAWN_SAMPLE, 1.0) / 2.4
+		if _rng.randf() > chance or on_road(p) or Sight.inside_building(p):
+			continue
+		var position := Terrain.at2(p)
+		if _in_view(position) or _rng.randf() > _spawn_preference(p):
 			continue
 		var ped := Pedestrian.new()
 		ped.manager = self
 		add_child(ped)
-		ped.global_position = Terrain.at2(p)
+		ped.global_position = position
 		ped.speed = _rng.randf_range(1.05, 1.6)
 		ped.stroller = _rng.randf() < (0.4 if net.e_kind[ei] == PedNetwork.PATH else 0.18)
 		var fwd := _rng.randf() < 0.5
 		ped.start_lead(_lead_along(ei, d, fwd), net.e_kind[ei], net.e_b[ei] if fwd else net.e_a[ei])
 		peds.append(ped)
 		request_plan(ped, false)
-		made += 1
+		return

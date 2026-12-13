@@ -1,8 +1,14 @@
 extends Node3D
 
-const WORLD_DIR := "res://data/worlds/normal"
-const REGION_DIR := WORLD_DIR + "/podlasie_south"
+const WORLDS_DIR := "res://data/worlds"
+const DEFAULT_WORLD := "normal"
+const DEFAULT_REGION := "podlasie_south"
 
+@export var world := DEFAULT_WORLD
+
+var world_name := DEFAULT_WORLD
+var world_dir := ""
+var region_dir := ""
 var streamer: WorldStreamer
 var player: Player
 var cam: TopDownCamera
@@ -31,6 +37,7 @@ var jobs: OddJobs
 var phone: JobPhone
 var spawn_point := Vector3.ZERO
 var _focus_timer := 0.0
+var _plant_bend := PlantBend.new()
 var _respawn_t := -1.0
 var _respawn_busted := false
 var _bus_check_t := 0.0
@@ -43,6 +50,10 @@ func _ready() -> void:
 	if OS.get_cmdline_user_args().has("--editor"):
 		get_tree().change_scene_to_file.call_deferred("res://scenes/map_editor.tscn")
 		return
+	world_name = _pick_world()
+	world_dir = WORLDS_DIR.path_join(world_name)
+	region_dir = world_dir.path_join(String(WorldPieces.read_json(world_dir.path_join("world.json")).get("spawn_region", DEFAULT_REGION)))
+	SaveGame.world = "" if world_name == DEFAULT_WORLD else world_name
 	InputSetup.ensure()
 	Settings.load_all()
 	if OS.is_debug_build():
@@ -65,7 +76,7 @@ func _ready() -> void:
 	streamer = WorldStreamer.new()
 	streamer.name = "World"
 	add_child(streamer)
-	if not streamer.load_world(WORLD_DIR, REGION_DIR):
+	if not streamer.load_world(world_dir, region_dir):
 		return
 	var sp: Array = streamer.region["spawn"]
 	var spawn := Vector3(sp[0], 0, sp[1])
@@ -104,6 +115,7 @@ func _ready() -> void:
 	cam = TopDownCamera.new()
 	cam.target = player
 	add_child(cam)
+	cam.set_iso(Settings.iso_view, true)
 	cam.snap()
 	pixel = PixelFilter.new()
 	pixel.name = "PixelFilter"
@@ -127,6 +139,7 @@ func _ready() -> void:
 	add_child(pause_menu)
 	pause_menu.pixel_changed.connect(pixel.set_height)
 	pause_menu.outline_changed.connect(outline.set_enabled)
+	pause_menu.iso_changed.connect(_set_iso)
 	atmosphere.camera = cam
 	player.camera = cam
 	sfx.listener = player
@@ -221,6 +234,13 @@ func _ready() -> void:
 		b.setup(player, streamer)
 
 
+func _pick_world() -> String:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--world="):
+			return arg.trim_prefix("--world=")
+	return world
+
+
 func _setup_perf() -> void:
 	if perf == null or not is_instance_valid(perf):
 		return
@@ -260,7 +280,7 @@ func _debug_teleport(p: Vector2) -> void:
 
 
 func _debug_state() -> Dictionary:
-	var d := {"region": REGION_DIR}
+	var d := {"region": region_dir}
 	if player == null or not is_instance_valid(player):
 		return d
 	var p := player.global_position
@@ -361,6 +381,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		Settings.apply_look()
 		if hud:
 			hud.toast("Look: Readable" if Settings.look else "Look: Classic")
+	elif event.is_action_pressed("toggle_view") and cam:
+		_set_iso(not cam.is_iso())
 	elif event.is_action_pressed("toggle_sight"):
 		Settings.sight = not Settings.sight
 		Settings.save_all()
@@ -370,6 +392,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		_quick_save()
 	elif event.is_action_pressed("quick_load"):
 		_quick_load()
+
+
+func _set_iso(on: bool) -> void:
+	cam.set_iso(on)
+	Settings.iso_view = on
+	Settings.save_all()
+	if hud:
+		hud.toast("View: Isometric" if on else "View: Top-down")
 
 
 func _on_player_downed(was_busted: bool) -> void:
@@ -480,6 +510,7 @@ func _bus_state() -> int:
 
 
 func _exit_tree() -> void:
+	_plant_bend.clear()
 	if _next_bus != null and is_instance_valid(_next_bus.vehicle):
 		_next_bus.vehicle.free()
 	_next_bus = null
@@ -556,6 +587,7 @@ func _process(delta: float) -> void:
 	if player == null:
 		return
 	Vehicle.focus = player.global_position
+	_plant_bend.update(player, delta)
 	if _respawn_t > 0.0:
 		_respawn_t -= delta
 		if _respawn_t <= 0.0:

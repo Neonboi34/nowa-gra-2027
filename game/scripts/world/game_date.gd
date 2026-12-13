@@ -1,6 +1,9 @@
 class_name GameDate
 extends RefCounted
 
+enum { SPRING, SUMMER, AUTUMN, WINTER }
+
+const SEASONS := ["spring", "summer", "autumn", "winter"]
 const YEAR := 2027
 const DEFAULT_START_DAY := 121
 const MONTH_DAYS := [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
@@ -10,6 +13,7 @@ static var day := DEFAULT_START_DAY
 
 static func set_day(value: int) -> void:
 	day = posmod(value - 1, 365) + 1
+	RenderingServer.global_shader_parameter_set(&"nature_season", season_index())
 
 
 static func advance(days: int = 1) -> void:
@@ -35,14 +39,11 @@ static func day_of_month() -> int:
 
 
 static func season() -> String:
-	var m := month()
-	if m >= 3 and m <= 5:
-		return "spring"
-	if m >= 6 and m <= 8:
-		return "summer"
-	if m >= 9 and m <= 11:
-		return "autumn"
-	return "winter"
+	return SEASONS[season_index()]
+
+
+static func season_index() -> int:
+	return floori(posmod(month() - 3, 12) / 3.0)
 
 
 static func to_dict() -> Dictionary:

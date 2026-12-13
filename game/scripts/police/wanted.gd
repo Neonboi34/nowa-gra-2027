@@ -404,7 +404,7 @@ func deploy(v: Vehicle) -> void:
 func _view_half() -> float:
 	var h := 40.0
 	if camera:
-		h = camera.global_position.y - Terrain.height(camera.global_position.x, camera.global_position.z)
+		h = TopDownCamera.view_height_of(camera)
 	return h * 0.75
 
 

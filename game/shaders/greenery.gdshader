@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode cull_disabled;
 
+#include "res://shaders/plant_bend.gdshaderinc"
+
 uniform float step_rate = 7.0;
 uniform vec3 stem_col = vec3(0.3, 0.44, 0.19);
 uniform float sway = 0.1;
@@ -35,7 +37,8 @@ void vertex() {
 		float gust = sin(dot(wp.xz, vec2(0.09, 0.06)) + tq * 0.8) + sin(dot(wp.xz, vec2(-0.04, 0.11)) - tq * 0.55);
 		float amp = (0.5 + gust * 0.3) * sway * vh * vh;
 		vec3 off = vec3(0.85, 0.0, 0.5) * amp;
-		VERTEX += inverse(mat3(MODEL_MATRIX)) * off;
+		vec3 bend = plant_bend(wp, wp.y - MODEL_MATRIX[3].y, 0.94);
+		VERTEX += inverse(mat3(MODEL_MATRIX)) * (off + bend);
 	}
 }
 

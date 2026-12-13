@@ -297,6 +297,9 @@ static func _block(b: Dictionary, verts: PackedVector3Array, norms: PackedVector
 static func _decals(decals: Array, verts: PackedVector3Array, norms: PackedVector3Array, cols: PackedColorArray) -> void:
 	var placed: Array = []
 	for d in decals:
+		if d.has("plane"):
+			_plane_decal(d, verts, norms, cols)
+			continue
 		var y: float = d["y"]
 		var rect := Rect2()
 		var pts := PackedVector2Array()
@@ -335,3 +338,20 @@ static func _decals(decals: Array, verts: PackedVector3Array, norms: PackedVecto
 		for i in pts.size():
 			var j := (i + 1) % pts.size()
 			_tri(verts, norms, cols, cv, Vector3(pts[i].x, yy, pts[i].y), Vector3(pts[j].x, yy, pts[j].y), col, Vector3.UP)
+
+
+static func _plane_decal(d: Dictionary, verts: PackedVector3Array, norms: PackedVector3Array, cols: PackedColorArray) -> void:
+	var pts: Array = d["pts"]
+	var off: float = d["off"]
+	var along_x: bool = d["plane"] == "x"
+	var col := role_color(String(d["role"]), float(d.get("shade", 1.0)), float(d.get("lift", 0.0)))
+	var sides: Array = [off, -off] if (along_x and d.get("both", false)) else [off]
+	for o: float in sides:
+		var hint := Vector3(signf(o), 0.0, 0.0) if along_x else Vector3(0.0, 0.0, signf(o))
+		var v: Array = []
+		for p in pts:
+			var u: float = p[0]
+			var h: float = p[1]
+			v.append(Vector3(o, h, u) if along_x else Vector3(u, h, o))
+		for i in range(1, v.size() - 1):
+			_tri(verts, norms, cols, v[0], v[i], v[i + 1], col, hint)

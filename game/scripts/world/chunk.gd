@@ -221,6 +221,8 @@ func _apply_props(built: Dictionary) -> void:
 				_apply_gates(props[kind])
 			continue
 		var mmi := _multi(props[kind], PropMeshes.mesh(kind), PropMeshes.material(kind))
+		if kind == PropMeshes.BUSH or kind in PropMeshes.LOW_PLANTS:
+			mmi.extra_cull_margin = 0.5
 		if kind in PropMeshes.SMALL or kind in [PropMeshes.POOL, PropMeshes.LAMP_HEAD, PropMeshes.PARK_HEAD, PropMeshes.LITTER, PropMeshes.TUFT,
 				PropMeshes.WILD_HEADS, PropMeshes.FLOWER_HEADS, PropMeshes.FLOWER_BED]:
 			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -235,6 +237,7 @@ func _apply_greenery(built: Dictionary, group: int) -> void:
 	var groups: Array = built["greenery"]["groups"]
 	for tile: Dictionary in groups[group]:
 		var mmi := _multi(tile["mm"], GreenMeshes.mesh(int(tile["type"])), GreenMeshes.material())
+		mmi.extra_cull_margin = 0.5
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mmi.visibility_range_end = GreeneryBuilder.VIS_END
 

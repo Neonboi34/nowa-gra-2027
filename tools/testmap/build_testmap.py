@@ -1,0 +1,765 @@
+import argparse
+import base64
+import gzip
+import io
+import json
+import math
+import random
+import struct
+from pathlib import Path
+
+from PIL import Image, ImageDraw
+from shapely import constrained_delaunay_triangles
+from shapely.geometry import LineString, MultiPolygon, Point, Polygon, box
+from shapely.ops import substring, unary_union
+
+CHUNK = 256.0
+GRID = 6
+SIZE = CHUNK * GRID
+WORLD = "test"
+REGION = "testbed"
+OUT_DEFAULT = Path(__file__).resolve().parents[2] / "game" / "data" / "worlds" / WORLD
+
+SIDEWALK = 2.5
+WALK_OFF = 1.25
+
+SPAWN = (326.0, 348.0)
+TOWN = {"name": "Testowo", "kind": "town", "pos": (400.0, 400.0), "core": 260.0}
+SIGNALS = [(320.0, 320.0)]
+
+TOWN_XS = [160.0, 320.0, 480.0, 640.0]
+TOWN_ZS = [160.0, 320.0, 480.0, 640.0]
+BLOCK_PLAN = {
+    (0, 0): "houses", (1, 0): "kamienica", (2, 0): "mixed",
+    (0, 1): "blocks", (1, 1): "park", (2, 1): "kamienica",
+    (0, 2): "mixed", (1, 2): "houses", (2, 2): "blocks",
+}
+
+ROADS = [
+    {"id": "ring", "name": "Ring Road", "cls": "tertiary", "w": 7.0, "closed": True, "r": 100.0,
+     "pts": [(64, 64), (1472, 64), (1472, 1472), (64, 1472)]},
+    {"id": "loop", "name": "Testowo Loop", "cls": "residential", "w": 6.2, "closed": True, "r": 14.0,
+     "pts": [(160, 160), (640, 160), (640, 640), (160, 640)]},
+    {"id": "main", "name": "Main Street", "cls": "tertiary", "w": 7.0, "pts": [(320, 64), (320, 640)]},
+    {"id": "market", "name": "Market Street", "cls": "tertiary", "w": 7.0, "pts": [(64, 320), (640, 320)]},
+    {"id": "link", "name": "South Link", "cls": "tertiary", "w": 7.0, "pts": [(480, 160), (480, 1060)]},
+    {"id": "cross", "name": "Cross Street", "cls": "residential", "w": 6.2, "pts": [(160, 480), (640, 480)]},
+    {"id": "avenue", "name": "Test Avenue", "cls": "tertiary", "w": 7.0, "pts": [(64, 1060), (1472, 1060)]},
+    {"id": "speedway", "name": "Speedway", "cls": "primary", "w": 10.0, "pts": [(64, 1300), (1472, 1300)]},
+    {"id": "serpentine", "name": "Serpentine", "cls": "secondary", "w": 8.0, "r": 60.0,
+     "pts": [(700, 1060), (700, 1235), (880, 1235), (960, 1140), (1070, 1140), (1140, 1235), (1250, 1235), (1250, 1060)]},
+]
+
+PAD = (120.0, 1070.0, 320.0, 1270.0)
+PAD_GRID = 25.0
+SURFACES = [{"rect": list(PAD), "name": "asphalt", "grip": 1.0, "roll": 1.0}]
+
+TERRAIN_CELL = 8.0
+TERRAIN_ORIGIN = (-64.0, -64.0)
+MINIMAP_MPP = 2.0
+LAMP_SPACING = 70.0
+TREE_SPACING = 26.0
+
+
+def r2(v):
+    return round(float(v), 2)
+
+
+def dist(a, b):
+    return math.hypot(a[0] - b[0], a[1] - b[1])
+
+
+def arc_round(pts, radius, closed):
+    n = len(pts)
+    out = []
+    for i in range(n):
+        if not closed and (i == 0 or i == n - 1):
+            out.append(tuple(map(float, pts[i])))
+            continue
+        p, v, q = pts[i - 1], pts[i], pts[(i + 1) % n]
+        u1 = ((v[0] - p[0]), (v[1] - p[1]))
+        l1 = math.hypot(*u1)
+        u1 = (u1[0] / l1, u1[1] / l1)
+        u2 = ((q[0] - v[0]), (q[1] - v[1]))
+        l2 = math.hypot(*u2)
+        u2 = (u2[0] / l2, u2[1] / l2)
+        cross = u1[0] * u2[1] - u1[1] * u2[0]
+        phi = math.acos(max(-1.0, min(1.0, u1[0] * u2[0] + u1[1] * u2[1])))
+        if abs(phi) < 1e-6 or radius <= 0:
+            out.append(tuple(map(float, v)))
+            continue
+        t = radius * math.tan(phi / 2.0)
+        entry = (v[0] - u1[0] * t, v[1] - u1[1] * t)
+        s = 1.0 if cross > 0 else -1.0
+        n1 = (-u1[1] * s, u1[0] * s)
+        c = (entry[0] + n1[0] * radius, entry[1] + n1[1] * radius)
+        a0 = math.atan2(entry[1] - c[1], entry[0] - c[0])
+        steps = max(4, int(math.ceil(radius * phi / 4.0)))
+        for k in range(steps + 1):
+            a = a0 + s * phi * k / steps
+            out.append((c[0] + radius * math.cos(a), c[1] + radius * math.sin(a)))
+    if closed:
+        out.append(out[0])
+    return out
+
+
+def road_path(rd):
+    return arc_round(rd["pts"], rd.get("r", 0.0), rd.get("closed", False))
+
+
+def min_radius(pts):
+    best = 1e9
+    for i in range(1, len(pts) - 1):
+        a, b, c = pts[i - 1], pts[i], pts[i + 1]
+        area2 = abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]))
+        if area2 < 1e-9:
+            continue
+        best = min(best, dist(a, b) * dist(b, c) * dist(a, c) / (2.0 * area2))
+    return best
+
+
+def cut_path(pts, d0, d1):
+    out = []
+    acc = 0.0
+    out_started = False
+    for i in range(len(pts) - 1):
+        a, b = pts[i], pts[i + 1]
+        seg = dist(a, b)
+        if seg < 1e-9:
+            continue
+        s0, s1 = acc, acc + seg
+        if s1 > d0 and s0 < d1:
+            lo = max(d0, s0)
+            hi = min(d1, s1)
+            pa = (a[0] + (b[0] - a[0]) * (lo - s0) / seg, a[1] + (b[1] - a[1]) * (lo - s0) / seg)
+            pb = (a[0] + (b[0] - a[0]) * (hi - s0) / seg, a[1] + (b[1] - a[1]) * (hi - s0) / seg)
+            if not out_started:
+                out.append(pa)
+                out_started = True
+            out.append(pb)
+        acc = s1
+    clean = [out[0]]
+    for p in out[1:]:
+        if dist(p, clean[-1]) > 1e-6:
+            clean.append(p)
+    return clean
+
+
+def build_graph():
+    paths = {rd["id"]: road_path(rd) for rd in ROADS}
+    lines = {k: LineString(v) for k, v in paths.items()}
+    junctions = {}
+
+    def add_j(p):
+        key = (round(p[0], 2), round(p[1], 2))
+        junctions[key] = True
+
+    ids = [rd["id"] for rd in ROADS]
+    for i, a in enumerate(ids):
+        for b in ids[i + 1:]:
+            inter = lines[a].intersection(lines[b])
+            if inter.is_empty:
+                continue
+            geoms = list(getattr(inter, "geoms", [inter]))
+            for g in geoms:
+                if g.geom_type != "Point":
+                    raise SystemExit("roads %s and %s overlap" % (a, b))
+                add_j((g.x, g.y))
+    for rd in ROADS:
+        if rd.get("closed"):
+            continue
+        for p in (paths[rd["id"]][0], paths[rd["id"]][-1]):
+            if not any(dist(p, j) < 0.05 for j in junctions):
+                raise SystemExit("dead end on road %s at %s" % (rd["id"], p))
+    node_keys = sorted(junctions)
+    node_id = {k: i for i, k in enumerate(node_keys)}
+    edges = []
+    for rd in ROADS:
+        pts = paths[rd["id"]]
+        line = lines[rd["id"]]
+        total = line.length
+        cuts = []
+        for k in node_keys:
+            if line.distance(Point(k)) < 0.02:
+                cuts.append((line.project(Point(k)), k))
+        cuts.sort()
+        if rd.get("closed"):
+            seq = [(d, k) for d, k in cuts]
+            seq.append((seq[0][0] + total, seq[0][1]))
+            src = pts + pts[1:]
+        else:
+            seq = cuts
+            src = pts
+        for (d0, k0), (d1, k1) in zip(seq[:-1], seq[1:]):
+            if d1 - d0 < 1.0:
+                continue
+            seg = cut_path(src, d0, d1)
+            seg[0] = k0
+            seg[-1] = k1
+            edges.append({"a": node_id[k0], "b": node_id[k1], "w": rd["w"], "cls": rd["cls"], "name": rd["name"],
+                          "ow": 0, "pts": [[r2(x), r2(z)] for x, z in seg], "road": rd["id"]})
+    nodes = [list(k) for k in node_keys]
+    widest = [0.0] * len(nodes)
+    degree = [0] * len(nodes)
+    for e in edges:
+        for n in (e["a"], e["b"]):
+            widest[n] = max(widest[n], e["w"])
+            degree[n] += 1
+    jr = [r2(widest[i] + 0.8) if degree[i] >= 3 else 0.0 for i in range(len(nodes))]
+    signals = []
+    for sx, sz in SIGNALS:
+        nid = node_id[(round(sx, 2), round(sz, 2))]
+        signals.append({"nodes": [nid], "pos": [sx, sz]})
+    return nodes, edges, jr, signals
+
+
+def arm_dir(edge, at_a):
+    pts = edge["pts"] if at_a else edge["pts"][::-1]
+    p0 = pts[0]
+    for q in pts[1:]:
+        if dist(p0, q) >= 4.0:
+            d = dist(p0, q)
+            return ((q[0] - p0[0]) / d, (q[1] - p0[1]) / d)
+    q = pts[-1]
+    d = dist(p0, q)
+    return ((q[0] - p0[0]) / d, (q[1] - p0[1]) / d)
+
+
+def has_sidewalk(edge):
+    return all(TOWN_XS[0] <= x <= TOWN_XS[-1] and TOWN_ZS[0] <= z <= TOWN_ZS[-1]
+               for x, z in edge["pts"])
+
+
+def build_walks(nodes, edges):
+    arms = {i: [] for i in range(len(nodes))}
+    for ei, e in enumerate(edges):
+        arms[e["a"]].append((ei, True))
+        arms[e["b"]].append((ei, False))
+    wnodes = []
+    wkeys = {}
+
+    def wnode(key, p):
+        if key not in wkeys:
+            wkeys[key] = len(wnodes)
+            wnodes.append([r2(p[0]), r2(p[1])])
+        return wkeys[key]
+
+    corner = {}
+    arm_info = {}
+    crossings = []
+    for n in range(len(nodes)):
+        if not any(has_sidewalk(edges[ei]) for ei, _ in arms[n]):
+            continue
+        lst = []
+        for ei, at_a in arms[n]:
+            u = arm_dir(edges[ei], at_a)
+            lst.append((math.atan2(u[1], u[0]), ei, at_a, u))
+        lst.sort()
+        cnt = len(lst)
+        if cnt < 2:
+            continue
+        j = nodes[n]
+        info = []
+        for k in range(cnt):
+            a = lst[k]
+            b = lst[(k + 1) % cnt]
+            da = edges[a[1]]["w"] * 0.5 + WALK_OFF
+            db = edges[b[1]]["w"] * 0.5 + WALK_OFF
+            ua, ub = a[3], b[3]
+            na = (-ua[1], ua[0])
+            nb = (-ub[1], ub[0])
+            det = ua[0] * (-ub[1]) - (-ub[0]) * ua[1]
+            rhs = (-(na[0] * da + nb[0] * db), -(na[1] * da + nb[1] * db))
+            if abs(det) < 1e-6:
+                sa = 0.0
+            else:
+                sa = (rhs[0] * (-ub[1]) - (-ub[0]) * rhs[1]) / det
+            pt = (j[0] + ua[0] * sa + na[0] * da, j[1] + ua[1] * sa + na[1] * da)
+            corner[(n, k)] = (wnode((n, k), pt), pt)
+        for k, (ang, ei, at_a, u) in enumerate(lst):
+            left = corner[(n, k)]
+            right = corner[(n, (k - 1) % cnt)]
+            arm_info[(ei, at_a)] = (left, right)
+            crossings.append((n, ei, right, left, u))
+    wedges = []
+    for ei, e in enumerate(edges):
+        if not has_sidewalk(e):
+            continue
+        line = LineString(e["pts"])
+        d = e["w"] * 0.5 + WALK_OFF
+        la, ra = arm_info[(ei, True)][0], arm_info[(ei, True)][1]
+        lb, rb = arm_info[(ei, False)][1], arm_info[(ei, False)][0]
+        for sign, start, end in ((1.0, la, lb), (-1.0, ra, rb)):
+            off = line.offset_curve(sign * d)
+            if off.geom_type != "LineString":
+                raise SystemExit("offset curve split on edge %d" % ei)
+            s0 = off.project(Point(start[1]))
+            s1 = off.project(Point(end[1]))
+            if s1 - s0 < 1.0:
+                raise SystemExit("edge %d too short for sidewalks" % ei)
+            mid = list(substring(off, s0, s1).coords)
+            mid[0] = start[1]
+            mid[-1] = end[1]
+            simp = LineString(mid).simplify(0.05)
+            flat = []
+            for x, z in simp.coords:
+                flat += [r2(x), r2(z)]
+            wedges.append([start[0], end[0], 0, 25, flat])
+    for n, ei, right, left, u in crossings:
+        flat = [r2(right[1][0]), r2(right[1][1]), r2(left[1][0]), r2(left[1][1])]
+        wedges.append([right[0], left[0], 2, 30, flat, ei, n, 1])
+    flat_nodes = []
+    for p in wnodes:
+        flat_nodes += p
+    return {"version": 1, "nodes": flat_nodes, "edges": wedges}, crossings
+
+
+def check_connected(count, edge_pairs, label):
+    parent = list(range(count))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for a, b in edge_pairs:
+        parent[find(a)] = find(b)
+    roots = {find(i) for i in range(count)}
+    if len(roots) != 1:
+        raise SystemExit("%s not connected: %d components" % (label, len(roots)))
+
+
+def to_polys(g):
+    if g.is_empty:
+        return []
+    if isinstance(g, Polygon):
+        return [g]
+    if isinstance(g, MultiPolygon):
+        return list(g.geoms)
+    return [p for sub in getattr(g, "geoms", []) for p in to_polys(sub)]
+
+
+def triangulate(g, ox, oz):
+    flat = []
+    for p in to_polys(g):
+        if p.area < 0.3:
+            continue
+        tris = constrained_delaunay_triangles(p)
+        for t in getattr(tris, "geoms", []):
+            for x, z in list(t.exterior.coords)[:3]:
+                flat.append(r2(x - ox))
+                flat.append(r2(z - oz))
+    return flat
+
+
+def rect_building(x0, z0, x1, z1, h, kind, hs):
+    ring = [x0, z0, x1, z0, x1, z1, x0, z1]
+    tris = [x0, z0, x1, z0, x1, z1, x0, z0, x1, z1, x0, z1]
+    return {"r": ring, "t": tris, "h": h, "k": kind, "hs": hs, "box": (x0, z0, x1, z1)}
+
+
+def make_town(road_zone, rng):
+    buildings = []
+    props = []
+    trees = []
+    clear = 9.0
+    for (bi, bj), plan in sorted(BLOCK_PLAN.items()):
+        x0, x1 = TOWN_XS[bi] + clear, TOWN_XS[bi + 1] - clear
+        z0, z1 = TOWN_ZS[bj] + clear, TOWN_ZS[bj + 1] - clear
+        local = []
+
+        def hs():
+            return rng.randrange(1, 1 << 20)
+
+        def row_x(zt, depth, kind, hmin, hmax, xa, xb, wmin, wmax, gap):
+            x = xa
+            while x + wmin <= xb:
+                w = min(rng.uniform(wmin, wmax), xb - x)
+                if xb - (x + w) < wmin:
+                    w = xb - x
+                local.append(rect_building(r2(x), r2(zt), r2(x + w), r2(zt + depth), r2(rng.uniform(hmin, hmax)), kind, hs()))
+                x += w + gap
+
+        def row_z(xt, depth, kind, hmin, hmax, za, zb, wmin, wmax, gap):
+            z = za
+            while z + wmin <= zb:
+                w = min(rng.uniform(wmin, wmax), zb - z)
+                if zb - (z + w) < wmin:
+                    w = zb - z
+                local.append(rect_building(r2(xt), r2(z), r2(xt + depth), r2(z + w), r2(rng.uniform(hmin, hmax)), kind, hs()))
+                z += w + gap
+
+        if plan == "kamienica":
+            d = 16.0
+            row_x(z0, d, "kamienica", 13, 19, x0, x1, 18, 30, 1.0)
+            row_x(z1 - d, d, "kamienica", 13, 19, x0, x1, 18, 30, 1.0)
+            row_z(x0, d, "kamienica", 13, 19, z0 + d + 1.0, z1 - d - 1.0, 18, 28, 1.0)
+            row_z(x1 - d, d, "kamienica", 13, 19, z0 + d + 1.0, z1 - d - 1.0, 18, 28, 1.0)
+            cx, cz = (x0 + x1) / 2, (z0 + z1) / 2
+            local.append(rect_building(r2(cx - 20), r2(cz - 9), r2(cx + 20), r2(cz + 9), 4.5, "shop", hs()))
+        elif plan == "houses":
+            zz = z0
+            while zz + 11 <= z1:
+                xx = x0 + rng.uniform(0, 4)
+                while xx + 13 <= x1:
+                    w = rng.uniform(10, 14)
+                    dd = rng.uniform(9, 12)
+                    local.append(rect_building(r2(xx), r2(zz), r2(xx + w), r2(zz + dd), r2(rng.uniform(5.5, 7.5)), "house", hs()))
+                    xx += w + rng.uniform(8, 13)
+                zz += 24.0
+        elif plan == "blocks":
+            zz = z0 + 4
+            while zz + 14 <= z1 - 20:
+                w = rng.uniform(70, 100)
+                xx = x0 + rng.uniform(0, (x1 - x0) - w)
+                local.append(rect_building(r2(xx), r2(zz), r2(xx + w), r2(zz + 15), r2(rng.uniform(24, 32)), "blok", hs()))
+                zz += 42.0
+            local.append(rect_building(r2(x0 + 4), r2(z1 - 16), r2(x0 + 30), r2(z1 - 4), 4.0, "shop", hs()))
+        elif plan == "mixed":
+            local.append(rect_building(r2(x0 + 4), r2(z0 + 6), r2(x0 + 58), r2(z0 + 38), 8.0, "hall", hs()))
+            row_x(z1 - 14, 12, "house", 5.5, 7.0, x0 + 4, x1 - 4, 11, 14, 8.0)
+            row_z(x1 - 20, 16, "shop", 4.0, 5.5, z0 + 6, z0 + 70, 14, 20, 2.0)
+        else:
+            cx, cz = (x0 + x1) / 2, (z0 + z1) / 2
+            for _ in range(46):
+                tx = rng.uniform(x0 + 4, x1 - 4)
+                tz = rng.uniform(z0 + 4, z1 - 4)
+                if abs(tx - cx) < 14 and abs(tz - cz) < 14:
+                    continue
+                trees.append([r2(tx), r2(tz), r2(rng.uniform(2.3, 3.9)), 0])
+            for k in range(8):
+                a = k * math.pi / 4
+                props.append([r2(cx + 9 * math.cos(a)), r2(cz + 9 * math.sin(a)), r2(a + math.pi / 2), 0])
+            for k in range(4):
+                a = k * math.pi / 2 + math.pi / 4
+                props.append([r2(cx + 13 * math.cos(a)), r2(cz + 13 * math.sin(a)), 0.0, 5])
+                props.append([r2(cx + 20 * math.cos(a)), r2(cz + 20 * math.sin(a)), r2(a), 2])
+            for k in range(10):
+                props.append([r2(rng.uniform(x0 + 6, x1 - 6)), r2(rng.uniform(z0 + 6, z1 - 6)), r2(rng.uniform(-3, 3)), rng.choice([3, 3, 4, 7])])
+        for b in local:
+            poly = box(*b["box"])
+            if poly.distance(road_zone) < 1.0:
+                continue
+            if any(poly.distance(box(*o["box"])) < 1.5 for o in buildings):
+                continue
+            buildings.append(b)
+    return buildings, props, trees
+
+
+def street_props_showcase(signals):
+    for signal in signals:
+        if signal["pos"] == [320.0, 320.0]:
+            signal["direction_plate"] = [0, -1, 0]
+    return [
+        [176, 314.6, 0, 54],
+        [185, 314.6, 0, 55],
+        [198, 313.2, 0, 56, 0],
+        [199, 313.2, 0, 56, 1],
+        [200, 313.2, 0, 57, 2],
+        [201, 313.2, 0, 57, 3],
+        [207, 313.2, 0, 58, 0],
+        [222, 312.8, 0, 59, 2],
+        [238, 314.5, 0, 60, 3],
+        [246, 313.2, 0, 12],
+        [248.5, 313.2, 0, 12],
+        [246, 313.2, 0, 61, 0],
+        [248.5, 313.2, 0, 61, 1],
+        [270, 313.2, 0, 62, 5],
+        [280, 313.2, 0, 63, 1],
+        [297, 314.5, 0, 64, 1],
+        [303, 325.5, math.pi, 64, 2],
+        [344, 325.5, math.pi, 65],
+        [354, 325.5, math.pi, 66],
+        [364, 325.5, math.pi, 67, 1],
+        [374, 325.5, math.pi, 68],
+        *[[x, 323.9, math.pi, 69] for x in (389, 391.5, 394, 396.5)],
+    ]
+
+
+def along(pts, spacing, start):
+    line = LineString(pts)
+    d = start
+    while d < line.length - 1.0:
+        p = line.interpolate(d)
+        q = line.interpolate(min(d + 1.0, line.length))
+        yield (p.x, p.y), (q.x - p.x, q.y - p.y)
+        d += spacing
+
+
+def street_furniture(nodes, edges, jr, road_zone, building_geoms, rng):
+    props = []
+    trees = []
+    clear = [(Point(n).buffer(jr[i] + 10.0)) for i, n in enumerate(nodes) if jr[i] > 0]
+    clear_zone = unary_union(clear)
+    flip = 0
+    for e in edges:
+        if e["road"] not in ("ring", "loop", "main", "market", "link", "cross"):
+            continue
+        town_street = has_sidewalk(e)
+        for (p, t), idx in zip(along(e["pts"], LAMP_SPACING if not town_street else 40.0, 20.0), range(10 ** 6)):
+            ln = math.hypot(*t)
+            if ln < 1e-9:
+                continue
+            tx, tz = t[0] / ln, t[1] / ln
+            side = 1.0 if (idx + flip) % 2 == 0 else -1.0
+            nx, nz = -tz * side, tx * side
+            off = e["w"] * 0.5 + SIDEWALK - 0.35
+            pos = (p[0] + nx * off, p[1] + nz * off)
+            if clear_zone.contains(Point(pos)):
+                continue
+            yaw = math.atan2(nx, nz)
+            props.append([r2(pos[0]), r2(pos[1]), r2(yaw), 1])
+        flip += 1
+        if not town_street:
+            continue
+        for k, (p, t) in enumerate(along(e["pts"], TREE_SPACING, 33.0)):
+            ln = math.hypot(*t)
+            if ln < 1e-9:
+                continue
+            tx, tz = t[0] / ln, t[1] / ln
+            for side in (1.0, -1.0):
+                off = e["w"] * 0.5 + SIDEWALK + 1.6
+                pos = (p[0] - tz * side * off, p[1] + tx * side * off)
+                pt = Point(pos)
+                if clear_zone.contains(pt) or pt.distance(road_zone) < 3.8 or pt.distance(building_geoms) < 2.5:
+                    continue
+                trees.append([r2(pos[0]), r2(pos[1]), r2(rng.uniform(2.3, 3.6)), 0])
+        for k, (p, t) in enumerate(along(e["pts"], 90.0, 62.0)):
+            ln = math.hypot(*t)
+            if ln < 1e-9:
+                continue
+            tx, tz = t[0] / ln, t[1] / ln
+            side = 1.0 if k % 2 == 0 else -1.0
+            off = e["w"] * 0.5 + SIDEWALK + 0.9
+            pos = (p[0] - tz * side * off + tx * 6.0, p[1] + tx * side * off + tz * 6.0)
+            if clear_zone.contains(Point(pos)) or Point(pos).distance(building_geoms) < 1.5:
+                continue
+            props.append([r2(pos[0]), r2(pos[1]), r2(math.atan2(-tz * side, tx * side)), 0 if k % 3 else 5])
+    return props, trees
+
+
+def zebra_marks(crossings, edges, nodes):
+    bars = []
+    for n, ei, right, left, u in crossings:
+        p, q = right[1], left[1]
+        length = dist(p, q)
+        if length < 6.0:
+            continue
+        d = ((q[0] - p[0]) / length, (q[1] - p[1]) / length)
+        mid = ((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)
+        half = length / 2 - 1.9
+        if half <= 0:
+            continue
+        for k in range(-3, 4):
+            c = (mid[0] + u[0] * k * 1.0, mid[1] + u[1] * k * 1.0)
+            a = (c[0] - d[0] * half, c[1] - d[1] * half)
+            b = (c[0] + d[0] * half, c[1] + d[1] * half)
+            bars.append(LineString([a, b]).buffer(0.26, cap_style="flat"))
+    return bars
+
+
+def dash_marks(edges, nodes, jr):
+    marks = []
+    junction_discs = [Point(nodes[i]).buffer(jr[i] + 2.0) for i in range(len(nodes)) if jr[i] > 0]
+    zone = unary_union(junction_discs)
+    for e in edges:
+        if e["w"] < 6.5:
+            continue
+        g = LineString(e["pts"])
+        t = 2.0
+        while t + 2.5 <= g.length - 1.0:
+            seg = substring(g, t, t + 2.5)
+            if not zone.intersects(seg):
+                marks.append(seg.buffer(0.12, cap_style="flat"))
+            t += 6.0
+    return marks
+
+
+def pad_lines():
+    x0, z0, x1, z1 = PAD
+    lines = []
+    k = PAD_GRID
+    while x0 + k < x1 - 1:
+        lines.append(box(x0 + k - 0.12, z0 + 6, x0 + k + 0.12, z1 - 6))
+        k += PAD_GRID
+    k = PAD_GRID
+    while z0 + k < z1 - 1:
+        lines.append(box(x0 + 6, z0 + k - 0.12, x1 - 6, z0 + k + 0.12))
+        k += PAD_GRID
+    return lines
+
+
+def make_arboretum():
+    trees = [[820 + column * 28, 176 + kind * 38, size, kind]
+             for kind in range(13) for column, size in enumerate((1.85, 2.45, 3.05, 2.65, 2.15))]
+    paving = {
+        "parking_concrete": box(1010, 370, 1206, 432),
+        "plaza": box(1010, 447, 1102, 480),
+        "gravel": box(1114, 447, 1206, 480),
+    }
+    splat_patches = [
+        ((1022, 181, 1085, 335), (127, 0, 0)),
+        ((1085, 181, 1146, 335), (0, 127, 0)),
+        ((1146, 181, 1206, 335), (0, 0, 127)),
+    ]
+    return trees, paving, splat_patches
+
+
+def splat_b64(patches=(), ox=0, oz=0):
+    buf = io.BytesIO()
+    img = Image.new("RGB", (int(CHUNK), int(CHUNK)), (0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    for (x0, z0, x1, z1), color in patches:
+        draw.rectangle((int(x0 - ox), int(z0 - oz), int(x1 - ox - 1), int(z1 - oz - 1)), fill=color)
+    img.save(buf, "PNG")
+    return base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+def write_gz(path, obj):
+    raw = json.dumps(obj, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    with open(path, "wb") as f:
+        f.write(gzip.compress(raw, 9, mtime=0))
+
+
+def minimap(path, road_zone, sidewalk_zone, buildings, pad):
+    mpp = MINIMAP_MPP
+    w = int(SIZE / mpp) + 1
+    img = Image.new("RGB", (w, w), (88, 112, 66))
+    dr = ImageDraw.Draw(img)
+
+    def fill(g, col):
+        mask = Image.new("L", (w, w), 0)
+        md = ImageDraw.Draw(mask)
+        for p in sorted(to_polys(g), key=lambda q: -q.area):
+            md.polygon([(x / mpp, z / mpp) for x, z in p.exterior.coords], fill=255)
+            for h in p.interiors:
+                md.polygon([(x / mpp, z / mpp) for x, z in h.coords], fill=0)
+        img.paste(col, (0, 0, w, w), mask)
+
+    fill(pad, (120, 122, 112))
+    fill(sidewalk_zone, (150, 148, 138))
+    for b in buildings:
+        x0, z0, x1, z1 = b["box"]
+        dr.rectangle([x0 / mpp, z0 / mpp, x1 / mpp, z1 / mpp], fill=(170, 164, 148))
+    fill(road_zone, (232, 228, 216))
+    img.save(path, "PNG")
+    return {"origin": [0.0, 0.0], "mpp": mpp, "size": [w, w]}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", type=Path, default=OUT_DEFAULT)
+    args = ap.parse_args()
+    out = args.out
+    region_dir = out / REGION
+    (region_dir / "chunks").mkdir(parents=True, exist_ok=True)
+    rng = random.Random(2027)
+
+    nodes, edges, jr, signals = build_graph()
+    for rd in ROADS:
+        if rd["id"] == "serpentine":
+            print("serpentine min radius", round(min_radius(road_path(rd)), 1))
+    walks, crossings = build_walks(nodes, edges)
+    check_connected(len(nodes), [(e["a"], e["b"]) for e in edges], "road graph")
+    check_connected(len(walks["nodes"]) // 2, [(e[0], e[1]) for e in walks["edges"]], "walk graph")
+
+    road_zone = unary_union(
+        [LineString(e["pts"]).buffer(e["w"] * 0.5, cap_style="flat", join_style="round") for e in edges]
+        + [Point(nodes[i]).buffer(max(e["w"] for e in edges if i in (e["a"], e["b"])) * 0.5) for i in range(len(nodes))])
+    town_edges = [e for e in edges if has_sidewalk(e)]
+    town_nodes = sorted({n for e in town_edges for n in (e["a"], e["b"])})
+    wide_zone = unary_union([LineString(e["pts"]).buffer(e["w"] * 0.5 + SIDEWALK, cap_style="flat", join_style="round")
+                             for e in town_edges]
+                            + [Point(nodes[i]).buffer(5.0) for i in town_nodes])
+    sidewalk_zone = wide_zone.difference(road_zone)
+    curb_zone = road_zone.buffer(0.3, quad_segs=3).difference(road_zone).intersection(sidewalk_zone.buffer(0.05))
+    pad_poly = box(*PAD)
+    avoid = unary_union([road_zone.buffer(SIDEWALK + 1.0), pad_poly.buffer(2.0)])
+
+    buildings, town_props, town_trees = make_town(avoid, rng)
+    for b in buildings:
+        if box(*b["box"]).intersects(pad_poly):
+            raise SystemExit("building on pad")
+    building_geoms = unary_union([box(*b["box"]) for b in buildings])
+    street_props, street_trees = street_furniture(nodes, edges, jr, road_zone, building_geoms, rng)
+    props = town_props + street_props + street_props_showcase(signals)
+    arboretum_trees, arboretum_paving, arboretum_splat = make_arboretum()
+    trees = town_trees + street_trees + arboretum_trees
+    for p in props:
+        if not (0 < p[0] < SIZE and 0 < p[1] < SIZE):
+            raise SystemExit("prop out of bounds %s" % p)
+
+    marks = unary_union(dash_marks(edges, nodes, jr) + zebra_marks(crossings, edges, nodes)).intersection(road_zone.buffer(-0.15))
+    marks = marks.union(unary_union(pad_lines()))
+    geoms = {
+        "road": road_zone, "sidewalk": sidewalk_zone, "curb": curb_zone, "marks": marks, "parking_asphalt": pad_poly,
+    }
+    layer_names = ["water", "rail", "road", "sidewalk", "curb", "marks", "gravel", "flower", "plaza", "shore", "marsh",
+                   "parking_asphalt"]
+    splat = splat_b64()
+
+    chunks = []
+    for cx in range(GRID):
+        for cz in range(GRID):
+            ox, oz = cx * CHUNK, cz * CHUNK
+            cb = box(ox, oz, ox + CHUNK, oz + CHUNK)
+            layers = {}
+            for name in layer_names:
+                g = geoms.get(name)
+                layers[name] = triangulate(g.intersection(cb), ox, oz) if g is not None else []
+            for name, patch in arboretum_paving.items():
+                if cb.intersects(patch):
+                    layers[name] = layers.get(name, []) + triangulate(patch.intersection(cb), ox, oz)
+            patches = [(rect, color) for rect, color in arboretum_splat if cb.intersects(box(*rect))]
+            chunk_splat = splat_b64(patches, ox, oz) if patches else splat
+            blds = []
+            for b in buildings:
+                x0, z0, x1, z1 = b["box"]
+                if (cx, cz) == (int(((x0 + x1) / 2) // CHUNK), int(((z0 + z1) / 2) // CHUNK)):
+                    blds.append({
+                        "r": [r2(b["r"][i] - (ox if i % 2 == 0 else oz)) for i in range(8)],
+                        "t": [r2(b["t"][i] - (ox if i % 2 == 0 else oz)) for i in range(12)],
+                        "h": b["h"], "k": b["k"], "hs": b["hs"]})
+            data = {"cx": cx, "cz": cz, "origin": [ox, oz], "size": CHUNK, "layers": layers, "splat": chunk_splat,
+                    "buildings": blds,
+                    "props": [[r2(p[0] - ox), r2(p[1] - oz)] + p[2:] for p in props
+                              if int(p[0] // CHUNK) == cx and int(p[1] // CHUNK) == cz],
+                    "trees": [[r2(t[0] - ox), r2(t[1] - oz)] + t[2:] for t in trees
+                              if int(t[0] // CHUNK) == cx and int(t[1] // CHUNK) == cz]}
+            write_gz(region_dir / "chunks" / ("c_%d_%d.json.gz" % (cx, cz)), data)
+            chunks.append([cx, cz])
+
+    tw = int(math.ceil((SIZE - TERRAIN_ORIGIN[0] + 72.0) / TERRAIN_CELL)) + 1
+    th = tw
+    (region_dir / "height.bin").write_bytes(struct.pack("<%df" % (tw * th), *([0.0] * (tw * th))))
+    mm = minimap(region_dir / "minimap.png", road_zone, sidewalk_zone, buildings, pad_poly)
+
+    write_gz(region_dir / "walks.json.gz", walks)
+    roads_out = {
+        "nodes": nodes,
+        "edges": [{k: v for k, v in e.items() if k != "road"} | {"sidewalk": has_sidewalk(e)} for e in edges],
+        "jr": jr, "signals": signals, "parking": [], "islands": [],
+    }
+    (region_dir / "roads.json").write_text(json.dumps(roads_out, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
+
+    region = {
+        "id": REGION, "chunk_size": CHUNK, "bounds": [0.0, 0.0, SIZE, SIZE], "own": [0.0, 0.0, SIZE, SIZE],
+        "boundary": [0.0, 0.0, SIZE, 0.0, SIZE, SIZE, 0.0, SIZE, 0.0, 0.0],
+        "chunks": chunks, "spawn": list(SPAWN),
+        "places": [{"name": TOWN["name"], "type": TOWN["kind"], "pos": list(TOWN["pos"])}],
+        "centers": [{"name": TOWN["name"], "kind": TOWN["kind"], "pos": list(TOWN["pos"]), "core": TOWN["core"]}],
+        "bus_stops": [], "stations": [], "bus_routes": [], "landmarks": [], "plazas": [], "pins": [],
+        "minimap": mm, "attribution": "", "sandbox": True, "surfaces": SURFACES,
+        "terrain": {"file": "height.bin", "origin": list(TERRAIN_ORIGIN), "cell": TERRAIN_CELL, "w": tw, "h": th,
+                    "min": 0.0, "max": 0.0, "source": "flat test terrain"},
+    }
+    (region_dir / "region.json").write_text(json.dumps(region, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
+    manifest = {"pieces": [{"region": REGION, "own": [0.0, 0.0, SIZE, SIZE]}], "spawn_region": REGION}
+    (out / "world.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n")
+    print("nodes", len(nodes), "edges", len(edges), "walk nodes", len(walks["nodes"]) // 2, "walk edges", len(walks["edges"]),
+          "buildings", len(buildings), "props", len(props), "trees", len(trees))
+
+
+if __name__ == "__main__":
+    main()

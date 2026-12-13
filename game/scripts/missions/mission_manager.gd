@@ -55,6 +55,8 @@ func setup(p: Player, s: WorldStreamer, c: Combat, h: Hud, start: Vector3, hook:
 	vehicle_hook = hook
 	_defs = MissionDefs.list()
 	_rng.seed = 1939
+	if bool(streamer.region.get("sandbox", false)):
+		return
 	for gk in MissionDefs.GIVERS:
 		var g: Dictionary = MissionDefs.GIVERS[gk]
 		var pos := _resolve(g["at"], {})

@@ -42,13 +42,7 @@ func setup(v: Vehicle) -> void:
 		var pair: int = ax["pair"]
 		var wk := "wheel_%.2f_%.2f" % [r, float(ax["w"]) * (2.2 if ax["dual"] else 1.0)]
 		if not _cache.has(wk):
-			var wm := CylinderMesh.new()
-			wm.top_radius = r
-			wm.bottom_radius = r
-			wm.height = float(ax["w"]) * (2.2 if ax["dual"] else 1.0)
-			wm.radial_segments = 10
-			wm.rings = 1
-			_cache[wk] = wm
+			_cache[wk] = _wheel_mesh(r, float(ax["w"]) * (2.2 if ax["dual"] else 1.0))
 		var wheel: Mesh = _cache[wk]
 		var sides: Array = [0.0] if hx == 0.0 else [-1.0, 1.0]
 		for si in sides.size():
@@ -92,6 +86,7 @@ static func _shared() -> void:
 	_rubber = StandardMaterial3D.new()
 	_rubber.albedo_color = Color(0.07, 0.07, 0.08)
 	_rubber.roughness = 0.9
+	_rubber.vertex_color_use_as_albedo = true
 	_trim = StandardMaterial3D.new()
 	_trim.albedo_color = Color(0.17, 0.17, 0.18)
 	_trim.roughness = 0.7
@@ -107,6 +102,80 @@ static func _shared() -> void:
 	_red_glass.roughness = 0.2
 	_shard_mesh = BoxMesh.new()
 	_shard_mesh.size = Vector3(0.09, 0.015, 0.07)
+
+
+static func _wheel_mesh(r: float, w: float) -> ArrayMesh:
+	var segs := 10
+	var spoked := w < 0.08
+	if spoked:
+		segs = 12
+	var hw := w * 0.5
+	var tyre := Color(0.07, 0.07, 0.08)
+	var wall := Color(0.13, 0.13, 0.14)
+	var rim := Color(0.62, 0.63, 0.66)
+	var hub := Color(0.16, 0.16, 0.17)
+	var rr := r * 0.62
+	var hr := r * 0.22
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var cols := PackedColorArray()
+	for i in segs:
+		var a0 := TAU * float(i) / float(segs)
+		var a1 := TAU * float(i + 1) / float(segs)
+		var c0 := Vector2(cos(a0), sin(a0))
+		var c1 := Vector2(cos(a1), sin(a1))
+		var nm := Vector3(cos((a0 + a1) * 0.5), 0.0, sin((a0 + a1) * 0.5))
+		_quad(verts, norms, cols, Vector3(c0.x * r, -hw, c0.y * r), Vector3(c1.x * r, -hw, c1.y * r), Vector3(c1.x * r, hw, c1.y * r), Vector3(c0.x * r, hw, c0.y * r), nm, tyre)
+		for sgn in [-1.0, 1.0]:
+			var y: float = sgn * hw
+			var ny := Vector3(0.0, sgn, 0.0)
+			if spoked:
+				var r1 := r * 0.86
+				var r2 := r * 0.78
+				_quad(verts, norms, cols, Vector3(c0.x * r, y, c0.y * r), Vector3(c1.x * r, y, c1.y * r), Vector3(c1.x * r1, y, c1.y * r1), Vector3(c0.x * r1, y, c0.y * r1), ny, tyre)
+				var ys: float = y + sgn * 0.004
+				_quad(verts, norms, cols, Vector3(c0.x * r1, ys, c0.y * r1), Vector3(c1.x * r1, ys, c1.y * r1), Vector3(c1.x * r2, ys, c1.y * r2), Vector3(c0.x * r2, ys, c0.y * r2), ny, rim)
+				if i % 2 == 0:
+					var sp := Vector3(c0.x, 0.0, c0.y)
+					var tp := Vector3(-c0.y, 0.0, c0.x) * 0.012
+					_quad(verts, norms, cols, sp * r * 0.1 + tp + Vector3(0.0, ys, 0.0), sp * r2 + tp + Vector3(0.0, ys, 0.0), sp * r2 - tp + Vector3(0.0, ys, 0.0), sp * r * 0.1 - tp + Vector3(0.0, ys, 0.0), ny, rim)
+				continue
+			var yr: float = y + sgn * 0.004
+			_quad(verts, norms, cols, Vector3(c0.x * r, y, c0.y * r), Vector3(c1.x * r, y, c1.y * r), Vector3(c1.x * rr, y, c1.y * rr), Vector3(c0.x * rr, y, c0.y * rr), ny, wall)
+			_quad(verts, norms, cols, Vector3(c0.x * rr, yr, c0.y * rr), Vector3(c1.x * rr, yr, c1.y * rr), Vector3(c1.x * hr, yr, c1.y * hr), Vector3(c0.x * hr, yr, c0.y * hr), ny, rim)
+			var yh: float = y + sgn * 0.008
+			var h0 := Vector3(c0.x * hr, yh, c0.y * hr)
+			var h1 := Vector3(c1.x * hr, yh, c1.y * hr)
+			if (h1 - Vector3(0.0, yh, 0.0)).cross(h0 - Vector3(0.0, yh, 0.0)).dot(ny) < 0.0:
+				var t := h0
+				h0 = h1
+				h1 = t
+			verts.append_array([Vector3(0.0, yh, 0.0), h0, h1])
+			norms.append_array([ny, ny, ny])
+			cols.append_array([hub, hub, hub])
+	var m := ArrayMesh.new()
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_COLOR] = cols
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return m
+
+
+static func _quad(verts: PackedVector3Array, norms: PackedVector3Array, cols: PackedColorArray, a: Vector3, b: Vector3, c: Vector3, d: Vector3, n: Vector3, col: Color) -> void:
+	var pts := [a, b, c, a, c, d]
+	for k in range(0, 6, 3):
+		var p0: Vector3 = pts[k]
+		var p1: Vector3 = pts[k + 1]
+		var p2: Vector3 = pts[k + 2]
+		if (p2 - p0).cross(p1 - p0).dot(n) < 0.0:
+			var t := p1
+			p1 = p2
+			p2 = t
+		verts.append_array([p0, p1, p2])
+		norms.append_array([n, n, n])
+		cols.append_array([col, col, col])
 
 
 func _mesh(m: Mesh, mat: Material, pos: Vector3) -> MeshInstance3D:

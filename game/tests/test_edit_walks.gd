@@ -121,17 +121,26 @@ func _initialize() -> void:
 
 	var mm := Minimap.new()
 	mm.setup(DIR, region)
+	_check(not mm._pieces.is_empty(), "minimap piece loads")
+	if mm._pieces.is_empty():
+		mm.free()
+		quit(1)
+		return
+	var piece := mm._pieces[0]
 	var dp: Array = edges[del_edge]["pts"]
 	var dmid := MapEdits.v2(dp[dp.size() / 2])
-	var before: Image = mm.tex.get_image() if mm.tex else null
+	var before := piece.tex.get_image()
 	_check(mm.apply_road_edits(edit), "minimap painted the edits")
-	var after: Image = mm.tex.get_image() if mm.tex else null
+	var after := piece.tex.get_image()
+	_check(before != null and after != null, "minimap images available for comparison")
 	if before != null and after != null:
-		var dpx := Vector2i(mm._world_to_tex(dmid).floor())
-		var npx := Vector2i(mm._world_to_tex(smid.lerp(far, 0.6)).floor())
-		_check(Minimap._roadish(before.get_pixelv(dpx)), "deleted road was drawn on the minimap")
-		_check(not Minimap._roadish(after.get_pixelv(dpx)) or Minimap._covered(dmid, keeps), "deleted road erased from the minimap")
-		_check(Minimap._roadish(after.get_pixelv(npx)), "new road painted on the minimap")
+		if before.is_compressed():
+			before.decompress()
+		var dpx := Vector2i(piece._world_to_tex(dmid).floor())
+		var npx := Vector2i(piece._world_to_tex(smid.lerp(far, 0.6)).floor())
+		_check(Minimap.MapPiece._roadish(before.get_pixelv(dpx)), "deleted road was drawn on the minimap")
+		_check(not Minimap.MapPiece._roadish(after.get_pixelv(dpx)) or Minimap.MapPiece._covered(dmid, keeps), "deleted road erased from the minimap")
+		_check(Minimap.MapPiece._roadish(after.get_pixelv(npx)), "new road painted on the minimap")
 	mm.free()
 
 	print("PASS" if _fails == 0 else "FAIL (%d)" % _fails)

@@ -37,13 +37,40 @@ const PROFILES := {
 	47: Vector3(MaterialClass.SOFT, 5500, 0.20),
 	48: Vector3(MaterialClass.SOFT, 1400, 0.10),
 	53: Vector3(MaterialClass.SOFT, 1400, 0.10),
+	54: Vector3(MaterialClass.SOFT, 1800, 0.10),
+	55: Vector3(MaterialClass.SOFT, 1800, 0.10),
+	56: Vector3(MaterialClass.SOFT, 1800, 0.10),
+	57: Vector3(MaterialClass.SOFT, 2200, 0.10),
+	58: Vector3(MaterialClass.MEDIUM, 24000, 0.50),
+	64: Vector3(MaterialClass.SOFT, 9000, 0.30),
+	65: Vector3(MaterialClass.SOFT, 9000, 0.30),
+	66: Vector3(MaterialClass.SOFT, 9000, 0.30),
+	67: Vector3(MaterialClass.SOFT, 9000, 0.30),
+	68: Vector3(MaterialClass.SOFT, 9000, 0.30),
 	"light_fence": Vector3(MaterialClass.MEDIUM, 10000, 0.35),
 	"small_tree": Vector3(MaterialClass.MEDIUM, 32000, 0.55),
 	"cone": Vector3(MaterialClass.SOFT, 250, 0.04),
 	"bus_stop": Vector3(MaterialClass.MEDIUM, 20000, 0.45),
 	"power_wood": Vector3(MaterialClass.MEDIUM, 55000, 0.70),
 }
-const DECOR_ONLY := [4, 6, 8, 9, 14, 40]
+const DECOR_ONLY := [4, 6, 8, 9, 14, 40, 61]
+const STREET_BOXES := {
+	54: [Vector4(0, 0.26, 0.52, 0.76)],
+	55: [Vector4(0, 0.26, 0.52, 0.98)],
+	56: [Vector4(0, 0.25, 0.54, 0.91)],
+	57: [Vector4(0, 0.31, 0.69, 0.99)],
+	58: [Vector4(0, 0.66, 1.02, 1.23)],
+	59: [Vector4(-StreetPropMeshes.BILLBOARD_LEG_X, 0.18, 0.39, 3.60), Vector4(StreetPropMeshes.BILLBOARD_LEG_X, 0.18, 0.39, 3.60)],
+	60: [Vector4(0, 0.64, 0.23, 2.30)],
+	62: [Vector4(0, 0.67, 1.34, 2.75)],
+	63: [Vector4(-0.71, 0.047, 0.10, 2.0), Vector4(0.71, 0.047, 0.10, 2.0)],
+	64: [Vector4(0, 0.045, 0.10, 2.60)],
+	65: [Vector4(0, 0.045, 0.10, 2.35)],
+	66: [Vector4(0, 0.045, 0.10, 2.35)],
+	67: [Vector4(0, 0.045, 0.10, 2.35)],
+	68: [Vector4(0, 0.045, 0.10, 2.35)],
+	69: [Vector4(0, StreetPropMeshes.RAIL_SPAN * 0.5 - 0.05, 0.12, 1.055)],
+}
 const FALLBACK_RADIUS := {0: 0.62, 3: 0.54, 15: 0.29, 19: 0.41, 20: 0.52, 22: 0.58, 25: 0.52, 48: 0.29}
 const COLLIDER_HEIGHT := {0: 0.85, 3: 0.7, 5: 0.95, 15: 0.55, 16: 1.35, 17: 0.65, 21: 1.2, 22: 0.85, 25: 0.75, 29: 0.8, 31: 0.9, 43: 0.8, 44: 0.8, 45: 0.9, 46: 0.9, 48: 0.65, 53: 0.7}
 const BODY_SHAPES := 250
@@ -107,19 +134,27 @@ static func build_trees(records: Array, origin: Array, hashes: Dictionary, build
 	var cols: PackedVector3Array = result["cols"]
 	var hard_cols := PackedVector3Array()
 	var entries: Array = []
-	var leaf_indices := {TreeMeshes.CONIFER: 0, TreeMeshes.BLOB: 0}
+	var indices := {}
 	for i: int in cols.size():
 		var c := cols[i]
-		var conifer := is_equal_approx(c.z, 0.09 + float(records[i][2]) * 0.04)
-		var leaf_kind := TreeMeshes.CONIFER if conifer else TreeMeshes.BLOB
-		var leaf_idx: int = leaf_indices[leaf_kind]
-		leaf_indices[leaf_kind] = leaf_idx + 1
+		var kind: int = records[i][3]
+		var trunk_idx := -1
+		if not TreeMeshes.is_species(kind):
+			var conifer := is_equal_approx(c.z, 0.09 + float(records[i][2]) * 0.04)
+			kind = TreeMeshes.CONIFER if conifer else TreeMeshes.BLOB
+			trunk_idx = int(indices.get(TreeMeshes.TRUNK, 0))
+			indices[TreeMeshes.TRUNK] = trunk_idx + 1
+		var idx: int = indices.get(kind, 0)
+		indices[kind] = idx + 1
 		if c.z >= 0.18:
 			hard_cols.append(c)
 			continue
+		var visuals := [[kind, idx, 1]]
+		if trunk_idx >= 0:
+			visuals.push_front([TreeMeshes.TRUNK, trunk_idx, 1])
 		entries.append({"kind": "small_tree", "position": Vector3(c.x, 0.0, c.y),
 			"cols": PackedVector3Array([c]), "faces": PackedVector3Array(),
-			"visuals": [[TreeMeshes.TRUNK, i, 1], [leaf_kind, leaf_idx, 1]]})
+			"visuals": visuals})
 	result["cols"] = hard_cols
 	result["breakables"] = entries
 	return result

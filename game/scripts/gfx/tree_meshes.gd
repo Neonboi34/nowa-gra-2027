@@ -1,10 +1,43 @@
 class_name TreeMeshes
 extends RefCounted
 
-enum { TRUNK, BLOB, CONIFER }
+enum { TRUNK, BLOB, BIRCH, OAK, PINE, SPRUCE, LINDEN, MAPLE, WILLOW, POPLAR, FRUIT, DEAD, SAPLING, CONIFER, COUNT }
+
+const AUTUMN := {
+	BIRCH: Color(0.65, 0.48, 0.08), OAK: Color(0.49, 0.26, 0.08),
+	LINDEN: Color(0.61, 0.47, 0.09), MAPLE: Color(0.62, 0.19, 0.06),
+	WILLOW: Color(0.48, 0.42, 0.12), POPLAR: Color(0.69, 0.52, 0.11),
+	FRUIT: Color(0.56, 0.29, 0.07), SAPLING: Color(0.59, 0.39, 0.10),
+}
+const CROWNS := {
+	BIRCH: [Vector3(0.62, 0.72, 0.62), 2.45, 0.54, 4, Color(0.28, 0.43, 0.13)],
+	OAK: [Vector3(0.98, 0.71, 0.98), 2.08, 0.69, 5, Color(0.17, 0.29, 0.09)],
+	PINE: [Vector3(0.75, 0.36, 0.75), 3.2, 0.56, 4, Color(0.12, 0.24, 0.10)],
+	LINDEN: [Vector3(0.81, 0.96, 0.81), 2.35, 0.36, 3, Color(0.20, 0.36, 0.10)],
+	MAPLE: [Vector3(0.84, 0.72, 0.84), 2.3, 0.50, 5, Color(0.23, 0.34, 0.10)],
+	WILLOW: [Vector3(0.57, 0.89, 0.57), 1.80, 0.94, 6, Color(0.30, 0.38, 0.14)],
+	POPLAR: [Vector3(0.42, 1.06, 0.42), 2.93, 0.20, 4, Color(0.22, 0.36, 0.13)],
+	FRUIT: [Vector3(0.52, 0.41, 0.52), 1.31, 0.43, 4, Color(0.26, 0.40, 0.10)],
+	SAPLING: [Vector3(0.25, 0.46, 0.25), 1.02, 0.13, 3, Color(0.32, 0.45, 0.14)],
+}
+
+const TRUNK_HEIGHTS := {
+	BIRCH: 3.0, OAK: 2.30, PINE: 3.50, SPRUCE: 1.0, LINDEN: 2.75, MAPLE: 2.65,
+	WILLOW: 2.30, POPLAR: 4.12, FRUIT: 1.53, DEAD: 2.65, SAPLING: 1.36,
+}
+const TRUNK_RADII := {
+	BIRCH: 0.065, OAK: 0.13, PINE: 0.09, SPRUCE: 0.085, LINDEN: 0.105, MAPLE: 0.10,
+	WILLOW: 0.12, POPLAR: 0.075, FRUIT: 0.08, DEAD: 0.09, SAPLING: 0.035,
+}
+
+static var _cluster: Array
 
 static var _meshes: Dictionary = {}
 static var _mats: Dictionary = {}
+
+
+static func is_species(kind: int) -> bool:
+	return kind >= BIRCH and kind <= SAPLING
 
 
 static func mesh(kind: int) -> Mesh:
@@ -16,30 +49,42 @@ static func mesh(kind: int) -> Mesh:
 			m = _trunk()
 		BLOB:
 			m = _blob()
-		_:
+		CONIFER:
 			m = _conifer()
+		_:
+			m = _species(kind)
 	_meshes[kind] = m
 	return m
 
 
-static func material(kind: int) -> StandardMaterial3D:
+static func material(kind: int) -> Material:
 	if _mats.has(kind):
 		return _mats[kind]
-	var m := StandardMaterial3D.new()
-	m.vertex_color_use_as_albedo = true
-	m.roughness = 1.0
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	m.uv1_triplanar = true
-	m.uv1_world_triplanar = true
-	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	if is_species(kind):
+		var species := ShaderMaterial.new()
+		species.shader = preload("res://shaders/tree_season.gdshader")
+		species.set_shader_parameter("autumn_color", AUTUMN.get(kind, Color.WHITE))
+		_mats[kind] = species
+		return species
+	var mat: Material
 	if kind == TRUNK:
+		var m := StandardMaterial3D.new()
+		m.vertex_color_use_as_albedo = true
+		m.roughness = 1.0
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		m.uv1_triplanar = true
+		m.uv1_world_triplanar = true
+		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		m.albedo_texture = ProcTex.noise_gray(301, 0.7, 1.05, 0.2)
 		m.uv1_scale = Vector3(0.8, 0.8, 0.8)
+		mat = m
 	else:
-		m.albedo_texture = ProcTex.noise_gray(303 + kind, 0.62, 1.12, 0.35)
-		m.uv1_scale = Vector3(0.45, 0.45, 0.45)
-	_mats[kind] = m
-	return m
+		var sm := ShaderMaterial.new()
+		sm.shader = load("res://shaders/canopy.gdshader")
+		sm.set_shader_parameter("tex", ProcTex.noise_gray(303 + (2 if kind == CONIFER else kind), 0.62, 1.12, 0.35))
+		mat = sm
+	_mats[kind] = mat
+	return mat
 
 
 static func _trunk() -> ArrayMesh:
@@ -69,12 +114,10 @@ static func _bump(d: Vector3) -> float:
 	return r
 
 
-static func _blob() -> ArrayMesh:
+static func _blob(seg: int = 9, rings: int = 6) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.set_smooth_group(0)
-	var seg := 9
-	var rings := 6
 	var grid := []
 	for j in rings + 1:
 		var phi := PI * j / rings
@@ -127,3 +170,83 @@ static func _conifer() -> ArrayMesh:
 				st.set_normal(Vector3.DOWN)
 				st.add_vertex(p)
 	return st.commit()
+
+
+static func _species(kind: int) -> ArrayMesh:
+	if _cluster.is_empty():
+		_cluster = _blob(6, 4).surface_get_arrays(0)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var height: float = TRUNK_HEIGHTS[kind]
+	var radius: float = TRUNK_RADII[kind]
+	var bark := Color(0.31, 0.22, 0.14, 0.0)
+	if kind == BIRCH:
+		bark = Color(0.78, 0.76, 0.68, 0.0)
+	elif kind == DEAD:
+		bark = Color(0.42, 0.37, 0.30, 0.0)
+	var sections := 7 if kind == BIRCH else 1
+	for section in sections:
+		var bottom := float(section) / sections
+		var top := float(section + 1) / sections
+		_branch(st, Vector3(0, bottom * height, 0), Vector3(0, top * height, 0),
+			radius * lerpf(1.0, 0.16, bottom), radius * lerpf(1.0, 0.16, top), bark, section if kind == BIRCH else -1)
+	if kind == SPRUCE:
+		_stamp(st, mesh(CONIFER).surface_get_arrays(0), Vector3(0, 0.48, 0),
+			Vector3(0.85, 3.6, 0.85), Color(0.13, 0.24, 0.11, 0.0), 0.0)
+		return st.commit()
+
+	var crown: Array = CROWNS.get(kind, [Vector3.ZERO, 1.9, 0.59, 4, Color.BLACK])
+	var spread: float = crown[2]
+	var count: int = crown[3]
+	var center: float = crown[1]
+	var scale: Vector3 = crown[0]
+	var foliage: Color = crown[4]
+	foliage.a = 1.0 if AUTUMN.has(kind) else 0.0
+	for i in count:
+		var angle := TAU * i / count + 0.35 * sin(float(i) * 2.5)
+		var dy := sin(i * 2.4) * 0.29
+		if kind == POPLAR or kind == BIRCH:
+			dy *= 2.0
+		var offset := Vector3(cos(angle) * spread, center + dy, sin(angle) * spread)
+		var fork := Vector3(0, lerpf(center * 0.55, center * 0.78, float(i) / count), 0)
+		var elbow := fork.lerp(offset, 0.63)
+		elbow.y += 0.18
+		var tip := offset + Vector3(0, 0.23, 0)
+		_branch(st, fork, elbow, radius * 0.53, radius * 0.28, bark)
+		_branch(st, elbow, tip, radius * 0.28, radius * 0.08, bark)
+		if kind != DEAD:
+			var shade := foliage * (0.90 + 0.13 * cos(i * 2.4))
+			shade.a = foliage.a
+			_stamp(st, _cluster, offset, scale * (0.83 + 0.17 * cos(i * 3.2)), shade, angle)
+	if kind in [LINDEN, POPLAR, WILLOW]:
+		_stamp(st, _cluster, Vector3(0, center + scale.y * 0.55, 0), scale, foliage, 0.0)
+	return st.commit()
+
+
+static func _branch(st: SurfaceTool, start: Vector3, end: Vector3, base: float, tip: float,
+		bark: Color, stripe: int = -1) -> void:
+	var axis := (end - start).normalized()
+	var side := axis.cross(Vector3.FORWARD).normalized()
+	var across := side.cross(axis)
+	for i in 5:
+		var a := TAU * i / 5.0
+		var b := TAU * (i + 1) / 5.0
+		var n0 := side * cos(a) + across * sin(a)
+		var n1 := side * cos(b) + across * sin(b)
+		var normal := (n0 + n1).normalized()
+		var shade := bark.darkened(0.58 if stripe >= 0 and (i + stripe * 2) % 5 == 0 else 0.05 * i)
+		for point: Vector3 in [start + n0 * base, end + n1 * tip, end + n0 * tip,
+				start + n0 * base, start + n1 * base, end + n1 * tip]:
+			st.set_normal(normal)
+			st.set_color(shade)
+			st.add_vertex(point)
+
+
+static func _stamp(st: SurfaceTool, arrays: Array, center: Vector3, scale: Vector3, color: Color, yaw: float) -> void:
+	var rotation := Basis(Vector3.UP, yaw)
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	for i in vertices.size():
+		st.set_normal(rotation * (normals[i] / scale).normalized())
+		st.set_color(color)
+		st.add_vertex(center + rotation * (vertices[i] * scale))

@@ -136,6 +136,23 @@ func area_at(p: Vector2) -> int:
 	return RURAL
 
 
+func pedestrian_density(p: Vector2) -> float:
+	var area := area_at(p)
+	var proximity := 1.0
+	if area == CITY or area == TOWN:
+		for c: Dictionary in _centers:
+			if bool(c["city"]) == (area == CITY):
+				proximity = minf(proximity, (c["pos"] as Vector2).distance_to(p) / _reach(c))
+		return lerpf(2.4, 0.65, proximity) if area == CITY else lerpf(1.5, 0.35, proximity)
+	if area == VILLAGE:
+		var cell := Vector2i(floori(p.x / GRID), floori(p.y / GRID))
+		for dx in range(-1, 2):
+			for dz in range(-1, 2):
+				for v: Array in _villages.get(cell + Vector2i(dx, dz), []):
+					proximity = minf(proximity, (v[0] as Vector2).distance_to(p) / float(v[1]))
+		return lerpf(0.35, 0.12, proximity)
+	return 0.0
+
 func _spec_of(key: String) -> Dictionary:
 	if key == "@ambulance":
 		return VehicleModels.spec("van")
