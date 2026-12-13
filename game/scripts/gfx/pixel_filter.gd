@@ -91,6 +91,11 @@ func _process(_delta: float) -> void:
 	var size := get_viewport().get_visible_rect().size
 	if size.x <= 0.0 or size.y <= 0.0:
 		return
+	_mat.set_shader_parameter("lift", Vector3(Atmosphere.grade_lift.r, Atmosphere.grade_lift.g, Atmosphere.grade_lift.b))
+	_mat.set_shader_parameter("gain", Vector3(Atmosphere.grade_gain.r, Atmosphere.grade_gain.g, Atmosphere.grade_gain.b))
+	_mat.set_shader_parameter("gamma", Atmosphere.grade_gamma)
+	_mat.set_shader_parameter("green_sat", Atmosphere.grade_green)
+	_mat.set_shader_parameter("curve", Atmosphere.grade_curve)
 	var cp := camera.global_position
 	var axes := camera.global_basis.orthonormalized()
 	var ground := Terrain.height(cp.x, cp.z)
