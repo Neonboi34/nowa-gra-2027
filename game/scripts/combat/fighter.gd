@@ -38,6 +38,7 @@ var _swim := false
 var _far_t := 0.0
 var _hold := false
 var body: CharBody
+var _surface := WorldChunk.SurfaceCache.new()
 var _gun: MeshInstance3D
 var _bubble: Label3D
 var _bubble_t := 0.0
@@ -225,10 +226,11 @@ func _fighter_step(delta: float) -> void:
 		velocity = _push
 		_push = _push.move_toward(Vector3.ZERO, 14.0 * delta)
 		move_and_slide()
-		_snap_feet()
+		_snap_feet(delta)
 		return
 	var c := Combat.inst
 	if c == null or c.player == null:
+		_snap_feet(delta)
 		return
 	var pl := c.player
 	if give_up > 0.0 and team != "police":
@@ -516,7 +518,7 @@ func _move(want: Vector3, delta: float) -> void:
 		want *= WaterState.speed_k(_wstate, speed)
 	velocity = want
 	move_and_slide()
-	_snap_feet()
+	_snap_feet(delta)
 	if want.length() > 1.0 and get_real_velocity().length() < want.length() * 0.3:
 		_blocked_t += delta
 		if _blocked_t > 0.5 and _detour_t <= 0.0:
@@ -529,14 +531,12 @@ func _move(want: Vector3, delta: float) -> void:
 		_blocked_t = 0.0
 
 
-func _snap_feet() -> void:
+func _snap_feet(delta: float) -> void:
 	var p := global_position
-	if not Terrain.has_water():
-		global_position.y = Terrain.height(p.x, p.z)
-		return
-	_wstate = WaterState.char_state(Terrain.water_depth(p.x, p.z), _wstate)
+	_wstate = WaterState.char_state(WaterState.depth_at(p.x, p.z), _wstate)
+	var was_swimming := _swim
 	_swim = _wstate == WaterState.SWIM
-	global_position.y = WaterState.foot_y(p.x, p.z)
+	global_position.y = WaterState.foot_y(p, _wstate, _surface, 0.0 if was_swimming != _swim else delta)
 
 
 func _on_body_settled() -> void:

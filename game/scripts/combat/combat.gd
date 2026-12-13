@@ -507,7 +507,8 @@ func spawn_fighter(team: String, pos: Vector3, w: int, hp: float, armor: float) 
 		f.cap = Color(0, 0, 0, 0)
 		f.accuracy = 0.45
 	add_child(f)
-	f.global_position = Terrain.at(pos)
+	f.global_position = pos
+	f._snap_feet(0.0)
 	return f
 
 

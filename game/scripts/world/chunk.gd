@@ -7,6 +7,10 @@ var size := 256.0
 const WINDOW_POOL_SHADER := preload("res://shaders/window_pool.gdshader")
 
 static var _window_pool_material: ShaderMaterial
+static var _ground_chunks: Dictionary[float, Dictionary] = {}
+var _ground_vertices := PackedVector2Array()
+var _ground_offsets := PackedFloat64Array()
+var _ground_cells: Array[PackedInt32Array] = []
 var _tree_body := RID()
 var _water_reg := false
 var _sight_reg := false
@@ -14,6 +18,26 @@ var applied := false
 var _break_state: Dictionary = {}
 var _break_started := false
 static var _trunk_shapes: Dictionary = {}
+
+
+class SurfaceCache:
+	var _point := Vector2.INF
+	var _remaining := 0.0
+	var _target_offset := 0.0
+	var _offset := NAN
+
+	func height(x: float, z: float, delta: float) -> float:
+		var point := Vector2(x, z)
+		_remaining -= delta
+		if delta == 0.0 or _remaining <= 1e-8 or point.distance_squared_to(_point) > 0.15 * 0.15:
+			_point = point
+			_remaining = 0.2
+			_target_offset = WorldChunk._ground_offset(x, z)
+		if delta == 0.0 or is_nan(_offset) or absf(_target_offset - _offset) > 0.5:
+			_offset = _target_offset
+		else:
+			_offset = lerpf(_offset, _target_offset, 1.0 - exp(-15.0 * delta))
+		return Terrain.height(x, z) + _offset
 
 
 static func prepare(built: Dictionary) -> void:
@@ -26,8 +50,9 @@ static func prepare(built: Dictionary) -> void:
 	var meshes := {}
 	var ground: Dictionary = built["ground"]
 	for layer in ground:
+		var arrays: Array = ground[layer]
 		var mesh := ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, ground[layer])
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		meshes[layer] = mesh
 	built["ground"] = meshes
 	for em: Dictionary in built.get("extra", []):
@@ -105,6 +130,16 @@ func apply(built: Dictionary) -> void:
 func apply_stage(built: Dictionary, stage: int, budget_us := 0) -> bool:
 	match stage:
 		0:
+			size = float(built.get("size", size))
+			if built.has("ground_contact"):
+				var contact: Array = built["ground_contact"]
+				_ground_vertices = contact[0]
+				_ground_offsets = contact[1]
+				_ground_cells = contact[2]
+				if not _ground_cells.is_empty():
+					if not _ground_chunks.has(size):
+						_ground_chunks[size] = {}
+					_ground_chunks[size][key] = self
 			if built.has("water_index"):
 				Terrain.register_water(key, get_instance_id(), Vector2(position.x, position.z), built["water_index"])
 				_water_reg = true
@@ -304,6 +339,11 @@ static func free_shared() -> void:
 
 
 func _exit_tree() -> void:
+	var chunks: Dictionary = _ground_chunks.get(size, {})
+	if chunks.get(key) == self:
+		chunks.erase(key)
+		if chunks.is_empty():
+			_ground_chunks.erase(size)
 	if not _break_state.is_empty():
 		var pending_body: Variant = _break_state.get("body")
 		if is_instance_valid(pending_body) and not (pending_body as Node).is_inside_tree():
@@ -326,3 +366,46 @@ func surface_at_local(x: float, z: float) -> Color:
 	var px := clampi(int(x), 0, splat_image.get_width() - 1)
 	var pz := clampi(int(z), 0, splat_image.get_height() - 1)
 	return splat_image.get_pixel(px, pz)
+
+
+static func ground_height(x: float, z: float) -> float:
+	return Terrain.height(x, z) + _ground_offset(x, z)
+
+
+static func _ground_offset(x: float, z: float) -> float:
+	var offset := 0.0
+	for chunk_size: float in _ground_chunks:
+		var chunks: Dictionary = _ground_chunks[chunk_size]
+		var chunk: WorldChunk = chunks.get(Vector2i(floori(x / chunk_size), floori(z / chunk_size)))
+		if chunk != null:
+			offset = maxf(offset, chunk._surface_offset(x, z))
+	return offset
+
+
+func _surface_offset(x: float, z: float) -> float:
+	var p := Vector2(x - position.x, z - position.z)
+	var divisions := ChunkBuilder.GROUND_GRID_DIVISIONS
+	var cells_per_metre := divisions / size
+	var col := floori(p.x * cells_per_metre)
+	var row := floori(p.y * cells_per_metre)
+	if col < 0 or col >= divisions or row < 0 or row >= divisions:
+		return 0.0
+	var bucket := _ground_cells[row * divisions + col]
+	var offset := 0.0
+	for triangle: int in bucket:
+		var candidate := _ground_offsets[triangle]
+		if candidate <= offset:
+			continue
+		var i := triangle * 3
+		var a := _ground_vertices[i]
+		var ab := _ground_vertices[i + 1] - a
+		var ac := _ground_vertices[i + 2] - a
+		var ap := p - a
+		var area := ab.cross(ac)
+		if absf(area) < 1e-12:
+			continue
+		var u := ap.cross(ac) / area
+		var v := ab.cross(ap) / area
+		if u >= -1e-8 and v >= -1e-8 and u + v <= 1.0 + 1e-8:
+			offset = candidate
+	return offset

@@ -40,6 +40,7 @@ var lat := 0.0
 var lat_target := 0.0
 
 var body: CharBody
+var _surface := WorldChunk.SurfaceCache.new()
 var adopt_body: CharBody
 var sight_hidden := false
 var sight_acc := 0.0
@@ -400,6 +401,7 @@ func recovering_road() -> bool:
 
 func tick(delta: float) -> void:
 	if state != State.DOWN and state != State.KNOCKED and not crossing() and _recover_road(delta):
+		_snap_feet(delta)
 		return
 	match state:
 		State.DOWN:
@@ -422,6 +424,16 @@ func tick(delta: float) -> void:
 			body.set_mood(0.0, 0.0, body.look.friendly * 0.4 - 0.1)
 			_tick_walk(delta)
 
+	_snap_feet(delta)
+
+
+func _snap_feet(delta: float) -> void:
+	var p := global_position
+	var was_swimming := _wstate == WaterState.SWIM
+	_wstate = WaterState.char_state(WaterState.depth_at(p.x, p.z), _wstate)
+	var snap := was_swimming != (_wstate == WaterState.SWIM)
+	global_position.y = WaterState.foot_y(p, _wstate, _surface, 0.0 if snap else delta)
+
 
 func separate_from(p: Vector2, min_d: float) -> void:
 	var cur := pos2()
@@ -435,7 +447,7 @@ func separate_from(p: Vector2, min_d: float) -> void:
 		return
 	if state == State.WALK:
 		_pos = out
-	global_position = Terrain.at2(out)
+	global_position = Vector3(out.x, global_position.y, out.y)
 
 
 func _recover_road(delta: float) -> bool:
@@ -449,7 +461,7 @@ func _recover_road(delta: float) -> bool:
 	if _road_exit == Vector2.INF or current.distance_squared_to(_road_exit) < 0.01:
 		_road_exit = manager.road_exit(current)
 	_pos = current.move_toward(_road_exit, 6.0 * delta)
-	global_position = Terrain.at2(_pos)
+	global_position = Vector3(_pos.x, global_position.y, _pos.y)
 	_face((_pos - current).normalized(), delta)
 	return true
 
@@ -530,7 +542,7 @@ func _move_to(tgt: Vector2, rate: float, delta: float, face_motion: bool) -> voi
 	if not crossing() and manager.on_road(next):
 		return
 	_pos = next
-	global_position = Terrain.at2(_pos)
+	global_position = Vector3(_pos.x, global_position.y, _pos.y)
 	if face_motion:
 		var mv := _pos - prev
 		if mv.length_squared() > 0.000004:
@@ -570,7 +582,6 @@ func _tick_escape(delta: float) -> void:
 		else:
 			global_position.x = next.x
 			global_position.z = next.y
-	global_position.y = WaterState.foot_y(global_position.x, global_position.z)
 	rotation.y = atan2(-_run_dir.x, -_run_dir.y)
 	if timer <= 0.0:
 		_run_dir = Vector2.ZERO

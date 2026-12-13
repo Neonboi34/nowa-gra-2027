@@ -51,14 +51,13 @@ static func swim_y(level: float) -> float:
 	return level - SWIM_DROP
 
 
-static func foot_y(x: float, z: float) -> float:
-	var gy := Terrain.height(x, z)
-	if not Terrain.has_water():
-		return gy
-	var lv := Terrain.water_level(x, z)
-	if lv - gy > SWIM_IN and Terrain.water_depth(x, z) > SWIM_IN:
-		return swim_y(lv)
-	return gy
+static func foot_y(p: Vector3, state: int, surface: WorldChunk.SurfaceCache, delta: float, bob := 0.0) -> float:
+	if state != SWIM:
+		return surface.height(p.x, p.z, delta)
+	var target := swim_y(Terrain.water_level(p.x, p.z)) + bob
+	if delta == 0.0 or absf(target - p.y) > 0.5:
+		return target
+	return lerpf(p.y, target, 1.0 - exp(-15.0 * delta))
 
 
 static func flood_depth(body_height: float) -> float:

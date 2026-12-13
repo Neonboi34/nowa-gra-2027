@@ -546,7 +546,8 @@ func spawn_loose(p: Vector2, threat: Vector2, adopt: CharBody = null) -> Pedestr
 	ped.manager = self
 	ped.adopt_body = adopt
 	add_child(ped)
-	ped.global_position = Terrain.at2(p)
+	ped.global_position = Vector3(p.x, 0.0, p.y)
+	ped._snap_feet(0.0)
 	ped.speed = _rng.randf_range(1.05, 1.6)
 	peds.append(ped)
 	ped.panic(threat, 6.0)
@@ -721,6 +722,7 @@ func _spawn_some() -> void:
 		ped.manager = self
 		add_child(ped)
 		ped.global_position = position
+		ped._snap_feet(0.0)
 		ped.speed = _rng.randf_range(1.05, 1.6)
 		ped.stroller = _rng.randf() < (0.4 if net.e_kind[ei] == PedNetwork.PATH else 0.18)
 		var fwd := _rng.randf() < 0.5
