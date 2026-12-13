@@ -423,6 +423,21 @@ func tick(delta: float) -> void:
 			_tick_walk(delta)
 
 
+func separate_from(p: Vector2, min_d: float) -> void:
+	var cur := pos2()
+	var rel := cur - p
+	var d2 := rel.length_squared()
+	if d2 >= min_d * min_d:
+		return
+	var dir := rel / sqrt(d2) if d2 > 0.0001 else Vector2(-_dir.y, _dir.x)
+	var out := p + dir * min_d
+	if manager.on_road(out) and not crossing():
+		return
+	if state == State.WALK:
+		_pos = out
+	global_position = Terrain.at2(out)
+
+
 func _recover_road(delta: float) -> bool:
 	var current := pos2()
 	if not manager.on_road(current):

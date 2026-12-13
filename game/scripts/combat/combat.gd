@@ -2,6 +2,7 @@ class_name Combat
 extends Node3D
 
 const MAX_DECALS := 90
+const IMPACT_MIN_SPEED := 2.5
 
 static var inst: Combat
 static var _puddle_mat: StandardMaterial3D
@@ -400,19 +401,27 @@ func _run_over_checks() -> void:
 			var local := v.global_transform.affine_inverse() * ap
 			if absf(local.x) > v.width * 0.5 + 0.35 or absf(local.z) > v.length * 0.5 + 0.35:
 				continue
+			var normal := v.global_transform.basis.x * signf(local.x if absf(local.x) > 0.01 else 1.0)
+			if absf(local.z) - v.length * 0.5 > absf(local.x) - v.width * 0.5:
+				normal = v.global_transform.basis.z * signf(local.z)
+			normal.y = 0.0
+			normal = normal.normalized()
+			var vv := Vector3(vel.x, 0, vel.z)
+			var walker_v: Vector3 = act.velocity if act is CharacterBody3D else Vector3.ZERO
+			var car_part := vv.dot(normal)
+			var closing := car_part - walker_v.dot(normal) * 0.25
+			if car_part < IMPACT_MIN_SPEED or closing < 3.0:
+				continue
 			var id := act.get_instance_id()
 			if float(_hit_cool.get(id, -1.0)) > _time:
 				continue
 			_hit_cool[id] = _time + 0.6
 			var side := v.global_transform.basis.x * signf(local.x if absf(local.x) > 0.01 else 1.0)
-			var push := Vector3(vel.x, 0, vel.z) * 0.8 + side * 3.0
+			var push := vv * 0.8 + side * 3.0
 			var info := {"source": v.driver if v.driver else v, "kind": "vehicle", "from": vp, "push": push, "vehicle": v}
-			var dmg := (spd - 3.0) * 7.0
+			var dmg := (closing - 3.0) * 7.0
 			act.call("take_damage", dmg, info)
-			if act is Player:
-				var out := vp + side * (v.width * 0.5 + 0.7) + Vector3(vel.x, 0, vel.z).normalized() * 0.5
-				act.global_position = Terrain.at(out)
-			elif act is Fighter and (act as Fighter).alive:
+			if act is Fighter and (act as Fighter).alive:
 				(act as Fighter).knock(push)
 			v.apply_central_impulse(-vel.normalized() * minf(spd, 20.0) * 50.0)
 			v.impact.emit(clampf(spd * 0.25, 1.6, 6.0))

@@ -8,6 +8,7 @@ const PLAN_BUDGET_US := 1500
 const CROSS_SPEED := 1.65
 const STOP_RADIUS := 24.0
 const SPAWN_SAMPLE := 12.0
+const WALKER_GAP := 0.72
 
 var streamer: WorldStreamer
 var traffic: TrafficManager
@@ -139,6 +140,13 @@ func _physics_process(delta: float) -> void:
 	Prof.add(&"peds_phys", t0)
 
 
+func _walker_pos() -> Vector2:
+	var pl := focus as Player
+	if pl == null or pl.vehicle != null or pl.riding != null or pl.dead or not pl.visible:
+		return Vector2.INF
+	return Vector2(pl.global_position.x, pl.global_position.z)
+
+
 func _peds_step(delta: float) -> void:
 	if not enabled or focus == null:
 		return
@@ -150,6 +158,8 @@ func _peds_step(delta: float) -> void:
 	delta += _skipped
 	_skipped = 0.0
 	var cars := _scan_cars()
+	var walker := _walker_pos()
+	var has_walker := walker.is_finite()
 	_skirt_t -= delta
 	if _skirt_t <= 0.0:
 		_skirt_t = 0.15
@@ -176,6 +186,8 @@ func _peds_step(delta: float) -> void:
 			ped.sight_acc = 0.0
 		ped.tick(step)
 		if ped.state != Pedestrian.State.DOWN and ped.state != Pedestrian.State.KNOCKED:
+			if has_walker:
+				ped.separate_from(walker, WALKER_GAP)
 			_vehicle_check(ped, cars, check_avoid)
 
 
@@ -340,9 +352,42 @@ func _update_crowd() -> void:
 			push[j] += rb[0]
 			caps[i] = minf(caps[i], ra[1])
 			caps[j] = minf(caps[j], rb[1])
+	var walker := _walker_pos()
+	if walker.is_finite():
+		for i in n:
+			var rel := walker - pos[i]
+			var d2 := rel.length_squared()
+			if d2 > 6.0:
+				continue
+			var ra := _react_walker(list[i], rel, sqrt(d2))
+			push[i] += ra[0]
+			caps[i] = minf(caps[i], ra[1])
 	for i in n:
 		list[i].nudge_target = push[i].limit_length(0.7)
 		list[i].cap = caps[i]
+
+
+func _react_walker(me: Pedestrian, rel: Vector2, dist: float) -> Array:
+	var push := Vector2.ZERO
+	var cap := INF
+	if not me.moving():
+		if dist < 1.1:
+			var away := -rel / dist if dist > 0.01 else Vector2.from_angle(_rng.randf() * TAU)
+			push = away * (1.1 - dist) * 0.8
+		return [push, cap]
+	var h := me.heading()
+	var right := Vector2(-h.y, h.x)
+	var ahead := rel.dot(h)
+	var lat := right.dot(rel)
+	if ahead < -0.3 or ahead > 2.0 or absf(lat) >= 1.1:
+		return [push, cap]
+	var sgn := -signf(lat)
+	if absf(lat) < 0.05:
+		sgn = 1.0
+	push = right * sgn * (1.1 - absf(lat)) * clampf(2.0 - ahead, 0.4, 1.0)
+	if ahead < 1.2 and absf(lat) < 0.6:
+		cap = 0.6
+	return [push, cap]
 
 
 func _react(me: Pedestrian, other: Pedestrian, rel: Vector2, dist: float) -> Array:
