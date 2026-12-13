@@ -11,6 +11,7 @@ from shapely.strtree import STRtree
 WIDTH_GAIN = 0.8
 TAPER_LENGTH = 4.0
 CAR_WIDTH = 2.45
+LOT_SPACING = 60.0
 LOT_LAYERS = ("parking_asphalt", "parking_concrete")
 
 
@@ -285,15 +286,25 @@ def lots(mapped, apartments, yards, play, roads, sidewalks, blockers, yard_block
     layers = {k: [] for k in LOT_LAYERS}
     fixed = [p for g in blockers for p in parts(g)]
     road_parts = parts(roads)
+    side_parts = parts(sidewalks)
     road_index = STRtree(road_parts)
+    side_index = STRtree(side_parts)
+    play_index = STRtree(parts(play))
+    whole_roads = STRtree(list(getattr(roads, "geoms", [roads])))
     access_index = STRtree(fixed)
-    clipped = STRtree([*fixed, *road_parts, *parts(sidewalks)])
+    clipped = STRtree([*fixed, *road_parts, *side_parts])
     driveway_index = STRtree(driveways)
+
+    def near(index, g):
+        return unary_union(index.geometries[index.query(g)])
 
     def place(layout, surface):
         stalls, paint, entries, paving = layout
-        access = unary_union(entries).intersection(play)
-        paved = unary_union(paving).union(access.difference(sidewalks).difference(roads)).intersection(play)
+        entry_union, paving_union = unary_union(entries), unary_union(paving)
+        local_play = near(play_index, entry_union.union(paving_union))
+        access = entry_union.intersection(local_play)
+        paved = paving_union.union(access.difference(near(side_index, access)).difference(
+            near(road_index, access))).intersection(local_play)
         layers[surface].append(paved)
         placed.append(paved)
         access_strips.append(access)
@@ -307,9 +318,9 @@ def lots(mapped, apartments, yards, play, roads, sidewalks, blockers, yard_block
         reach = centre.buffer(64)
         local_placed = [g for g in placed if g.distance(centre) < 60]
         nearby = clipped.geometries[clipped.query(reach, predicate="intersects")]
-        free = play.intersection(reach).difference(unary_union([*nearby, *local_placed]))
+        free = near(play_index, reach).intersection(reach).difference(unary_union([*nearby, *local_placed]))
         local_fixed = access_index.geometries[access_index.query(reach, predicate="intersects")]
-        axis = road_angle(road_index, centre)
+        axis = road_angle(whole_roads, centre)
         angles = (axis, axis + math.pi / 2) if axis is not None else (long_axis(poly),)
         start = len(spots)
         paved_area = 0.0
@@ -321,12 +332,19 @@ def lots(mapped, apartments, yards, play, roads, sidewalks, blockers, yard_block
         report.append(("osm", key, real_area, warped_area, paved_area, len(spots) - start, start))
 
     mapped_areas = STRtree(placed)
+    mapped_count = len(placed)
+
+    def crowded(piece):
+        hits = [placed[i] for i in mapped_areas.query(piece, predicate="dwithin", distance=1)]
+        return any(g.distance(piece) < 1 for g in (*hits, *placed[mapped_count:]))
+
     yard_fixed = [*fixed, *[p for g in yard_blockers for p in parts(g)]]
     yard_access = STRtree(yard_fixed)
-    blocked = STRtree([*yard_fixed, *road_parts, *parts(sidewalks)])
+    blocked = STRtree([*yard_fixed, *road_parts, *side_parts])
     prepare(yards)
     for building in apartments:
-        if len(mapped_areas.query(building, predicate="dwithin", distance=40)):
+        if len(mapped_areas.query(building, predicate="dwithin", distance=40)) or any(
+                g.distance(building) < LOT_SPACING for g in placed[mapped_count:]):
             continue
         cx, cz = building.centroid.coords[0]
         candidates = []
@@ -341,9 +359,10 @@ def lots(mapped, apartments, yards, play, roads, sidewalks, blockers, yard_block
                         piece = rotate(box(x - width / 2, z - depth / 2, x + width / 2, z + depth / 2),
                                        angle, origin=(cx, cz), use_radians=True)
                         if (yards.covers(piece) and not len(blocked.query(piece, predicate="intersects"))
-                                and not any(g.distance(piece) < 1 for g in placed)):
-                            distance = roads.distance(piece)
-                            if distance <= 12:
+                                and not crowded(piece)):
+                            close = road_index.query(piece, predicate="dwithin", distance=12)
+                            if len(close):
+                                distance = min(piece.distance(road_parts[i]) for i in close)
                                 candidates.append((distance, piece, angle))
         if not candidates:
             continue

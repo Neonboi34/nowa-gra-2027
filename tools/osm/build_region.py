@@ -2374,12 +2374,11 @@ def parking_features(elements, mapper, play):
     seen = set()
     for el in elements:
         tags = el.get("tags", {})
-        lot = tags.get("amenity") == "parking" and tags.get("parking", "surface") == "surface"
         playground = tags.get("leisure") == "playground"
         driveway = tags.get("highway") == "service"
         gate = tags.get("barrier") in ("gate", "lift_gate", "swing_gate")
         stop = tags.get("highway") == "bus_stop"
-        if not (lot or playground or driveway or gate or stop):
+        if not (playground or driveway or gate or stop):
             continue
         key = (el["type"], el["id"])
         if key in seen:
@@ -2395,7 +2394,7 @@ def parking_features(elements, mapper, play):
                 line = mapper.geom(LineString(points))
                 if bounds.intersects(line):
                     access.append(line.buffer(2.2, cap_style="square"))
-        elif lot or playground:
+        elif playground:
             if el["type"] == "relation":
                 polys = relation_polys(el)
             else:
@@ -2405,14 +2404,7 @@ def parking_features(elements, mapper, play):
                 geom = mapper.geom(poly).buffer(0)
                 if not bounds.intersects(geom):
                     continue
-                if playground:
-                    avoid.append(geom.buffer(1))
-                if lot and poly.area >= 180 and play.intersects(geom):
-                    material = tags.get("surface", "")
-                    surface = "parking_concrete" if material in ("paving_stones", "concrete", "concrete:plates") or (
-                        not material and el["id"] % 4 == 0) else "parking_asphalt"
-                    outline = unary_union([parking_plan.playable_outline(p) for p in as_polys(geom)])
-                    mapped.append((f'{el["type"]}/{el["id"]}', outline.intersection(play), surface, poly.area, geom.area))
+                avoid.append(geom.buffer(1))
     return mapped, avoid, access
 
 
@@ -4651,33 +4643,38 @@ def bus_only(region_dir):
     print("bus route", None if route is None else (len(route["pts"]), len(route["stops"])), flush=True)
 
 
+def split_polys(g, max_pts=3000):
+    parts = []
+    stack = as_polys(g)
+    while stack:
+        p = stack.pop()
+        if p.is_empty or p.area < 1e-4:
+            continue
+        if shapely.get_num_coordinates(p) <= max_pts:
+            parts.append(p)
+            continue
+        minx, minz, maxx, maxz = p.bounds
+        if maxx - minx >= maxz - minz:
+            m = (minx + maxx) * 0.5
+            if maxx - minx > CHUNK * 2:
+                m = round(m / CHUNK) * CHUNK
+            halves = (box(minx - 1, minz - 1, m, maxz + 1), box(m, minz - 1, maxx + 1, maxz + 1))
+        else:
+            m = (minz + maxz) * 0.5
+            if maxz - minz > CHUNK * 2:
+                m = round(m / CHUNK) * CHUNK
+            halves = (box(minx - 1, minz - 1, maxx + 1, m), box(minx - 1, m, maxx + 1, maxz + 1))
+        if min(maxx - minx, maxz - minz) < 0.5 and max(maxx - minx, maxz - minz) < 0.5:
+            parts.append(p)
+            continue
+        for h in halves:
+            stack.extend(as_polys(p.intersection(h)))
+    return parts
+
+
 class Clip:
     def __init__(self, g, max_pts=3000):
-        parts = []
-        stack = as_polys(g)
-        while stack:
-            p = stack.pop()
-            if p.is_empty or p.area < 1e-4:
-                continue
-            if shapely.get_num_coordinates(p) <= max_pts:
-                parts.append(p)
-                continue
-            minx, minz, maxx, maxz = p.bounds
-            if maxx - minx >= maxz - minz:
-                m = (minx + maxx) * 0.5
-                if maxx - minx > CHUNK * 2:
-                    m = round(m / CHUNK) * CHUNK
-                halves = (box(minx - 1, minz - 1, m, maxz + 1), box(m, minz - 1, maxx + 1, maxz + 1))
-            else:
-                m = (minz + maxz) * 0.5
-                if maxz - minz > CHUNK * 2:
-                    m = round(m / CHUNK) * CHUNK
-                halves = (box(minx - 1, minz - 1, maxx + 1, m), box(minx - 1, m, maxx + 1, maxz + 1))
-            if min(maxx - minx, maxz - minz) < 0.5 and max(maxx - minx, maxz - minz) < 0.5:
-                parts.append(p)
-                continue
-            for h in halves:
-                stack.extend(as_polys(p.intersection(h)))
+        parts = split_polys(g, max_pts)
         self.parts = np.array(parts, dtype=object)
         self.tree = STRtree(parts) if parts else None
 
@@ -5510,7 +5507,7 @@ def main():
     lot_block = (*occupied, water_vis, rail_union, walk_union, gravel, flower, plots_union, cem_zone, all_parks)
     lot_sidewalks = sidewalks.union(curbs).union(extra_layers.get("sidewalk_end", Polygon()))
     lot_layers, lot_spots, lot_marks, lot_entries, lot_report = parking_plan.lots(
-        mapped_lots, apartments, yards, play, roads_union, lot_sidewalks, lot_block, (gardens,), parking_access, as_polys)
+        mapped_lots, apartments, yards, play, roads_union, lot_sidewalks, lot_block, (gardens,), parking_access, split_polys)
     parking += lot_spots
     lot_zone = unary_union([*lot_layers.values(), lot_entries]).buffer(0.4)
     if not lot_zone.is_empty:
