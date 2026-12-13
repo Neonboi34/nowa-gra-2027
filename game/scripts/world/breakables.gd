@@ -107,19 +107,27 @@ static func build_trees(records: Array, origin: Array, hashes: Dictionary, build
 	var cols: PackedVector3Array = result["cols"]
 	var hard_cols := PackedVector3Array()
 	var entries: Array = []
-	var leaf_indices := {TreeMeshes.CONIFER: 0, TreeMeshes.BLOB: 0}
+	var indices := {}
 	for i: int in cols.size():
 		var c := cols[i]
-		var conifer := is_equal_approx(c.z, 0.09 + float(records[i][2]) * 0.04)
-		var leaf_kind := TreeMeshes.CONIFER if conifer else TreeMeshes.BLOB
-		var leaf_idx: int = leaf_indices[leaf_kind]
-		leaf_indices[leaf_kind] = leaf_idx + 1
+		var kind: int = records[i][3]
+		var trunk_idx := -1
+		if not TreeMeshes.is_species(kind):
+			var conifer := is_equal_approx(c.z, 0.09 + float(records[i][2]) * 0.04)
+			kind = TreeMeshes.CONIFER if conifer else TreeMeshes.BLOB
+			trunk_idx = int(indices.get(TreeMeshes.TRUNK, 0))
+			indices[TreeMeshes.TRUNK] = trunk_idx + 1
+		var idx: int = indices.get(kind, 0)
+		indices[kind] = idx + 1
 		if c.z >= 0.18:
 			hard_cols.append(c)
 			continue
+		var visuals := [[kind, idx, 1]]
+		if trunk_idx >= 0:
+			visuals.push_front([TreeMeshes.TRUNK, trunk_idx, 1])
 		entries.append({"kind": "small_tree", "position": Vector3(c.x, 0.0, c.y),
 			"cols": PackedVector3Array([c]), "faces": PackedVector3Array(),
-			"visuals": [[TreeMeshes.TRUNK, i, 1], [leaf_kind, leaf_idx, 1]]})
+			"visuals": visuals})
 	result["cols"] = hard_cols
 	result["breakables"] = entries
 	return result

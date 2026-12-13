@@ -119,7 +119,7 @@ func _prewarm_gfx() -> void:
 	Mats.walls()
 	Mats.roofs()
 	Mats.ground_terrain()
-	for kind in 3:
+	for kind in TreeMeshes.COUNT:
 		TreeMeshes.mesh(kind)
 		TreeMeshes.material(kind)
 	for kind in PropMeshes.COUNT:

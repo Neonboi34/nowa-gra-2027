@@ -9,6 +9,7 @@ PATH_HW = {"footway", "path", "pedestrian", "cycleway", "steps"}
 ART_OK = {"statue", "sculpture", "bust"}
 MEM_OK = {"statue", "bust"}
 KEEP_PATH = ("highway", "surface", "width", "footway", "area", "tunnel", "bridge", "access", "indoor", "layer")
+KEEP_TREE = ("leaf_type", "genus", "species", "denotation")
 KEEP_GARDEN = ("garden:style", "garden:type", "name")
 
 
@@ -39,7 +40,7 @@ class Handler(osmium.SimpleHandler):
         tags = {k.k: k.v for k in t}
         c = [round(la, 7), round(lo, 7)]
         if tags.get("natural") == "tree":
-            self.items.append({"k": "tree", "c": c})
+            self.items.append({"k": "tree", "c": c, "tags": {k: tags[k] for k in KEEP_TREE if k in tags}})
         elif tags.get("amenity") == "fountain":
             self.items.append({"k": "fountain", "c": c})
         elif tags.get("tourism") == "artwork" and tags.get("artwork_type", "statue") in ART_OK:
@@ -82,6 +83,8 @@ class Handler(osmium.SimpleHandler):
         it = {"k": kind, "pts": pts, "closed": closed}
         if kind == "path":
             it["tags"] = {k: tags[k] for k in KEEP_PATH if k in tags}
+        elif kind == "tree_row":
+            it["tags"] = {k: tags[k] for k in KEEP_TREE if k in tags}
         elif kind == "garden":
             it["tags"] = {k: tags[k] for k in KEEP_GARDEN if k in tags}
         self.items.append(it)

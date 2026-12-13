@@ -2068,7 +2068,8 @@ static func _tree_transforms(trees: Array, origin: Array, hk: Dictionary = {}) -
 	var cols := PackedVector3Array()
 	var blob := PackedFloat32Array()
 	var conifer := PackedFloat32Array()
-	for t in trees:
+	var species := {}
+	for t: Array in trees:
 		var x: float = t[0]
 		var z: float = t[1]
 		var s: float = t[2]
@@ -2079,6 +2080,19 @@ static func _tree_transforms(trees: Array, origin: Array, hk: Dictionary = {}) -
 		var h2 := _h(hp.x, hp.y, 2.0)
 		var h3 := _h(hp.x, hp.y, 3.0)
 		var yaw := h1 * TAU
+		if TreeMeshes.is_species(v):
+			var width := s * lerpf(0.82, 1.17, h2)
+			var height := s * lerpf(0.90, 1.12, h3)
+			var shade := Color(0.86, 0.94, 0.91).lerp(Color(1.13, 1.06, 0.97), h3)
+			var xf := _xf(yaw, width, height, Vector3(x, gy - 0.15, z), shade)
+			var lean := (h2 - 0.5) * 0.16 * height
+			xf[1] = cos(yaw) * lean
+			xf[9] = -sin(yaw) * lean
+			var instances: PackedFloat32Array = species.get(v, PackedFloat32Array())
+			instances.append_array(xf)
+			species[v] = instances
+			cols.append(Vector3(x, z, width * float(TreeMeshes.TRUNK_RADII[v])))
+			continue
 		var is_conifer := h2 < (0.72 if v == 0 else 0.06)
 		if is_conifer:
 			var r := s * 0.82
@@ -2102,7 +2116,8 @@ static func _tree_transforms(trees: Array, origin: Array, hk: Dictionary = {}) -
 			var bark := Color(0.3, 0.22, 0.15) if h1 > 0.2 else Color(0.7, 0.68, 0.63)
 			trunk.append_array(_xf(yaw, 0.1 + s * 0.05, cy + 0.2, Vector3(x, gy - 0.2, z), bark))
 			cols.append(Vector3(x, z, 0.1 + s * 0.05))
-	return {TreeMeshes.TRUNK: trunk, TreeMeshes.BLOB: blob, TreeMeshes.CONIFER: conifer, "cols": cols}
+	species.merge({TreeMeshes.TRUNK: trunk, TreeMeshes.BLOB: blob, TreeMeshes.CONIFER: conifer, "cols": cols})
+	return species
 
 
 static func _clear_pole_trees(data: Dictionary) -> Array:

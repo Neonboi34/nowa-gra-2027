@@ -54,7 +54,22 @@ void fragment() {
 	float fade = clamp(1.0 - fw * 1.5, 0.0, 1.0);
 	float moss = smoothstep(0.5, 0.75, texture(detail, p * 0.23 + vec2(0.9, 0.3)).r);
 	float dirt = smoothstep(0.55, 0.8, texture(detail, p * 0.09 + vec2(0.2, 0.7)).r);
-	if (pattern == 0) {
+	if (pattern == 11) {
+		float area = texture(detail, p * 0.014 + vec2(0.43, 0.19)).r;
+		col *= (0.87 + 0.23 * n1) * (0.91 + 0.18 * n2);
+		if (area < 0.43) {
+			float patch = smoothstep(0.58, 0.63, n1 * 0.65 + n2 * 0.35);
+			col *= mix(vec3(0.58, 0.59, 0.62), vec3(0.78, 0.79, 0.80), patch);
+		} else if (area < 0.61) {
+			vec2 slab = p / vec2(3.2, 2.8);
+			vec2 edge = 0.5 - abs(fract(slab) - 0.5);
+			float joint = 1.0 - smoothstep(0.008, 0.035, min(edge.x, edge.y));
+			col *= (0.92 + 0.13 * hash(floor(slab))) * (1.0 - 0.42 * joint * fade);
+		} else {
+			float crack = 1.0 - smoothstep(0.006, 0.026, abs(n2 - 0.56));
+			col *= 1.04 - 0.38 * crack * fade * smoothstep(0.39, 0.62, n1);
+		}
+	} else if (pattern == 0) {
 		float patch_n = smoothstep(0.55, 0.75, texture(detail, p * 0.006 + vec2(0.5, 0.2)).r);
 		col *= 0.9 + 0.16 * n1 + 0.08 * (n2 - 0.5);
 		col = mix(col, col * 1.12, patch_n * 0.6);
@@ -68,7 +83,8 @@ void fragment() {
 		float stain = smoothstep(0.72, 0.88, texture(detail, p * 0.27 + vec2(0.6, 0.5)).r);
 		col *= 1.0 - 0.22 * stain;
 	} else if (pattern == 1) {
-		vec2 tile = p * vec2(2.0, 2.0);
+		float setts = step(0.58, texture(detail, p * 0.017 + vec2(0.66, 0.14)).r);
+		vec2 tile = p * mix(vec2(2.0, 2.0), vec2(4.0, 5.0), setts);
 		vec2 cell = floor(tile);
 		tile.x += mod(cell.y, 2.0) * 0.5;
 		vec2 f = fract(tile);
@@ -85,7 +101,8 @@ void fragment() {
 		vec3 gcol = mix(col * 0.6, vec3(0.15, 0.26, 0.09) * (0.8 + 0.4 * n2), moss * 0.85);
 		col = mix(col, col * vec3(0.78, 0.92, 0.62), moss * 0.35 * step(0.5, hid));
 		col = mix(col, vec3(0.38, 0.31, 0.22) * (0.8 + 0.3 * n2), dirt * 0.35);
-		col = mix(gcol, col, grout);
+		col *= mix(vec3(1.0), vec3(0.83, 0.84, 0.87), setts);
+		col = mix(gcol, col, mix(1.0, grout, fade));
 	} else if (pattern == 2) {
 		col *= 0.95 + 0.1 * n2;
 	} else if (pattern == 3) {

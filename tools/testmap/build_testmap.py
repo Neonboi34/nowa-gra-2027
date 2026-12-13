@@ -556,9 +556,29 @@ def pad_lines():
     return lines
 
 
-def splat_b64():
+def make_arboretum():
+    trees = [[820 + column * 28, 176 + kind * 38, size, kind]
+             for kind in range(13) for column, size in enumerate((1.85, 2.45, 3.05, 2.65, 2.15))]
+    paving = {
+        "parking_concrete": box(1010, 370, 1206, 432),
+        "plaza": box(1010, 447, 1102, 480),
+        "gravel": box(1114, 447, 1206, 480),
+    }
+    splat_patches = [
+        ((1022, 181, 1085, 335), (127, 0, 0)),
+        ((1085, 181, 1146, 335), (0, 127, 0)),
+        ((1146, 181, 1206, 335), (0, 0, 127)),
+    ]
+    return trees, paving, splat_patches
+
+
+def splat_b64(patches=(), ox=0, oz=0):
     buf = io.BytesIO()
-    Image.new("RGB", (int(CHUNK), int(CHUNK)), (0, 0, 0)).save(buf, "PNG")
+    img = Image.new("RGB", (int(CHUNK), int(CHUNK)), (0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    for (x0, z0, x1, z1), color in patches:
+        draw.rectangle((int(x0 - ox), int(z0 - oz), int(x1 - ox - 1), int(z1 - oz - 1)), fill=color)
+    img.save(buf, "PNG")
     return base64.b64encode(buf.getvalue()).decode("ascii")
 
 
@@ -628,7 +648,8 @@ def main():
     building_geoms = unary_union([box(*b["box"]) for b in buildings])
     street_props, street_trees = street_furniture(nodes, edges, jr, road_zone, building_geoms, rng)
     props = town_props + street_props
-    trees = town_trees + street_trees
+    arboretum_trees, arboretum_paving, arboretum_splat = make_arboretum()
+    trees = town_trees + street_trees + arboretum_trees
     for p in props:
         if not (0 < p[0] < SIZE and 0 < p[1] < SIZE):
             raise SystemExit("prop out of bounds %s" % p)
@@ -651,6 +672,11 @@ def main():
             for name in layer_names:
                 g = geoms.get(name)
                 layers[name] = triangulate(g.intersection(cb), ox, oz) if g is not None else []
+            for name, patch in arboretum_paving.items():
+                if cb.intersects(patch):
+                    layers[name] = layers.get(name, []) + triangulate(patch.intersection(cb), ox, oz)
+            patches = [(rect, color) for rect, color in arboretum_splat if cb.intersects(box(*rect))]
+            chunk_splat = splat_b64(patches, ox, oz) if patches else splat
             blds = []
             for b in buildings:
                 x0, z0, x1, z1 = b["box"]
@@ -659,7 +685,7 @@ def main():
                         "r": [r2(b["r"][i] - (ox if i % 2 == 0 else oz)) for i in range(8)],
                         "t": [r2(b["t"][i] - (ox if i % 2 == 0 else oz)) for i in range(12)],
                         "h": b["h"], "k": b["k"], "hs": b["hs"]})
-            data = {"cx": cx, "cz": cz, "origin": [ox, oz], "size": CHUNK, "layers": layers, "splat": splat,
+            data = {"cx": cx, "cz": cz, "origin": [ox, oz], "size": CHUNK, "layers": layers, "splat": chunk_splat,
                     "buildings": blds,
                     "props": [[r2(p[0] - ox), r2(p[1] - oz)] + p[2:] for p in props
                               if int(p[0] // CHUNK) == cx and int(p[1] // CHUNK) == cz],
@@ -694,7 +720,7 @@ def main():
     }
     (region_dir / "region.json").write_text(json.dumps(region, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
     manifest = {"pieces": [{"region": REGION, "own": [0.0, 0.0, SIZE, SIZE]}], "spawn_region": REGION}
-    (out / "world.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    (out / "world.json").write_bytes((json.dumps(manifest, indent=2) + "\n").encode("utf-8"))
     print("nodes", len(nodes), "edges", len(edges), "walk nodes", len(walks["nodes"]) // 2, "walk edges", len(walks["edges"]),
           "buildings", len(buildings), "props", len(props), "trees", len(trees))
 
