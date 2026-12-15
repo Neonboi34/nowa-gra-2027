@@ -18,6 +18,7 @@ var bus_driver: RouteDriver
 var traffic: TrafficManager
 var pedestrians: PedestrianManager
 var birds: BirdManager
+var yard_animals: YardAnimalManager
 var parking: ParkingManager
 var special: SpecialVehicles
 var atmosphere: Atmosphere
@@ -184,6 +185,10 @@ func _ready() -> void:
 	add_child(birds)
 	birds.setup(player, streamer, pedestrians, cam)
 	combat.shot_fired.connect(birds.on_gunshot)
+	yard_animals = YardAnimalManager.new()
+	yard_animals.name = "YardAnimals"
+	add_child(yard_animals)
+	yard_animals.setup(player, streamer, pedestrians, cam)
 	wanted = Wanted.new()
 	wanted.name = "Wanted"
 	add_child(wanted)

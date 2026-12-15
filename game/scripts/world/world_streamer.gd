@@ -22,6 +22,7 @@ var world_pieces: WorldPieces
 var _patch_ctx: Dictionary = {"empty": true}
 var _rerun: Dictionary = {}
 var _src: Dictionary = {}
+var _yard_anim: Dictionary = {}
 var _available: Dictionary = {}
 var _loaded: Dictionary = {}
 var _pending: Dictionary = {}
@@ -286,6 +287,7 @@ func _update_focus_step(pos: Vector3) -> void:
 			_loaded[k].queue_free()
 			_loaded.erase(k)
 			_src.erase(k)
+			_yard_anim.erase(k)
 			Prof.event("unload chunk %d,%d" % [k.x, k.y])
 
 
@@ -542,6 +544,20 @@ func rebuild_chunks(keys: Array) -> void:
 			_rerun[k] = true
 		else:
 			_request(k)
+
+
+func _yard_anim_points(data: Dictionary) -> Array:
+	var org: Array = data["origin"]
+	var out: Array = []
+	for pr: Array in data.get("props", []):
+		var kind := int(pr[3])
+		if kind == 43 or kind == 11 or kind == 12:
+			out.append([float(org[0]) + float(pr[0]), float(org[1]) + float(pr[1]), float(pr[2]), kind])
+	return out
+
+
+func yard_anim_chunk(k: Vector2i) -> Array:
+	return _yard_anim.get(k, [])
 
 
 func chunk_source(k: Vector2i) -> Dictionary:
