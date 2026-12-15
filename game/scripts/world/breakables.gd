@@ -70,6 +70,7 @@ const STREET_BOXES := {
 	67: [Vector4(0, 0.045, 0.10, 2.35)],
 	68: [Vector4(0, 0.045, 0.10, 2.35)],
 	69: [Vector4(0, StreetPropMeshes.RAIL_SPAN * 0.5 - 0.05, 0.12, 1.055)],
+	70: [Vector4(0, StreetPropMeshes.MAST_COMPOUND_HALF, StreetPropMeshes.MAST_COMPOUND_HALF * 2.0, 2.0), Vector4(0, 1.4, 2.8, 9.0)],
 }
 const FALLBACK_RADIUS := {0: 0.62, 3: 0.54, 15: 0.29, 19: 0.41, 20: 0.52, 22: 0.58, 25: 0.52, 48: 0.29}
 const COLLIDER_HEIGHT := {0: 0.85, 3: 0.7, 5: 0.95, 15: 0.55, 16: 1.35, 17: 0.65, 21: 1.2, 22: 0.85, 25: 0.75, 29: 0.8, 31: 0.9, 43: 0.8, 44: 0.8, 45: 0.9, 46: 0.9, 48: 0.65, 53: 0.7}

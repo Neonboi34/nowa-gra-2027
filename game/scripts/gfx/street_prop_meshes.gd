@@ -8,6 +8,14 @@ const RED := Color("#bc2427")
 const YELLOW := Color("#e8b817")
 const BILLBOARD_LEG_X := 3.8
 const RAIL_SPAN := 2.5
+const MAST_HEIGHT := 40.0
+const MAST_BASE_R := 1.6
+const MAST_TOP_R := 0.45
+const MAST_COMPOUND_HALF := 4.0
+const GALVANISED := Color("#a8aeb2")
+const PANEL := Color("#dfe2e3")
+const CABINET := Color("#8d9a8f")
+const CONCRETE := Color("#9a9a96")
 
 
 static func build(st: SurfaceTool, kind: int) -> void:
@@ -55,6 +63,10 @@ static func build(st: SurfaceTool, kind: int) -> void:
 			_prohibition(st, kind)
 		PropMeshes.RAILING_YELLOW:
 			_railing(st)
+		PropMeshes.MAST_GREY, PropMeshes.MAST_BANDED:
+			_mast(st, kind == PropMeshes.MAST_BANDED)
+		PropMeshes.MAST_LIGHT:
+			PropMeshes._box(st, Vector3(0, MAST_HEIGHT + 3.15, 0), Vector3(0.28, 0.3, 0.28), Color.WHITE)
 
 
 static func printed(kind: int) -> bool:
@@ -238,16 +250,129 @@ static func _railing(st: SurfaceTool) -> void:
 		PropMeshes._box(st, Vector3(x, 0.018, 0), Vector3(0.15, 0.036, 0.16), DARK)
 
 
+static func _mast_point(leg: int, y: float) -> Vector3:
+	var a := deg_to_rad(90.0 + 120.0 * float(leg))
+	var r := lerpf(MAST_BASE_R, MAST_TOP_R, y / MAST_HEIGHT)
+	return Vector3(cos(a) * r, y, sin(a) * r)
+
+
+static func _mast_dir(angle_deg: float) -> Vector3:
+	var a := deg_to_rad(angle_deg)
+	return Vector3(cos(a), 0, sin(a))
+
+
+static func _mast_radius(y: float) -> float:
+	return lerpf(MAST_BASE_R, MAST_TOP_R, y / MAST_HEIGHT)
+
+
+static func _rbox(st: SurfaceTool, c: Vector3, size: Vector3, yaw: float, tint: Color) -> void:
+	var basis := Basis(Vector3.UP, yaw)
+	var h := size * 0.5
+	var axes: Array[Vector3] = [Vector3.RIGHT, Vector3.UP, Vector3.BACK]
+	for ai in 3:
+		var u := axes[(ai + 1) % 3]
+		var v := axes[(ai + 2) % 3]
+		for sgn: float in [-1.0, 1.0]:
+			var n := axes[ai] * sgn
+			var o := c + basis * (n * h)
+			var du := basis * (u * (h * u).length())
+			var dv := basis * (v * (h * v).length())
+			var out := basis * n
+			PropMeshes._tri(st, o - du - dv, o + du - dv, o + du + dv, tint, out)
+			PropMeshes._tri(st, o - du - dv, o + du + dv, o - du + dv, tint, out)
+
+
+static func _dish(st: SurfaceTool, c: Vector3, axis: Vector3, radius: float) -> void:
+	var side := axis.cross(Vector3.UP).normalized()
+	var up := side.cross(axis).normalized()
+	var apex := c - axis * 0.18
+	for i in 16:
+		var a0 := TAU * float(i) / 16.0
+		var a1 := TAU * float(i + 1) / 16.0
+		var p0 := c + (side * cos(a0) + up * sin(a0)) * radius
+		var p1 := c + (side * cos(a1) + up * sin(a1)) * radius
+		PropMeshes._tri(st, apex, p0, p1, CREAM, axis)
+		PropMeshes._tri(st, apex, p0, p1, STEEL, -axis)
+	_rbox(st, c + axis * 0.42, Vector3(0.12, 0.12, 0.12), atan2(axis.x, axis.z), DARK)
+	_tube(st, [c, c + axis * 0.42], 0.025, DARK)
+
+
+static func _mast(st: SurfaceTool, banded: bool) -> void:
+	var bands := [RED, CREAM, RED, CREAM, RED]
+	var levels := 10
+	var step := MAST_HEIGHT / float(levels)
+	for s in 5:
+		var tint: Color = bands[s] if banded else GALVANISED
+		for leg in 3:
+			_tube(st, [_mast_point(leg, float(s) * 8.0), _mast_point(leg, float(s + 1) * 8.0)], 0.07, tint)
+	for l in levels + 1:
+		var y := float(l) * step
+		var tint: Color = bands[clampi(int(y / 8.0), 0, 4)] if banded else GALVANISED
+		if l > 0:
+			for leg in 3:
+				_tube(st, [_mast_point(leg, y), _mast_point((leg + 1) % 3, y)], 0.035, tint)
+		if l < levels:
+			var mid_tint: Color = bands[clampi(int((y + step * 0.5) / 8.0), 0, 4)] if banded else GALVANISED
+			for leg in 3:
+				var nxt := (leg + 1) % 3
+				if (l + leg) % 2 == 0:
+					_tube(st, [_mast_point(leg, y), _mast_point(nxt, y + step)], 0.03, mid_tint)
+				else:
+					_tube(st, [_mast_point(nxt, y), _mast_point(leg, y + step)], 0.03, mid_tint)
+	for leg in 3:
+		var foot := _mast_point(leg, 0.0)
+		PropMeshes._box(st, Vector3(foot.x, 0.1, foot.z), Vector3(0.45, 0.35, 0.45), CONCRETE)
+	PropMeshes._box(st, Vector3(0, MAST_HEIGHT + 0.06, 0), Vector3(1.3, 0.12, 1.3), DARK)
+	_tube(st, [Vector3(0, MAST_HEIGHT, 0), Vector3(0, MAST_HEIGHT + 3.0, 0)], 0.04, STEEL)
+	for row in 2:
+		var y := MAST_HEIGHT - 1.9 - 3.6 * float(row)
+		for k in 3:
+			var deg := 90.0 + 120.0 * float(k) + 30.0 * float(row)
+			var d := _mast_dir(deg)
+			var r := _mast_radius(y)
+			_tube(st, [d * r + Vector3(0, y, 0), d * (r + 0.5) + Vector3(0, y, 0)], 0.03, STEEL)
+			_rbox(st, d * (r + 0.55) + Vector3(0, y, 0), Vector3(0.34, 1.4, 0.1), atan2(d.x, d.z), PANEL)
+	for k in 2:
+		var y := 28.5 - 4.0 * float(k)
+		var d := _mast_dir(150.0 + 120.0 * float(k))
+		var r := _mast_radius(y)
+		_tube(st, [d * r + Vector3(0, y, 0), d * (r + 0.9) + Vector3(0, y, 0)], 0.04, STEEL)
+		_dish(st, d * (r + 0.95) + Vector3(0, y, 0), d, 0.6 if k == 0 else 0.45)
+	_compound(st)
+
+
+static func _compound(st: SurfaceTool) -> void:
+	var half := MAST_COMPOUND_HALF
+	PropMeshes._box(st, Vector3(0, -0.05, 0), Vector3(half * 2.0 - 0.4, 0.2, half * 2.0 - 0.4), CONCRETE)
+	for side in 4:
+		var yaw := PI * 0.5 * float(side)
+		var basis := Basis(Vector3.UP, yaw)
+		for y: float in [0.15, 1.0, 1.9]:
+			_rbox(st, basis * Vector3(0, y, half), Vector3(half * 2.0, 0.05, 0.05), yaw, STEEL)
+		for i in 11:
+			var x := -half + float(i) * half * 0.2
+			var tall := i % 5 == 0
+			var width := 0.1 if tall else 0.03
+			PropMeshes._box(st, basis * Vector3(x, 1.0, half), Vector3(width, 2.0 if tall else 1.8, width), STEEL if tall else Color("#4d5a4f"))
+	PropMeshes._box(st, Vector3(-2.3, 0.95, 2.0), Vector3(1.4, 1.8, 0.9), CABINET)
+	PropMeshes._box(st, Vector3(-2.3, 1.88, 2.0), Vector3(1.5, 0.1, 1.0), DARK)
+	PropMeshes._box(st, Vector3(-2.3, 0.9, 2.46), Vector3(1.0, 1.4, 0.04), CABINET.darkened(0.2))
+	PropMeshes._box(st, Vector3(2.4, 0.5, 1.8), Vector3(0.9, 1.0, 0.7), CABINET.lightened(0.1))
+	PropMeshes._box(st, Vector3(-1.0, 0.12, 0.9), Vector3(0.3, 0.06, 2.4), DARK)
+	PropMeshes._box(st, Vector3(-0.3, 0.12, 0.0), Vector3(1.4, 0.06, 0.3), DARK)
+
+
 static func _tube(st: SurfaceTool, path: Array[Vector3], radius: float, tint: Color) -> void:
 	const SIDES := 12
 	var rings: Array[PackedVector3Array] = []
 	for i in path.size():
 		var tangent := (path[mini(i + 1, path.size() - 1)] - path[maxi(0, i - 1)]).normalized()
-		var radial := Vector3.BACK.cross(tangent)
+		var ref := Vector3.BACK if absf(tangent.z) < 0.99 else Vector3.RIGHT
+		var radial := ref.cross(tangent).normalized()
 		var ring := PackedVector3Array()
 		for j in SIDES:
 			var a := TAU * float(j) / SIDES
-			ring.append(path[i] + radius * (radial * cos(a) + Vector3.BACK * sin(a)))
+			ring.append(path[i] + radius * (radial * cos(a) + ref * sin(a)))
 		rings.append(ring)
 	for i in range(path.size() - 1):
 		for j in SIDES:

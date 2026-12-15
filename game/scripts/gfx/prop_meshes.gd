@@ -13,7 +13,7 @@ enum { BENCH, STREET_LAMP, PARK_LAMP, LAMP_HEAD, PARK_HEAD, POOL, BIN, LITTER, F
 	GARAGE_BRICK, GARAGE_TIN, GARAGE_DOUBLE, DECOR_FLAMINGO, DECOR_SUNFLOWERS, DECOR_PUMPKINS, DECOR_LEAVES, DECOR_SNOWMAN,
 	DECOR_SPRUCE, BIN_SLATTED, BIN_HOODED, WHEELIE_120, WHEELIE_240, CONTAINER_1100, BILLBOARD,
 	CITYLIGHT, FENCE_BANNER, POSTER_COLUMN, NOTICE_BOARD, SIGN_DIRECTION, SIGN_B5, SIGN_B2, SIGN_B18,
-	SIGN_B1, RAILING_YELLOW, SIGN_DIRECTION_PLATE, BILLBOARD_LAMPS, COUNT }
+	SIGN_B1, RAILING_YELLOW, SIGN_DIRECTION_PLATE, BILLBOARD_LAMPS, MAST_GREY, MAST_BANDED, MAST_LIGHT, COUNT }
 
 const FLAT_UP := [TUFT, WILD_HEADS, FLOWER_HEADS, GRASS]
 const LOW_PLANTS := [TUFT, WILD_HEADS, FLOWER_HEADS, GRASS, FLOWER_BED, VEG_BED, VEG_PLANTS]
@@ -111,7 +111,7 @@ static func material(kind: int) -> Material:
 		if not _mats.has(kind):
 			_mats[kind] = StreetPropMeshes.material(kind)
 		return _mats[kind]
-	var key := kind if kind in [LAMP_HEAD, PARK_HEAD, POOL, CANDLE, FOUNTAIN_WATER, ORNATE_HEAD, BILLBOARD_LAMPS] else (TUFT if kind in LOW_PLANTS else 0)
+	var key := kind if kind in [LAMP_HEAD, PARK_HEAD, POOL, CANDLE, FOUNTAIN_WATER, ORNATE_HEAD, BILLBOARD_LAMPS, MAST_LIGHT] else (TUFT if kind in LOW_PLANTS else 0)
 	if _mats.has(key):
 		return _mats[key]
 	var m: Material
@@ -139,6 +139,10 @@ static func material(kind: int) -> Material:
 		wm.metallic_specular = 0.9
 		wm.cull_mode = BaseMaterial3D.CULL_DISABLED
 		m = wm
+	elif key == MAST_LIGHT:
+		var mm := ShaderMaterial.new()
+		mm.shader = load("res://shaders/mast_light.gdshader")
+		m = mm
 	else:
 		var hm := ShaderMaterial.new()
 		hm.shader = load("res://shaders/lamp_head.gdshader")
