@@ -31,12 +31,13 @@ const VARIANTS := {
 	"castle_keep": 2,
 	"bus_stop": 3,
 	"car_dealer": 2,
+	"ptm": 1,
 }
 const FRONTS := ["convenience", "grocery", "kiosk", "pharmacy", "bakery", "liquor", "mobile", "hairdresser", "supermarket", "discount"]
 const FACILITY_SIGNS := {
 	"school": ["SCHOOL", "SCHOOL"], "hospital": ["HOSPITAL", "HOSPITAL"],
 	"factory": ["SAWMILL", "DAIRY", "WORKS"], "farm": ["STATE FARM", "FARM"],
-	"car_dealer": ["AUTO SALES", "USED CARS"],
+	"car_dealer": ["AUTO SALES", "USED CARS"], "ptm": ["PTM"],
 }
 
 
@@ -99,7 +100,7 @@ static func build(records: Array, seed: int = 0, elevations: PackedFloat64Array 
 				_roadside(batch, variant)
 			"wall_billboard":
 				_wall_ad(batch, 10.0, 6.0, variant)
-			"school", "hospital", "factory", "farm", "monument", "castle_wall", "castle_tower", "castle_gate", "castle_keep", "bus_stop", "car_dealer":
+			"school", "hospital", "factory", "farm", "monument", "castle_wall", "castle_tower", "castle_gate", "castle_keep", "bus_stop", "car_dealer", "ptm":
 				Facilities.build(batch, kind, variant)
 			_:
 				Pieces.storefront(batch, 6.0, 3.2, _brand(kind), variant)

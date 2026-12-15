@@ -8,6 +8,9 @@ const BLUE := Color("#265987")
 const CREAM := Color("#c6baa2")
 const COURT := Color("#966d59")
 const WHITE := Meshes.MARKING
+const PTM_BLUE := Color("#1d3f8f")
+const PTM_YELLOW := Color("#f2c21b")
+const CONE := Color("#e8672a")
 
 
 static func build(batch: Meshes.Batch, kind: String, variant: int) -> void:
@@ -26,6 +29,8 @@ static func build(batch: Meshes.Batch, kind: String, variant: int) -> void:
 			_bus_stop(batch, variant)
 		"car_dealer":
 			_dealer(batch, variant)
+		"ptm":
+			_ptm(batch)
 		_:
 			_castle(batch, kind, variant)
 
@@ -334,3 +339,70 @@ static func _dealer(batch: Meshes.Batch, variant: int) -> void:
 	_fence(batch, Vector3(0, 0, -9.05), width - 0.8, 0.0)
 	for x: float in [1.0, -1.0]:
 		_fence(batch, Vector3(x * (width * 0.5 - 0.4), 0, -4.85), 8.4, PI * 0.5)
+
+
+static func _wheel_mark(batch: Meshes.Batch, center: Vector3, radius: float) -> void:
+	var original := batch.placement
+	batch.box(center + Vector3(0, 0, -0.04), Vector3.ONE * (radius * 2.35), PTM_BLUE)
+	var rim := 2.0 * radius * tan(PI / 8.0) * 1.08
+	for i: int in 8:
+		var angle := float(i) * PI / 4.0
+		batch.placement = original * Transform3D(Basis(Vector3.BACK, angle), center)
+		batch.box(Vector3(0, radius, 0.03), Vector3(rim, radius * 0.17, 0.08), PTM_YELLOW)
+	for i: int in 3:
+		batch.placement = original * Transform3D(Basis(Vector3.BACK, float(i) * PI / 3.0 + PI / 6.0), center)
+		batch.box(Vector3(0, 0, 0.04), Vector3(radius * 1.9, radius * 0.1, 0.07), PTM_YELLOW)
+	batch.placement = original
+	batch.box(center + Vector3(0, 0, 0.05), Vector3.ONE * radius * 0.34, PTM_YELLOW)
+	for side: float in [-1.0, 1.0]:
+		batch.box(center + Vector3(side * radius * 1.46, radius * 0.45, 0.02), Vector3(radius * 0.7, radius * 0.1, 0.06), PTM_YELLOW)
+		batch.box(center + Vector3(side * radius * 1.46, radius * 0.2, 0.02), Vector3(radius * 0.52, radius * 0.1, 0.06), PTM_YELLOW)
+
+
+static func _cone(batch: Meshes.Batch, at: Vector3) -> void:
+	batch.cylinder(at, 0.2, 0.55, CONE, 6)
+
+
+static func _tow_truck(batch: Meshes.Batch, at: Vector3) -> void:
+	var dark := Color("#2b3033")
+	batch.box(at + Vector3(0, 0.78, 0), Vector3(2.3, 0.5, 6.4), dark, true)
+	batch.box(at + Vector3(0, 1.8, -2.2), Vector3(2.3, 1.55, 1.9), PTM_YELLOW, true)
+	batch.box(at + Vector3(0, 2.05, -3.17), Vector3(1.9, 0.62, 0.06), Meshes.GLASS)
+	batch.box(at + Vector3(0, 2.72, -2.2), Vector3(0.9, 0.16, 0.34), CONE)
+	batch.box(at + Vector3(0, 1.1, 1.3), Vector3(2.45, 0.2, 4.1), PTM_YELLOW, true)
+	batch.box(at + Vector3(0, 2.1, 0.0), Vector3(0.18, 1.7, 0.18), Meshes.STEEL)
+	batch.box(at + Vector3(0, 2.95, 1.1), Vector3(0.14, 0.14, 2.4), Meshes.STEEL)
+	batch.box(at + Vector3(0, 2.2, 2.4), Vector3(0.06, 1.7, 0.06), dark)
+	for side: float in [-1.0, 1.0]:
+		for z: float in [-2.2, 1.0, 2.5]:
+			batch.box(at + Vector3(side * 1.15, 0.5, z), Vector3(0.3, 1.0, 1.0), dark)
+		batch.box(at + Vector3(side * 1.16, 1.2, 1.3), Vector3(0.06, 0.12, 4.1), PTM_BLUE)
+
+
+static func _ptm(batch: Meshes.Batch) -> void:
+	_pad(batch, Vector3.ZERO, Vector2(28, 24), Meshes.ASPHALT)
+	_yard(batch, 27, 23, false)
+	_block(batch, Vector3(-6.5, 0, -8), Vector3(13, 6.4, 6), CREAM, PTM_BLUE)
+	_windows(batch, Vector3(-6.5, 0, -4.98), 4, 2, Vector2(3.4, 3.2))
+	_door(batch, Vector3(-6.5, 0, -4.88), 1.2, 2.45)
+	batch.top_sign(Vector3(-6.5, 6.72, -8), "PTM", Vector2(7.5, 2.4))
+	batch.box(Vector3(4.5, 2.4, -3), Vector3(0.3, 4.8, 0.3), Meshes.STEEL, true)
+	_wheel_mark(batch, Vector3(4.5, 6.0, -3), 1.5)
+	batch.box(Vector3(4.5, 4.35, -3), Vector3(3.2, 0.7, 0.2), PTM_BLUE, true)
+	batch.sign(Vector3(4.5, 4.35, -2.88), "PTM", Vector2(2.6, 0.55))
+	for x: float in [7.6, 12.0]:
+		batch.box(Vector3(x, 1.4, -3), Vector3(0.14, 2.8, 0.14), Meshes.STEEL, true)
+	batch.box(Vector3(9.8, 2.0, -3), Vector3(4.8, 1.9, 0.14), PTM_BLUE, true)
+	var lines: Array[String] = ["Roadside assistance 24h", "Driving school", "Car inspection"]
+	for i: int in 3:
+		batch.sign(Vector3(9.8, 2.6 - i * 0.58, -2.9), lines[i], Vector2(4.5, 0.5), PTM_YELLOW if i == 0 else Meshes.TEXT)
+	_tow_truck(batch, Vector3(9.0, 0, 5.5))
+	for i: int in 5:
+		_cone(batch, Vector3(-11.5 + 2.8 * i, 0, 1.5))
+	_paint(batch, Vector3(-7, 0.015, 8.0), Vector2(5.8, 0.11))
+	_paint(batch, Vector3(-7, 0.015, 10.4), Vector2(5.8, 0.11))
+	for x: float in [-9.9, -4.1]:
+		_paint(batch, Vector3(x, 0.015, 9.2), Vector2(0.11, 2.4))
+	for x: float in [-9.9, -4.1]:
+		_cone(batch, Vector3(x, 0, 8.0))
+	batch.top_sign(Vector3(-7, 0.03, 4.9), "DRIVING SCHOOL", Vector2(7.5, 0.9))

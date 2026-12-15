@@ -118,6 +118,7 @@ func _run() -> void:
 		"castle_keep": [Vector3(8, 7.2, 6.9), Vector3(8.2, 7.4, 7.3)],
 		"bus_stop": [Vector3(6.2, 2.6, 2.6), Vector3(7.4, 3.1, 2.8)],
 		"car_dealer": [Vector3(19.9, 3.7, 18.9), Vector3(24.1, 4, 19.1)],
+		"ptm": [Vector3(27.9, 7.5, 23.9), Vector3(28.1, 8.2, 24.1)],
 	}
 	var front_limits := [Vector3(5.9, 2.9, 0.25), Vector3(6.1, 3.3, 0.48)]
 	for kind: String in SiteBuilder.VARIANTS:

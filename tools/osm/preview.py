@@ -33,7 +33,7 @@ SITE_COLORS = {
     "hairdresser": "#fc8dbf", "billboard": "#fe6aab", "wall_billboard": "#ffb1d0",
     "school": "#fde457", "hospital": "#f8f6ea", "factory": "#8f91bd", "farm": "#ceae58",
     "monument": "#d7dbe3", "castle_wall": "#ac715f", "castle_tower": "#ac715f",
-    "castle_gate": "#ac715f", "castle_keep": "#ac715f", "bus_stop": "#52a9ff", "car_dealer": "#19999a",
+    "castle_gate": "#ac715f", "castle_keep": "#ac715f", "bus_stop": "#52a9ff", "car_dealer": "#19999a", "ptm": "#1d3f8f",
 }
 
 
