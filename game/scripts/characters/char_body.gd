@@ -4,7 +4,7 @@ extends Node3D
 signal settled
 signal got_up
 
-enum Gesture { NONE, WAVE, POINT, SHRUG, HANDS_UP, COVER_HEAD, FIST, PHONE, LOOK_AROUND, SCRATCH, STRETCH, WATCH, NOD, CHEER, PUNCH, SWING, THROW, ROLL, CROSS_ARMS, HANDS_HIPS, BROOM_CARRY, SWEEP, GRAB_CARRY, PICKUP }
+enum Gesture { NONE, WAVE, POINT, SHRUG, HANDS_UP, COVER_HEAD, FIST, PHONE, LOOK_AROUND, SCRATCH, STRETCH, WATCH, NOD, CHEER, PUNCH, SWING, THROW, ROLL, CROSS_ARMS, HANDS_HIPS, BROOM_CARRY, SWEEP, GRAB_CARRY, PICKUP, SIT, TALK }
 
 const GESTURE_LEN := {
 	Gesture.WAVE: 2.6, Gesture.POINT: 1.8, Gesture.SHRUG: 1.6, Gesture.HANDS_UP: 3.0, Gesture.COVER_HEAD: 2.0,
@@ -1026,7 +1026,7 @@ func _animate(dt: float) -> void:
 			_g_out = true
 	if _entry_active:
 		_animate_entry_pose()
-	var plant := not _entry_active and _getup_t < 0.0 and _g != Gesture.ROLL and spd < 0.12 and w < 0.1 and WaterState.depth_at(global_position.x, global_position.z) <= WaterState.SWIM_OUT
+	var plant := not _entry_active and _getup_t < 0.0 and _g != Gesture.ROLL and spd < 0.12 and w < 0.1 and _g != Gesture.SIT and WaterState.depth_at(global_position.x, global_position.z) <= WaterState.SWIM_OUT
 	_write(dt)
 	if plant:
 		_plant_idle_feet(1.0 - smoothstep(0.0, 0.1, w))
@@ -1181,7 +1181,7 @@ func _update_look(dt: float, fear: float) -> void:
 func _g_w_of(left: bool) -> float:
 	if _g == Gesture.NONE:
 		return 0.0
-	var one_r := _g in [Gesture.WAVE, Gesture.POINT, Gesture.FIST, Gesture.PHONE, Gesture.SCRATCH, Gesture.PUNCH, Gesture.THROW, Gesture.GRAB_CARRY, Gesture.PICKUP]
+	var one_r := _g in [Gesture.WAVE, Gesture.POINT, Gesture.FIST, Gesture.PHONE, Gesture.SCRATCH, Gesture.PUNCH, Gesture.THROW, Gesture.GRAB_CARRY, Gesture.PICKUP, Gesture.TALK]
 	if left and one_r:
 		return 0.0
 	return smoothstep(0.0, 1.0, _g_lin)
@@ -1217,7 +1217,7 @@ func _gestures(dt: float) -> void:
 	if not _g_out and _g_t >= _g_len:
 		_g_out = true
 	var fast := _g in FAST
-	var blend := 0.08 if fast else BLEND_IN
+	var blend := 0.08 if fast else (0.22 if _g == Gesture.SIT else BLEND_IN)
 	_g_lin = move_toward(_g_lin, 0.0 if _g_out else 1.0, dt / blend)
 	if _g_out and _g_lin <= 0.0:
 		_g = Gesture.NONE
@@ -1358,6 +1358,22 @@ func _gestures(dt: float) -> void:
 			_addq(CharMesh.HEAD, Vector3(0.45, 0, 0) * e7 * wt)
 			_arm(false, P_GRAB, wt, Vector3(0.75 * e7 + grab * 0.1, 0, 0), Vector3(-0.2 * e7, 0, 0))
 			_arm(true, P_BAG, wt)
+		Gesture.SIT:
+			var br2 := sin(t * 0.9)
+			_hip_off.y -= 0.43 * _s * wt
+			_layer(CharMesh.ULEG_L, Vector3(1.5, 0, 0.05), wt)
+			_layer(CharMesh.ULEG_R, Vector3(1.5, 0, -0.05), wt)
+			_layer(CharMesh.LLEG_L, Vector3(-1.5, 0, 0), wt)
+			_layer(CharMesh.LLEG_R, Vector3(-1.5, 0, 0), wt)
+			_arms2(P_TEXTING, wt * 0.7)
+			_addq(CharMesh.SPINE, Vector3(0.05 + br2 * 0.01, 0, 0) * wt)
+			_addq(CharMesh.HEAD, Vector3(0.06, sin(t * 0.4) * 0.2, 0) * wt)
+		Gesture.TALK:
+			var tk := sin(t * 5.3) * 0.5 + sin(t * 8.1) * 0.5
+			_arm(false, P_TEXTING, wt, Vector3(0.6 + tk * 0.3, tk * 0.25, 0), Vector3(0.7 + tk * 0.3, 0, 0))
+			_layer(CharMesh.CLAV_R, Vector3(0, 0.1, 0.06), wt)
+			_addq(CharMesh.HEAD, Vector3(-0.05 + tk * 0.05, sin(t * 1.3) * 0.12, 0) * wt)
+			_addq(CharMesh.CHEST, Vector3(0, sin(t * 1.3) * 0.05, 0) * wt)
 		Gesture.ROLL:
 			var e6 := sin(u * PI)
 			_hip_off.y -= 0.42 * _s * e6

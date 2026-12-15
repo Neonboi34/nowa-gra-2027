@@ -181,6 +181,11 @@ static func build(data: Dictionary, build_contact := true) -> Dictionary:
 	var hk := _hash_keys(data.get("hk", []))
 	out["trees"] = Breakables.build_trees(_clear_pole_trees(data).slice(0, MAX_TREES), origin, hk, _tree_transforms)
 	var props := Breakables.build_props(_fit_yard_props(data.get("props", [])), origin, hk, _prop_buffers)
+	var benches := PackedFloat64Array()
+	for pr: Array in data.get("props", []):
+		if int(pr[3]) == PropMeshes.BENCH:
+			benches.append_array([float(origin[0]) + float(pr[0]), float(origin[1]) + float(pr[1]), float(pr[2])])
+	out["benches"] = benches
 	var tc: PackedVector3Array = out["trees"]["cols"]
 	tc.append_array(props["cols"])
 	out["trees"]["cols"] = tc

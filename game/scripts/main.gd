@@ -164,6 +164,9 @@ func _ready() -> void:
 	if world_name == "test":
 		pedestrians.work_share = 0.35
 		pedestrians.work_min_density = 0.0
+		pedestrians.bench_share = 0.7
+		pedestrians.chat_share = 0.25
+		pedestrians.chat_min_density = 0.0
 	sight.pedestrians = pedestrians
 	parking = ParkingManager.new()
 	parking.name = "Parking"
