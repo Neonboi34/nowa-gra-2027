@@ -37,6 +37,7 @@ SIGNALS = [(320.0, 320.0)]
 
 TOWN_XS = [160.0, 320.0, 480.0, 640.0]
 TOWN_ZS = [160.0, 320.0, 480.0, 640.0]
+SITES = [[520.0, 850.0, -math.pi / 2, "ptm", 0]]
 BLOCK_PLAN = {
     (0, 0): "houses", (1, 0): "kamienica", (2, 0): "mixed",
     (0, 1): "blocks", (1, 1): "park", (2, 1): "kamienica",
@@ -856,6 +857,10 @@ def main():
                               if int(p[0] // CHUNK) == cx and int(p[1] // CHUNK) == cz],
                     "trees": [[r2(t[0] - ox), r2(t[1] - oz)] + t[2:] for t in trees
                               if int(t[0] // CHUNK) == cx and int(t[1] // CHUNK) == cz]}
+            chunk_sites = [[r2(s[0] - ox), r2(s[1] - oz)] + s[2:] for s in SITES
+                           if int(s[0] // CHUNK) == cx and int(s[1] // CHUNK) == cz]
+            if chunk_sites:
+                data["sites"] = chunk_sites
             add_farmland(data, cb, patches)
             write_gz(region_dir / "chunks" / ("c_%d_%d.json.gz" % (cx, cz)), data)
             chunks.append([cx, cz])

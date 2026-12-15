@@ -18,7 +18,7 @@ FRONTS = {
     "chemist": "pharmacy", "pharmacy": "pharmacy", "grocery": "grocery",
     "general": "grocery",
 }
-FACILITIES = {"fuel", "discount", "supermarket", "school", "hospital", "factory", "farm", "car_dealer"}
+FACILITIES = {"fuel", "discount", "supermarket", "school", "hospital", "factory", "farm", "car_dealer", "ptm"}
 MAIN_ROADS = {"trunk", "primary", "secondary", "tertiary"}
 LOT_USES = {"commercial", "retail", "industrial", "farmyard", "education"}
 
@@ -50,6 +50,8 @@ def classify(tags, key, area=0):
         if "stokrotka" in name or ("biedronka" not in name and area > 2100):
             return "supermarket", 0
         return "discount", int(area > 1500)
+    if amenity == "driving_school" or "pzm" in name or "automobilklub" in name:
+        return "ptm", 0
     if shop == "car":
         return "car_dealer", int("used" in name or "komis" in name)
     if historic in {"castle", "ruins"}:
@@ -79,7 +81,7 @@ def dimensions(kind, variant):
         "discount": (22 + 4 * variant, 21 + 4 * variant), "supermarket": (17, 20),
         "school": (34, 30), "hospital": (36, 32), "factory": (38, 29),
         "farm": (14, 12) if variant else (39, 31),
-        "car_dealer": (20 + 4 * variant, 19), "billboard": (6.2, 1),
+        "car_dealer": (20 + 4 * variant, 19), "ptm": (28, 24), "billboard": (6.2, 1),
         "monument": (8.4, 8.4) if variant == 3 else (5.8, 5.8),
         "castle_wall": (8.2, 6.9), "castle_keep": (8.3, 7.8),
         "castle_tower": (6.2, 7.1), "castle_gate": (9, 6.9),
