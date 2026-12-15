@@ -232,6 +232,11 @@ Shared knowledge for every collaborator's Claude. Keep it up to date when a less
 | 67 | 112 | SIGN_B18 (weight limit) |
 | 68 | 113 | SIGN_B1 (all vehicles) |
 | 69 | 114 | RAILING_YELLOW |
+| 70 | 117 / 118 | MAST_GREY / MAST_BANDED (40 m lattice telecom mast with fenced 8 × 8 m compound; seed modulo two picks galvanised or red-white banded) |
+| 70 | 119 | MAST_LIGHT (red aviation lamp at 43 m, `mast_light.gdshader`, pulses and glows with global `night`; emitted automatically with every kind 70) |
+
+- Kind 70 has two collision boxes (compound 8 × 8 × 2 m, mast foot 2.8 × 2.8 × 9 m). The test world has masts at (900, 500) banded and (700, 560) galvanised.
+- Rooftop telecom clusters (3-6 panels and a dish on a pole) are not props: `ChunkBuilder._roof_telecom` adds them to roughly 30 % of block-of-flats roofs by hash.
 
 - Place with `[x, z, yaw, kind, seed]` in chunk-local metres. Yaw is in radians, the printed face points along local +Z, and fences and railings run along local X. Place a banner at the centre and yaw of a 2.5 m fence section. Place railing centres 2.5 m apart along the line. A banner uses the host fence's collider.
 - The optional seed defaults to a hash of the prop position. Seeds modulo four colour the wheelies and 1100 l containers green, yellow, blue and brown. Seeds modulo eight select printed artwork. Direction variants cycle blue, green and yellow and carry preset destinations and arrows. B-18 seeds 0–7 show 3.5, 7.5, 12, 18, 20, 24, 30 and 40 t.

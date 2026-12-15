@@ -521,6 +521,7 @@ SHOWCASE = [
 ]
 BILLBOARD_SPOT = [112.0, 330.0, math.pi, 59, 2]
 BANNER_ROW_X = 247.0
+TELECOM_MASTS = [(900.0, 500.0, 0.0, 70, 1), (700.0, 560.0, 0.0, 70, 0)]
 
 
 def street_props_showcase(signals, guard, taken, yard_props, frontages):
@@ -800,7 +801,7 @@ def main():
     frontages = sorted({b["frontage"] for b in buildings if b["k"] == "house" and b["front"] == 1})
     taken = [prop_footprint(p) for p in town_props + street_props]
     showcase = street_props_showcase(signals, guard, taken, yard_props, frontages)
-    props = town_props + street_props + showcase
+    props = town_props + street_props + showcase + [list(m) for m in TELECOM_MASTS]
     arboretum_trees, arboretum_paving, arboretum_splat = make_arboretum()
     props += yard_props
     trees = clear_street_trees([t for t in town_trees + street_trees if not plot_zone.covers(Point(t[:2]))]

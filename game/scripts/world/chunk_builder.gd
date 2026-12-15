@@ -1812,6 +1812,30 @@ static func _blok_roof(acc: BldAcc, cx: BldCtx, cen: Vector2, ux: Vector2, wx: V
 			var tall := _bh(hs, 124 + k) > 0.75
 			if cx.reserve_roof(c, Vector2(0.03 if tall else 0.6, 0.03)):
 				_antenna(acc, c, ux, cx.wall_top, 5.5 if tall else 2.6, IRON_COL if tall else Color(0.62, 0.64, 0.66))
+	_roof_telecom(acc, cx, cen, ux, wx, hl, hw)
+
+
+static func _roof_telecom(acc: BldAcc, cx: BldCtx, cen: Vector2, ux: Vector2, wx: Vector2, hl: float, hw: float) -> void:
+	var hs := cx.hs
+	if hl < 4.0 or hw < 3.0 or _bh(hs, 141) >= 0.3:
+		return
+	var c := cen + ux * (hl * 0.5 * (_bh(hs, 142) * 2.0 - 1.0)) + wx * (hw * 0.3 * (_bh(hs, 143) * 2.0 - 1.0))
+	if not cx.reserve_roof(c, Vector2(1.3, 1.3)):
+		return
+	var y := cx.wall_top
+	var count := 3 + int(_bh(hs, 144) * 4.0)
+	var turn := _bh(hs, 145) * TAU
+	var panel_col := Color(0.86, 0.88, 0.88)
+	acc.r_box(c, ux, 0.7, 0.7, y, y + 0.12, CAP_COL, CAP_COL)
+	acc.r_box(c, ux, 0.05, 0.05, y + 0.12, y + 3.4, IRON_COL, IRON_COL)
+	for k in count:
+		var d := ux.rotated(turn + TAU * float(k) / float(count))
+		var tangent := d.orthogonal()
+		acc.r_box(c + d * 0.25, d, 0.22, 0.015, y + 2.9, y + 2.94, IRON_COL, IRON_COL)
+		acc.r_box(c + d * 0.5, tangent, 0.15, 0.03, y + 1.7, y + 3.1, panel_col, panel_col)
+	var dd := ux.rotated(turn + PI / float(count))
+	acc.r_box(c + dd * 0.5, dd.orthogonal(), 0.3, 0.04, y + 0.7, y + 1.3, panel_col, panel_col)
+	acc.r_box(c + dd * 0.25, dd, 0.25, 0.015, y + 1.0, y + 1.04, IRON_COL, IRON_COL)
 
 
 static func _shop_roof(acc: BldAcc, cx: BldCtx, cen: Vector2, ux: Vector2, wx: Vector2, hl: float, hw: float) -> void:
@@ -2479,7 +2503,7 @@ static func _prop_buffers(props: Array, origin: Array, hk: Dictionary = {}) -> D
 		var hp := _hash_pos(hk, x, z)
 		var h1 := _h(hp.x, hp.y, 11.0)
 		var h2 := _h(hp.x, hp.y, 12.0)
-		if kind >= 54 and kind <= 69:
+		if kind >= 54 and kind <= 70:
 			var seed_v := int(pr[4]) if pr.size() > 4 else int(hash(Vector2i(roundi(hp.x * 100.0), roundi(hp.y * 100.0))))
 			_street_prop(ex, runs, kind, yaw, pos, seed_v, origin)
 			continue
@@ -2595,6 +2619,8 @@ const TRAMP_TINTS := [Color(0.2, 0.35, 0.75), Color(0.15, 0.5, 0.3), Color(0.8, 
 static func _street_prop(ex: Dictionary, runs: BoxRuns, kind: int, yaw: float, pos: Vector3, seed_v: int, origin: Array) -> void:
 	const SORT_COLORS := [Color("#368451"), Color("#e8bf30"), Color("#2778ba"), Color("#80523d")]
 	var mesh_id := PropMeshes.BIN_SLATTED + kind - 54
+	if kind == 70:
+		mesh_id = PropMeshes.MAST_GREY + posmod(seed_v, 2)
 	var tint := Color.WHITE
 	if mesh_id in [PropMeshes.WHEELIE_120, PropMeshes.WHEELIE_240, PropMeshes.CONTAINER_1100]:
 		tint = SORT_COLORS[posmod(seed_v, SORT_COLORS.size())]
@@ -2606,6 +2632,8 @@ static func _street_prop(ex: Dictionary, runs: BoxRuns, kind: int, yaw: float, p
 	_push(ex, mesh_id, transform_data)
 	if kind == 59:
 		_push(ex, PropMeshes.BILLBOARD_LAMPS, _xf(yaw, 1.0, 1.0, pos, Color.WHITE))
+	if kind == 70:
+		_push(ex, PropMeshes.MAST_LIGHT, _xf(yaw, 1.0, 1.0, pos, Color.WHITE))
 	for dims: Vector4 in Breakables.STREET_BOXES.get(kind, []):
 		runs.add(kind, pos.x + dims.x * cos(yaw), pos.z - dims.x * sin(yaw), yaw, dims.y, dims.z, dims.w)
 
