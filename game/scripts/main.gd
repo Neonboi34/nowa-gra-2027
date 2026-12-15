@@ -203,6 +203,10 @@ func _ready() -> void:
 	ambient.player = player
 	ambient.traffic = traffic
 	add_child(ambient)
+	var tyres := TyreSounds.new()
+	tyres.name = "TyreSounds"
+	tyres.player = player
+	add_child(tyres)
 	var footsteps := Footsteps.new()
 	footsteps.name = "Footsteps"
 	footsteps.player = player
