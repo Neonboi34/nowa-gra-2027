@@ -111,6 +111,15 @@ static func material(kind: int) -> Material:
 		if not _mats.has(kind):
 			_mats[kind] = StreetPropMeshes.material(kind)
 		return _mats[kind]
+	if kind in [WASH_CLOTHES_A, WASH_CLOTHES_B, GARDEN_PARASOL, CAFE_TOP]:
+		if not _mats.has(kind):
+			var cw := ShaderMaterial.new()
+			cw.shader = preload("res://shaders/cloth_wind.gdshader")
+			if kind == GARDEN_PARASOL or kind == CAFE_TOP:
+				cw.set_shader_parameter("mode", 1)
+				cw.set_shader_parameter("pin_y", 2.05)
+			_mats[kind] = cw
+		return _mats[kind]
 	var key := kind if kind in [LAMP_HEAD, PARK_HEAD, POOL, CANDLE, FOUNTAIN_WATER, ORNATE_HEAD, BILLBOARD_LAMPS, MAST_LIGHT] else (TUFT if kind in LOW_PLANTS else 0)
 	if _mats.has(key):
 		return _mats[key]
