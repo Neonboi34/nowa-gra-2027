@@ -16,6 +16,14 @@ var accuracy := 0.6
 var speed := 4.6
 var alive := true
 var down_t := 0.0
+const Close := preload("res://scripts/combat/close_combat.gd")
+const Crash := preload("res://scripts/traffic/crash_response.gd")
+var duel := Close.new()
+var style := Crash.Temper.CALM
+var incident_car: Vehicle
+var blame_player := true
+var inspect_time := 0.0
+var escape_time := 0.0
 var give_up := 0.0
 var jacket := Color(0.12, 0.17, 0.32)
 var cap := Color(0.08, 0.1, 0.2)
@@ -59,6 +67,7 @@ func _ready() -> void:
 	add_to_group("fighters")
 	add_to_group("traffic_obstacles")
 	_rng.randomize()
+	style = Crash.personality(get_instance_id())
 	motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
 	collision_layer = 8
 	collision_mask = 1 | 2 | 8
@@ -148,6 +157,8 @@ func take_damage(amount: float, info: Dictionary) -> void:
 		armor -= a
 		d -= a
 	hp -= d
+	duel.interrupt()
+	inspect_time = 0.0
 	var src: Variant = info.get("source")
 	var by_player := src is Player
 	if by_player:
@@ -165,7 +176,13 @@ func take_damage(amount: float, info: Dictionary) -> void:
 		_die(push, kind)
 		return
 	body.flinch(info.get("from", global_position), clampf(d / 30.0, 0.2, 1.0))
-	if (kind == "vehicle" or kind == "explosion") and push.length() > 6.0:
+	if team == "rage" and hp < max_hp * [0.45, 0.65, 0.16, 0.85][style]:
+		give_up = 0.0
+		escape_time = 6.0
+	if kind == "melee" and (push.length() >= 6.0 or hp < max_hp * 0.25):
+		_push = Vector3.ZERO
+		body.ragdoll(push, 0.9, 0.65, false, 1.1)
+	elif (kind == "vehicle" or kind == "explosion") and push.length() > 6.0:
 		_push = Vector3.ZERO
 		body.ragdoll(push, 0.6, 4.0 if kind == "explosion" else 1.6, false, _rng.randf_range(1.0, 2.2), info.get("vehicle") as PhysicsBody3D)
 	elif kind == "vehicle":
@@ -213,6 +230,16 @@ func _fighter_step(delta: float) -> void:
 		_bubble_t -= delta
 		if _bubble_t <= 0.0:
 			_bubble.visible = false
+	if duel.pause > 0.0:
+		duel.pause -= delta
+		return
+	var combat := Combat.inst
+	if not alive or body.is_down() or not hostile() or not combat or not combat.player or combat.player.dead:
+		duel.interrupt()
+	if duel.advance(delta, body) and combat:
+		duel.connected = combat.melee(self, weapon, team, duel)
+	if combat and not duel.committed() and self in combat.tokens.holders:
+		combat.tokens.holders.erase(self)
 	if not alive:
 		_tick_down(delta)
 		return
@@ -221,7 +248,7 @@ func _fighter_step(delta: float) -> void:
 		if body.is_ragdoll():
 			global_position = Terrain.at(body.ground_pos())
 		return
-	if _push.length() > 0.05 or _stagger_t > 0.0:
+	if _push.length() > 0.05 or _stagger_t > 0.0 or duel.stun > 0.0:
 		_stagger_t -= delta
 		velocity = _push
 		_push = _push.move_toward(Vector3.ZERO, 14.0 * delta)
@@ -233,6 +260,24 @@ func _fighter_step(delta: float) -> void:
 		_snap_feet(delta)
 		return
 	var pl := c.player
+	if escape_time > 0.0:
+		escape_time -= delta
+		var danger := incident_car.global_position if not blame_player and is_instance_valid(incident_car) else pl.target_position()
+		var away := global_position - danger
+		away.y = 0.0
+		_face(away.normalized(), delta)
+		_move(away.normalized() * speed, delta)
+		return
+	if inspect_time > 0.0:
+		var before := inspect_time
+		inspect_time -= delta
+		if blame_player and before > 3.0 and inspect_time <= 3.0:
+			body.play(CharBody.Gesture.POINT, 2.4)
+			say("Look at the damage!")
+		var focus := incident_car.global_position if (not blame_player or inspect_time > 3.0) and is_instance_valid(incident_car) else pl.target_position()
+		_face((focus - global_position).normalized(), delta)
+		_move(Vector3.ZERO, delta)
+		return
 	if give_up > 0.0 and team != "police":
 		give_up -= delta
 	if not hostile() or pl.dead:
@@ -289,9 +334,21 @@ func _fighter_step(delta: float) -> void:
 		var off := (float(get_instance_id() % 7) - 3.0) * 0.42
 		_flank_a = atan2(global_position.z - tp.z, global_position.x - tp.x) + off
 	if melee:
-		var goal := tp if _los else _last_seen
-		if dist > 0.9:
-			want = (goal - global_position).normalized() * speed * 1.1
+		var reach := 2.65 if in_car else float(WeaponDefs.get_def(weapon)["range"]) + 0.35
+		if not _los and _last_seen == Vector3.ZERO:
+			_last_seen = tp
+		if duel.decision <= 0.0 and duel.ready() and not _swim:
+			duel.decision = 0.14
+			if dist < 2.6 and pl.duel.wind > 0.0 and _rng.randf() < [0.48, 0.36, 0.22, 0.65][style]:
+				if _rng.randf() < 0.5:
+					duel.evade = 0.32
+				else:
+					duel.guard = 0.52
+					body.play(CharBody.Gesture.GUARD, duel.guard)
+			elif _los and dist < reach + 0.32 and _cd <= 0.0 and _facing_ok(dir) and c.tokens.reserve(self):
+				var kind := _rng.randi_range(0, 3) as Close.Strike if weapon == WeaponDefs.FISTS else Close.Strike.HOOK
+				duel.start(kind, weapon, _rng.randf_range(0.35, 0.95), body)
+		want = duel.movement(dir, dist, _strafe, speed, reach) if _los else (_last_seen - global_position).normalized() * speed
 	elif flank:
 		var goal := tp + Vector3(cos(_flank_a), 0, sin(_flank_a)) * maxf(pref, 8.0)
 		var to_goal := goal - global_position
@@ -323,13 +380,7 @@ func _fighter_step(delta: float) -> void:
 	_face(dir, delta)
 	_move(want, delta)
 	body.set_aim(not melee and not _swim and (_los or calm) and dist < float(WeaponDefs.get_def(weapon)["range"]) * 1.3, weapon != WeaponDefs.PISTOL)
-	if melee:
-		var reach := 1.25 if not in_car else 2.6
-		if dist < reach and _cd <= 0.0:
-			_cd = 0.8 if weapon == WeaponDefs.FISTS else 0.9
-			body.play(CharBody.Gesture.PUNCH if weapon == WeaponDefs.FISTS else CharBody.Gesture.SWING)
-			c.melee(self, weapon, team)
-	elif not calm and not _swim and _los and (not cover_goal.is_finite() or (_peek_t > 0.0 and global_position.distance_to(cover_goal) < 0.65)) and dist < float(WeaponDefs.get_def(weapon)["range"]) * 1.05 and _cd <= 0.0 and _reload_t <= 0.0 and _facing_ok(dir):
+	if not melee and not calm and not _swim and _los and (not cover_goal.is_finite() or (_peek_t > 0.0 and global_position.distance_to(cover_goal) < 0.65)) and dist < float(WeaponDefs.get_def(weapon)["range"]) * 1.05 and _cd <= 0.0 and _reload_t <= 0.0 and _facing_ok(dir):
 		_shoot(dir, in_car, pl)
 
 

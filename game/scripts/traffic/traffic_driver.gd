@@ -16,6 +16,7 @@ var dead_end := false
 var wants_despawn := false
 var rng := RandomNumberGenerator.new()
 var aggression := 1.0
+var response := preload("res://scripts/traffic/crash_response.gd").new()
 var reason := ""
 var blocked_by: Node3D = null
 var stopped_t := 0.0
@@ -87,6 +88,7 @@ func setup(v: Vehicle, n: RoadNetwork, m: TrafficManager, lane: int, start_d: fl
 
 
 func release() -> void:
+	response.cancel()
 	enabled = false
 	if manager:
 		manager.release_all(self)
@@ -409,6 +411,8 @@ func _physics_process(delta: float) -> void:
 func _traffic_ai_step(delta: float) -> void:
 	if vehicle == null or not enabled or vehicle.driver != self or path.size() < 2:
 		return
+	if response.tick(self, delta):
+		return
 	var fwd := heading()
 	var wb := vehicle.cg_to_front + vehicle.cg_to_rear
 	var rear := Vector2(vehicle.global_position.x, vehicle.global_position.z) - fwd * vehicle.cg_to_rear
@@ -460,6 +464,8 @@ func _traffic_ai_step(delta: float) -> void:
 		_curve_at = progress
 		_curve_want = _curve_speed(spd, front_off)
 	var want := minf(_curve_want, vehicle.ai_vmax * aggression)
+	if response.panic > 0.0:
+		want *= 1.35
 	if absf(_track_e) > 0.45 or absf(_track_a) > 0.3:
 		want = minf(want, maxf(6.5 - 3.0 * absf(_track_e) - 3.0 * absf(_track_a), 2.2))
 	if _ot_state == 1:
