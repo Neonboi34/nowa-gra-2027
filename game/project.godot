@@ -47,6 +47,18 @@ nature_season={
 "type": "int",
 "value": 0
 }
+grass_trail={
+"type": "sampler2D",
+"value": ""
+}
+grass_focus={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+grass_clock={
+"type": "float",
+"value": 0.0
+}
 
 night={
 "type": "float",

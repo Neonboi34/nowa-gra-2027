@@ -27,20 +27,31 @@ vec3 view_normal(vec2 uv) {
 	return normalize(textureLod(normal_tex, uv, 0.0).xyz * 2.0 - 1.0);
 }
 
+bool is_grass(vec2 uv) {
+	return textureLod(normal_tex, uv, 0.0).a < 0.012 && textureLod(depth_tex, uv, 0.0).r > 0.0001;
+}
+
+float lin_depth_soft(vec2 uv, float fallback, mat4 inv_proj) {
+	return is_grass(uv) ? fallback : lin_depth(uv, inv_proj);
+}
+
 void fragment() {
 	vec2 px = width / VIEWPORT_SIZE;
 	vec2 uv = SCREEN_UV;
+	if (is_grass(uv)) {
+		discard;
+	}
 	float dc = lin_depth(uv, INV_PROJECTION_MATRIX);
-	float dl = lin_depth(uv - vec2(px.x, 0.0), INV_PROJECTION_MATRIX);
-	float dr = lin_depth(uv + vec2(px.x, 0.0), INV_PROJECTION_MATRIX);
-	float dd = lin_depth(uv - vec2(0.0, px.y), INV_PROJECTION_MATRIX);
-	float du = lin_depth(uv + vec2(0.0, px.y), INV_PROJECTION_MATRIX);
+	float dl = lin_depth_soft(uv - vec2(px.x, 0.0), dc, INV_PROJECTION_MATRIX);
+	float dr = lin_depth_soft(uv + vec2(px.x, 0.0), dc, INV_PROJECTION_MATRIX);
+	float dd = lin_depth_soft(uv - vec2(0.0, px.y), dc, INV_PROJECTION_MATRIX);
+	float du = lin_depth_soft(uv + vec2(0.0, px.y), dc, INV_PROJECTION_MATRIX);
 	float lap = max(dl + dr - 2.0 * dc, dd + du - 2.0 * dc) / dc;
 	float e_depth = smoothstep(depth_threshold, depth_threshold * 2.0, lap);
 
 	vec3 nc = view_normal(uv);
-	vec3 nr = view_normal(uv + vec2(px.x, 0.0));
-	vec3 nu = view_normal(uv + vec2(0.0, px.y));
+	vec3 nr = is_grass(uv + vec2(px.x, 0.0)) ? nc : view_normal(uv + vec2(px.x, 0.0));
+	vec3 nu = is_grass(uv + vec2(0.0, px.y)) ? nc : view_normal(uv + vec2(0.0, px.y));
 	float crease = 1.0 - min(dot(nc, nr), dot(nc, nu));
 	float flat_side = step(abs(max(dr, du) - dc) / dc, depth_threshold * 4.0);
 	float e_normal = smoothstep(normal_threshold, normal_threshold + 0.15, crease) * flat_side;

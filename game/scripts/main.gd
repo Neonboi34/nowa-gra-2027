@@ -41,6 +41,7 @@ var phone: JobPhone
 var spawn_point := Vector3.ZERO
 var _focus_timer := 0.0
 var _plant_bend := PlantBend.new()
+var grass: GrassField
 var _respawn_t := -1.0
 var _respawn_busted := false
 var _bus_check_t := 0.0
@@ -79,6 +80,9 @@ func _ready() -> void:
 	streamer = WorldStreamer.new()
 	streamer.name = "World"
 	add_child(streamer)
+	grass = GrassField.new()
+	grass.name = "Grass"
+	add_child(grass)
 	if not streamer.load_world(world_dir, region_dir):
 		return
 	var sp: Array = streamer.region["spawn"]
@@ -647,6 +651,7 @@ func _process(delta: float) -> void:
 		return
 	Vehicle.focus = player.global_position
 	_plant_bend.update(player, delta)
+	grass.update(player.global_position, _plant_bend, delta)
 	if _respawn_t > 0.0:
 		_respawn_t -= delta
 		if _respawn_t <= 0.0:
