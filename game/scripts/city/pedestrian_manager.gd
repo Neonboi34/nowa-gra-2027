@@ -19,11 +19,16 @@ var camera: Camera3D
 var max_peds := 60
 var work_share := 0.04
 var work_min_density := 0.6
+var bench_share := 0.1
+var chat_share := 0.05
+var chat_min_density := 0.6
 var spawn_max := 140.0
+const BENCH_RANGE := 30.0
 const PATH_SHARE := 0.4
 var despawn_dist := 185.0
 var enabled := true
 var peds: Array = []
+var _seats := {}
 
 var _rng := RandomNumberGenerator.new()
 var _tick := 0.0
@@ -705,6 +710,73 @@ func _pick_work(p: Vector2) -> Pedestrian.Work:
 	return w
 
 
+func release_seat(key: Vector3i) -> void:
+	_seats.erase(key)
+
+
+func try_bench(ped: Pedestrian) -> bool:
+	var chance := bench_share * (1.0 - 0.9 * smoothstep(0.3, 0.7, Atmosphere.night)) * (1.0 - clampf(Atmosphere.rain * 3.0, 0.0, 1.0))
+	if chance <= 0.0 or _rng.randf() > chance:
+		return false
+	var p := ped.pos2()
+	var cs := streamer.chunk_size
+	var cand: Array = []
+	for dx in range(-1, 2):
+		for dz in range(-1, 2):
+			var chunk := streamer.chunk_at(Vector3(p.x + dx * cs, 0.0, p.y + dz * cs))
+			if chunk == null:
+				continue
+			var b := chunk.benches
+			for i in range(0, b.size(), 3):
+				var bp := Vector2(b[i], b[i + 1])
+				if bp.distance_squared_to(p) > BENCH_RANGE * BENCH_RANGE:
+					continue
+				var yaw := b[i + 2]
+				var ax := Vector2(cos(yaw), -sin(yaw))
+				var back := Vector2(sin(yaw), cos(yaw))
+				for side in 2:
+					var key := Vector3i(roundi(bp.x * 10.0), roundi(bp.y * 10.0), side)
+					if not _seats.has(key):
+						cand.append([key, bp + ax * (-0.4 if side == 0 else 0.4) + back * 0.06, yaw])
+	cand.shuffle()
+	for c in cand.slice(0, 3):
+		var seat: Vector2 = c[1]
+		if on_road(seat) or not _off_road_link(p, seat) or ped.ray_hit(p, seat):
+			continue
+		_seats[c[0]] = true
+		ped.go_sit(c[0], seat, c[2])
+		return true
+	return false
+
+
+func _spawn_chat(p: Vector2) -> bool:
+	var n := 3 if _rng.randf() < 0.35 else 2
+	var base := _rng.randf() * TAU
+	var spots: Array[Vector2] = []
+	for i in n:
+		var q := p + Vector2.from_angle(base + TAU * i / n) * (0.5 + 0.12 * n)
+		if on_road(q) or Sight.inside_building(q):
+			return false
+		spots.append(q)
+	var dur := _rng.randf_range(20.0, 60.0)
+	for q in spots:
+		var ped := Pedestrian.new()
+		ped.manager = self
+		add_child(ped)
+		ped.global_position = Terrain.at2(q)
+		ped._snap_feet(0.0)
+		ped.speed = _rng.randf_range(1.05, 1.6)
+		ped.start_chat(p, dur + _rng.randf_range(-4.0, 4.0))
+		peds.append(ped)
+	return true
+
+
+func _chat_ok(p: Vector2) -> bool:
+	if Atmosphere.rain > 0.3 or Atmosphere.night > 0.6 or _rng.randf() > chat_share:
+		return false
+	return traffic.pedestrian_density_at(p) >= chat_min_density
+
+
 func _spawn_some() -> void:
 	if not net_ok:
 		return
@@ -733,6 +805,8 @@ func _spawn_some() -> void:
 		var position := Terrain.at2(p)
 		if _in_view(position) or _rng.randf() > _spawn_preference(p):
 			continue
+		if _chat_ok(p) and _spawn_chat(p):
+			return
 		var ped := Pedestrian.new()
 		ped.manager = self
 		ped.work = _pick_work(p)

@@ -15,6 +15,7 @@ var _tree_body := RID()
 var _water_reg := false
 var _sight_reg := false
 var applied := false
+var benches := PackedFloat64Array()
 var _break_state: Dictionary = {}
 var _break_started := false
 static var _trunk_shapes: Dictionary = {}
@@ -131,6 +132,7 @@ func apply_stage(built: Dictionary, stage: int, budget_us := 0) -> bool:
 	match stage:
 		0:
 			size = float(built.get("size", size))
+			benches = built.get("benches", benches)
 			if built.has("ground_contact"):
 				var contact: Array = built["ground_contact"]
 				_ground_vertices = contact[0]

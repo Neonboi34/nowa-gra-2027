@@ -2,9 +2,10 @@ class_name Pedestrian
 extends Node3D
 
 enum State { WALK, DODGE, FLEE, DOWN, CALL, KNOCKED }
-enum Mode { MOVE, WAIT, IDLE, WORK }
+enum Mode { MOVE, WAIT, IDLE, WORK, SEEK, SIT, CHAT }
 enum Work { NONE, SWEEP, LITTER }
 
+const NO_SEAT := Vector3i(2147483647, 0, 0)
 const VEST_SWEEP := Color(0.95, 0.42, 0.04)
 const VEST_LITTER := Color(0.86, 0.9, 0.12)
 
@@ -78,6 +79,13 @@ var _work_prop: Node3D
 var _work_bag: Node3D
 var _work_in := 0.0
 var _working := false
+var _seat_key := NO_SEAT
+var _seat_at := Vector2.ZERO
+var _seat_yaw := 0.0
+var _rising := false
+var _sit_t := 0.0
+var _soc_t := 0.0
+var _chat_c := Vector2.ZERO
 
 
 func _ready() -> void:
@@ -325,6 +333,8 @@ func _arrive() -> void:
 	if work != Work.NONE:
 		_begin_work(_rng.randf_range(5.0, 11.0))
 		return
+	if not stroller and manager.try_bench(self):
+		return
 	var roll := _rng.randf()
 	if roll < 0.3:
 		body.play(CharBody.Gesture.LOOK_AROUND)
@@ -335,7 +345,52 @@ func _arrive() -> void:
 		body.play(CharBody.Gesture.WATCH)
 
 
+func go_sit(key: Vector3i, at: Vector2, yaw: float) -> void:
+	_end_idle()
+	_seat_key = key
+	_seat_at = at
+	_seat_yaw = yaw
+	_rising = false
+	_pos = pos2()
+	path = PackedVector2Array()
+	path_len = 0.0
+	steps = PackedInt32Array()
+	step_i = -1
+	goal = -1
+	mode = Mode.SEEK
+	wait_t = 25.0
+
+
+func start_chat(centre: Vector2, duration: float) -> void:
+	_chat_c = centre
+	_pos = pos2()
+	_anchor = _pos
+	mode = Mode.CHAT
+	wait_t = duration
+	_soc_t = _rng.randf_range(0.0, 2.0)
+	var d := centre - _pos
+	if d.length_squared() > 0.0025:
+		rotation.y = atan2(-d.x, -d.y)
+
+
+func _end_social() -> void:
+	if mode == Mode.SIT:
+		body.stop_gesture(CharBody.Gesture.SIT)
+	elif mode == Mode.CHAT:
+		body.stop_gesture(CharBody.Gesture.TALK)
+		body.clear_look()
+	elif mode != Mode.SEEK:
+		return
+	if _seat_key != NO_SEAT:
+		manager.release_seat(_seat_key)
+		_seat_key = NO_SEAT
+	mode = Mode.IDLE
+	wait_t = 0.0
+	_anchor = pos2()
+
+
 func _end_idle() -> void:
+	_end_social()
 	if _working:
 		_stop_work()
 	if _idle_phone:
@@ -428,6 +483,7 @@ func start_call(sev: float) -> void:
 
 func _close_phone() -> void:
 	_drop_tool()
+	_end_social()
 	_idle_phone = false
 	if _phone:
 		_phone.queue_free()
@@ -452,6 +508,12 @@ func _on_settled() -> void:
 		down_time = 0.0
 		_puddle = Combat.make_puddle()
 		add_child(_puddle)
+
+
+func _exit_tree() -> void:
+	if _seat_key != NO_SEAT and is_instance_valid(manager):
+		manager.release_seat(_seat_key)
+		_seat_key = NO_SEAT
 
 
 func _on_got_up() -> void:
@@ -525,6 +587,8 @@ func _snap_feet(delta: float) -> void:
 
 
 func separate_from(p: Vector2, min_d: float) -> void:
+	if mode == Mode.SIT:
+		return
 	var cur := pos2()
 	var rel := cur - p
 	var d2 := rel.length_squared()
@@ -564,6 +628,12 @@ func _tick_walk(delta: float) -> void:
 			_tick_wait(delta)
 		Mode.WORK:
 			_tick_work(delta)
+		Mode.SEEK:
+			_tick_seek(delta)
+		Mode.SIT:
+			_tick_sit(delta)
+		Mode.CHAT:
+			_tick_chat(delta)
 		_:
 			_tick_move(delta)
 
@@ -630,6 +700,81 @@ func _tick_work(delta: float) -> void:
 		wait_t = 0.0
 		_stop_work()
 		mode = Mode.MOVE
+
+
+func _tick_seek(delta: float) -> void:
+	wait_t -= delta
+	if wait_t <= 0.0:
+		_end_social()
+		manager.rejoin(self)
+		return
+	var next := _pos.move_toward(_seat_at, walk_speed() * 0.8 * delta)
+	if manager.on_road(next):
+		_end_social()
+		manager.rejoin(self)
+		return
+	var mv := next - _pos
+	_pos = next
+	global_position = Vector3(_pos.x, global_position.y, _pos.y)
+	if mv.length_squared() > 0.000004:
+		_face(mv.normalized(), delta)
+	if _pos.distance_to(_seat_at) < 0.03:
+		mode = Mode.SIT
+		_sit_t = _rng.randf_range(15.0, 60.0)
+		_soc_t = _rng.randf_range(1.0, 3.0)
+		body.hold(CharBody.Gesture.SIT)
+
+
+func _tick_sit(delta: float) -> void:
+	var k := 1.0 - exp(-6.0 * delta)
+	_pos = _pos.lerp(_seat_at, k)
+	global_position = Vector3(_pos.x, global_position.y, _pos.y)
+	rotation.y = lerp_angle(rotation.y, _seat_yaw, k)
+	_sit_t -= delta
+	if _rising:
+		if _sit_t <= 0.0:
+			_end_social()
+			manager.rejoin(self)
+		return
+	if _sit_t <= 0.0:
+		_rising = true
+		_sit_t = 0.5
+		body.stop_gesture(CharBody.Gesture.SIT)
+		return
+	_soc_t -= delta
+	if _soc_t <= 0.0:
+		_soc_t = _rng.randf_range(3.0, 8.0)
+		var fwd := Vector2(-sin(_seat_yaw), -cos(_seat_yaw))
+		var side := Vector2(cos(_seat_yaw), -sin(_seat_yaw))
+		var at := _pos + fwd * _rng.randf_range(2.0, 8.0) + side * _rng.randf_range(-5.0, 5.0)
+		var h := 0.6 if _rng.randf() < 0.3 else 1.4
+		body.look_at_point(Vector3(at.x, global_position.y + h, at.y), _soc_t)
+
+
+func _tick_chat(delta: float) -> void:
+	_move_to(_anchor + nudge, 5.0, delta, false)
+	wait_t -= delta
+	if wait_t <= 0.0:
+		_end_social()
+		manager.rejoin(self)
+		return
+	var d := _chat_c - _pos
+	if d.length_squared() > 0.0025:
+		_face(d.normalized(), delta)
+	_soc_t -= delta
+	if _soc_t > 0.0:
+		return
+	_soc_t = _rng.randf_range(1.5, 4.0)
+	var r := _rng.randf()
+	if r < 0.5:
+		body.play(CharBody.Gesture.TALK, _rng.randf_range(1.5, 3.5))
+	elif r < 0.68:
+		body.play(CharBody.Gesture.NOD)
+	elif r < 0.8:
+		body.play(CharBody.Gesture.SHRUG)
+	elif r < 0.9:
+		body.play(CharBody.Gesture.NOD, 1.8)
+	body.look_at_point(Vector3(_chat_c.x, global_position.y + 1.5, _chat_c.y), 2.5)
 
 
 func _tick_idle(delta: float) -> void:
