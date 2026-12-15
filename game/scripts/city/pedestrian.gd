@@ -8,6 +8,20 @@ enum Work { NONE, SWEEP, LITTER }
 const NO_SEAT := Vector3i(2147483647, 0, 0)
 const VEST_SWEEP := Color(0.95, 0.42, 0.04)
 const VEST_LITTER := Color(0.86, 0.9, 0.12)
+const PROBE_PERIOD := 0.8
+const LANE_STEPS := [0.4, 0.9, 1.4, 1.9, 2.4]
+const LANE_MARGIN := 0.3
+const LANE_SPEED := 0.6
+const LANE_DEFAULT_CAP := 0.9
+const ACCEL := 1.6
+const DECEL := 2.6
+const CROSS_ACCEL := 5.0
+const CORNER_R := 1.5
+const FADE_LEN := 1.2
+const PAUSE_MIN := 16.0
+const PAUSE_MAX := 48.0
+const UTURN_SHARE := 0.07
+const PAIR_GAP := 0.85
 
 const JACKETS := [
 	Color(0.22, 0.26, 0.32), Color(0.45, 0.16, 0.14), Color(0.2, 0.34, 0.24), Color(0.52, 0.46, 0.36),
@@ -29,7 +43,7 @@ var step_end := -1
 var cur_edge := -1
 var cur_kind := 0
 var speed := 1.3
-var keep := 0.45
+var keep := 1.0
 var stroller := false
 var cap := INF
 var nudge := Vector2.ZERO
@@ -43,6 +57,14 @@ var called := false
 var call_sev := 0.0
 var lat := 0.0
 var lat_target := 0.0
+var lane_pref := 0.0
+var route_noise := 0.0
+var route_seed := 0
+var buddy: Pedestrian
+var leader: Pedestrian
+var lim_pos := 0.0
+var lim_neg := 0.0
+var buddy_k := 1.0
 
 var body: CharBody
 var _surface := WorldChunk.SurfaceCache.new()
@@ -87,6 +109,35 @@ var _rising := false
 var _sit_t := 0.0
 var _soc_t := 0.0
 var _chat_c := Vector2.ZERO
+var _off := 0.0
+var _odo := 0.0
+var _lane_amp := 0.25
+var _lane_freq := 0.3
+var _lane_phase := 0.0
+var _pace_phase := 0.0
+var _probe_t := 0.0
+var _vel_s := 0.0
+var _rev := 1.0
+var _pause_t := 0.0
+var _pause_in := 20.0
+var _back_left := 0.0
+var _back_wait := 0.0
+var _pause_phone := false
+var _pending_back := false
+var _safe_t := 0.0
+var _bld_exit := Vector2.INF
+var _c_on := false
+var _c_step := -1
+var _c_r := 0.0
+var _c_z := 0.0
+var _c_extra := 0.0
+var _c_p0 := Vector2.ZERO
+var _c_p1 := Vector2.ZERO
+var _c_p2 := Vector2.ZERO
+var _carry := 0.0
+var _fade_in := false
+var _peek := PackedVector2Array()
+var _peek_step := -1
 
 
 func _ready() -> void:
@@ -113,9 +164,26 @@ func _ready() -> void:
 	_speed_k = (1.0 - maxf(body.look.age - 0.55, 0.0) * 0.9) * (0.92 + body.look.energy * 0.08) * body.look.pace
 	if body.look.arms == CharLook.Arms.TEXTING:
 		_speed_k *= 0.85
-	keep = _rng.randf_range(0.3, 0.55)
+	_roll_traits()
 	if work != Work.NONE:
 		_equip()
+
+
+func reseed(value: int) -> void:
+	_rng.seed = value
+	_roll_traits()
+
+
+func _roll_traits() -> void:
+	lane_pref = _rng.randf_range(-0.45, 1.0)
+	_lane_amp = _rng.randf_range(0.1, 0.4)
+	_lane_freq = _rng.randf_range(0.18, 0.55)
+	_lane_phase = _rng.randf() * TAU
+	_pace_phase = _rng.randf() * TAU
+	_probe_t = _rng.randf() * PROBE_PERIOD
+	_pause_in = _rng.randf_range(PAUSE_MIN * 0.4, PAUSE_MAX)
+	_safe_t = _rng.randf() * 0.5
+	route_noise = _rng.randf_range(0.0, 0.35)
 
 
 static func vest_color(w: Work) -> Color:
@@ -190,11 +258,21 @@ func walk_speed() -> float:
 
 
 func heading() -> Vector2:
-	return _dir
+	return _dir * _rev
+
+
+func vel2() -> Vector2:
+	return _dir * (_rev * _vel_s)
 
 
 func moving() -> bool:
-	return state == State.WALK and mode == Mode.MOVE
+	return state == State.WALK and mode == Mode.MOVE and _pause_t <= 0.0 and _back_wait <= 0.0
+
+
+func room(side: float) -> float:
+	if side * _rev > 0.0:
+		return maxf(lim_pos - _off, 0.0)
+	return maxf(lim_neg + _off, 0.0)
 
 
 func path_mult() -> float:
@@ -219,6 +297,11 @@ func start_lead(lead: PackedVector2Array, kind: int, end_node: int) -> void:
 	lat = 0.0
 	lat_target = 0.0
 	nudge = Vector2.ZERO
+	_vel_s = 0.0
+	_pause_t = 0.0
+	_back_left = 0.0
+	_back_wait = 0.0
+	_carry = 0.0
 	steps = PackedInt32Array()
 	step_i = -1
 	node = -1
@@ -237,15 +320,24 @@ func start_lead(lead: PackedVector2Array, kind: int, end_node: int) -> void:
 		return
 	_set_line(lead, RoadNetwork.line_length(lead))
 	mode = Mode.MOVE
+	_fade_in = true
+	_probe_lanes()
 
 
 func set_route(st: PackedInt32Array, g: int) -> void:
 	plan_pending = false
+	var from := step_end if step_end >= 0 else node
 	steps = st
 	step_i = -1
 	goal = g
 	if state == State.WALK and mode == Mode.IDLE and wait_t <= 0.0:
 		_next_step()
+	if buddy != null and is_instance_valid(buddy) and buddy.leader == self and buddy.state == State.WALK:
+		var bfrom := buddy.step_end if buddy.step_end >= 0 else buddy.node
+		if bfrom == from:
+			buddy.set_route(st, g)
+		else:
+			manager.break_pair(self)
 
 
 func clear_route() -> void:
@@ -268,12 +360,17 @@ func _set_line(p: PackedVector2Array, ln: float) -> void:
 	path_d = 0.0
 	_seg = 0
 	_seg_d = 0.0
+	_c_on = false
+	_c_extra = 0.0
 	if p.size() >= 2:
 		_dir = (p[1] - p[0]).normalized()
 
 
 func _advance(d: float) -> Vector2:
 	var n := path.size()
+	while _seg > 0 and d < _seg_d:
+		_seg -= 1
+		_seg_d -= path[_seg].distance_to(path[_seg + 1])
 	while _seg < n - 2:
 		var ln := path[_seg].distance_to(path[_seg + 1])
 		if _seg_d + ln >= d:
@@ -297,11 +394,14 @@ func _next_step() -> void:
 		return
 	var net := manager.net
 	var st := steps[step_i]
+	var carried := _carry if _c_step == st else 0.0
+	_carry = 0.0
 	cur_edge = st >> 1
 	cur_kind = net.e_kind[cur_edge]
 	node = net.step_from(st)
 	step_end = net.step_to(st)
-	_set_line(net.step_points(st), net.e_len[cur_edge])
+	_set_line(_peek if _peek_step == st else net.step_points(st), net.e_len[cur_edge])
+	_peek_step = -1
 	_hurry = 1.0
 	if cur_kind == PedNetwork.CROSSING:
 		mode = Mode.WAIT
@@ -309,8 +409,56 @@ func _next_step() -> void:
 		_check_t = _rng.randf_range(0.15, 0.6) + body.look.age * 0.4
 		_look_t = 0.0
 		_look_side = -1.0
+		_vel_s = 0.0
 	else:
 		mode = Mode.MOVE
+		path_d = minf(carried, path_len * 0.5)
+		_fade_in = carried <= 0.0
+		_plan_corner()
+		_probe_lanes()
+
+
+func _plan_corner() -> void:
+	_c_step = -1
+	if step_i + 1 >= steps.size() or path.size() < 2:
+		return
+	var net := manager.net
+	var nst := steps[step_i + 1]
+	if net.e_kind[nst >> 1] == PedNetwork.CROSSING:
+		return
+	var np := net.step_points(nst)
+	if np.size() < 2:
+		return
+	var nlen := net.e_len[nst >> 1]
+	var r := minf(CORNER_R, minf(path_len, nlen) * 0.45)
+	if r < 0.4:
+		return
+	var din := (path[path.size() - 1] - path[path.size() - 2]).normalized()
+	var dout := (np[1] - np[0]).normalized()
+	if din.dot(dout) < -0.7:
+		return
+	var p1 := path[path.size() - 1]
+	_c_p0 = RoadNetwork.sub_line(path, path_len - r, path_len - r)[0]
+	_c_p1 = p1
+	_c_p2 = RoadNetwork.sub_line(np, r, r)[0]
+	var z := (_c_p0.distance_to(_c_p1) + _c_p1.distance_to(_c_p2) + _c_p0.distance_to(_c_p2)) * 0.5
+	_c_r = r
+	_c_z = maxf(z, 0.1)
+	_c_extra = maxf(_c_z - r, 0.0)
+	_c_on = true
+	_c_step = nst
+	_peek = np
+	_peek_step = nst
+	_carry = r
+
+
+func _corner_point(d: float) -> Vector2:
+	var u := clampf((d - (path_len - _c_r)) / _c_z, 0.0, 1.0)
+	var q := (1.0 - u) * (1.0 - u) * _c_p0 + 2.0 * u * (1.0 - u) * _c_p1 + u * u * _c_p2
+	var tan := 2.0 * (1.0 - u) * (_c_p1 - _c_p0) + 2.0 * u * (_c_p2 - _c_p1)
+	if tan.length_squared() > 0.0001:
+		_dir = tan.normalized()
+	return q
 
 
 func _arrive() -> void:
@@ -391,6 +539,7 @@ func _end_social() -> void:
 
 
 func _end_idle() -> void:
+	_cancel_pause()
 	_end_social()
 	if _working:
 		_stop_work()
@@ -528,6 +677,10 @@ func _exit_tree() -> void:
 	if _seat_key != NO_SEAT and is_instance_valid(manager):
 		manager.release_seat(_seat_key)
 		_seat_key = NO_SEAT
+	if (buddy != null or leader != null) and is_instance_valid(manager) and manager.is_inside_tree():
+		manager.break_pair(self)
+	buddy = null
+	leader = null
 
 
 func _on_got_up() -> void:
@@ -565,6 +718,9 @@ func recovering_road() -> bool:
 
 
 func tick(delta: float) -> void:
+	if state != State.DOWN and state != State.KNOCKED and mode != Mode.SIT and _recover_building(delta):
+		_snap_feet(delta)
+		return
 	if state != State.DOWN and state != State.KNOCKED and not crossing() and _recover_road(delta):
 		_snap_feet(delta)
 		return
@@ -612,9 +768,39 @@ func separate_from(p: Vector2, min_d: float) -> void:
 	var out := p + dir * min_d
 	if manager.on_road(out) and not crossing():
 		return
+	if Sight.inside_building(out):
+		return
 	if state == State.WALK:
 		_pos = out
 	global_position = Vector3(out.x, global_position.y, out.y)
+
+
+func _recover_building(delta: float) -> bool:
+	if _bld_exit == Vector2.INF:
+		_safe_t -= delta
+		if _safe_t > 0.0:
+			return false
+		_safe_t = 0.5
+		var here := pos2()
+		if not Sight.inside_building(here):
+			return false
+		_bld_exit = GroundClear.settle(here, 0.5)
+		if _bld_exit.distance_squared_to(here) < 0.0001:
+			_bld_exit = Vector2.INF
+			return false
+	var current := pos2()
+	_pos = current.move_toward(_bld_exit, 3.0 * delta)
+	global_position = Vector3(_pos.x, global_position.y, _pos.y)
+	var mv := _pos - current
+	if mv.length_squared() > 0.000004:
+		_face(mv.normalized(), delta)
+	if _pos.distance_squared_to(_bld_exit) < 0.01:
+		_bld_exit = Vector2.INF
+		_safe_t = 8.0
+		_cancel_pause()
+		if state == State.WALK:
+			manager.rejoin(self)
+	return true
 
 
 func _recover_road(delta: float) -> bool:
@@ -635,6 +821,9 @@ func _recover_road(delta: float) -> bool:
 
 func _tick_walk(delta: float) -> void:
 	nudge = nudge.move_toward(nudge_target, 1.6 * delta)
+	if mode != Mode.MOVE:
+		_vel_s = 0.0
+		_rev = 1.0
 	match mode:
 		Mode.IDLE:
 			_tick_idle(delta)
@@ -663,20 +852,217 @@ func _tick_move(delta: float) -> void:
 			mode = Mode.WORK
 			_begin_work(_rng.randf_range(4.0, 9.0))
 			return
-	var spd := walk_speed() * _hurry if crossing_now else minf(walk_speed(), cap)
-	path_d = minf(path_d + spd * delta, path_len)
-	if path_d >= path_len and _pos.distance_to(path[-1]) <= 0.2:
+	if not crossing_now:
+		_behave(delta)
+	var backing := _back_left > 0.0
+	_rev = -1.0 if backing else 1.0
+	var want := 0.0
+	if crossing_now:
+		want = walk_speed() * _hurry
+	elif _pause_t <= 0.0 and _back_wait <= 0.0:
+		want = minf(walk_speed() * _pace_now() * buddy_k, cap)
+		if backing:
+			want = minf(want, 0.5 + _back_left * 1.2)
+	var rate := CROSS_ACCEL if crossing_now else (DECEL if want < _vel_s else ACCEL)
+	_vel_s = move_toward(_vel_s, want, rate * delta)
+	var dist := _vel_s * delta
+	var end_d := path_len + _c_extra
+	if backing:
+		path_d = maxf(path_d - dist, 0.0)
+		_back_left -= dist
+		if _back_left <= 0.0 or path_d <= 0.2:
+			_finish_back()
+	else:
+		path_d = minf(path_d + dist, end_d)
+	_odo += dist
+	if path_d >= end_d and (_c_on or _pos.distance_to(path[-1]) <= 0.2):
 		_next_step()
 		return
-	var p := _advance(path_d)
-	if crossing_now or path_d >= path_len:
+	var p: Vector2
+	if _c_on and path_d > path_len - _c_r:
+		p = _corner_point(path_d)
+	else:
+		p = _advance(path_d)
+	if crossing_now or (path_d >= end_d and not _c_on):
 		_move_to(p, 12.0, delta, true)
 		return
+	_probe_t -= delta
+	if _probe_t <= 0.0:
+		_probe_t = PROBE_PERIOD * _rng.randf_range(0.8, 1.2)
+		_probe_lanes()
+	var fade := 1.0
+	if not _c_on:
+		fade = clampf((end_d - path_d) / FADE_LEN, 0.0, 1.0)
+	if _fade_in:
+		fade = minf(fade, clampf(path_d / FADE_LEN, 0.0, 1.0))
+	_off = move_toward(_off, _lane_target(), LANE_SPEED * delta)
 	lat = move_toward(lat, lat_target, 1.6 * delta)
-	var tgt := p + Vector2(-_dir.y, _dir.x) * (keep + lat) + nudge
+	var normal := Vector2(-_dir.y, _dir.x)
+	var side := normal.dot(nudge)
+	var lateral := clampf(_off + side, -lim_neg, lim_pos) * fade + lat
+	var tgt := p + normal * lateral + (nudge - normal * side) * 0.5
 	if manager.on_road(tgt):
 		tgt = p
 	_move_to(tgt, 7.0, delta, true)
+
+
+func _anchored() -> Vector2:
+	var q := _anchor + nudge
+	return _anchor if Sight.inside_building(q) else q
+
+
+func pair_trailing() -> bool:
+	if leader == null or not is_instance_valid(leader):
+		return false
+	return leader.lim_neg + leader._off < PAIR_GAP and leader.lim_pos - leader._off < PAIR_GAP
+
+
+func _pace_now() -> float:
+	return 1.0 + 0.09 * sin(_odo * 0.11 + _pace_phase)
+
+
+func _lane_cap() -> float:
+	if cur_edge >= 0 and cur_edge < manager.net.e_w.size() and cur_kind != PedNetwork.CROSSING:
+		return clampf(manager.net.e_w[cur_edge] * 0.5, 0.35, 2.4)
+	return LANE_DEFAULT_CAP
+
+
+func _lane_target() -> float:
+	var cap := _lane_cap()
+	var want := 0.0
+	if leader != null and is_instance_valid(leader):
+		if leader.lim_neg + leader._off >= PAIR_GAP:
+			want = leader._off - PAIR_GAP
+		elif leader.lim_pos - leader._off >= PAIR_GAP:
+			want = leader._off + PAIR_GAP
+		else:
+			want = leader._off
+	else:
+		want = (lane_pref + _lane_amp * sin(_odo * _lane_freq + _lane_phase)) * cap * keep
+	want *= _rev
+	return clampf(want, -lim_neg, lim_pos)
+
+
+func _lane_free(pt: Array, off: float) -> bool:
+	var d: Vector2 = pt[1]
+	var q: Vector2 = pt[0] + Vector2(-d.y, d.x) * off
+	return not Sight.near_building(q, LANE_MARGIN) and not manager.on_road(q)
+
+
+func _probe_lanes() -> void:
+	if path.size() < 2:
+		return
+	var cap := _lane_cap()
+	var pa := path_point(path_d + 0.8)
+	var pb := path_point(path_d + 2.6)
+	var base: Vector2 = pa[0]
+	var nrm: Vector2 = Vector2(-(pa[1] as Vector2).y, (pa[1] as Vector2).x)
+	for si in 2:
+		var sgn := 1.0 if si == 0 else -1.0
+		var free := 0.0
+		for d: float in LANE_STEPS:
+			if d > cap:
+				break
+			if not _lane_free(pa, sgn * d) or not _lane_free(pb, sgn * d):
+				break
+			free = d
+		if free > 0.0 and _world_ray(base, base + nrm * sgn * (free + 0.2), 0.5):
+			free = maxf(free - 0.4, 0.0)
+		if si == 0:
+			lim_pos = free
+		else:
+			lim_neg = free
+
+
+func _world_ray(a: Vector2, b: Vector2, h: float) -> bool:
+	if not is_inside_tree():
+		return false
+	var space := get_world_3d().direct_space_state
+	var q := PhysicsRayQueryParameters3D.create(Vector3(a.x, global_position.y + h, a.y), Vector3(b.x, global_position.y + h, b.y), 1)
+	return not space.intersect_ray(q).is_empty()
+
+
+func _behave(delta: float) -> void:
+	if _back_wait > 0.0:
+		_back_wait -= delta
+		return
+	if _pause_t > 0.0:
+		_pause_t -= delta
+		if _pause_t <= 0.0:
+			_pause_t = 0.0
+			_end_pause()
+		return
+	_pause_in -= delta
+	if _pause_in > 0.0 or work != Work.NONE or leader != null or buddy != null:
+		return
+	_pause_in = _rng.randf_range(PAUSE_MIN, PAUSE_MAX)
+	if path_d < 2.5 or path_len - path_d < 6.0 or cap < INF:
+		return
+	_begin_pause()
+
+
+func _begin_pause() -> void:
+	var roll := _rng.randf()
+	_pause_t = _rng.randf_range(2.0, 4.5)
+	if roll < UTURN_SHARE:
+		_pause_t = 0.9
+		body.play(CharBody.Gesture.SHRUG)
+		_pause_phone = false
+		_pending_back = true
+		return
+	_pending_back = false
+	if roll < 0.3:
+		body.play(CharBody.Gesture.LOOK_AROUND)
+	elif roll < 0.52:
+		var pa := path_point(path_d)
+		var d: Vector2 = pa[1]
+		var nrm := Vector2(-d.y, d.x)
+		var here: Vector2 = pa[0]
+		var side := 1.0 if Sight.near_building(here + nrm * 2.2, 1.6) else -1.0
+		if not Sight.near_building(here + nrm * side * 2.2, 1.6):
+			body.play(CharBody.Gesture.LOOK_AROUND)
+		else:
+			var at := here + nrm * side * 2.4
+			body.look_at_point(Vector3(at.x, global_position.y + 1.5, at.y), _pause_t)
+	elif roll < 0.72 and body.look.arms == CharLook.Arms.FREE:
+		body.hold(CharBody.Gesture.PHONE)
+		_idle_phone = true
+		_pause_phone = true
+	elif roll < 0.84:
+		body.play(CharBody.Gesture.WATCH)
+	elif roll < 0.94:
+		body.play(CharBody.Gesture.SCRATCH)
+	else:
+		body.play(CharBody.Gesture.STRETCH)
+
+
+func _end_pause() -> void:
+	if _pause_phone:
+		_pause_phone = false
+		_idle_phone = false
+		body.stop_gesture(CharBody.Gesture.PHONE)
+	if _pending_back:
+		_pending_back = false
+		_back_left = minf(_rng.randf_range(3.0, 8.0), path_d - 0.6)
+		if _back_left < 1.5:
+			_back_left = 0.0
+
+
+func _finish_back() -> void:
+	_back_left = 0.0
+	_vel_s = 0.0
+	_back_wait = _rng.randf_range(0.7, 1.5)
+	body.play(CharBody.Gesture.LOOK_AROUND)
+
+
+func _cancel_pause() -> void:
+	_pause_t = 0.0
+	_back_wait = 0.0
+	_back_left = 0.0
+	_pending_back = false
+	_rev = 1.0
+	if _pause_phone:
+		_pause_phone = false
 
 
 func _tick_wait(delta: float) -> void:
@@ -708,7 +1094,7 @@ func _tick_wait(delta: float) -> void:
 
 
 func _tick_work(delta: float) -> void:
-	_move_to(_anchor + nudge, 5.0, delta, false)
+	_move_to(_anchored(), 5.0, delta, false)
 	wait_t -= delta
 	if wait_t <= 0.0:
 		wait_t = 0.0
@@ -766,7 +1152,7 @@ func _tick_sit(delta: float) -> void:
 
 
 func _tick_chat(delta: float) -> void:
-	_move_to(_anchor + nudge, 5.0, delta, false)
+	_move_to(_anchored(), 5.0, delta, false)
 	wait_t -= delta
 	if wait_t <= 0.0:
 		_end_social()
@@ -792,7 +1178,7 @@ func _tick_chat(delta: float) -> void:
 
 
 func _tick_idle(delta: float) -> void:
-	_move_to(_anchor + nudge, 5.0, delta, false)
+	_move_to(_anchored(), 5.0, delta, false)
 	if wait_t <= 0.0:
 		return
 	wait_t -= delta

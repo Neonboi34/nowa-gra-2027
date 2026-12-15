@@ -9,6 +9,8 @@ const CROSS_SPEED := 1.65
 const STOP_RADIUS := 24.0
 const SPAWN_SAMPLE := 12.0
 const WALKER_GAP := 0.72
+const CROWD_R := 4.0
+const PAIR_LEAD_GAP := 1.1
 
 var streamer: WorldStreamer
 var traffic: TrafficManager
@@ -23,6 +25,7 @@ var work_max := 2
 var bench_share := 0.1
 var chat_share := 0.05
 var chat_min_density := 0.6
+var pair_share := 0.07
 var spawn_max := 140.0
 const BENCH_RANGE := 30.0
 const PATH_SHARE := 0.4
@@ -44,6 +47,10 @@ var _skip := false
 var _skipped := 0.0
 var _skirt_t := 0.0
 var _crowd_t := 0.0
+var _pair_t := 0.0
+var _grid := {}
+var _r_push := Vector2.ZERO
+var _r_cap := INF
 var _plan_queue: Array = []
 var _cars: Array = []
 var _stops := PackedVector2Array()
@@ -178,6 +185,10 @@ func _peds_step(delta: float) -> void:
 	if _crowd_t <= 0.0:
 		_crowd_t = 0.1
 		_update_crowd()
+	_pair_t -= delta
+	if _pair_t <= 0.0:
+		_pair_t = 0.1
+		_update_pairs()
 	_avoid_tick -= delta
 	var check_avoid := _avoid_tick <= 0.0
 	if check_avoid:
@@ -222,7 +233,7 @@ func _peds_spawn_step(delta: float) -> void:
 
 
 func request_plan(ped: Pedestrian, keep_goal: bool, avoid := -1) -> void:
-	if ped.plan_pending:
+	if ped.plan_pending or (ped.leader != null and is_instance_valid(ped.leader)):
 		return
 	ped.plan_pending = true
 	_plan_queue.append([ped, keep_goal, avoid])
@@ -251,8 +262,9 @@ func _plan(ped: Pedestrian, keep_goal: bool, avoid: int) -> void:
 		ped.plan_pending = false
 		rejoin(ped)
 		return
+	ped.route_seed = _rng.randi() & 0xffffff
 	if keep_goal and ped.goal >= 0 and ped.goal != from:
-		var st := net.route(from, ped.goal, ped.path_mult(), CROSS_PEN, avoid)
+		var st := net.route(from, ped.goal, ped.path_mult(), CROSS_PEN, avoid, 2600, ped.route_noise, ped.route_seed)
 		if not st.is_empty():
 			ped.set_route(st, ped.goal)
 			return
@@ -260,7 +272,7 @@ func _plan(ped: Pedestrian, keep_goal: bool, avoid: int) -> void:
 		var g := net.random_goal(from, 45.0, 200.0, _rng, ped.stroller)
 		if g < 0 or g == from:
 			continue
-		var st := net.route(from, g, ped.path_mult(), CROSS_PEN, avoid)
+		var st := net.route(from, g, ped.path_mult(), CROSS_PEN, avoid, 2600, ped.route_noise, ped.route_seed)
 		if not st.is_empty():
 			ped.set_route(st, g)
 			return
@@ -346,84 +358,155 @@ func _update_crowd() -> void:
 	push.resize(n)
 	var caps := PackedFloat32Array()
 	caps.resize(n)
+	_grid.clear()
 	for i in n:
-		pos[i] = list[i].pos2()
+		var p := list[i].pos2()
+		pos[i] = p
 		caps[i] = INF
+		var key := _cell_key(floori(p.x / CROWD_R), floori(p.y / CROWD_R))
+		var bucket: Array = _grid.get(key, [])
+		if bucket.is_empty():
+			_grid[key] = bucket
+		bucket.append(i)
 	for i in n:
-		for j in range(i + 1, n):
-			var rel := pos[j] - pos[i]
-			var d2 := rel.length_squared()
-			if d2 > 2.6:
-				continue
-			var dist := sqrt(d2)
-			var ra := _react(list[i], list[j], rel, dist)
-			var rb := _react(list[j], list[i], -rel, dist)
-			push[i] += ra[0]
-			push[j] += rb[0]
-			caps[i] = minf(caps[i], ra[1])
-			caps[j] = minf(caps[j], rb[1])
+		var cx := floori(pos[i].x / CROWD_R)
+		var cz := floori(pos[i].y / CROWD_R)
+		for dx in range(-1, 2):
+			for dz in range(-1, 2):
+				var bucket: Array = _grid.get(_cell_key(cx + dx, cz + dz), [])
+				for j: int in bucket:
+					if j <= i:
+						continue
+					var rel := pos[j] - pos[i]
+					var d2 := rel.length_squared()
+					if d2 > CROWD_R * CROWD_R:
+						continue
+					var dist := sqrt(d2)
+					var mates := list[i].leader == list[j] or list[j].leader == list[i]
+					if mates and dist > 0.5:
+						continue
+					_react(list[i], list[j], rel, dist)
+					push[i] += _r_push
+					caps[i] = minf(caps[i], _r_cap)
+					_react(list[j], list[i], -rel, dist)
+					push[j] += _r_push
+					caps[j] = minf(caps[j], _r_cap)
 	var walker := _walker_pos()
 	if walker.is_finite():
 		for i in n:
 			var rel := walker - pos[i]
 			var d2 := rel.length_squared()
-			if d2 > 6.0:
+			if d2 > 12.25:
 				continue
-			var ra := _react_walker(list[i], rel, sqrt(d2))
-			push[i] += ra[0]
-			caps[i] = minf(caps[i], ra[1])
+			_react_walker(list[i], rel, sqrt(d2))
+			push[i] += _r_push
+			caps[i] = minf(caps[i], _r_cap)
 	for i in n:
 		list[i].nudge_target = push[i].limit_length(0.7)
 		list[i].cap = caps[i]
 
 
-func _react_walker(me: Pedestrian, rel: Vector2, dist: float) -> Array:
-	var push := Vector2.ZERO
-	var cap := INF
+func _cell_key(cx: int, cz: int) -> int:
+	return (cx * 73856093) ^ (cz * 19349663)
+
+
+func _react_walker(me: Pedestrian, rel: Vector2, dist: float) -> void:
+	_r_push = Vector2.ZERO
+	_r_cap = INF
 	if not me.moving():
 		if dist < 1.1:
 			var away := -rel / dist if dist > 0.01 else Vector2.from_angle(_rng.randf() * TAU)
-			push = away * (1.1 - dist) * 0.8
-		return [push, cap]
+			_r_push = away * (1.1 - dist) * 0.8
+		return
 	var h := me.heading()
 	var right := Vector2(-h.y, h.x)
 	var ahead := rel.dot(h)
 	var lat := right.dot(rel)
-	if ahead < -0.3 or ahead > 2.0 or absf(lat) >= 1.1:
-		return [push, cap]
+	var look := 2.0 + clampf(me.vel2().dot(rel) / maxf(dist, 0.01), 0.0, 2.0) * 0.7
+	if ahead < -0.3 or ahead > look or absf(lat) >= 1.15:
+		return
 	var sgn := -signf(lat)
 	if absf(lat) < 0.05:
 		sgn = 1.0
-	push = right * sgn * (1.1 - absf(lat)) * clampf(2.0 - ahead, 0.4, 1.0)
+	if me.room(sgn) < 0.2 and me.room(-sgn) > 0.5:
+		sgn = -sgn
+	_r_push = right * sgn * (1.15 - absf(lat)) * clampf((look - ahead) / maxf(look * 0.7, 0.8), 0.25, 1.0)
 	if ahead < 1.2 and absf(lat) < 0.6:
-		cap = 0.6
-	return [push, cap]
+		_r_cap = 0.6
 
 
-func _react(me: Pedestrian, other: Pedestrian, rel: Vector2, dist: float) -> Array:
-	var push := Vector2.ZERO
-	var cap := INF
+func _react(me: Pedestrian, other: Pedestrian, rel: Vector2, dist: float) -> void:
+	_r_push = Vector2.ZERO
+	_r_cap = INF
 	if not me.moving():
 		if dist < 0.8:
 			var away := -rel / dist if dist > 0.01 else Vector2.from_angle(_rng.randf() * TAU)
-			push = away * (0.8 - dist) * 0.6
-		return [push, cap]
+			_r_push = away * (0.8 - dist) * 0.6
+		return
 	var h := me.heading()
 	var right := Vector2(-h.y, h.x)
 	var ahead := rel.dot(h)
 	var lat := right.dot(rel)
-	if ahead < -0.3 or ahead > 1.6 or absf(lat) >= 0.85:
-		return [push, cap]
+	var closing := (me.vel2() - other.vel2()).dot(rel) / maxf(dist, 0.01)
+	var look := 1.6 + clampf(closing, 0.0, 3.2) * 0.85
+	if ahead < -0.3 or ahead > look or absf(lat) >= 0.95:
+		return
 	var same := other.moving() and other.heading().dot(h) > 0.6
 	var sgn := -signf(lat)
 	if same and ahead > 0.0:
 		sgn = -1.0
-		if ahead < 0.9 and other.walk_speed() < me.walk_speed():
-			cap = maxf(other.walk_speed() * 0.95, 0.25)
-	elif absf(lat) < 0.05:
+		if ahead < 0.9 and other.walk_speed() < me.walk_speed() and me.room(-1.0) < 0.5:
+			_r_cap = maxf(other.walk_speed() * 0.95, 0.25)
+	elif absf(lat) < 0.08:
 		sgn = 1.0
-	push = right * sgn * (0.85 - absf(lat)) * clampf(1.6 - ahead, 0.3, 1.0)
-	return [push, cap]
+	if me.room(sgn) < 0.15 and me.room(-sgn) > 0.4:
+		sgn = -sgn
+	elif me.room(sgn) < 0.15 and ahead < 1.0 and absf(lat) < 0.55:
+		_r_cap = minf(_r_cap, 0.35)
+	_r_push = right * sgn * (0.95 - absf(lat)) * clampf((look - ahead) / maxf(look * 0.7, 0.8), 0.25, 1.0)
+
+
+func _update_pairs() -> void:
+	for o in peds:
+		var f := o as Pedestrian
+		if not is_instance_valid(f) or f.leader == null:
+			continue
+		var l := f.leader
+		var broken := not is_instance_valid(l) or l.state != Pedestrian.State.WALK or f.state != Pedestrian.State.WALK
+		if not broken:
+			broken = l.mode == Pedestrian.Mode.SEEK or l.mode == Pedestrian.Mode.SIT or l.mode == Pedestrian.Mode.CHAT or l.mode == Pedestrian.Mode.WORK
+		if not broken:
+			broken = l.pos2().distance_squared_to(f.pos2()) > 196.0
+		if broken:
+			_break_pair(f)
+			continue
+		var gap := 0.0
+		if l.step_i == f.step_i:
+			gap = l.path_d - f.path_d
+		elif l.step_i > f.step_i:
+			gap = 3.0
+		else:
+			gap = -3.0
+		var g0 := PAIR_LEAD_GAP if f.pair_trailing() else 0.0
+		f.buddy_k = clampf(1.0 + (gap - g0) * 0.9, 0.55, 1.45)
+		l.buddy_k = clampf(1.0 - (gap - g0) * 0.7, 0.55, 1.0)
+
+
+func break_pair(ped: Pedestrian) -> void:
+	var f := ped if ped.leader != null else ped.buddy
+	if f != null and is_instance_valid(f):
+		_break_pair(f)
+
+
+func _break_pair(f: Pedestrian) -> void:
+	var l := f.leader
+	f.leader = null
+	f.buddy_k = 1.0
+	if l != null and is_instance_valid(l):
+		l.buddy = null
+		l.buddy_k = 1.0
+	if f.state == Pedestrian.State.WALK and f.mode == Pedestrian.Mode.IDLE and f.wait_t <= 0.0:
+		request_plan(f, f.goal >= 0)
 
 
 func _update_skirts() -> void:
@@ -813,6 +896,29 @@ func _spawn_chat(p: Vector2) -> bool:
 	return true
 
 
+func _spawn_buddy(lead: Pedestrian, ei: int, d: float, fwd: bool) -> void:
+	if not LookPool.available(LookPool.Mode.RANDOM):
+		return
+	var ln := net.e_len[ei]
+	var back := clampf(d + (-0.9 if fwd else 0.9), 0.1, ln - 0.1)
+	if absf(back - d) < 0.5:
+		return
+	var p := RoadNetwork.sub_line(net.e_pts[ei], back, back)[0]
+	if on_road(p) or Sight.inside_building(p):
+		return
+	var b := Pedestrian.new()
+	b.manager = self
+	add_child(b)
+	b.global_position = Terrain.at2(p)
+	b._snap_feet(0.0)
+	b.speed = lead.speed
+	b._speed_k = lead._speed_k
+	b.leader = lead
+	lead.buddy = b
+	b.start_lead(_lead_along(ei, back, fwd), net.e_kind[ei], net.e_b[ei] if fwd else net.e_a[ei])
+	peds.append(b)
+
+
 func _chat_ok(p: Vector2) -> bool:
 	if Atmosphere.rain > 0.3 or Atmosphere.night > 0.6 or _rng.randf() > chat_share:
 		return false
@@ -861,4 +967,6 @@ func _spawn_some() -> void:
 		ped.start_lead(_lead_along(ei, d, fwd), net.e_kind[ei], net.e_b[ei] if fwd else net.e_a[ei])
 		peds.append(ped)
 		request_plan(ped, false)
+		if not ped.stroller and ped.work == Pedestrian.Work.NONE and _rng.randf() < pair_share:
+			_spawn_buddy(ped, ei, d, fwd)
 		return

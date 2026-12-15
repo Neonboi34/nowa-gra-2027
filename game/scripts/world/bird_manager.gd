@@ -48,6 +48,7 @@ var _rng := RandomNumberGenerator.new()
 var _spawn_t := 0.0
 var _warm := 4.0
 var _mm: Array[MultiMesh] = []
+var _space: PhysicsDirectSpaceState3D
 
 
 func setup(p: Node3D, s: WorldStreamer, peds: PedestrianManager, cam: Camera3D) -> void:
@@ -197,6 +198,8 @@ func _wing_arrays(crow: bool) -> Array:
 
 
 func _process(delta: float) -> void:
+	if is_inside_tree():
+		_space = get_world_3d().direct_space_state
 	if not enabled or player == null or not is_instance_valid(player):
 		_flush_render()
 		return
@@ -286,6 +289,10 @@ func _find_spot(p: Vector2, crow: bool) -> Vector2:
 			return Vector2.INF
 		var q: Vector2 = hit[2]
 		var jitter := Vector2(_rng.randf_range(-1.2, 1.2), _rng.randf_range(-1.2, 1.2))
+		if not GroundClear.free_at(q + jitter, 0.4):
+			jitter = Vector2.ZERO
+			if not GroundClear.free_at(q, 0.4):
+				return Vector2.INF
 		return q + jitter
 	var surf: String = streamer.surface_at(Vector3(p.x, 0.0, p.y)).get("name", "")
 	if surf != "field" and surf != "grass":
@@ -297,6 +304,8 @@ func _find_spot(p: Vector2, crow: bool) -> Vector2:
 		var s2: String = streamer.surface_at(Vector3(o.x, 0.0, o.y)).get("name", "")
 		if s2 != "field" and s2 != "grass":
 			return Vector2.INF
+	if not GroundClear.free_at(p, 0.6):
+		return Vector2.INF
 	return p
 
 
@@ -314,6 +323,10 @@ func _spawn_flock(c: Vector2, crow: bool, size: int) -> void:
 	for k in size:
 		var b := Bird.new()
 		b.home = Vector2.from_angle(_rng.randf() * TAU) * sqrt(_rng.randf()) * rad
+		if not _spot_ok(c, c + b.home, f.gy):
+			b.home *= 0.35
+			if not _spot_ok(c, c + b.home, f.gy):
+				continue
 		b.pos = Vector3(c.x + b.home.x, f.gy, c.y + b.home.y)
 		b.yaw = _rng.randf() * TAU
 		b.timer = _rng.randf_range(0.2, 2.0)
@@ -321,7 +334,12 @@ func _spawn_flock(c: Vector2, crow: bool, size: int) -> void:
 		b.mode = 0
 		b.target = b.home
 		f.birds.append(b)
-	_flocks.append(f)
+	if not f.birds.is_empty():
+		_flocks.append(f)
+
+
+func _spot_ok(from: Vector2, to: Vector2, y: float) -> bool:
+	return GroundClear.free_at(to, 0.15) and GroundClear.line_free(_space, from, to, y + 0.15, 0.1)
 
 
 func _update_flock(f: Flock, delta: float, pp: Vector2, day: bool) -> void:
@@ -391,6 +409,9 @@ func _update_ground(f: Flock, b: Bird, delta: float) -> void:
 					b.mode = 2
 					b.goal = b.crumb + Vector2(_rng.randf_range(-0.7, 0.7), _rng.randf_range(-0.7, 0.7))
 					b.timer = _rng.randf_range(0.5, 1.2)
+					if not _spot_ok(gp, b.goal, f.gy):
+						b.mode = 0
+						b.timer = 0.3
 			elif r < 0.45:
 				b.mode = 1
 				b.timer = _rng.randf_range(0.5, 1.6)
@@ -399,6 +420,9 @@ func _update_ground(f: Flock, b: Bird, delta: float) -> void:
 				var spread := 2.6 if f.crow else 1.9
 				b.goal = base + Vector2(_rng.randf_range(-spread, spread), _rng.randf_range(-spread, spread))
 				b.timer = _rng.randf_range(1.0, 3.0)
+				if not _spot_ok(gp, b.goal, f.gy):
+					b.mode = 0
+					b.timer = _rng.randf_range(0.4, 1.2)
 			else:
 				b.mode = 0
 				b.hop = 1.0
@@ -421,8 +445,12 @@ func _update_ground(f: Flock, b: Bird, delta: float) -> void:
 			var want := atan2(-to.x, -to.y)
 			b.yaw = lerp_angle(b.yaw, want, minf(1.0, delta * 8.0))
 			var step := to / dl * minf(dl, sp * delta)
-			b.pos.x += step.x
-			b.pos.z += step.y
+			var allowed := GroundClear.step(_space, gp, step, f.gy + 0.15, 0.1)
+			b.pos.x += allowed.x
+			b.pos.z += allowed.y
+			if allowed.length_squared() < step.length_squared() * 0.04:
+				b.mode = 0
+				b.timer = _rng.randf_range(0.3, 1.0)
 			b.bob += delta * (7.0 if f.crow else 10.0)
 	b.pos.y = f.gy
 
@@ -443,6 +471,8 @@ func _scare(f: Flock, from: Vector2) -> void:
 		b.start = b.pos
 		var off := Vector2(_rng.randf_range(-2.4, 2.4), _rng.randf_range(-2.4, 2.4))
 		var lp := landing + b.home * 0.8 + off * 0.3
+		if not GroundClear.free_at(lp, 0.15):
+			lp = landing
 		b.land = Vector3(lp.x, ly, lp.y)
 		var flat := Vector2(b.land.x - b.start.x, b.land.z - b.start.z)
 		var spd := _rng.randf_range(6.0, 8.0) if not f.crow else _rng.randf_range(5.0, 6.6)
@@ -464,11 +494,11 @@ func _find_landing(f: Flock, p: Vector2) -> Vector2:
 			if net == null:
 				return Vector2.INF
 			var hit := net.nearest(q, 10.0)
-			if not hit.is_empty():
+			if not hit.is_empty() and GroundClear.free_at(hit[2], 0.6):
 				return hit[2]
 		else:
 			var s: String = streamer.surface_at(Vector3(q.x, 0.0, q.y)).get("name", "")
-			if (s == "field" or s == "grass") and (net == null or net.nearest(q, 10.0).is_empty()):
+			if (s == "field" or s == "grass") and (net == null or net.nearest(q, 10.0).is_empty()) and GroundClear.free_at(q, 0.6):
 				return q
 	return Vector2.INF
 
