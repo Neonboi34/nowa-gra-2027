@@ -203,6 +203,11 @@ func _ready() -> void:
 	ambient.player = player
 	ambient.traffic = traffic
 	add_child(ambient)
+	var footsteps := Footsteps.new()
+	footsteps.name = "Footsteps"
+	footsteps.player = player
+	footsteps.streamer = streamer
+	add_child(footsteps)
 	hud.set_credit(streamer.region.get("attribution", ""))
 	if streamer.world_pieces == null:
 		hud.minimap.setup(streamer.region_dir, streamer.region)
