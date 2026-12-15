@@ -56,6 +56,8 @@ var _exit_hit := {}
 const DOOR_SWING := 1.16
 var _shape: CollisionShape3D
 var _facing := Vector2(0, -1)
+var _loco := CharLoco.player()
+var _loco_frame := -10
 var _aim_dir := Vector2(0, -1)
 var _aim_hold := 0.0
 var _marks: Dictionary = {}
@@ -464,6 +466,7 @@ func _move_on_foot(delta: float) -> void:
 	_roll_cd = maxf(0.0, _roll_cd - delta)
 	if _tumble_t > 0.0:
 		velocity = Vector3.ZERO
+		_loco.vel = Vector2.ZERO
 		if body.is_ragdoll():
 			global_position = Terrain.at(body.ground_pos())
 		elif not body.is_down():
@@ -474,6 +477,8 @@ func _move_on_foot(delta: float) -> void:
 	if _roll_t > 0.0:
 		_roll_t -= delta
 		velocity = Vector3(_roll_dir.x, 0, _roll_dir.y) * roll_speed
+		_loco.vel = _roll_dir * walk_speed
+		_loco_frame = Engine.get_physics_frames()
 		move_and_slide()
 		_snap_ground(delta)
 		return
@@ -512,15 +517,27 @@ func _move_on_foot(delta: float) -> void:
 	if duel.committed() or duel.recovery > 0.0 or duel.guard > 0.0:
 		spd = minf(spd, 1.65)
 	spd *= WaterState.speed_k(water_state, spd)
-	velocity = Vector3(dir.x, 0, dir.y) * spd + _knock
+	var frame := Engine.get_physics_frames()
+	if frame - _loco_frame > 2:
+		_loco.snap(rotation.y)
+	_loco_frame = frame
+	_loco.heading = rotation.y
+	var flow := _loco.step(dir.normalized() if dir.length() > 0.02 else Vector2.ZERO, spd * minf(dir.length(), 1.0), delta)
+	velocity = Vector3(flow.x, 0, flow.y) + _knock
+	var knock := _knock
 	_knock = _knock.move_toward(Vector3.ZERO, 18.0 * delta)
 	move_and_slide()
+	var actual := get_real_velocity()
+	var held := Vector2(actual.x - knock.x, actual.z - knock.z)
+	if held.length_squared() < flow.length_squared():
+		_loco.vel = held
 	_snap_ground(delta)
 	if aiming:
 		rotation.y = atan2(-_aim_dir.x, -_aim_dir.y)
+		_loco.snap(rotation.y, _loco.vel)
 	elif dir.length() > 0.1:
 		_facing = dir.normalized()
-		rotation.y = atan2(-_facing.x, -_facing.y)
+		rotation.y = _loco.heading
 
 
 func _attack_on_foot() -> void:

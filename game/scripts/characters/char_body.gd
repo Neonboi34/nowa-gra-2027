@@ -42,6 +42,8 @@ const P_TUCK := [Vector3(1.2, 0.0, -0.1), Vector3(1.8, 0, 0)]
 const P_BROOM := [Vector3(0.5, -0.4, -0.3), Vector3(0.45, 0, 0)]
 const P_GRAB := [Vector3(0.5, -0.12, -0.1), Vector3(0.55, 0, 0)]
 const DOWNED_MAX := 24
+const STEP_TURN_AT := 0.75
+const STEP_TURN_RATE := 5.5
 
 static var all: Array = []
 static var downed: Array = []
@@ -132,6 +134,14 @@ var _hips_cur := Vector3.ZERO
 var _pose_snap := true
 var _vis_yaw := 0.0
 var _vis_init := false
+var _vis_w := 0.0
+var _stepturn := false
+var _turn_w := 0.0
+var _lock_t := 0.0
+var _gl := 0.0
+var _gl_t := 0.0
+var _gl_hold := 0.0
+var _gl_timer := 3.0
 var _lead := 0.0
 var _look_yaw_c := 0.0
 var _ws := 0.0
@@ -187,6 +197,7 @@ func setup(l: CharLook) -> void:
 	_ws_timer = _rng.randf_range(1.0, 6.0)
 	_style_w = 1.0
 	_think_t = _rng.randf() * 0.3
+	_gl_timer = _rng.randf_range(2.0, 8.0)
 
 
 func _enter_tree() -> void:
@@ -852,12 +863,32 @@ func _update_vis_yaw(dt: float) -> void:
 	if not _vis_init:
 		_vis_yaw = target
 		_vis_init = true
-	var rate := 6.5 + _walk * 3.5 + _run * 6.0 + _fear * 6.0
-	if _aim:
-		rate = 26.0
-	if _g in FAST and not _g_out:
-		rate = 30.0
-	_vis_yaw = lerp_angle(_vis_yaw, target, 1.0 - exp(-rate * dt))
+		_vis_w = 0.0
+	var fast := _aim or (_g in FAST and not _g_out)
+	var err := angle_difference(_vis_yaw, target)
+	if fast or _walk > 0.25 or _fear > 0.5 or _g != Gesture.NONE or _entry_active:
+		var rate := 6.5 + _walk * 3.5 + _run * 6.0 + _fear * 6.0
+		if _aim:
+			rate = 26.0
+		if _g in FAST and not _g_out:
+			rate = 30.0
+		_vis_yaw = lerp_angle(_vis_yaw, target, 1.0 - exp(-rate * dt))
+		_stepturn = false
+		_vis_w = 0.0
+		_lock_t = 0.0
+	else:
+		_lock_t = _lock_t + dt if absf(err) > 0.3 else 0.0
+		if not _stepturn and (absf(err) > STEP_TURN_AT or _lock_t > 1.2):
+			_stepturn = true
+		if _stepturn:
+			var want := clampf(err * 7.0, -STEP_TURN_RATE, STEP_TURN_RATE)
+			_vis_w = move_toward(_vis_w, want, 45.0 * dt)
+			_vis_yaw = wrapf(_vis_yaw + _vis_w * dt, -PI, PI)
+			if absf(angle_difference(_vis_yaw, target)) < 0.05:
+				_stepturn = false
+				_vis_w = 0.0
+				_lock_t = 0.0
+	_turn_w = move_toward(_turn_w, 1.0 if _stepturn else 0.0, dt * 6.0)
 	rotation.y = angle_difference(target, _vis_yaw)
 	_lead = angle_difference(_vis_yaw, target)
 
@@ -903,12 +934,12 @@ func _animate(dt: float) -> void:
 	var spd := Vector2(_vel.x, _vel.z).length()
 	_walk = lerpf(_walk, clampf((spd - 0.12) / 0.8, 0.0, 1.0), 1.0 - exp(-7.0 * dt))
 	_run = lerpf(_run, smoothstep(2.5, 5.2, spd), 1.0 - exp(-6.0 * dt))
-	var turn_step := clampf((absf(_lead) - 0.3) * 2.5, 0.0, 1.0) * (1.0 - _walk)
+	var turn_step := _turn_w * (1.0 - _walk)
 	var w := maxf(_walk, turn_step * 0.55)
 	var r := _run
 	var idle := 1.0 - w
 	var eff := maxf(spd, turn_step * 0.9)
-	var step := _gs * clampf(0.42 + 0.2 * eff, 0.5, 1.45) * look.stride * (1.0 + joy * 0.06 - fear * 0.1 - sad * 0.15)
+	var step := _gs * clampf(0.38 + 0.15 * eff, 0.45, 1.2) * look.stride * (1.0 + joy * 0.06 - fear * 0.1 - sad * 0.15)
 	var prate := eff / (2.0 * step) * TAU if eff > 0.05 else 0.0
 	_phase = fposmod(_phase + prate * dt, TAU)
 	var foot := int(_phase / PI)
@@ -926,6 +957,15 @@ func _animate(dt: float) -> void:
 		_ws_timer = _rng.randf_range(3.5, 10.0) / maxf(look.energy * (0.7 + look.nervous * 0.6), 0.3)
 		_ws_t = (-1.0 if _ws_t > 0.0 else 1.0) * _rng.randf_range(0.5, 1.0)
 	_ws = lerpf(_ws, _ws_t * idle, 1.0 - exp(-1.4 * dt))
+	_gl_timer -= dt
+	_gl_hold -= dt
+	if _gl_timer <= 0.0:
+		_gl_timer = _rng.randf_range(3.0, 9.0) / maxf(look.curiosity + 0.4, 0.4)
+		_gl_hold = _rng.randf_range(0.7, 1.8)
+		_gl_t = _rng.randf_range(0.25, 0.55) * (1.0 if _rng.randf() < 0.5 else -1.0)
+	elif _gl_hold <= 0.0:
+		_gl_t = 0.0
+	_gl = lerpf(_gl, _gl_t * idle, 1.0 - exp(-2.4 * dt))
 	var bob := lerpf(0.032, 0.075, r) * _s * look.bounce * w * (1.0 + joy * 0.4 + anger * 0.2 - sad * 0.3)
 	var bob_phase := 2.0 * _phase - r * 1.65
 	var hy := -lerpf(0.018, 0.035, r) * _s * w - bob * 0.5 * (1.0 + cos(bob_phase))
@@ -934,9 +974,9 @@ func _animate(dt: float) -> void:
 	var hroll := -0.06 * sv * sin(_phase) * w * (1.0 - r * 0.5) + _ws * 0.05 + (_nph[14] / TAU - 0.5) * 0.03 * idle
 	_hip_off = Vector3(hx, hy - crouch * 0.2 * _s - elder * 0.03 * _s - absf(_ws) * 0.016 * _s, 0)
 	_eul[CharMesh.HIPS] = Vector3(-0.07 * r, -sin(_phase + 0.65) * lerpf(0.11, 0.18, r) * w * (1.0 + float(look.fem) * 0.4), hroll)
-	var lean := r * 0.27 + fear * 0.32 - look.posture * 0.07 + elder * 0.35 - anger * 0.03 + sad * 0.14
+	var lean := r * 0.27 + fear * 0.32 - look.posture * 0.1 + elder * 0.35 - anger * 0.03 + sad * 0.14
 	var sdt := minf(dt, 0.05)
-	var st_t := clampf(-_acc.z * 0.035, -0.2, 0.26)
+	var st_t := clampf(-_acc.z * 0.025, -0.2, 0.26)
 	_stv += (-(_stp - st_t) * 90.0 - _stv * 7.0) * sdt
 	_stp += _stv * sdt
 	var bank_t := clampf(_turn * spd * 0.035, -0.26, 0.26)
@@ -953,10 +993,13 @@ func _animate(dt: float) -> void:
 	_eul[CharMesh.NECK] = Vector3(gaze * 0.5 - anger * 0.12 - fear * 0.08, -twist * 0.12 + _nz(4, 0.4) * 0.04 * idle, _nz(6, 0.3) * 0.03 * idle)
 	_eul[CharMesh.HEAD] = Vector3(gaze * 0.45 + anger * 0.1 + _nz(8, 0.55) * 0.035, -twist * 0.16 + clampf(_turn * 0.06, -0.2, 0.2) * w + _nz(10, 0.7) * 0.06 * idle,
 		-roll * 0.3 + sin(_phase) * 0.035 * w * joy)
-	var arm_amp := lerpf(0.4, 0.85, r) * w * look.arm_swing * (1.0 + anger * 0.25 + joy * 0.25 - fear * 0.5 - sad * 0.45 - elder * 0.4)
+	var swing_k := clampf(0.4 + spd * 0.2, 0.4, 1.0)
+	var arm_amp := lerpf(0.2, 0.46, r) * swing_k * w * look.arm_swing * (1.0 + anger * 0.25 + joy * 0.25 - fear * 0.5 - sad * 0.45 - elder * 0.4)
 	var lagp := _phase + 0.45
-	var a_l := -cos(lagp) * arm_amp
-	var a_r := cos(lagp) * arm_amp
+	var a_l := -cos(lagp) * arm_amp * (1.0 + look.asym)
+	var a_r := cos(lagp) * arm_amp * (1.0 - look.asym)
+	var f_l := -cos(lagp - 0.85) * arm_amp
+	var f_r := cos(lagp - 0.85) * arm_amp
 	var raise := fear * 0.2 + anger * 0.05 + br * 0.012 * (1.0 + fear) - sad * 0.05
 	var prot := fear * 0.16 + sad * 0.14 - look.posture * 0.07 + elder * 0.12 - anger * 0.06
 	var brc := br * 0.02 * idle
@@ -967,8 +1010,8 @@ func _animate(dt: float) -> void:
 	var sway := _nz(12, 0.45) * 0.03 * idle
 	_eul[CharMesh.UARM_L] = Vector3(a_l + 0.05 + fear * 0.35 + sway, -0.12, -outw - absf(a_l) * 0.07)
 	_eul[CharMesh.UARM_R] = Vector3(a_r + 0.05 + fear * 0.35 - sway, 0.12, outw + absf(a_r) * 0.07)
-	_eul[CharMesh.LARM_L] = Vector3(elbow + maxf(0.0, a_l) * 0.8, 0, 0)
-	_eul[CharMesh.LARM_R] = Vector3(elbow + maxf(0.0, a_r) * 0.8, 0, 0)
+	_eul[CharMesh.LARM_L] = Vector3(elbow + maxf(0.0, f_l) * 1.2, 0, 0)
+	_eul[CharMesh.LARM_R] = Vector3(elbow + maxf(0.0, f_r) * 1.2, 0, 0)
 	_eul[CharMesh.HAND_L] = Vector3(0.12 + r * 0.2 - a_l * 0.15, 0, 0)
 	_eul[CharMesh.HAND_R] = Vector3(0.12 + r * 0.2 - a_r * 0.15, 0, 0)
 	var th := prate * 2.0
@@ -990,10 +1033,11 @@ func _animate(dt: float) -> void:
 		_kick[ua + 2] = Vector3(-va * 0.6 + fa * 0.8, 0, 0)
 	_update_look(dt, fear)
 	var lead := clampf(_lead, -1.0, 1.0)
-	_eul[CharMesh.SPINE].y += _look_yaw_c * 0.1 + lead * 0.15
-	_eul[CharMesh.CHEST].y += _look_yaw_c * 0.18 + lead * 0.15
-	_eul[CharMesh.NECK].y += _look_yaw * 0.3 + lead * 0.2
-	_eul[CharMesh.HEAD].y += _look_yaw * 0.45 - _look_yaw_c * 0.15 + lead * 0.25
+	_eul[CharMesh.SPINE].y += _look_yaw_c * 0.1 + lead * (0.15 + 0.05 * idle)
+	_eul[CharMesh.CHEST].y += _look_yaw_c * 0.18 + lead * (0.15 + 0.1 * idle) + _gl * 0.1 - clampf(_turn * 0.02, -0.1, 0.1) * w
+	_eul[CharMesh.NECK].y += _look_yaw * 0.3 + lead * 0.2 + _gl * 0.35
+	_eul[CharMesh.HEAD].y += _look_yaw * 0.45 - _look_yaw_c * 0.15 + lead * (0.25 + 0.05 * idle) + _gl * 0.5
+	_eul[CharMesh.HEAD].x += absf(_gl) * 0.04
 	_eul[CharMesh.NECK].x += _look_pitch * 0.3
 	_eul[CharMesh.HEAD].x += _look_pitch * 0.55
 	for i in CharMesh.COUNT:
