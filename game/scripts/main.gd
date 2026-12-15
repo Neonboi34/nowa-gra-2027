@@ -17,6 +17,7 @@ var bus: Vehicle
 var bus_driver: RouteDriver
 var traffic: TrafficManager
 var pedestrians: PedestrianManager
+var birds: BirdManager
 var parking: ParkingManager
 var special: SpecialVehicles
 var atmosphere: Atmosphere
@@ -175,6 +176,11 @@ func _ready() -> void:
 	special.car_spawned.connect(_hook_vehicle)
 	special.setup(streamer, player, cam)
 	combat.setup(player, streamer, traffic, pedestrians, cam)
+	birds = BirdManager.new()
+	birds.name = "Birds"
+	add_child(birds)
+	birds.setup(player, streamer, pedestrians, cam)
+	combat.shot_fired.connect(birds.on_gunshot)
 	wanted = Wanted.new()
 	wanted.name = "Wanted"
 	add_child(wanted)
