@@ -3305,6 +3305,10 @@ def _sections(ring, step=2.5):
 
 
 GATE_POST = 1.6
+DENSE_RADIUS = 30.0
+DENSE_NEIGHBOURS = 6
+DENSE_PLOT_OFFSET = 14.0
+TOWN_FENCE_INSET = 2.7
 
 
 def sections_flush(line, anchors, step=2.5, tol=0.02):
@@ -3899,6 +3903,11 @@ def gen_extra(edges, nodes, deg, jr, wmax, land, urban, sidewalks, band, walk_pa
         return ok(xs, zs) & ~side_ix.contains_xy(xs, zs)
 
     if fenced:
+        dense_tree = STRtree(np.array(all_polys, dtype=object))
+        for bi in fenced:
+            near_n = len(dense_tree.query(all_polys[bi].centroid.buffer(DENSE_RADIUS)))
+            if near_n - 1 >= DENSE_NEIGHBOURS:
+                offsets[bi] = DENSE_PLOT_OFFSET
         forbid = [(road_ix, 0.5), (side_ix, 0.2), (water_ix, 0.6)] + [(ix, 0.2) for ix in plaza_ix]
         shed_ids = {bi for bi, b in enumerate(buildings) if b.get("shed")}
         plots = house_plots(all_polys, fenced, offsets, forbid, urban_ix_c, STRtree(np.array(all_polys, dtype=object)), shed_ids)
