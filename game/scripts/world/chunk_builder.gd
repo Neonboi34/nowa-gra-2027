@@ -111,6 +111,7 @@ const PICKET_COLS := [Color(0.42, 0.27, 0.16), Color(0.62, 0.17, 0.13), Color(0.
 const BRICK_COLS := [Color(0.36, 0.2, 0.16), Color(0.42, 0.24, 0.18), Color(0.3, 0.2, 0.17)]
 const BUSH_COLS := [Color(0.18, 0.28, 0.13), Color(0.22, 0.33, 0.14), Color(0.16, 0.25, 0.13), Color(0.26, 0.34, 0.16)]
 const FLOWER_COLS := [Color(0.78, 0.2, 0.2), Color(0.85, 0.7, 0.2), Color(0.75, 0.42, 0.65), Color(0.85, 0.84, 0.8), Color(0.5, 0.4, 0.78), Color(0.88, 0.5, 0.2)]
+const GRAF_COLS := [Color(0.88, 0.2, 0.55), Color(0.2, 0.7, 0.85), Color(0.95, 0.82, 0.15), Color(0.35, 0.8, 0.3), Color(0.9, 0.9, 0.9), Color(0.55, 0.25, 0.8), Color(0.95, 0.45, 0.12)]
 const WILD_COLS := [Color(0.85, 0.84, 0.78), Color(0.85, 0.75, 0.2), Color(0.42, 0.5, 0.82), Color(0.78, 0.28, 0.26), Color(0.7, 0.5, 0.78)]
 const ROOF_HOUSE := [
 	Color(0.5, 0.24, 0.17), Color(0.58, 0.27, 0.18), Color(0.36, 0.24, 0.18), Color(0.24, 0.25, 0.27),
@@ -764,6 +765,10 @@ class BldCtx:
 	var roof_center := Vector2.ZERO
 	var roof_x := Vector2.RIGHT
 	var roof_z := Vector2.DOWN
+	var rise := 0.0
+	var roof_hw := 1.0
+	var eave_ax := Vector2.RIGHT
+	var pipes := 0
 
 	func reserve_roof(center: Vector2, half_size: Vector2, clearance: float = 0.12) -> bool:
 		var offset := center - roof_center
@@ -1396,6 +1401,10 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 	cx.slab_col = wall_col.lerp(CAP_COL, 0.5)
 	cx.n = n
 	cx.budget = 4
+	if rect and pitched > 0:
+		cx.rise = ridge - wall_top
+		cx.roof_hw = hw
+		cx.eave_ax = ux
 	var best := 0.0
 	var short := INF
 	for i in n:
@@ -1597,6 +1606,14 @@ static func _deco_blok(acc: BldAcc, cx: BldCtx) -> void:
 	var off := cx.nrm2 * 0.05
 	var ac := _shade(cx.accent_col, cx.shade, cx.seed_a)
 	var ac2 := _shade(cx.accent_col, cx.shade * 0.93, cx.seed_a)
+	if _bh(hs, 306) < 0.8 and cx.ln >= 2.0:
+		var pcol := _plinth_col(cx)
+		var poff := cx.nrm2 * 0.02
+		acc.w_quad(cx.p0 + poff, cx.p1 + poff, cx.base_y, lo + 0.5, cx.nrm, cx.u0, cx.u0 + float(cells), pcol, pcol, true, false)
+	if cx.i != cx.main_i and cx.ln >= 7.0 and cx.ln < 16.0 and _bh(hs, 307 + cx.i) < 0.12:
+		var gw := minf(cx.ln - 2.4, 2.4 + 1.2 * _bh(hs, 340))
+		var gs := 1.2 + (cx.ln - 2.4 - gw) * _bh(hs, 341 + cx.i)
+		_scribble(acc, cx, gs, gs + gw, lo + 0.12, lo + minf(0.34 * fh - 0.08, 0.95), 350 + cx.i * 12)
 	match cx.pat:
 		0:
 			if cells >= 4 and cx.ln >= 12.0:
@@ -1660,6 +1677,17 @@ static func _deco_blok(acc: BldAcc, cx: BldCtx) -> void:
 static func _deco_house(acc: BldAcc, cx: BldCtx) -> void:
 	var hs := cx.hs
 	var door_wall := cx.door_i if cx.door_i >= 0 else cx.main_i
+	if _bh(hs, 302) < 0.85 and cx.ln >= 2.0:
+		var pcol := _plinth_col(cx)
+		var poff := cx.nrm2 * 0.02
+		acc.w_quad(cx.p0 + poff, cx.p1 + poff, cx.base_y, cx.lo + 0.45, cx.nrm, cx.u0, cx.u0 + float(cx.cells), pcol, pcol, true, false)
+	if cx.pitched > 0 and cx.ln >= 2.0 and _bh(hs, 303) < 0.6:
+		var woff := cx.nrm2 * 0.02
+		var wc0 := _shade(cx.wall_col, cx.shade * 0.97, cx.seed_a)
+		var wc1 := _shade(cx.wall_col, cx.shade * 0.78, cx.seed_a)
+		acc.w_quad(cx.p0 + woff, cx.p1 + woff, cx.wall_top - 0.25, cx.wall_top, cx.nrm, cx.u0, cx.u0 + float(cx.cells), wc0, wc1, true, false)
+	if cx.i != door_wall and cx.ln >= 3.0 and _bh(hs, 304) < 0.22:
+		_flower_boxes(acc, cx, 0, 0.3, -1.0, -1.0, 320 + cx.i * 6)
 	if cx.i == door_wall and cx.ln >= 5.0:
 		var t_door := 0.5 + (-1.0 if _bh(hs, 83) < 0.5 else 1.0) * (0.2 + 0.1 * _bh(hs, 86))
 		var mid := cx.door_pos if cx.door_i >= 0 else cx.p0 + cx.dir * (cx.ln * t_door)
@@ -1669,6 +1697,20 @@ static func _deco_house(acc: BldAcc, cx: BldCtx) -> void:
 			acc.w_quad(mid - cx.dir * 0.5 + doff, mid + cx.dir * 0.5 + doff, cx.lo, cx.lo + 2.1, cx.nrm, 0.0, 1.0, dcol, dcol, true, false)
 			if cx.door_i < 0:
 				acc.doors.append([mid, cx.nrm2])
+			var pside := 1.0 if _bh(hs, 305) < 0.5 else -1.0
+			for tries in 2:
+				var ps := (mid - cx.p0).dot(cx.dir) + 0.78 * pside
+				if ps > 0.3 and ps < cx.ln - 0.3 and _window_clear(cx, ps, 0.14):
+					var pm := mid + cx.dir * (0.78 * pside) + cx.nrm2 * 0.05
+					var plate := Color(0.1, 0.3, 0.62, cx.seed_a)
+					var plate_in := Color(0.82, 0.85, 0.9, cx.seed_a)
+					acc.w_quad(pm - cx.dir * 0.14, pm + cx.dir * 0.14, cx.lo + 1.5, cx.lo + 1.7, cx.nrm, 0.0, 1.0, plate, plate, true, false)
+					var pm2 := pm + cx.nrm2 * 0.01
+					for bi in 3:
+						var bo := cx.dir * (float(bi - 1) * 0.08)
+						acc.w_quad(pm2 + bo - cx.dir * 0.02, pm2 + bo + cx.dir * 0.02, cx.lo + 1.54, cx.lo + 1.66, cx.nrm, 0.0, 1.0, plate_in, plate_in, true, false)
+					break
+				pside = -pside
 			if _bh(hs, 45) < 0.55:
 				_porch(acc, cx, mid)
 		if cx.ln >= 7.5 and cx.nf >= 2 and _bh(hs, 68) < 0.3:
@@ -1707,6 +1749,22 @@ static func _deco_kam(acc: BldAcc, cx: BldCtx) -> void:
 		_balcony(acc, _wp(cx, float(ci) + 0.5), cx.dir, cx.nrm2, lo + fh, 0.9, 0.7, 1, slab, IRON_COL)
 		if cx.cells >= 6 and _bh(hs, 82) < 0.5:
 			_balcony(acc, _wp(cx, float(ci) + 2.5), cx.dir, cx.nrm2, lo + fh, 0.9, 0.7, 1, slab, IRON_COL)
+	if cx.nf >= 2 and cx.ln >= 4.0 and _bh(hs, 308) < 0.2:
+		var av0 := -1.0
+		var av1 := -1.0
+		if cx.balc >= 0 and cx.i == cx.main_i:
+			av0 = cx.ln * (float(cx.cells / 2) + 0.5) / float(cx.cells)
+			av1 = av0 + cx.ln * 2.0 / float(cx.cells)
+		_flower_boxes(acc, cx, 1, 0.26, av0, av1, 380 + cx.i * 6)
+	if cx.rise > 0.5 and cx.ln >= 3.0 and _bh(hs, 309) < 0.6 and (cx.pitched == 2 or absf(cx.dir.dot(cx.eave_ax)) > 0.9):
+		var gcol := _shade(_pick(GUTTER_COLS, hs >> 11), cx.shade, 1.0)
+		var ext := 0.4 if cx.pitched == 2 else 0.0
+		var yo := cx.wall_top - 0.4 * cx.rise / cx.roof_hw
+		acc.r_box((cx.p0 + cx.p1) * 0.5 + cx.nrm2 * 0.43, cx.dir, cx.ln * 0.5 + ext, 0.045, yo - 0.12, yo + 0.03, gcol, gcol)
+		if cx.pipes < 2 and cx.ln >= 5.0 and _bh(hs, 312 + cx.i) < 0.5:
+			cx.pipes += 1
+			var sgn := 1.0 if _bh(hs, 316 + cx.i) < 0.5 else -1.0
+			_downpipe(acc, (cx.p0 + cx.p1) * 0.5 + cx.dir * sgn * (cx.ln * 0.5 - 0.2), cx.nrm2, lo, yo, 0.43, gcol)
 
 
 static func _deco_shop(acc: BldAcc, cx: BldCtx) -> void:
@@ -1753,6 +1811,10 @@ static func _deco_shop(acc: BldAcc, cx: BldCtx) -> void:
 static func _deco_hall(acc: BldAcc, cx: BldCtx) -> void:
 	var hs := cx.hs
 	var off := cx.nrm2 * 0.05
+	if cx.i != cx.main_i and cx.ln >= 10.0 and _bh(hs, 310 + cx.i) < 0.16:
+		var gw := minf(cx.ln - 2.4, 3.0 + 2.0 * _bh(hs, 342))
+		var gs := 1.2 + (cx.ln - 2.4 - gw) * _bh(hs, 343 + cx.i)
+		_scribble(acc, cx, gs, gs + gw, cx.lo + 0.15, cx.lo + cx.fh * 0.5, 480 + cx.i * 12)
 	if _bh(hs, 79) < 0.4:
 		var bc := _shade(_pick(HALL_BANDS, hs >> 9), cx.shade, cx.seed_a)
 		var by := cx.wall_top - 0.3
@@ -1777,6 +1839,84 @@ static func _deco_barn(acc: BldAcc, cx: BldCtx) -> void:
 	var gc := _shade(Color(0.2, 0.14, 0.1) if _bh(cx.hs, 81) < 0.7 else Color(0.34, 0.12, 0.09), cx.shade, 1.0)
 	var off := cx.nrm2 * 0.05
 	acc.w_quad(mid - cx.dir * half + off, mid + cx.dir * half + off, cx.lo, top, cx.nrm, 0.0, 1.0, gc, gc, true, false)
+
+
+static func _downpipe(acc: BldAcc, wall_pt: Vector2, out: Vector2, y0: float, yo: float, gout: float, col: Color) -> void:
+	var perp := Vector2(-out.y, out.x)
+	acc.r_box(wall_pt + out * 0.07, perp, 0.04, 0.04, y0 + 0.18, yo - 0.08, col, col)
+	acc.r_box(wall_pt + out * (gout * 0.5), out, gout * 0.5, 0.035, yo - 0.16, yo - 0.08, col, col)
+	acc.r_box(wall_pt + out * 0.15, out, 0.1, 0.04, y0, y0 + 0.2, col, col)
+
+
+static func _plinth_col(cx: BldCtx) -> Color:
+	var base := cx.wall_col
+	if _bh(cx.hs, 313) < 0.5:
+		base = base.lerp(Color(0.4, 0.39, 0.38), 0.55)
+	return _shade(base, cx.shade * 0.66, cx.seed_a)
+
+
+static func _window_clear(cx: BldCtx, s: float, half: float) -> bool:
+	var cell := cx.ln / float(cx.cells)
+	var c := (floorf(s / cell) + 0.5) * cell
+	return absf(s - c) - half > cell * 0.28
+
+
+static func _flower_boxes(acc: BldAcc, cx: BldCtx, floor_min: int, sill: float, av0: float, av1: float, salt: int) -> void:
+	var cnt := mini(2, cx.cells)
+	var prev_c := -1
+	var prev_f := -1
+	var cw := cx.ln / float(cx.cells)
+	for k in cnt:
+		var ci := clampi(int(_bh(cx.hs, salt + k) * float(cx.cells)), 0, cx.cells - 1)
+		var fl := mini(floor_min + int(_bh(cx.hs, salt + 2 + k) * float(cx.nf - floor_min)), cx.nf - 1)
+		if ci == prev_c and fl == prev_f:
+			continue
+		prev_c = ci
+		prev_f = fl
+		var along := cw * (float(ci) + 0.5)
+		if av0 >= 0.0 and along > av0 - 1.2 and along < av1 + 1.2:
+			continue
+		var mid := cx.p0 + cx.dir * along
+		var hx := minf(cw * 0.2, 0.62)
+		var ys := cx.lo + (float(fl) + sill) * cx.fh
+		var col := _shade(Color(0.36, 0.23, 0.15) if _bh(cx.hs, salt + 4) < 0.6 else Color(0.86, 0.85, 0.8), cx.shade, 1.0)
+		var green := Color(0.2, 0.34, 0.15)
+		acc.r_box(mid + cx.nrm2 * 0.14, cx.dir, hx, 0.13, ys - 0.2, ys + 0.06, col, green)
+		for j in 3:
+			var fc: Color = _pick(FLOWER_COLS, cx.hs >> (3 + j + k))
+			var fp := mid + cx.nrm2 * 0.14 + cx.dir * ((float(j) - 1.0) * hx * 0.62)
+			var fa := cx.dir * 0.09
+			var fb := cx.nrm2 * 0.09
+			acc.r_flat_quad(fp - fa - fb, fp + fa - fb, fp + fa + fb, fp - fa + fb, ys + 0.09, fc)
+
+
+static func _scribble(acc: BldAcc, cx: BldCtx, s0: float, s1: float, y0: float, y1: float, salt: int) -> void:
+	var base: Color = _pick(GRAF_COLS, cx.hs >> 5)
+	var alt: Color = _pick(GRAF_COLS, cx.hs >> 8)
+	var segs := 5
+	var prev := Vector2(s0, lerpf(y0, y1, _bh(cx.hs, salt)))
+	for j in segs:
+		var nx := Vector2(lerpf(s0, s1, float(j + 1) / float(segs)), lerpf(y0, y1, _bh(cx.hs, salt + 1 + j)))
+		for pass_i in 2:
+			var col: Color = base if pass_i == 0 else alt
+			var th := 0.075 if pass_i == 0 else 0.03
+			var off := cx.nrm2 * (0.06 + 0.01 * float(pass_i))
+			var a := cx.p0 + cx.dir * prev.x + off
+			var b := cx.p0 + cx.dir * nx.x + off
+			var c4 := Color(col.r * cx.shade, col.g * cx.shade, col.b * cx.shade, cx.seed_a)
+			var va := Vector3(a.x, prev.y - th, a.y)
+			var vb := Vector3(b.x, nx.y - th, b.y)
+			var vc := Vector3(b.x, nx.y + th, b.y)
+			var vd := Vector3(a.x, prev.y + th, a.y)
+			var ua := cx.u0 + prev.x * float(cx.cells) / cx.ln
+			var ub := cx.u0 + nx.x * float(cx.cells) / cx.ln
+			acc.w_vert(va, cx.nrm, ua, c4, true)
+			acc.w_vert(vb, cx.nrm, ub, c4, true)
+			acc.w_vert(vc, cx.nrm, ub, c4, true)
+			acc.w_vert(va, cx.nrm, ua, c4, true)
+			acc.w_vert(vc, cx.nrm, ub, c4, true)
+			acc.w_vert(vd, cx.nrm, ua, c4, true)
+		prev = nx
 
 
 static func _balcony(acc: BldAcc, mid: Vector2, dir: Vector2, out: Vector2, y: float, half_w: float, depth: float, style: int, slab: Color, front: Color) -> void:
@@ -1931,13 +2071,18 @@ static func _house_roof_extras(acc: BldAcc, cx: BldCtx, cen: Vector2, ux: Vector
 		var hl2 := hw + hl * 0.7 if gable_like else hl
 		_add_dormers(acc, cx, cen, ux, wx, hl2, hw, eaves, ridge)
 	if gable_like or rvar == 3:
-		if _bh(hs, 69) < 0.3:
+		if _bh(hs, 69) < 0.6:
 			var gc: Color = _pick(GUTTER_COLS, hs >> 11)
 			var slope := (ridge - eaves) / hw
 			var yo := eaves - ov * slope
 			for si in 2:
 				var sg := 1.0 if si == 0 else -1.0
 				acc.r_box(cen + wx * sg * (hw + ov + 0.03), ux, hl + ov, 0.045, yo - 0.12, yo + 0.03, gc, gc)
+			var sx := 1.0 if _bh(hs, 300) < 0.5 else -1.0
+			var pcnt := 1 + (1 if _bh(hs, 301) < 0.5 else 0)
+			for pi in pcnt:
+				var sg := 1.0 if pi == 0 else -1.0
+				_downpipe(acc, cen + wx * sg * hw + ux * sx * sg * (hl - 0.15), wx * sg, cx.lo, yo, ov + 0.03, gc)
 
 
 static func _solar_on_roof(acc: BldAcc, cx: BldCtx, start: int, end: int, flat: bool) -> void:
