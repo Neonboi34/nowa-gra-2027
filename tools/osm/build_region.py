@@ -3597,6 +3597,27 @@ GARDEN_MAX.update(plots_mod.MAX)
 GARDEN_CLEAR.update({k_: max(v_) for k_, v_ in plots_mod.FP.items()})
 
 
+REMOTE_RADIUS = 45.0
+REMOTE_NEIGHBOURS = 4
+REMOTE_BOOST = {VEG_BED: 2.5, WASH_LINE: 1.8, DOGHOUSE: 1.6, COMPOST: 1.6, RAIN_BARREL: 1.5, GARDEN_SET: 1.4}
+
+
+def remote_bias(bias):
+    out = {"w": {}, "max": {}, "n": 1.0, "cap": 5}
+    if bias is not None:
+        out.update(bias)
+        out["w"] = dict(bias["w"])
+        out["max"] = dict(bias["max"])
+    for k_, m_ in REMOTE_BOOST.items():
+        w_ = out["w"].get(k_, 1.0)
+        if w_ > 0.0:
+            out["w"][k_] = w_ * m_
+    out["max"][VEG_BED] = max(out["max"].get(VEG_BED, 0), 3)
+    out["n"] *= 1.6
+    out["cap"] = max(out["cap"], 6)
+    return out
+
+
 def _item_poly(x, z, yaw, hx, hz):
     c, s = math.cos(yaw), math.sin(yaw)
     return Polygon([(x + c * lx + s * lz, z - s * lx + c * lz) for lx, lz in ((-hx, -hz), (hx, -hz), (hx, hz), (-hx, hz))])
@@ -4027,7 +4048,11 @@ def gen_extra(edges, nodes, deg, jr, wmax, land, urban, sidewalks, band, walk_pa
                             emit(GATE, gx0, gz0, gy0)
                         plot_model.add_drive(site_i["drive"])
                 n_y = len(yprops)
-                yprops.extend(yard_items(plots[i], all_polys[i], others, gate_i, avoid, front, garden_ok, (cc.x, cc.y), GARDEN_KINDS, 5, bias_i))
+                max_y = 5
+                if len(btree.query(cc.buffer(REMOTE_RADIUS))) <= REMOTE_NEIGHBOURS:
+                    bias_i = remote_bias(bias_i)
+                    max_y = 6
+                yprops.extend(yard_items(plots[i], all_polys[i], others, gate_i, avoid, front, garden_ok, (cc.x, cc.y), GARDEN_KINDS, max_y, bias_i))
                 if bias_i is not None:
                     dav = avoid + [(q[0], q[1], max(GARDEN_FP[q[3]]) + 0.4) for q in yprops[n_y:]]
                     yprops.extend(plot_model.plan_decor(prng, plots[i], all_polys[i], others, gate_i, elines[int(etree.query_nearest(cc)[0])],

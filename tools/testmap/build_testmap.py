@@ -15,7 +15,7 @@ from shapely.geometry import LinearRing, LineString, MultiPolygon, Point, Polygo
 from shapely.ops import substring, unary_union
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "osm"))
-from build_region import GARDEN_KINDS, GATE_POST, TOWN_FENCE_INSET, sections_flush, yard_items
+from build_region import GARDEN_KINDS, GATE_POST, TOWN_FENCE_INSET, remote_bias, sections_flush, yard_items
 from street_clearance import EntranceGuard, clear_street_trees, prop_footprint, relocate
 from shapely.ops import nearest_points
 
@@ -487,9 +487,11 @@ def house_plots(buildings, road_zone):
                 yards.extend([r2(x), r2(z), r2(yaw), 12] for x, z, yaw in zip(*samples))
         yards.extend([[*gate, 0, 11], [dx, frontage, 0, 11]])
         house = box(*b["box"])
+        yard_bias = {"w": {}, "max": {}, "n": 1.25, "cap": 5, "block": unary_union([path, drive]).buffer(0.4)}
+        if isolated:
+            yard_bias = remote_bias(yard_bias)
         items = yard_items(plot, house, [], gate, [], (0, front), None,
-                           (house.centroid.x, house.centroid.y), GARDEN_KINDS, 5,
-                           {"w": {}, "max": {}, "n": 1.25, "cap": 5, "block": unary_union([path, drive]).buffer(0.4)})
+                           (house.centroid.x, house.centroid.y), GARDEN_KINDS, 6 if isolated else 5, yard_bias)
         assert items
         yards.extend(items)
         paths.append(path)
