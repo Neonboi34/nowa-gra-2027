@@ -17,8 +17,9 @@ var net_ok := false
 var focus: Node3D
 var camera: Camera3D
 var max_peds := 60
-var work_share := 0.04
+var work_share := 0.015
 var work_min_density := 0.6
+var work_max := 2
 var bench_share := 0.1
 var chat_share := 0.05
 var chat_min_density := 0.6
@@ -704,7 +705,14 @@ func _pick_work(p: Vector2) -> Pedestrian.Work:
 		return Pedestrian.Work.NONE
 	if traffic.pedestrian_density_at(p) < work_min_density:
 		return Pedestrian.Work.NONE
-	var w := Pedestrian.Work.SWEEP if _rng.randf() < 0.55 else Pedestrian.Work.LITTER
+	var workers := 0
+	for c in get_children():
+		var ped := c as Pedestrian
+		if ped and ped.work != Pedestrian.Work.NONE:
+			workers += 1
+	if workers >= work_max:
+		return Pedestrian.Work.NONE
+	var w :=Pedestrian.Work.SWEEP if _rng.randf() < 0.55 else Pedestrian.Work.LITTER
 	if not LookPool.available(LookPool.Mode.TINTED, Pedestrian.vest_color(w)):
 		return Pedestrian.Work.NONE
 	return w

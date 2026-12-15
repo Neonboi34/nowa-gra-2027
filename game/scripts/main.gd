@@ -164,7 +164,7 @@ func _ready() -> void:
 	add_child(pedestrians)
 	pedestrians.setup(streamer, traffic, player, cam)
 	if world_name == "test":
-		pedestrians.work_share = 0.35
+		pedestrians.work_share = 0.05
 		pedestrians.work_min_density = 0.0
 		pedestrians.bench_share = 0.7
 		pedestrians.chat_share = 0.25
