@@ -129,6 +129,8 @@ func _prewarm_gfx() -> void:
 	for kind in PropMeshes.COUNT:
 		PropMeshes.mesh(kind)
 		PropMeshes.material(kind)
+	PropMeshes.mesh(PropMeshes.BLOCK)
+	PropMeshes.material(PropMeshes.BLOCK)
 	GreenMeshes.prewarm()
 
 

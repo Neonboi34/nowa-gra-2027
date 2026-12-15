@@ -315,23 +315,57 @@ class BoxRuns:
 		if _kind < 0:
 			return
 		_kind = -1
-		var c := (_a + _b) * 0.5
-		var span := _a.distance_to(_b)
-		var ya := ChunkBuilder._ground_y(_a.x, _a.y, _origin)
-		var yb := ChunkBuilder._ground_y(_b.x, _b.y, _origin)
-		var ym := ChunkBuilder._ground_y(c.x, c.y, _origin)
-		var y_lo := minf(ya, minf(yb, ym)) - 0.3
-		var y_hi := maxf(ya, maxf(yb, ym)) + _h
-		var basis := Basis(Vector3.UP, _yaw)
-		var hx := span * 0.5 + 0.05
+		_emit(_a, _b, 0)
+
+	func _extent(p: Vector2) -> Vector2:
+		var ez := Vector2(sin(_yaw), cos(_yaw))
+		var g := ChunkBuilder._ground_y(p.x, p.y, _origin)
+		var lo := g
+		var hi := g
+		if _thick > 1.0:
+			for sg in [-0.5, 0.5]:
+				var q: Vector2 = p + ez * (_thick * float(sg))
+				var gq := ChunkBuilder._ground_y(q.x, q.y, _origin)
+				lo = minf(lo, gq)
+				hi = maxf(hi, gq)
+		return Vector2(lo, hi)
+
+	func _emit(a: Vector2, b: Vector2, depth: int) -> void:
+		var span := a.distance_to(b)
+		var ea := _extent(a)
+		var eb := _extent(b)
+		if span > 2.6 and depth < 4:
+			var n := maxi(2, ceili(span / 2.0))
+			var worst := 0.0
+			var worst_t := 0.5
+			for k in range(1, n):
+				var t := float(k) / float(n)
+				var e := _extent(a.lerp(b, t))
+				var dev := maxf(absf(e.x - lerpf(ea.x, eb.x, t)), absf(e.y - lerpf(ea.y, eb.y, t)))
+				if dev > worst:
+					worst = dev
+					worst_t = t
+			if worst > 0.3:
+				var m := a.lerp(b, worst_t)
+				_emit(a, m, depth + 1)
+				_emit(m, b, depth + 1)
+				return
+		var dir := Vector2(cos(_yaw), -sin(_yaw))
+		var ez := Vector2(sin(_yaw), cos(_yaw))
+		var ext := dir * 0.05
+		var s0 := a - ext
+		var s1 := b + ext
 		var hz := _thick * 0.5
-		var mid := Vector3(c.x, (y_lo + y_hi) * 0.5, c.y)
-		var hy := (y_hi - y_lo) * 0.5
+		var bot := [ea.x - 0.3, eb.x - 0.3]
+		var top := [ea.y + _h, eb.y + _h]
 		var p: Array[Vector3] = []
-		for sy in [-1.0, 1.0]:
-			for sx in [-1.0, 1.0]:
+		for level in 2:
+			for sx in 2:
+				var pt: Vector2 = s0 if sx == 0 else s1
+				var yy: float = (bot[sx] if level == 0 else top[sx])
 				for sz in [-1.0, 1.0]:
-					p.append(mid + basis * Vector3(sx * hx, sy * hy, sz * hz))
+					var q: Vector2 = pt + ez * (hz * float(sz))
+					p.append(Vector3(q.x, yy, q.y))
 		for q in [[4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]]:
 			faces.append_array(PackedVector3Array([p[q[0]], p[q[1]], p[q[2]], p[q[0]], p[q[2]], p[q[3]]]))
 
@@ -700,6 +734,27 @@ class BldAcc:
 			r_side(a, b, y0, y1, Vector3(m.x, 0.0, m.y), side)
 		r_flat_quad(k[0], k[1], k[2], k[3], y1, top)
 
+	func r_box_solid(c: Vector2, ax: Vector2, hx: float, hz: float, y0: float, y1: float, side: Color, top: Color) -> void:
+		r_box(c, ax, hx, hz, y0, y1, side, top)
+		var az := Vector2(-ax.y, ax.x)
+		var k: Array[Vector2] = [c - ax * hx - az * hz, c + ax * hx - az * hz, c + ax * hx + az * hz, c - ax * hx + az * hz]
+		for i in 4:
+			var a := k[i]
+			var b := k[(i + 1) % 4]
+			var pa := Vector3(a.x, y0, a.y)
+			var pb := Vector3(b.x, y0, b.y)
+			var pc := Vector3(b.x, y1, b.y)
+			var pd := Vector3(a.x, y1, a.y)
+			faces.append_array(PackedVector3Array([pa, pb, pc, pa, pc, pd]))
+		var t0 := Vector3(k[0].x, y1, k[0].y)
+		var t1 := Vector3(k[1].x, y1, k[1].y)
+		var t2 := Vector3(k[2].x, y1, k[2].y)
+		var t3 := Vector3(k[3].x, y1, k[3].y)
+		faces.append_array(PackedVector3Array([t0, t1, t2, t0, t2, t3]))
+
+	func ground(p: Vector2) -> float:
+		return Terrain.height(p.x + origin.x, p.y + origin.y)
+
 	func finish() -> Array:
 		var walls := []
 		walls.resize(Mesh.ARRAY_MAX)
@@ -829,17 +884,14 @@ static func _building_arrays(blds: Array, origin: Array) -> Array:
 		for i in n:
 			var j := (i + 1) % n
 			area += pts[i].x * pts[j].y - pts[j].x * pts[i].y
-		var lo := 0.0
-		var hi := 0.0
+		var fl := 0.0
+		var gl := 0.0
 		if terrain:
-			lo = INF
-			hi = -INF
-			for i in n:
-				var gh := Terrain.height(pts[i].x + ox, pts[i].y + oz)
-				lo = minf(lo, gh)
-				hi = maxf(hi, gh)
+			var stats := GroundFit.footprint(pts, ox, oz)
+			gl = float(stats["lo"])
+			fl = GroundFit.floor_level(stats, GroundFit.plinth_for(kind, area * 0.5))
 		acc.building_pool_start = acc.pool_verts.size()
-		_add_building(acc, pts, tris, h, kind, hs, lo, hi, 1.0 if area >= 0.0 else -1.0, b)
+		_add_building(acc, pts, tris, h, kind, hs, fl, fl, 1.0 if area >= 0.0 else -1.0, b, gl)
 	return acc.finish()
 
 
@@ -1078,7 +1130,9 @@ static func _emit_inset(acc: BldAcc, plan: Dictionary, wall_top: float, col: Col
 		acc.r_vert(Vector3(v.x, wall_top + rise, v.z), Vector3.UP, Vector2(v.x, v.z) * 0.12, capc)
 
 
-static func _add_tower(acc: BldAcc, pts: PackedVector2Array, info: Dictionary, h: float, lo: float, hi: float, orthodox: bool, roof_col: Color, wall_col: Color, trim: Color, seed_a: float, townhall: bool = false, hs: int = 0) -> void:
+static func _add_tower(acc: BldAcc, pts: PackedVector2Array, info: Dictionary, h: float, lo: float, hi: float, orthodox: bool, roof_col: Color, wall_col: Color, trim: Color, seed_a: float, townhall: bool = false, hs: int = 0, gl: float = NAN) -> void:
+	if is_nan(gl):
+		gl = lo
 	var tw: Array = info["tw"]
 	if tw.size() < 3:
 		return
@@ -1100,7 +1154,7 @@ static func _add_tower(acc: BldAcc, pts: PackedVector2Array, info: Dictionary, h
 	var uz := Vector2(-ux.y, ux.x)
 	var hxv: float = float(info.get("hx", 0.0))
 	var top := hi + (maxf(h + 2.5, hxv - side * 2.0) if hxv > h + 1.0 else h * 1.8)
-	var base_y := lo - 0.8
+	var base_y := gl - 0.8
 	var bel := clampf(side * 0.8, 3.0, 6.0)
 	if top - lo < 9.0:
 		bel = 0.0
@@ -1208,7 +1262,9 @@ static func _tier_tint(c: Color, tier: int) -> Color:
 	return c
 
 
-static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: float, kind: String, hs: int, lo: float, hi: float, osign: float, info: Dictionary = {}) -> void:
+static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: float, kind: String, hs: int, lo: float, hi: float, osign: float, info: Dictionary = {}, gl: float = NAN) -> void:
+	if is_nan(gl):
+		gl = lo
 	var n := pts.size()
 	var kid := 1
 	var wall_col: Color
@@ -1376,7 +1432,7 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 	acc.lo = lo
 	acc.fh = wallh / float(nf)
 	var fh := acc.fh
-	var base_y := lo - 0.8
+	var base_y := gl - 0.8
 	var seed_a := fposmod(float(hs) * 0.61803, 1.0)
 	var lm_u0 := PackedFloat32Array()
 	var lm_u1 := PackedFloat32Array()
@@ -1499,7 +1555,7 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 			_wall_deco(acc, cx)
 		u0 = fmod(u1, 64.0)
 	if kid == 7 and info.has("tw"):
-		_add_tower(acc, pts, info, h, lo, hi, lm_orth, roof_col, wall_col, trim_col, seed_a, lm_id == 2, hs)
+		_add_tower(acc, pts, info, h, lo, hi, lm_orth, roof_col, wall_col, trim_col, seed_a, lm_id == 2, hs, gl)
 	var solar := kid == 0 and _bh(hs, 65) < 0.17
 	var roof_start := acc.rv.size()
 	if not plan.is_empty():
@@ -1614,7 +1670,7 @@ static func _deco_blok(acc: BldAcc, cx: BldCtx) -> void:
 	if _bh(hs, 306) < 0.8 and cx.ln >= 2.0:
 		var pcol := _plinth_col(cx)
 		var poff := cx.nrm2 * 0.02
-		acc.w_quad(cx.p0 + poff, cx.p1 + poff, cx.base_y, lo + 0.5, cx.nrm, cx.u0, cx.u0 + float(cells), pcol, pcol, true, false)
+		acc.w_quad(cx.p0 + poff, cx.p1 + poff, cx.base_y, lo + 0.25, cx.nrm, cx.u0, cx.u0 + float(cells), pcol, pcol, true, false)
 	if cx.i != cx.main_i and cx.ln >= 7.0 and cx.ln < 16.0 and _bh(hs, 307 + cx.i) < 0.12:
 		var gw := minf(cx.ln - 2.4, 2.4 + 1.2 * _bh(hs, 340))
 		var gs := 1.2 + (cx.ln - 2.4 - gw) * _bh(hs, 341 + cx.i)
@@ -1646,6 +1702,7 @@ static func _deco_blok(acc: BldAcc, cx: BldCtx) -> void:
 			var dcol := _shade(_pick(DOOR_COLS, hs >> (3 + k)), cx.shade, 1.0)
 			var doff := cx.nrm2 * 0.07
 			acc.w_quad(mid - cx.dir * 0.7 + doff, mid + cx.dir * 0.7 + doff, lo, lo + 2.2, cx.nrm, 0.0, 1.0, dcol, dcol, true, false)
+			_door_steps(acc, cx, mid, 0.9)
 			var cc := _shade(cx.slab_col, 0.85, 1.0)
 			acc.r_box(mid + cx.nrm2 * 0.6, cx.dir, 1.2, 0.6, lo + 2.45, lo + 2.62, cc, CAP_COL)
 			cx.budget -= 1
@@ -1685,7 +1742,7 @@ static func _deco_house(acc: BldAcc, cx: BldCtx) -> void:
 	if _bh(hs, 302) < 0.85 and cx.ln >= 2.0:
 		var pcol := _plinth_col(cx)
 		var poff := cx.nrm2 * 0.02
-		acc.w_quad(cx.p0 + poff, cx.p1 + poff, cx.base_y, cx.lo + 0.45, cx.nrm, cx.u0, cx.u0 + float(cx.cells), pcol, pcol, true, false)
+		acc.w_quad(cx.p0 + poff, cx.p1 + poff, cx.base_y, cx.lo + 0.2, cx.nrm, cx.u0, cx.u0 + float(cx.cells), pcol, pcol, true, false)
 	if cx.pitched > 0 and cx.ln >= 2.0 and _bh(hs, 303) < 0.6:
 		var woff := cx.nrm2 * 0.02
 		var wc0 := _shade(cx.wall_col, cx.shade * 0.97, cx.seed_a)
@@ -1700,6 +1757,7 @@ static func _deco_house(acc: BldAcc, cx: BldCtx) -> void:
 			var dcol := _shade(_pick(DOOR_COLS, hs >> 6), cx.shade, 1.0)
 			var doff := cx.nrm2 * 0.04
 			acc.w_quad(mid - cx.dir * 0.5 + doff, mid + cx.dir * 0.5 + doff, cx.lo, cx.lo + 2.1, cx.nrm, 0.0, 1.0, dcol, dcol, true, false)
+			_door_steps(acc, cx, mid, 0.85)
 			if cx.door_i < 0:
 				acc.doors.append([mid, cx.nrm2])
 			var pside := 1.0 if _bh(hs, 305) < 0.5 else -1.0
@@ -1948,12 +2006,35 @@ static func _balcony(acc: BldAcc, mid: Vector2, dir: Vector2, out: Vector2, y: f
 			acc.r_side(f2, f3, y + 0.04, y + 0.85, nrm, front)
 
 
+static func _door_steps(acc: BldAcc, cx: BldCtx, mid: Vector2, half: float) -> void:
+	var fl := cx.lo
+	var out := cx.nrm2
+	if fl - acc.ground(mid + out * 0.5) <= GroundFit.STEP_MIN:
+		return
+	var side := Color(0.56, 0.55, 0.53)
+	var top := Color(0.66, 0.65, 0.62)
+	var dist := 0.0
+	for i in 26:
+		var depth := 0.55 if i == 0 else 0.3
+		var c := mid + out * (dist + depth * 0.5)
+		var tip := mid + out * (dist + depth)
+		var perp := cx.dir * half
+		var y_top := fl - float(i) * GroundFit.STEP_RISE
+		var g_mid := acc.ground(c)
+		if y_top <= g_mid + 0.05:
+			break
+		var g_low := minf(g_mid, minf(acc.ground(tip + perp), acc.ground(tip - perp)))
+		acc.r_box_solid(c, cx.dir, half, depth * 0.5, g_low - 0.15, y_top, side, top)
+		dist += depth
+
+
 static func _porch(acc: BldAcc, cx: BldCtx, mid: Vector2) -> void:
 	var dir := cx.dir
 	var out := cx.nrm2
 	var lo := cx.lo
 	var post := Color(0.88, 0.87, 0.84)
-	acc.r_box(mid + out * 0.45, dir, 0.8, 0.45, lo - 0.3, lo + 0.22, _shade(CAP_COL, 0.9, 1.0), CAP_COL)
+	var pb := minf(lo - 0.3, minf(acc.ground(mid + out * 0.9 + dir * 0.8), acc.ground(mid + out * 0.9 - dir * 0.8)) - 0.1)
+	acc.r_box(mid + out * 0.45, dir, 0.8, 0.45, pb, lo + 0.22, _shade(CAP_COL, 0.9, 1.0), CAP_COL)
 	if _bh(cx.hs, 57) < 0.5:
 		acc.r_box(mid + out * 0.6, dir, 1.1, 0.6, lo + 2.45, lo + 2.6, _shade(cx.roof_col, 0.85, 1.0), cx.roof_col)
 	else:
@@ -2499,6 +2580,64 @@ static func _ground_max(x: float, z: float, r: float, origin: Array) -> float:
 	return maxf(g, _ground_y(x, z - r, origin))
 
 
+const POST_RADIUS := {1: 0.1, 2: 0.08, 5: 0.3, 17: 0.15, 18: 0.45, 23: 0.15, 24: 0.06, 28: 0.45, 32: 0.12, 33: 0.2, 38: 0.3, 45: 0.42,
+	60: 0.12, 64: 0.12, 65: 0.12, 66: 0.12, 67: 0.12, 68: 0.12}
+const FOOT_HALF := {0: Vector2(0.8, 0.25), 16: Vector2(0.7, 0.7), 22: Vector2(1.0, 0.55), 25: Vector2(0.65, 0.5), 29: Vector2(0.5, 0.5),
+	31: Vector2(0.7, 0.3), 34: Vector2(0.8, 0.2), 43: Vector2(0.55, 0.55), 44: Vector2(1.0, 1.0), 46: Vector2(0.65, 0.65)}
+const BLOCK_DROP := 0.35
+const CONCRETE := Color(1.0, 1.0, 1.0)
+
+
+static func _xf_box(yaw: float, hx: float, h: float, hz: float, pos: Vector3, col: Color) -> PackedFloat32Array:
+	var c := cos(yaw)
+	var s := sin(yaw)
+	return PackedFloat32Array([
+		c * hx, 0.0, s * hz, pos.x,
+		0.0, h, 0.0, pos.y,
+		-s * hx, 0.0, c * hz, pos.z,
+		col.r, col.g, col.b, 1.0])
+
+
+static func _foot_half(kind: int) -> Vector2:
+	if FOOT_HALF.has(kind):
+		return FOOT_HALF[kind]
+	if kind >= 54 and kind <= 70 and kind != 61 and kind != 69 and not POST_RADIUS.has(kind):
+		var hx := 0.0
+		var hz := 0.0
+		for dims: Vector4 in Breakables.STREET_BOXES.get(kind, []):
+			hx = maxf(hx, absf(dims.x) + dims.y)
+			hz = maxf(hz, dims.z * 0.5)
+		if hx > 0.0:
+			return Vector2(hx, hz)
+	return Vector2.ZERO
+
+
+static func _seat_prop(ex: Dictionary, kind: int, pos: Vector3, yaw: float, origin: Array) -> float:
+	var ox: float = origin[0]
+	var oz: float = origin[1]
+	var post: float = POST_RADIUS.get(kind, -1.0)
+	if post > 0.0:
+		return pos.y - GroundFit.sink(post, GroundFit.slope_mag(pos.x + ox, pos.z + oz))
+	var half := _foot_half(kind)
+	if half.x <= 0.0:
+		return pos.y
+	var rg := GroundFit.rect_range(pos.x, pos.z, yaw, half.x, half.y, ox, oz)
+	if rg.y - rg.x > BLOCK_DROP:
+		var top := rg.y - 0.05
+		_push(ex, PropMeshes.BLOCK, _xf_box(yaw, half.x, top - (rg.x - 0.1), half.y, Vector3(pos.x, rg.x - 0.1, pos.z), CONCRETE))
+		return top
+	return rg.x
+
+
+static func _seat_big(ex: Dictionary, kind: int, pos: Vector3, yaw: float, origin: Array, lift: float) -> float:
+	var half: Vector2 = YARD_HALF_SIZES[kind]
+	var rg := GroundFit.rect_range(pos.x, pos.z, yaw, half.x, half.y, float(origin[0]), float(origin[1]))
+	var base := rg.y + lift
+	if rg.y - rg.x > 0.15:
+		_push(ex, PropMeshes.BLOCK, _xf_box(yaw, half.x, base + 0.05 - (rg.x - 0.1), half.y, Vector3(pos.x, rg.x - 0.1, pos.z), CONCRETE))
+	return base
+
+
 static func _fence_run(runs: BoxRuns, kind: int, x: float, z: float, yaw: float, hp: Vector2) -> void:
 	var hc := _h(floorf(hp.x / 14.0), floorf(hp.y / 14.0), 21.0)
 	match kind:
@@ -2564,6 +2703,7 @@ static func _tree_transforms(trees: Array, origin: Array, hk: Dictionary = {}) -
 		var s: float = t[2]
 		var v: int = t[3]
 		var gy := _ground_y(x, z, origin)
+		var tslope := GroundFit.slope_mag(x + float(origin[0]), z + float(origin[1]))
 		var hp := _hash_pos(hk, x, z)
 		var h1 := _h(hp.x, hp.y, 1.0)
 		var h2 := _h(hp.x, hp.y, 2.0)
@@ -2573,7 +2713,8 @@ static func _tree_transforms(trees: Array, origin: Array, hk: Dictionary = {}) -
 			var width := s * lerpf(0.82, 1.17, h2)
 			var height := s * lerpf(0.90, 1.12, h3)
 			var shade := Color(0.86, 0.94, 0.91).lerp(Color(1.13, 1.06, 0.97), h3)
-			var xf := _xf(yaw, width, height, Vector3(x, gy - 0.15, z), shade, (h2 - 0.5) * 0.16)
+			var tsink := GroundFit.sink(width * float(TreeMeshes.TRUNK_RADII[v]), tslope)
+			var xf := _xf(yaw, width, height, Vector3(x, gy - 0.15 - tsink, z), shade, (h2 - 0.5) * 0.16)
 			var batch := TreeMeshes.batch_key(v, x, z, origin)
 			var instances: PackedFloat32Array = species.get(batch, PackedFloat32Array())
 			instances.append_array(xf)
@@ -2588,7 +2729,7 @@ static func _tree_transforms(trees: Array, origin: Array, hk: Dictionary = {}) -
 			var height := 4.0 + s * 3.1 * (0.85 + 0.3 * h3)
 			var col := Color(0.09, 0.18, 0.11).lerp(Color(0.14, 0.25, 0.13), h3)
 			conifer.append_array(_xf(yaw, r, height - 1.1, Vector3(x, gy + 1.1, z) + rake * 1.3, col, lean))
-			trunk.append_array(_xf(yaw, 0.09 + s * 0.04, 1.6, Vector3(x, gy - 0.2, z), Color(0.27, 0.19, 0.13), lean))
+			trunk.append_array(_xf(yaw, 0.09 + s * 0.04, 1.6, Vector3(x, gy - 0.2 - GroundFit.sink(0.09 + s * 0.04, tslope), z), Color(0.27, 0.19, 0.13), lean))
 			cols.append(Vector3(x, z, 0.09 + s * 0.04))
 		else:
 			var r := s * 0.95
@@ -2603,7 +2744,7 @@ static func _tree_transforms(trees: Array, origin: Array, hk: Dictionary = {}) -
 			var cy := trunk_h + r * 0.62
 			blob.append_array(_xf(yaw, r, r * (0.8 + 0.15 * h2), Vector3(x, gy + cy, z) + rake * (cy + 0.2), col, lean))
 			var bark := Color(0.3, 0.22, 0.15) if h1 > 0.2 else Color(0.7, 0.68, 0.63)
-			trunk.append_array(_xf(yaw, 0.1 + s * 0.05, cy + 0.2, Vector3(x, gy - 0.2, z), bark, lean))
+			trunk.append_array(_xf(yaw, 0.1 + s * 0.05, cy + 0.2, Vector3(x, gy - 0.2 - GroundFit.sink(0.1 + s * 0.05, tslope), z), bark, lean))
 			cols.append(Vector3(x, z, 0.1 + s * 0.05))
 	species.merge({TreeMeshes.TRUNK: trunk, TreeMeshes.BLOB: blob, TreeMeshes.CONIFER: conifer, "cols": cols})
 	return species
@@ -2709,6 +2850,8 @@ static func _prop_buffers(props: Array, origin: Array, hk: Dictionary = {}) -> D
 		var kind: int = pr[3]
 		var pos := Vector3(x, _ground_y(x, z, origin), z)
 		var gn := _ground_n(x, z, origin)
+		if kind <= 2 or kind == 5 or kind >= 10:
+			pos.y = _seat_prop(ex, kind, pos, yaw, origin)
 		var hp := _hash_pos(hk, x, z)
 		var h1 := _h(hp.x, hp.y, 11.0)
 		var h2 := _h(hp.x, hp.y, 12.0)
@@ -2884,9 +3027,11 @@ static func _xf_fence(pos: Vector3, yaw: float, col: Color, origin: Array, half:
 	var s := sin(yaw)
 	var y0 := _ground_y(pos.x - c * half, pos.z + s * half, origin)
 	var y1 := _ground_y(pos.x + c * half, pos.z - s * half, origin)
+	var chord := (y0 + y1) * 0.5
+	var sag := maxf(chord - _ground_y(pos.x, pos.z, origin), 0.0)
 	return PackedFloat32Array([
 		c, 0.0, s, pos.x,
-		(y1 - y0) / (half * 2.0), sy, 0.0, (y0 + y1) * 0.5,
+		(y1 - y0) / (half * 2.0), sy, 0.0, chord - sag,
 		-s, 0.0, c, pos.z,
 		col.r, col.g, col.b, 1.0])
 
@@ -3076,7 +3221,7 @@ static func _extra_prop(ex: Dictionary, cols: PackedVector3Array, kind: int, yaw
 			_push(ex, PropMeshes.VEG_BED, _xf_n(yaw, 1.0, 1.0, pos, white.darkened(0.15 * h2), gn))
 			_push(ex, PropMeshes.VEG_PLANTS, _xf_n(yaw, 1.0, 1.0, pos, _tint(VEG_TINTS, h3), gn))
 		41:
-			pos.y = _ground_max(x, z, 2.0, origin) - 0.12
+			pos.y = _seat_big(ex, 41, pos, yaw, origin, -0.12)
 			_push(ex, PropMeshes.GREENHOUSE, _xf(yaw, 1.0, 1.0, pos, white.darkened(0.08 * h2)))
 		42:
 			_push(ex, PropMeshes.WASH_LINE, _xf(yaw, 1.0, 1.0, pos, white.darkened(0.1 * h2)))
@@ -3127,13 +3272,13 @@ static func _extra_prop(ex: Dictionary, cols: PackedVector3Array, kind: int, yaw
 				_:
 					_push(ex, PropMeshes.DECO_POTS, _xf(yaw, 1.0, 1.0, pos, white.darkened(0.1 * h3)))
 		50:
-			pos.y = _ground_max(x, z, 2.5, origin) - 0.15
+			pos.y = _seat_big(ex, 50, pos, yaw, origin, -0.15)
 			_push(ex, PropMeshes.GARAGE_BRICK, _xf(yaw, 1.0, 1.0, pos, white.darkened(0.12 * h2)))
 		51:
-			pos.y = _ground_max(x, z, 2.4, origin) - 0.15
+			pos.y = _seat_big(ex, 51, pos, yaw, origin, -0.15)
 			_push(ex, PropMeshes.GARAGE_TIN, _xf(yaw, 1.0, 1.0, pos, white.darkened(0.2 * h2)))
 		52:
-			pos.y = _ground_max(x, z, 2.7, origin) - 0.15
+			pos.y = _seat_big(ex, 52, pos, yaw, origin, -0.15)
 			_push(ex, PropMeshes.GARAGE_DOUBLE, _xf(yaw, 1.0, 1.0, pos, white.darkened(0.1 * h2)))
 		53:
 			_decor_slot(ex, cols, yaw, pos, h2, int(rad))

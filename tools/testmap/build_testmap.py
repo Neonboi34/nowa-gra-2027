@@ -57,6 +57,8 @@ ROADS = [
     {"id": "speedway", "name": "Speedway", "cls": "primary", "w": 10.0, "pts": [(64, 1300), (1472, 1300)]},
     {"id": "serpentine", "name": "Serpentine", "cls": "secondary", "w": 8.0, "r": 60.0,
      "pts": [(700, 1060), (700, 1235), (880, 1235), (960, 1140), (1070, 1140), (1140, 1235), (1250, 1235), (1250, 1060)]},
+    {"id": "hill_lane", "name": "Hill Lane", "cls": "residential", "w": 5.5, "r": 22.0,
+     "pts": [(1472, 185), (1300, 185), (1300, 275), (1472, 275)]},
 ]
 
 PAD = (120.0, 1070.0, 320.0, 1270.0)
@@ -65,7 +67,39 @@ SURFACES = [{"rect": list(PAD), "name": "asphalt", "grip": 1.0, "roll": 1.0}]
 
 HILL = (1330.0, 600.0, 38.0, 9.0)
 POND = (1230.0, 860.0, 26.0)
-TERRAIN_CELL = 8.0
+SLOPE_HILL = (1348.0, 230.0, 108.0, 12.5)
+SLOPE_KNOLL = (1345.0, 435.0, 57.0, 10.0)
+SLOPE_HOUSES = [
+    (1400.0, 208.0, 1415.0, 219.0, 6.2, 195.0),
+    (1345.0, 212.0, 1360.0, 223.0, 6.6, 195.0),
+    (1380.0, 296.0, 1395.0, 307.0, 6.0, 285.0),
+]
+SLOPE_BUILDINGS = [
+    (1325.0, 125.0, 1365.0, 139.0, 15.0, "blok"),
+    (1256.0, 210.0, 1280.0, 226.0, 16.0, "kamienica"),
+    (1252.0, 246.0, 1272.0, 258.0, 7.0, "barn"),
+    (1440.0, 238.0, 1444.5, 241.5, 2.8, "barn"),
+]
+SLOPE_GARAGE = [1372.5, 318.0, 0.0, 50]
+SLOPE_LINES = [
+    ((1380.0, 196.0), (1380.0, 250.0), 13),
+    ((1440.0, 200.0), (1440.0, 232.0), 26),
+    ((1295.0, 435.0), (1395.0, 435.0), 12),
+    ((1320.0, 470.0), (1370.0, 470.0), 13),
+]
+SLOPE_PROPS = [
+    [1420.0, 179.0, math.pi, 1], [1350.0, 179.0, math.pi, 1], [1450.0, 181.0, 0.0, 24],
+    [1362.0, 427.0, 0.4, 0], [1330.0, 447.0, 0.0, 44, 1], [1352.0, 444.0, 0.0, 5], [1345.0, 405.0, 1.0, 24],
+    [1335.0, 424.0, 0.0, 2], [1356.0, 447.0, 0.0, 2], [1345.0, 414.0, math.pi, 1],
+    [1355.0, 424.0, 0.0, 3], [1322.0, 440.0, 1.2, 3], [1368.0, 441.0, 2.0, 3], [1340.0, 455.0, 0.5, 3],
+    [1285.0, 235.0, 0.0, 5], [1290.0, 300.0, 0.0, 4],
+]
+SLOPE_TREES = [
+    [1315.0, 420.0, 2.4, 2], [1372.0, 421.0, 2.2, 6], [1371.0, 454.0, 2.6, 8], [1318.0, 454.0, 2.0, 12],
+    [1345.0, 478.0, 2.8, 3], [1270.0, 300.0, 2.5, 2], [1285.0, 322.0, 2.2, 6], [1445.0, 145.0, 2.6, 3],
+    [1395.0, 150.0, 2.2, 8], [1235.0, 270.0, 2.4, 2],
+]
+TERRAIN_CELL = 4.0
 TERRAIN_ORIGIN = (-64.0, -64.0)
 MINIMAP_MPP = 2.0
 LAMP_SPACING = 70.0
@@ -682,6 +716,61 @@ def hill_height(x, z):
     return peak * math.exp(-((x - cx) ** 2 + (z - cz) ** 2) / (2.0 * sigma * sigma))
 
 
+def bump(x, z, spec):
+    cx, cz, radius, peak = spec
+    u = math.hypot(x - cx, z - cz) / radius
+    if u >= 1.0:
+        return 0.0
+    return peak * (1.0 - u * u) ** 2
+
+
+def terrain_height(x, z):
+    return hill_height(x, z) + bump(x, z, SLOPE_HILL) + bump(x, z, SLOPE_KNOLL)
+
+
+def line_props(p0, p1, kind):
+    step = 2.5 if kind in (12, 13) else 2.0
+    length = dist(p0, p1)
+    n = int(length // step)
+    ux, uz = (p1[0] - p0[0]) / length, (p1[1] - p0[1]) / length
+    yaw = math.atan2(-uz, ux)
+    return [[r2(p0[0] + ux * step * (k + 0.5)), r2(p0[1] + uz * step * (k + 0.5)), r2(yaw), kind] for k in range(n)]
+
+
+def make_slope_zone():
+    rng = random.Random(4242)
+    buildings = []
+    for x0, z0, x1, z1, h, frontage in SLOPE_HOUSES:
+        b = rect_building(x0, z0, x1, z1, h, "house", rng.randrange(1, 1 << 20))
+        b.update(front=-1, frontage=frontage, isolated=True)
+        buildings.append(b)
+    for x0, z0, x1, z1, h, kind in SLOPE_BUILDINGS:
+        buildings.append(rect_building(x0, z0, x1, z1, h, kind, rng.randrange(1, 1 << 20)))
+    props = [list(p) for p in SLOPE_PROPS] + [list(SLOPE_GARAGE)]
+    for p0, p1, kind in SLOPE_LINES:
+        props += line_props(p0, p1, kind)
+    return buildings, props, [list(t) for t in SLOPE_TREES]
+
+
+def check_flat_elsewhere(road_zone, lane_zone):
+    outside = road_zone.difference(lane_zone.buffer(30.0))
+    worst = 0.0
+    for poly in to_polys(outside):
+        for x, z in poly.exterior.coords:
+            worst = max(worst, abs(terrain_height(x, z) - hill_height(x, z)))
+    zones = [box(64, 64, 660, 1060), box(*PAD), box(820, 176, 940, 640), box(1010, 181, 1206, 480),
+             box(832, 704, 1080, 908), Point(*POND[:2]).buffer(60.0), box(760, 70, 800, 140), box(1175, 70, 1230, 140)]
+    for zone in zones:
+        x0, z0, x1, z1 = zone.bounds
+        for ix in range(21):
+            for iz in range(21):
+                x, z = x0 + (x1 - x0) * ix / 20.0, z0 + (z1 - z0) * iz / 20.0
+                if zone.contains(Point(x, z)):
+                    worst = max(worst, abs(terrain_height(x, z) - hill_height(x, z)))
+    if worst > 1e-6:
+        raise SystemExit("slope hills leak into existing zones: %.3f" % worst)
+
+
 def make_meadow(rng):
     cx, cz, _, _ = HILL
     px, pz, pr = POND
@@ -834,7 +923,21 @@ def main():
         b = rect_building(x, z, x + 15, z + 11, 6.3, "house", rng.randrange(1, 1 << 20))
         b.update(front=front, frontage=76 if front == -1 else 1460, isolated=True)
         buildings.append(b)
+    slope_buildings, slope_props, slope_trees = make_slope_zone()
+    lane_zone = unary_union([LineString(e["pts"]).buffer(e["w"] * 0.5) for e in edges if e["road"] == "hill_lane"])
+    check_flat_elsewhere(road_zone, lane_zone)
+    buildings += slope_buildings
     yard_props, paths, drives, plots, entrances = house_plots(buildings, road_zone)
+    for plot in plots[-len(SLOPE_HOUSES):]:
+        if plot.distance(road_zone) < 0.5:
+            raise SystemExit("slope plot touches a road")
+    for b in slope_buildings:
+        if box(*b["box"]).distance(road_zone) < 1.0:
+            raise SystemExit("slope building touches a road")
+    for item in slope_props + slope_trees:
+        pt = Point(item[:2])
+        if pt.distance(road_zone) < 0.8 or any(pt.distance(box(*b["box"])) < 0.8 for b in slope_buildings):
+            raise SystemExit("slope prop in the way %s" % item)
     for b in buildings:
         if box(*b["box"]).intersects(pad_poly):
             raise SystemExit("building on pad")
@@ -854,8 +957,9 @@ def main():
     props += yard_props
     meadow_trees, meadow_bushes, meadow_layers = make_meadow(random.Random(77))
     props += meadow_bushes
+    props += slope_props
     trees = clear_street_trees([t for t in town_trees + street_trees if not plot_zone.covers(Point(t[:2]))]
-                               + arboretum_trees, props, blockers=[paths, drives]) + meadow_trees
+                               + arboretum_trees, props, blockers=[paths, drives]) + meadow_trees + slope_trees
     for p in props:
         if not (0 < p[0] < SIZE and 0 < p[1] < SIZE):
             raise SystemExit("prop out of bounds %s" % p)
@@ -916,7 +1020,7 @@ def main():
 
     tw = int(math.ceil((SIZE - TERRAIN_ORIGIN[0] + 72.0) / TERRAIN_CELL)) + 1
     th = tw
-    heights = [hill_height(TERRAIN_ORIGIN[0] + ix * TERRAIN_CELL, TERRAIN_ORIGIN[1] + iz * TERRAIN_CELL)
+    heights = [terrain_height(TERRAIN_ORIGIN[0] + ix * TERRAIN_CELL, TERRAIN_ORIGIN[1] + iz * TERRAIN_CELL)
                for iz in range(th) for ix in range(tw)]
     (region_dir / "height.bin").write_bytes(struct.pack("<%df" % (tw * th), *heights))
     mm = minimap(region_dir / "minimap.png", road_zone, sidewalk_zone, buildings, pad_poly)
@@ -938,7 +1042,7 @@ def main():
         "bus_stops": [], "stations": [], "bus_routes": [], "landmarks": [], "plazas": [], "pins": [],
         "minimap": mm, "attribution": "", "sandbox": True, "surfaces": SURFACES,
         "terrain": {"file": "height.bin", "origin": list(TERRAIN_ORIGIN), "cell": TERRAIN_CELL, "w": tw, "h": th,
-                    "min": 0.0, "max": round(max(heights), 3), "source": "flat test terrain with one hill"},
+                    "min": 0.0, "max": round(max(heights), 3), "source": "flat test terrain with hills and a slope zone"},
     }
     (region_dir / "region.json").write_text(json.dumps(region, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
     manifest = {"pieces": [{"region": REGION, "own": [0.0, 0.0, SIZE, SIZE]}], "spawn_region": REGION}
