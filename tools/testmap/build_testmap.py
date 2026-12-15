@@ -770,7 +770,17 @@ def main():
     check_connected(len(nodes), [(e["a"], e["b"]) for e in edges], "road graph")
     check_connected(len(walks["nodes"]) // 2, [(e[0], e[1]) for e in walks["edges"]], "walk graph")
 
-    road_base = unary_union([LineString(e["pts"]).buffer(e["w"] * 0.5, cap_style="round") for e in edges])
+    degree = {}
+    for e in edges:
+        for n in (e["a"], e["b"]):
+            degree[n] = degree.get(n, 0) + 1
+    road_parts = []
+    for e in edges:
+        road_parts.append(LineString(e["pts"]).buffer(e["w"] * 0.5, cap_style="flat"))
+        for n, p in ((e["a"], e["pts"][0]), (e["b"], e["pts"][-1])):
+            if degree[n] < 3:
+                road_parts.append(Point(p).buffer(e["w"] * 0.5))
+    road_base = unary_union(road_parts)
     junctions = unary_union([Point(p).buffer(jr[i] + 2.0) for i, p in enumerate(nodes) if jr[i] > 0])
     fillets = road_base.buffer(KERB_RADIUS).buffer(-KERB_RADIUS).intersection(junctions)
     road_zone = road_base.union(fillets)
