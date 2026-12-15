@@ -426,6 +426,7 @@ func _traffic_ai_step(delta: float) -> void:
 	var spd := vehicle.speed()
 	var front_off := vehicle.cg_to_rear + vehicle.length * 0.5
 
+	_update_signal(front_off)
 	_ot_off = move_toward(_ot_off, _ot_target, 2.5 * delta)
 	if _ot_state == 2 and absf(_ot_off) < 0.05:
 		_ot_finish()
@@ -661,6 +662,30 @@ func _kr_target(d: float) -> float:
 	for ev in events:
 		near = minf(near, absf(float(ev["d"]) - d))
 	return base * smoothstep(8.0, 16.0, near)
+
+
+func _update_signal(front_off: float) -> void:
+	if vehicle.indicator == 2:
+		return
+	var want := 0
+	if _ot_state == 1:
+		want = -1
+	elif _ot_state == 2:
+		want = 1
+	else:
+		for e in events:
+			if not e.has("turn"):
+				continue
+			var rel := float(e["d"]) - progress - front_off
+			if rel < -22.0:
+				continue
+			if rel > 35.0:
+				break
+			var a := float(e["turn"])
+			if absf(a) > 0.4:
+				want = 1 if a > 0.0 else -1
+			break
+	vehicle.set_indicator(want)
 
 
 func _lead_vehicle() -> Vehicle:

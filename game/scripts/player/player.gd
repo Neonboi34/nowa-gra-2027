@@ -277,6 +277,12 @@ func _player_step(delta: float) -> void:
 		var s := Input.get_action_strength("move_right") - Input.get_action_strength("move_left")
 		vehicle.set_controls(t, b, s, Input.is_action_pressed("handbrake"))
 		_update_horn(delta, Input.is_action_pressed("horn"))
+		if Input.is_action_just_pressed("signal_left"):
+			vehicle.toggle_indicator(-1)
+		if Input.is_action_just_pressed("signal_right"):
+			vehicle.toggle_indicator(1)
+		if Input.is_action_just_pressed("hazard_lights"):
+			vehicle.toggle_indicator(2)
 		_vehicle_fire()
 		return
 	_update_horn(delta, false)

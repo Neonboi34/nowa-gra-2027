@@ -116,6 +116,10 @@ func _build() -> void:
 	_streams["click"] = _make(0.035, func(t: float, st: Dictionary) -> float:
 		st["ph"] += 900.0 / RATE
 		return _sq(st["ph"]) * 0.12 * (1.0 - t / 0.035))
+	_streams["tick"] = _make(0.04, func(t: float, _st: Dictionary) -> float:
+		return (sin(t * TAU * 1500.0) * 0.5 + _rnd() * 0.25) * exp(-t * 130.0) * 0.22)
+	_streams["tock"] = _make(0.04, func(t: float, _st: Dictionary) -> float:
+		return (sin(t * TAU * 1050.0) * 0.5 + _rnd() * 0.2) * exp(-t * 120.0) * 0.2)
 	_streams["fail"] = _make(1.4, func(t: float, st: Dictionary) -> float:
 		var notes := [67.0, 66.0, 65.0, 64.0]
 		var n: float = notes[mini(int(t / 0.3), 3)]

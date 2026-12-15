@@ -113,6 +113,13 @@ var _smoke: CPUParticles3D
 var _vfx: VehicleFx
 var _tails: Array[MeshInstance3D] = []
 var _heads: Array[MeshInstance3D] = []
+var indicator := 0
+var _ind_l: Array[MeshInstance3D] = []
+var _ind_r: Array[MeshInstance3D] = []
+var _ind_t := 0.0
+var _ind_lit := false
+var _ind_armed := false
+var _ind_yaw0 := 0.0
 var _spot: SpotLight3D
 var _lamp_state := -1
 static var _cone_mat: ShaderMaterial
@@ -830,6 +837,73 @@ func _make_lights() -> void:
 		_tilt.add_child(h)
 		_heads.append(h)
 		_lamp_home[h] = h.position
+	var iq := QuadMesh.new()
+	iq.size = Vector2(lq.size.x * 0.6, lq.size.y * 0.75)
+	iq.orientation = PlaneMesh.FACE_Y
+	for key in ["head", "tail"]:
+		var inward := 0.16 if key == "head" else -0.16
+		for lp in lamps[key]:
+			if absf(float(lp[0])) < 0.3:
+				continue
+			var il := MeshInstance3D.new()
+			il.mesh = iq
+			il.material_override = _lamp_mat
+			il.position = Vector3(lp[0], float(lp[1]) + 0.015, float(lp[2]) + inward)
+			il.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_tilt.add_child(il)
+			if float(lp[0]) > 0.0:
+				_ind_r.append(il)
+			else:
+				_ind_l.append(il)
+			_ind_paint(il, false)
+
+
+func set_indicator(mode: int) -> void:
+	if mode == indicator:
+		return
+	indicator = mode
+	_ind_t = 0.0
+	_ind_armed = false
+	_ind_yaw0 = global_rotation.y
+	if _ind_lit:
+		_ind_set(false, 0)
+
+
+func toggle_indicator(mode: int) -> void:
+	set_indicator(0 if indicator == mode else mode)
+
+
+func _ind_paint(l: MeshInstance3D, lit: bool) -> void:
+	l.set_instance_shader_parameter("lamp_col", Vector3(1.0, 0.6, 0.05) if lit else Vector3(0.5, 0.25, 0.02))
+	l.set_instance_shader_parameter("power", 1.0 if lit else 0.0)
+
+
+func _ind_set(on: bool, mode: int) -> void:
+	for l in _ind_l:
+		_ind_paint(l, on and mode != 1)
+	for l in _ind_r:
+		_ind_paint(l, on and mode != -1)
+	_ind_lit = on
+
+
+func _update_indicators(delta: float) -> void:
+	var mode := 2 if wrecked and not driver is Player else indicator
+	if mode == 0:
+		if _ind_lit:
+			_ind_set(false, 0)
+		return
+	_ind_t += delta
+	var on := fmod(_ind_t, 0.667) < 0.333
+	if on != _ind_lit:
+		_ind_set(on, mode)
+		if driver is Player:
+			Sfx.play_at("tick" if on else "tock", global_position, -8.0)
+	if driver is Player and (mode == -1 or mode == 1):
+		var turned := -float(mode) * wrapf(global_rotation.y - _ind_yaw0, -PI, PI)
+		if turned > 0.5:
+			_ind_armed = true
+		if _ind_armed and absf(steer_input) < 0.1 and absf(steer) < 0.08:
+			set_indicator(0)
 
 
 func _update_lights() -> void:
@@ -1090,6 +1164,7 @@ func _vehicle_visuals(delta: float) -> void:
 		parts.steer_wheels(steer)
 		parts.update_sparks(linear_velocity.length() if parts.axle_missing(true) + parts.axle_missing(false) > 0 else 0.0)
 	_update_lightbar(delta)
+	_update_indicators(delta)
 	if freeze:
 		return
 	_update_skids()
