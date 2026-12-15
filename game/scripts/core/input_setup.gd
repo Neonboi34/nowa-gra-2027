@@ -62,6 +62,12 @@ static func ensure() -> void:
 	_pad_button("handbrake", JOY_BUTTON_A)
 	_pad_button("enter_vehicle", JOY_BUTTON_Y)
 	_pad_button("board_bus", JOY_BUTTON_X)
+	_key("signal_left", [KEY_BRACKETLEFT])
+	_key("signal_right", [KEY_BRACKETRIGHT])
+	_key("hazard_lights", [KEY_BACKSLASH])
+	_pad_button("signal_left", JOY_BUTTON_DPAD_LEFT)
+	_pad_button("signal_right", JOY_BUTTON_DPAD_RIGHT)
+	_pad_button("hazard_lights", JOY_BUTTON_DPAD_UP)
 	_key("throw_crumbs", [KEY_B])
 	_pad_button("throw_crumbs", JOY_BUTTON_RIGHT_STICK)
 
