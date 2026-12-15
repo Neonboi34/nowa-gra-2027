@@ -96,3 +96,7 @@ egg_p={
 "type": "vec4",
 "value": Vector4(0, 0, 10, 0)
 }
+egg_h={
+"type": "vec4",
+"value": Vector4(0, 0, -1, 0)
+}
