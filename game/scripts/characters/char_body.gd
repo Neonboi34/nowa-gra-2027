@@ -4,7 +4,7 @@ extends Node3D
 signal settled
 signal got_up
 
-enum Gesture { NONE, WAVE, POINT, SHRUG, HANDS_UP, COVER_HEAD, FIST, PHONE, LOOK_AROUND, SCRATCH, STRETCH, WATCH, NOD, CHEER, PUNCH, SWING, THROW, ROLL, CROSS_ARMS, HANDS_HIPS, BROOM_CARRY, SWEEP, GRAB_CARRY, PICKUP, SIT, TALK, PET }
+enum Gesture { NONE, WAVE, POINT, SHRUG, HANDS_UP, COVER_HEAD, FIST, PHONE, LOOK_AROUND, SCRATCH, STRETCH, WATCH, NOD, CHEER, PUNCH, SWING, THROW, ROLL, CROSS_ARMS, HANDS_HIPS, BROOM_CARRY, SWEEP, GRAB_CARRY, PICKUP, SIT, TALK, PET, KICK, SHOVE, GUARD }
 
 const GESTURE_LEN := {
 	Gesture.WAVE: 2.6, Gesture.POINT: 1.8, Gesture.SHRUG: 1.6, Gesture.HANDS_UP: 3.0, Gesture.COVER_HEAD: 2.0,
@@ -13,7 +13,7 @@ const GESTURE_LEN := {
 	Gesture.THROW: 0.55, Gesture.ROLL: 0.35, Gesture.CROSS_ARMS: 8.0, Gesture.HANDS_HIPS: 5.0,
 	Gesture.PET: 2.4,
 }
-const FAST := [Gesture.PUNCH, Gesture.SWING, Gesture.THROW, Gesture.ROLL]
+const FAST := [Gesture.PUNCH, Gesture.SWING, Gesture.THROW, Gesture.ROLL, Gesture.KICK, Gesture.SHOVE, Gesture.GUARD]
 const BLEND_IN := 0.45
 const GETUP_A := 0.85
 const GETUP_B := 0.95
@@ -101,6 +101,7 @@ var _anger_t := 0.0
 var _joy_t := 0.0
 var _event_fear := 0.0
 
+var contact_pause := 0.0
 var _g := Gesture.NONE
 var _g_t := 0.0
 var _g_len := 1.0
@@ -592,6 +593,9 @@ static func _refresh_view(vp: Viewport) -> void:
 
 
 func _process(delta: float) -> void:
+	if contact_pause > 0.0:
+		contact_pause -= delta
+		return
 	var t0 := Prof.t()
 	_body_step(delta)
 	Prof.add(&"char_anim", t0)
@@ -1322,6 +1326,17 @@ func _gestures(dt: float) -> void:
 			_addq(CharMesh.CHEST, Vector3(0.06, 0, 0) * wt)
 			_layer(CharMesh.CLAV_L, Vector3(0, 0.08, -0.04), wt)
 			_layer(CharMesh.CLAV_R, Vector3(0, -0.08, 0.04), wt)
+		Gesture.GUARD, Gesture.KICK, Gesture.SHOVE:
+			var extension := sin(u * PI) * wt
+			_arm(true, P_GUARD, wt)
+			_arm(false, P_GUARD, wt)
+			if _g == Gesture.KICK:
+				_layer(CharMesh.ULEG_R, Vector3(1.55, 0, 0), extension)
+				_layer(CharMesh.LLEG_R, Vector3(-0.15, 0, 0), extension)
+				_addq(CharMesh.SPINE, Vector3(-0.28, 0, 0) * extension)
+			elif _g == Gesture.SHOVE:
+				_arm(true, [Vector3(1.5, 0, 0), Vector3.ZERO], extension)
+				_arm(false, [Vector3(1.5, 0, 0), Vector3.ZERO], extension)
 		Gesture.PUNCH:
 			var e3 := pow(sin(u * PI), 0.7)
 			_arm(true, P_GUARD, wt)

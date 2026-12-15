@@ -456,6 +456,19 @@ func take_damage(amount: float, info: Dictionary) -> void:
 		Wanted.crime_at(0.4, global_position)
 	if state == State.KNOCKED:
 		return
+	if kind == "melee":
+		var impulse: Vector3 = info.get("push", Vector3.ZERO)
+		_threat = Vector2(from.x, from.z)
+		if impulse.length() >= 6.0 or hp < 10.0:
+			_close_phone()
+			state = State.KNOCKED
+			body.ragdoll(impulse, 0.9, 0.65, false, 1.1)
+			return
+		_close_phone()
+		_run_dir = Vector2(impulse.x, impulse.z).normalized()
+		_run_spd = impulse.length()
+		_steer_t = 0.15
+		_away_goal = _run_dir
 	body.flinch(from, clampf(amount / 25.0, 0.3, 1.0))
 	panic(Vector2(from.x, from.z), 7.0)
 

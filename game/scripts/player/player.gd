@@ -55,6 +55,9 @@ var _aim_dir := Vector2(0, -1)
 var _aim_hold := 0.0
 var _marks: Dictionary = {}
 var _target_hold := 0.0
+const Close := preload("res://scripts/combat/close_combat.gd")
+var duel := Close.new()
+var _combo := 0
 var _roll_t := 0.0
 var _roll_cd := 0.0
 var _roll_dir := Vector2.ZERO
@@ -224,7 +227,15 @@ func _physics_process(delta: float) -> void:
 
 func _player_step(delta: float) -> void:
 	if dead:
+		duel.interrupt()
 		return
+	if duel.pause > 0.0:
+		duel.pause -= delta
+		return
+	if vehicle or riding or _busy or is_instance_valid(_entry_car) or body.is_down() or inventory.current != duel.weapon or phone_input_locked:
+		duel.interrupt()
+	if duel.advance(delta, body) and Combat.inst:
+		duel.connected = Combat.inst.melee(self, duel.weapon, "player", duel)
 	invuln = maxf(0.0, invuln - delta)
 	hurt_t = maxf(0.0, hurt_t - delta)
 	calm_t += delta
@@ -452,7 +463,18 @@ func _move_on_foot(delta: float) -> void:
 		move_and_slide()
 		_snap_ground(delta)
 		return
-	if Input.is_action_just_pressed("dodge") and _roll_cd <= 0.0 and stamina >= 25.0 and dir.length() > 0.2 and water_state == WaterState.DRY:
+	if duel.stun > 0.0:
+		velocity = _knock
+		_knock = _knock.move_toward(Vector3.ZERO, 18.0 * delta)
+		move_and_slide()
+		_snap_ground(delta)
+		return
+	if not phone_input_locked and Input.is_action_just_pressed("dodge") and dir.length() <= 0.2 and duel.ready() and _roll_cd <= 0.0 and stamina >= 10.0:
+		duel.guard = 0.5
+		_roll_cd = 0.8
+		stamina -= 10.0
+		body.play(CharBody.Gesture.GUARD, duel.guard)
+	if not duel.committed() and duel.recovery <= 0.0 and Input.is_action_just_pressed("dodge") and _roll_cd <= 0.0 and stamina >= 25.0 and dir.length() > 0.2 and water_state == WaterState.DRY:
 		_roll_t = 0.35
 		_roll_cd = 0.7
 		_roll_dir = dir.normalized()
@@ -473,6 +495,8 @@ func _move_on_foot(delta: float) -> void:
 	var spd := run_speed if running else walk_speed
 	if aiming:
 		spd = minf(spd, walk_speed * 0.95)
+	if duel.committed() or duel.recovery > 0.0 or duel.guard > 0.0:
+		spd = minf(spd, 1.65)
 	spd *= WaterState.speed_k(water_state, spd)
 	velocity = Vector3(dir.x, 0, dir.y) * spd + _knock
 	_knock = _knock.move_toward(Vector3.ZERO, 18.0 * delta)
@@ -486,7 +510,7 @@ func _move_on_foot(delta: float) -> void:
 
 
 func _attack_on_foot() -> void:
-	if _tumble_t > 0.0 or water_state == WaterState.SWIM:
+	if not duel.ready() or rolling() or _tumble_t > 0.0 or water_state == WaterState.SWIM:
 		return
 	var w := inventory.current
 	var def := WeaponDefs.get_def(w)
@@ -498,8 +522,9 @@ func _attack_on_foot() -> void:
 	var k := WeaponDefs.kind_of(w)
 	if k == WeaponDefs.Kind.MELEE:
 		if inventory.try_use():
-			body.play(CharBody.Gesture.PUNCH if w == WeaponDefs.FISTS else CharBody.Gesture.SWING)
-			Combat.inst.melee(self, w, "player")
+			var kind := _combo as Close.Strike if w == WeaponDefs.FISTS else Close.Strike.HOOK
+			duel.start(kind, w, randf_range(0.04, 0.13), body)
+			_combo = (_combo + 1) % 4
 		return
 	if not inventory.try_use():
 		if Input.is_action_just_pressed("fire") and inventory.reload_t <= 0.0:
@@ -583,7 +608,9 @@ func take_damage(amount: float, info: Dictionary) -> void:
 		die()
 		return
 	var on_foot := vehicle == null and riding == null
-	if on_foot and (kind == "vehicle" or kind == "explosion") and push.length() > 6.0 and _tumble_t <= 0.0:
+	if on_foot and kind == "melee" and (push.length() >= 6.0 or hp < max_hp * 0.25):
+		_knockdown(push, 0.65, null)
+	elif on_foot and (kind == "vehicle" or kind == "explosion") and push.length() > 6.0 and _tumble_t <= 0.0:
 		_knockdown(push, 4.0 if kind == "explosion" else 1.6, info.get("vehicle") as PhysicsBody3D)
 
 

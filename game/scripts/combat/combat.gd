@@ -1,6 +1,7 @@
 class_name Combat
 extends Node3D
 
+const Close := preload("res://scripts/combat/close_combat.gd")
 const MAX_DECALS := 90
 const IMPACT_MIN_SPEED := 2.5
 
@@ -15,6 +16,7 @@ var streamer: WorldStreamer
 var traffic: TrafficManager
 var pedestrians: PedestrianManager
 var camera: TopDownCamera
+var tokens := preload("res://scripts/combat/close_combat.gd").new()
 var kills := 0
 var wrecks := 0
 
@@ -232,21 +234,26 @@ func _ped_on_ray(a: Vector3, b: Vector3, max_t: float, shooter: Node, check_heig
 	return best
 
 
-func melee(attacker: Node3D, w: int, team: String) -> void:
+func melee(attacker: Node3D, w: int, team: String, move: Close) -> bool:
 	var def := WeaponDefs.get_def(w)
 	var reach: float = def["range"]
 	var dmg: float = def["dmg"]
+	if w == WeaponDefs.FISTS:
+		dmg *= move.POWER[move.strike]
 	var fwd := -attacker.global_transform.basis.z
 	var f2 := Vector2(fwd.x, fwd.z).normalized()
 	var a2 := Vector2(attacker.global_position.x, attacker.global_position.z)
 	var info := {"source": attacker, "kind": "melee", "from": attacker.global_position, "push": Vector3(f2.x, 0, f2.y) * float(def["knock"]), "team": team}
+	if w == WeaponDefs.FISTS:
+		info["push"] = Vector3(f2.x, 0, f2.y) * move.impact()
 	var targets: Array = []
-	for n in get_tree().get_nodes_in_group("pedestrians"):
-		if (n as Pedestrian).state != Pedestrian.State.DOWN:
-			targets.append(n)
-	for n in get_tree().get_nodes_in_group("fighters"):
-		if (n as Fighter).alive and n != attacker:
-			targets.append(n)
+	if attacker is Player:
+		for n in get_tree().get_nodes_in_group("fighters"):
+			if (n as Fighter).alive and not (n as Fighter).body.is_down():
+				targets.append(n)
+		for n in get_tree().get_nodes_in_group("pedestrians"):
+			if (n as Pedestrian).state not in [Pedestrian.State.DOWN, Pedestrian.State.KNOCKED]:
+				targets.append(n)
 	if player and not (attacker is Player) and not player.dead and player.vehicle == null and player.riding == null:
 		targets.append(player)
 	var hit_any := false
@@ -256,19 +263,43 @@ func melee(attacker: Node3D, w: int, team: String) -> void:
 		var dist := rel.length()
 		if dist > reach + 0.35 or (dist > 0.3 and rel.normalized().dot(f2) < 0.45):
 			continue
-		if team == "police" and t is Fighter and (t as Fighter).team == "police":
+		if not line_of_sight(attacker.global_position, t.global_position, attacker):
 			continue
+		if t is Player and (player.rolling() or player.body.is_down() or player.invuln > 0.0):
+			continue
+		if t is Fighter or t is Player:
+			var defence: Close = t.get("duel")
+			if defence.evade > 0.0:
+				continue
+			if defence.guard > 0.0 and t.global_basis.z.dot(t.global_position - attacker.global_position) > 0.0:
+				Sfx.play_at("punch", t.global_position, -10.0, 0.75)
+				return true
+			defence.stagger()
 		t.call("take_damage", dmg, info)
+		var victim_body := t.get("body") as CharBody
+		if victim_body:
+			victim_body.contact_pause = Close.PAUSE
 		hit_any = true
 		_burst(t.global_position + Vector3(0, 1.1 * CharLook.VIS, 0), Color(0.6, 0.05, 0.04), 5, 1.5)
 		CharEvents.emit(t.global_position, 14.0, CharEvents.Kind.FIGHT, 1.0)
+		break
 	if not hit_any and player and not (attacker is Player) and (player.vehicle or player.riding):
 		var car: Vehicle = player.vehicle if player.vehicle else player.riding
 		var rel2 := Vector2(car.global_position.x, car.global_position.z) - a2
 		if rel2.length() < car.length * 0.5 + reach + 0.6:
 			car.take_damage(dmg * 0.5, info)
 			hit_any = true
-	Sfx.play_at("punch" if hit_any else "throw", attacker.global_position, -4.0 if hit_any else -14.0)
+	if hit_any:
+		move.pause = Close.PAUSE
+		var attacker_body := attacker.get("body") as CharBody
+		if attacker_body:
+			attacker_body.contact_pause = Close.PAUSE
+		if camera and attacker is Player:
+			camera.add_shake(0.13)
+		Sfx.play_at("punch", attacker.global_position, -4.0)
+	elif move.active >= Close.ACTIVE:
+		Sfx.play_at("throw", attacker.global_position, -14.0)
+	return hit_any
 
 
 func noise(pos: Vector3, radius: float) -> void:
@@ -469,19 +500,19 @@ func eject_driver(v: Vehicle, by: Player, side: float) -> void:
 
 
 func on_vehicle_hit(v: Vehicle, other: Vehicle, dv: float) -> void:
-	if player == null or player.vehicle != v or other.wrecked:
+	if not player:
 		return
-	if other.driver is PoliceDriver:
+	if player.vehicle == v and other.driver is PoliceDriver:
 		Wanted.crime_at(0.5, other.global_position)
+	_react(v, other, dv)
+	_react(other, v, dv)
+
+
+func _react(car: Vehicle, other: Vehicle, dv: float) -> void:
+	var driver := car.driver as TrafficDriver
+	if not driver or driver is PoliceDriver or car.wrecked or car.two_wheel or car.police:
 		return
-	if not (other.driver is TrafficDriver) or dv < 3.5 or _rng.randf() > 0.3:
-		return
-	(other.driver as TrafficDriver).release()
-	other.driver = null
-	other.clear_controls()
-	other.handbrake = true
-	var spot := other.exit_point(-1)
-	_road_rage_driver(spot, "Are you blind?!")
+	driver.response.impact(driver, dv, player.vehicle == other or player.riding == other, player)
 
 
 func _road_rage_driver(spot: Vector3, line: String) -> Fighter:
