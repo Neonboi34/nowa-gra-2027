@@ -58,6 +58,8 @@ var energy := 1.0
 var curiosity := 0.5
 var nervous := 0.3
 var friendly := 0.5
+var asym := 0.0
+var pace := 1.0
 
 
 static func _pick(rng: RandomNumberGenerator, arr: Array) -> Color:
@@ -131,6 +133,7 @@ static func random(rng: RandomNumberGenerator) -> CharLook:
 	l.curiosity = rng.randf()
 	l.nervous = rng.randf()
 	l.friendly = rng.randf()
+	l.derive_traits()
 	return l
 
 
@@ -180,7 +183,14 @@ static func hero() -> CharLook:
 	l.curiosity = 0.6
 	l.nervous = 0.2
 	l.friendly = 0.5
+	l.asym = 0.03
 	return l
+
+
+func derive_traits() -> void:
+	var h := hash("%s|%.2f|%.2f|%.2f|%.2f" % [key(), stride, arm_swing, energy, posture])
+	asym = (float(h & 0xff) / 255.0 - 0.5) * 0.24
+	pace = 0.92 + float((h >> 8) & 0xff) / 255.0 * 0.16
 
 
 func body_scale() -> float:

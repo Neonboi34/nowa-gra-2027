@@ -56,6 +56,7 @@ var _phone: Label3D
 var _threat := Vector2.ZERO
 var _run_dir := Vector2.ZERO
 var _run_spd := 0.0
+var _loco := CharLoco.npc()
 var _steer_t := 0.0
 var _steer_side := 1.0
 var _away_goal := Vector2.ZERO
@@ -109,7 +110,7 @@ func _ready() -> void:
 		add_child(body)
 	body.settled.connect(_on_settled)
 	body.got_up.connect(_on_got_up)
-	_speed_k = (1.0 - maxf(body.look.age - 0.55, 0.0) * 0.9) * (0.92 + body.look.energy * 0.08)
+	_speed_k = (1.0 - maxf(body.look.age - 0.55, 0.0) * 0.9) * (0.92 + body.look.energy * 0.08) * body.look.pace
 	if body.look.arms == CharLook.Arms.TEXTING:
 		_speed_k *= 0.85
 	keep = _rng.randf_range(0.3, 0.55)
@@ -802,7 +803,13 @@ func _move_to(tgt: Vector2, rate: float, delta: float, face_motion: bool) -> voi
 
 
 func _face(dir: Vector2, delta: float) -> void:
-	rotation.y = lerp_angle(rotation.y, atan2(-dir.x, -dir.y), 1.0 - exp(-9.0 * delta))
+	_turn_to(atan2(-dir.x, -dir.y), delta)
+
+
+func _turn_to(yaw: float, delta: float) -> void:
+	_loco.heading = rotation.y
+	_loco.turn_toward(yaw, body.velocity().length(), delta)
+	rotation.y = _loco.heading
 
 
 func _tick_escape(delta: float) -> void:
@@ -834,7 +841,7 @@ func _tick_escape(delta: float) -> void:
 		else:
 			global_position.x = next.x
 			global_position.z = next.y
-	rotation.y = atan2(-_run_dir.x, -_run_dir.y)
+	_turn_to(atan2(-_run_dir.x, -_run_dir.y), delta)
 	if timer <= 0.0:
 		_run_dir = Vector2.ZERO
 		_run_spd = 0.0
@@ -883,7 +890,7 @@ func _tick_call(delta: float) -> void:
 		var pp := Combat.inst.player.global_position
 		var d := Vector2(pp.x - global_position.x, pp.z - global_position.z)
 		if d.length() > 0.1:
-			rotation.y = atan2(-d.x, -d.y)
+			_turn_to(atan2(-d.x, -d.y), delta)
 		body.look_at_node(Combat.inst.player, 0.5)
 	if timer <= 0.0:
 		_close_phone()

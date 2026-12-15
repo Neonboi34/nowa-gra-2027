@@ -29,6 +29,8 @@ var _los := false
 var _los_t := 0.0
 var _flank_a := NAN
 var _blocked_t := 0.0
+var _loco := _fighter_loco()
+var _move_frame := -10
 var _detour_t := 0.0
 var _detour := Vector3.ZERO
 var _stagger_t := 0.0
@@ -499,11 +501,22 @@ func _idle(delta: float, pl: Player) -> void:
 		_face(want.normalized(), delta)
 
 
+static func _fighter_loco() -> CharLoco:
+	var l := CharLoco.npc()
+	l.accel = 16.0
+	l.brake = 26.0
+	l.turn_idle = 12.0
+	l.turn_run = 7.0
+	l.turn_acc = 60.0
+	return l
+
+
 func _face(dir: Vector3, delta: float) -> void:
 	if dir.length() < 0.01:
 		return
-	var target := atan2(-dir.x, -dir.z)
-	rotation.y = rotate_toward(rotation.y, target, 9.0 * delta)
+	_loco.heading = rotation.y
+	_loco.turn_toward(atan2(-dir.x, -dir.z), _loco.vel.length(), delta)
+	rotation.y = _loco.heading
 
 
 func _facing_ok(dir: Vector3) -> bool:
@@ -516,8 +529,16 @@ func _move(want: Vector3, delta: float) -> void:
 		want = _detour * maxf(want.length(), speed * 0.8)
 	if _wstate != WaterState.DRY:
 		want *= WaterState.speed_k(_wstate, speed)
-	velocity = want
+	var frame := Engine.get_physics_frames()
+	if frame - _move_frame > 2:
+		_loco.vel = Vector2.ZERO
+	_move_frame = frame
+	var flow := _loco.approach(Vector2(want.x, want.z), delta)
+	velocity = Vector3(flow.x, want.y, flow.y)
 	move_and_slide()
+	var actual := get_real_velocity()
+	if Vector2(actual.x, actual.z).length_squared() < flow.length_squared():
+		_loco.vel = Vector2(actual.x, actual.z)
 	_snap_feet(delta)
 	if want.length() > 1.0 and get_real_velocity().length() < want.length() * 0.3:
 		_blocked_t += delta
