@@ -3,6 +3,7 @@ extends RefCounted
 
 const PATH := "user://settings.cfg"
 const RADIO_BUS := &"Radio"
+const AMBIENT_BUS := &"Ambient"
 const PIXEL_PRESETS: Array[int] = [0, 480, 360, 270]
 
 enum Difficulty { EASY, NORMAL, HARD }
@@ -10,6 +11,7 @@ enum Difficulty { EASY, NORMAL, HARD }
 static var pixel := 360
 static var volume := 0.8
 static var radio_volume := 0.4
+static var ambient_volume := 0.6
 static var fullscreen := false
 static var vsync := true
 static var show_help := true
@@ -35,6 +37,7 @@ static func load_all() -> void:
 		iso_auto_rotate = bool(cf.get_value("video", "iso_auto_rotate", iso_auto_rotate))
 		volume = clampf(float(cf.get_value("audio", "volume", volume)), 0.0, 1.0)
 		radio_volume = clampf(float(cf.get_value("audio", "radio_volume", radio_volume)), 0.0, 1.0)
+		ambient_volume = clampf(float(cf.get_value("audio", "ambient_volume", ambient_volume)), 0.0, 1.0)
 		show_help = bool(cf.get_value("ui", "show_help", show_help))
 		adaptive_difficulty = bool(cf.get_value("gameplay", "adaptive_difficulty", true))
 		var preset: Variant = cf.get_value("gameplay", "difficulty", Difficulty.NORMAL)
@@ -56,6 +59,7 @@ static func save_all() -> void:
 	cf.set_value("video", "iso_auto_rotate", iso_auto_rotate)
 	cf.set_value("audio", "volume", volume)
 	cf.set_value("audio", "radio_volume", radio_volume)
+	cf.set_value("audio", "ambient_volume", ambient_volume)
 	cf.set_value("ui", "show_help", show_help)
 	cf.set_value("gameplay", "adaptive_difficulty", adaptive_difficulty)
 	cf.set_value("gameplay", "difficulty", difficulty)
@@ -71,6 +75,7 @@ static func apply() -> void:
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(volume, 0.0001)))
 	AudioServer.set_bus_mute(0, volume <= 0.001)
 	apply_radio_volume()
+	apply_ambient_volume()
 	var mode := DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen else DisplayServer.WINDOW_MODE_WINDOWED
 	if DisplayServer.window_get_mode() != mode:
 		DisplayServer.window_set_mode(mode)
@@ -86,6 +91,17 @@ static func apply_radio_volume() -> void:
 		AudioServer.set_bus_send(index, &"Master")
 	AudioServer.set_bus_volume_db(index, linear_to_db(maxf(radio_volume, 0.0001)))
 	AudioServer.set_bus_mute(index, radio_volume <= 0.001)
+
+
+static func apply_ambient_volume() -> void:
+	var index := AudioServer.get_bus_index(AMBIENT_BUS)
+	if index == -1:
+		index = AudioServer.bus_count
+		AudioServer.add_bus()
+		AudioServer.set_bus_name(index, AMBIENT_BUS)
+		AudioServer.set_bus_send(index, &"Master")
+	AudioServer.set_bus_volume_db(index, linear_to_db(maxf(ambient_volume, 0.0001)))
+	AudioServer.set_bus_mute(index, ambient_volume <= 0.001)
 
 
 static func pixel_label(h: int) -> String:
