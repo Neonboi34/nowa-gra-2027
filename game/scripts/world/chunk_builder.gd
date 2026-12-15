@@ -2463,6 +2463,11 @@ static func _h(x: float, z: float, k: float) -> float:
 	return v - floorf(v)
 
 
+static func _lamp_tint(pos: Vector3, origin: Array, sodium: bool) -> Color:
+	var seed := minf(_h(fposmod(pos.x + float(origin[0]), 1000.0), fposmod(pos.z + float(origin[1]), 1000.0), 61.0), 0.99)
+	return Color(seed, 1.0 if sodium else 0.0, 1.0)
+
+
 static func _xf(yaw: float, sx: float, sy: float, pos: Vector3, col: Color, lean: float = 0.0) -> PackedFloat32Array:
 	var c := cos(yaw)
 	var s := sin(yaw)
@@ -2775,15 +2780,17 @@ static func _prop_buffers(props: Array, origin: Array, hk: Dictionary = {}) -> D
 				bench.append_array(_xf(yaw, 1.0, 1.0, pos, white))
 			1:
 				street_lamp.append_array(_xf(yaw, 1.0, 1.0, pos, white))
-				lamp_head.append_array(_xf(yaw, 1.0, 1.0, pos, white))
+				var tint := _lamp_tint(pos, origin, true)
+				lamp_head.append_array(_xf(yaw, 1.0, 1.0, pos, tint))
 				var head := pos + Vector3(-sin(yaw), 0, -cos(yaw)) * 1.6
 				head.y = _ground_y(head.x, head.z, origin)
-				pool.append_array(_xf_n(yaw, 6.5, 1.0, head + Vector3(0, 0.26, 0), white, _ground_n(head.x, head.z, origin)))
+				pool.append_array(_xf_n(yaw, 6.5, 1.0, head + Vector3(0, 0.26, 0), tint, _ground_n(head.x, head.z, origin)))
 				cols.append(Vector3(x, z, 0.12))
 			_:
 				park_lamp.append_array(_xf(yaw, 1.0, 1.0, pos, white))
-				park_head.append_array(_xf(yaw, 1.0, 1.0, pos, white))
-				pool.append_array(_xf_n(yaw, 4.5, 1.0, pos + Vector3(0, 0.26, 0), white, gn))
+				var ptint := _lamp_tint(pos, origin, false)
+				park_head.append_array(_xf(yaw, 1.0, 1.0, pos, ptint))
+				pool.append_array(_xf_n(yaw, 4.5, 1.0, pos + Vector3(0, 0.26, 0), ptint, gn))
 				cols.append(Vector3(x, z, 0.1))
 	if ex.has(PropMeshes.POOL):
 		pool.append_array(ex[PropMeshes.POOL])
@@ -3037,8 +3044,9 @@ static func _extra_prop(ex: Dictionary, cols: PackedVector3Array, kind: int, yaw
 			cols.append(Vector3(x, z, 0.12))
 		33:
 			_push(ex, PropMeshes.ORNATE_LAMP, _xf(yaw, 1.0, 1.0, pos, white))
-			_push(ex, PropMeshes.ORNATE_HEAD, _xf(yaw, 1.0, 1.0, pos, white))
-			_push(ex, PropMeshes.POOL, _xf_n(yaw, 5.5, 1.0, pos + Vector3(0, 0.26, 0), white, gn))
+			var otint := _lamp_tint(pos, origin, false)
+			_push(ex, PropMeshes.ORNATE_HEAD, _xf(yaw, 1.0, 1.0, pos, otint))
+			_push(ex, PropMeshes.POOL, _xf_n(yaw, 5.5, 1.0, pos + Vector3(0, 0.26, 0), otint, gn))
 			cols.append(Vector3(x, z, 0.2))
 		34:
 			_push(ex, PropMeshes.INFO_BOARD, _xf(yaw, 1.0, 1.0, pos, white.darkened(0.1 * h2)))
