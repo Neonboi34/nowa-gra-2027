@@ -25,9 +25,12 @@ class Bird:
 	var delay := 0.0
 	var bob := 0.0
 	var hop := 0.0
+	var feed := 0.0
+	var crumb := Vector2.ZERO
 
 class Flock:
 	var crow := false
+	var crumb_t := 0.0
 	var center := Vector2.ZERO
 	var gy := 0.0
 	var birds: Array = []
@@ -60,6 +63,40 @@ func on_gunshot(pos: Vector3) -> void:
 	for f: Flock in _flocks:
 		if not f.flying and Vector2(pos.x, pos.z).distance_to(f.center) < 45.0:
 			_scare(f, Vector2(pos.x, pos.z))
+
+
+func pigeons_near(p: Vector2, radius: float) -> Vector2:
+	var best := Vector2.INF
+	var best_d := radius
+	for f: Flock in _flocks:
+		if f.crow or f.flying:
+			continue
+		var d := f.center.distance_to(p)
+		if d < best_d:
+			best_d = d
+			best = f.center
+	return best
+
+
+func throw_crumbs(spot: Vector2, radius: float, seconds: float) -> int:
+	var n := 0
+	for f: Flock in _flocks:
+		if f.crow or f.flying:
+			continue
+		var hit := false
+		for b: Bird in f.birds:
+			if b.mode == 3 or Vector2(b.pos.x, b.pos.z).distance_to(spot) > radius:
+				continue
+			b.feed = seconds + _rng.randf_range(0.0, 4.0)
+			b.crumb = spot
+			b.mode = 2
+			b.goal = spot + Vector2(_rng.randf_range(-0.7, 0.7), _rng.randf_range(-0.7, 0.7))
+			b.timer = Vector2(b.pos.x, b.pos.z).distance_to(b.goal) / 2.4 + 1.5
+			n += 1
+			hit = true
+		if hit:
+			f.crumb_t = seconds
+	return n
 
 
 func bird_count() -> int:
@@ -291,6 +328,7 @@ func _update_flock(f: Flock, delta: float, pp: Vector2, day: bool) -> void:
 	if f.flying:
 		_update_flight(f, delta)
 		return
+	f.crumb_t = maxf(0.0, f.crumb_t - delta)
 	f.check -= delta
 	if f.check <= 0.0:
 		f.check = 0.18
@@ -312,7 +350,8 @@ func _threat(f: Flock, pp: Vector2) -> Vector2:
 		var pv := 0.0
 		if player is CharacterBody3D:
 			pv = (player as CharacterBody3D).velocity.length()
-		if pv > 0.4 or pp.distance_to(c) < 3.0:
+		var calm := f.crumb_t > 0.0
+		if pv > (3.5 if calm else 0.4) or pp.distance_to(c) < (1.2 if calm else 3.0):
 			return pp
 	for n in get_tree().get_nodes_in_group("vehicles"):
 		var v := n as RigidBody3D
@@ -339,10 +378,20 @@ func _update_ground(f: Flock, b: Bird, delta: float) -> void:
 	var base := f.center + b.home
 	var gp := Vector2(b.pos.x, b.pos.z)
 	b.hop = maxf(0.0, b.hop - delta * 4.0)
+	var feeding := b.feed > 0.0
+	b.feed = maxf(0.0, b.feed - delta)
 	if b.mode == 0:
 		if b.timer <= 0.0:
 			var r := _rng.randf()
-			if r < 0.45:
+			if feeding:
+				if r < 0.65:
+					b.mode = 1
+					b.timer = _rng.randf_range(0.6, 1.8)
+				else:
+					b.mode = 2
+					b.goal = b.crumb + Vector2(_rng.randf_range(-0.7, 0.7), _rng.randf_range(-0.7, 0.7))
+					b.timer = _rng.randf_range(0.5, 1.2)
+			elif r < 0.45:
 				b.mode = 1
 				b.timer = _rng.randf_range(0.5, 1.6)
 			elif r < 0.85:
@@ -363,6 +412,8 @@ func _update_ground(f: Flock, b: Bird, delta: float) -> void:
 		var to := b.goal - gp
 		var dl := to.length()
 		var sp := 0.55 if f.crow else 0.7
+		if feeding:
+			sp = 2.4
 		if dl < 0.1 or b.timer <= 0.0:
 			b.mode = 0
 			b.timer = _rng.randf_range(0.3, 1.5)

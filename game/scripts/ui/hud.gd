@@ -42,6 +42,7 @@ var phone_unread := 0
 var objective := ""
 var mission_time := -1.0
 var hint := ""
+var prompt := ""
 
 
 func _enter_tree() -> void:
@@ -424,6 +425,8 @@ func _draw_mission(vp: Vector2) -> void:
 		_text_center(Vector2(vp.x * 0.5, y), "%d:%02d" % [s / 60, s % 60], 26, col)
 	if not hint.is_empty():
 		_text_center(Vector2(vp.x * 0.5, vp.y * 0.6), hint, 20, Color(0.8, 1.0, 1.0))
+	if not prompt.is_empty():
+		_text_center(Vector2(vp.x * 0.5, vp.y * 0.68), prompt, 22, Color(1.0, 1.0, 0.85))
 	if _lines.is_empty():
 		return
 	var ln: Array = _lines[0]

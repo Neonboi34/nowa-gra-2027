@@ -62,6 +62,8 @@ static func ensure() -> void:
 	_pad_button("handbrake", JOY_BUTTON_A)
 	_pad_button("enter_vehicle", JOY_BUTTON_Y)
 	_pad_button("board_bus", JOY_BUTTON_X)
+	_key("throw_crumbs", [KEY_B])
+	_pad_button("throw_crumbs", JOY_BUTTON_RIGHT_STICK)
 
 
 static func _add(action: String) -> void:

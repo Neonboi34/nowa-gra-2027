@@ -4,13 +4,14 @@ extends Node3D
 signal settled
 signal got_up
 
-enum Gesture { NONE, WAVE, POINT, SHRUG, HANDS_UP, COVER_HEAD, FIST, PHONE, LOOK_AROUND, SCRATCH, STRETCH, WATCH, NOD, CHEER, PUNCH, SWING, THROW, ROLL, CROSS_ARMS, HANDS_HIPS, BROOM_CARRY, SWEEP, GRAB_CARRY, PICKUP, SIT, TALK }
+enum Gesture { NONE, WAVE, POINT, SHRUG, HANDS_UP, COVER_HEAD, FIST, PHONE, LOOK_AROUND, SCRATCH, STRETCH, WATCH, NOD, CHEER, PUNCH, SWING, THROW, ROLL, CROSS_ARMS, HANDS_HIPS, BROOM_CARRY, SWEEP, GRAB_CARRY, PICKUP, SIT, TALK, PET }
 
 const GESTURE_LEN := {
 	Gesture.WAVE: 2.6, Gesture.POINT: 1.8, Gesture.SHRUG: 1.6, Gesture.HANDS_UP: 3.0, Gesture.COVER_HEAD: 2.0,
 	Gesture.FIST: 1.8, Gesture.PHONE: 4.0, Gesture.LOOK_AROUND: 3.4, Gesture.SCRATCH: 2.0, Gesture.STRETCH: 3.0,
 	Gesture.WATCH: 2.0, Gesture.NOD: 0.9, Gesture.CHEER: 2.4, Gesture.PUNCH: 0.32, Gesture.SWING: 0.45,
 	Gesture.THROW: 0.55, Gesture.ROLL: 0.35, Gesture.CROSS_ARMS: 8.0, Gesture.HANDS_HIPS: 5.0,
+	Gesture.PET: 2.4,
 }
 const FAST := [Gesture.PUNCH, Gesture.SWING, Gesture.THROW, Gesture.ROLL]
 const BLEND_IN := 0.45
@@ -1181,7 +1182,7 @@ func _update_look(dt: float, fear: float) -> void:
 func _g_w_of(left: bool) -> float:
 	if _g == Gesture.NONE:
 		return 0.0
-	var one_r := _g in [Gesture.WAVE, Gesture.POINT, Gesture.FIST, Gesture.PHONE, Gesture.SCRATCH, Gesture.PUNCH, Gesture.THROW, Gesture.GRAB_CARRY, Gesture.PICKUP, Gesture.TALK]
+	var one_r := _g in [Gesture.WAVE, Gesture.POINT, Gesture.FIST, Gesture.PHONE, Gesture.SCRATCH, Gesture.PUNCH, Gesture.THROW, Gesture.GRAB_CARRY, Gesture.PICKUP, Gesture.TALK, Gesture.PET]
 	if left and one_r:
 		return 0.0
 	return smoothstep(0.0, 1.0, _g_lin)
@@ -1358,6 +1359,19 @@ func _gestures(dt: float) -> void:
 			_addq(CharMesh.HEAD, Vector3(0.45, 0, 0) * e7 * wt)
 			_arm(false, P_GRAB, wt, Vector3(0.75 * e7 + grab * 0.1, 0, 0), Vector3(-0.2 * e7, 0, 0))
 			_arm(true, P_BAG, wt)
+		Gesture.PET:
+			var ep := smoothstep(0.0, 0.2, u) * (1.0 - smoothstep(0.85, 1.0, u))
+			var pat := sin(t * 9.0) * 0.14
+			_hip_off.y -= 0.24 * _s * ep * wt
+			_layer(CharMesh.ULEG_L, Vector3(0.65, 0, 0), ep * wt)
+			_layer(CharMesh.ULEG_R, Vector3(0.65, 0, 0), ep * wt)
+			_layer(CharMesh.LLEG_L, Vector3(-0.9, 0, 0), ep * wt)
+			_layer(CharMesh.LLEG_R, Vector3(-0.9, 0, 0), ep * wt)
+			_addq(CharMesh.SPINE, Vector3(-0.5, 0, 0) * ep * wt)
+			_addq(CharMesh.CHEST, Vector3(-0.3, 0, 0) * ep * wt)
+			_addq(CharMesh.HEAD, Vector3(0.4, 0, 0) * ep * wt)
+			_layer(CharMesh.UARM_R, Vector3(1.0 + pat * 0.4, 0, 0.1), ep * wt)
+			_layer(CharMesh.LARM_R, Vector3(0.45 + pat, 0, 0), ep * wt)
 		Gesture.SIT:
 			var br2 := sin(t * 0.9)
 			_hip_off.y -= 0.43 * _s * wt
