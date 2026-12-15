@@ -103,6 +103,7 @@ func _run() -> void:
 	var limits := {
 		"fuel": [Vector3(17, 3.8, 18), Vector3(25, 4.2, 20)],
 		"convenience": [Vector3(5.9, 2.9, 0.25), Vector3(8.5, 3.6, 5.7)],
+		"pharmacy": [Vector3(5.9, 2.9, 0.25), Vector3(6.1, 3.3, 1.2)],
 		"discount": [Vector3(21, 4.3, 20), Vector3(27, 4.6, 26)],
 		"kiosk": [Vector3(3.1, 2.5, 0.25), Vector3(6.1, 3.3, 3.1)],
 		"billboard": [Vector3(5.99, 5.09, 0.5), Vector3(6.01, 5.11, 0.55)],
@@ -165,7 +166,7 @@ func _run() -> void:
 				continue
 			var built := SiteBuilder.shopfront(Vector3(15, 2, 8), Vector3(15, 2.3, 14), 3.5, kind, variant)
 			var label := "mounted kind=%s variant=%d brand=%s" % [kind, variant, _brand_name(kind, variant)]
-			_inspect(built, label, Vector3(0.25, 2.9, 5.89), Vector3(0.48, 3.3, 5.91))
+			_inspect(built, label, Vector3(0.25, 2.9, 5.89), Vector3(1.2 if kind == "pharmacy" else 0.48, 3.3, 5.91))
 			_check(built == SiteBuilder.shopfront(Vector3(15, 2, 8), Vector3(15, 2.3, 14), 3.5, kind, variant), label + " deterministic buffers")
 	for variant: int in 3:
 		var built := SiteBuilder.wall_billboard(Vector3(15, 2, 8), Vector3(15, 2, 20), 8.0, variant)

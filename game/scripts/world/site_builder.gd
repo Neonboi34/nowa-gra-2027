@@ -141,7 +141,7 @@ static func wall_billboard(start: Vector3, end: Vector3, height: float, variant:
 
 static func prepare_mesh(built: Dictionary) -> ArrayMesh:
 	var mesh := ArrayMesh.new()
-	for key: String in ["walls", "details"]:
+	for key: String in ["walls", "details", "leds"]:
 		var arrays: Array = built[key]
 		if not arrays.is_empty():
 			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
@@ -162,6 +162,10 @@ static func apply(parent: Node3D, built: Dictionary) -> Node3D:
 		material.vertex_color_use_as_albedo = true
 		material.roughness = 0.88
 		mesh.surface_set_material(int(has_walls), material)
+	if not built["leds"].is_empty():
+		var shader_material := ShaderMaterial.new()
+		shader_material.shader = load("res://shaders/led_cross.gdshader")
+		mesh.surface_set_material(mesh.get_surface_count() - 1, shader_material)
 	if mesh.get_surface_count() > 0:
 		var model := MeshInstance3D.new()
 		model.mesh = mesh
