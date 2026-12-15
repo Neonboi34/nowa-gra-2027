@@ -8,7 +8,7 @@ Stan opisu: 2026-12-06.
 
 ## 1. Czym jest projekt
 
-Top-down 2.5D open world z misjami i fabułą, w duchu pierwszych GTA. Akcja dzieje się w jednej wielkiej, alternatywnej Polsce roku 2027. Świat przypomina nasz, ale ma inną historię i geografię. Planowane jest wydanie komercyjne, więc jakość ma pierwszeństwo przed tempem.
+RPG w otwartym świecie z widokiem z góry i izometrycznym: wybory, dialogi i reaktywność jak w Fallout: New Vegas, jazda i sandbox w duchu pierwszych GTA. Pełny koncept (stan 2026-12-15): `docs/design/concept.md`. Akcja dzieje się w jednej wielkiej, alternatywnej Polsce roku 2027. Świat przypomina nasz, ale ma inną historię i geografię. Planowane jest wydanie komercyjne, więc jakość ma pierwszeństwo przed tempem.
 
 - **Silnik:** Godot 4.7.2 skompilowany z `precision=double` (zwykły Godot NIE otworzy projektu poprawnie). Skrypty w GDScript ze statycznymi typami.
 - **Mapa:** generowana z prawdziwych danych (OpenStreetMap, GUGiK: NMT z LIDAR-u i budynki 3D LoD1) przez pipeline w Pythonie (`tools/osm/`), a potem świadomie „wyginana” pod grywalność.
