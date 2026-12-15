@@ -15,7 +15,7 @@ from shapely.geometry import LinearRing, LineString, MultiPolygon, Point, Polygo
 from shapely.ops import substring, unary_union
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "osm"))
-from build_region import GARDEN_KINDS, GATE_POST, sections_flush, yard_items
+from build_region import GARDEN_KINDS, GATE_POST, TOWN_FENCE_INSET, sections_flush, yard_items
 from street_clearance import EntranceGuard, clear_street_trees, prop_footprint, relocate
 from shapely.ops import nearest_points
 
@@ -452,7 +452,7 @@ def make_town(road_zone, rng):
                 continue
             if b["k"] == "house":
                 b["front"] = -1 if b["box"][1] == z0 + 8 else 1
-                b["frontage"] = z0 if b["front"] == -1 else z1
+                b["frontage"] = z0 - TOWN_FENCE_INSET if b["front"] == -1 else z1 + TOWN_FENCE_INSET
             buildings.append(b)
     return buildings, props, trees
 

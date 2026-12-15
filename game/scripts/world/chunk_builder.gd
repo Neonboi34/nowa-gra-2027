@@ -1863,21 +1863,17 @@ static func _house_roof_extras(acc: BldAcc, cx: BldCtx, cen: Vector2, ux: Vector
 
 
 static func _solar_on_roof(acc: BldAcc, cx: BldCtx, start: int, end: int, flat: bool) -> void:
-	var best := sqrt(0.5)
 	var faces: Array[int] = []
 	for i in range(start, end, 3):
 		var normal := acc.rn[i]
 		if normal.y <= 0.01:
 			continue
 		var facing := Vector2(normal.x, normal.z).normalized()
-		var south := 1.0 if flat else facing.y
-		if south < best - 0.000001:
+		if not flat and facing.y < 0.5:
 			continue
-		if south > best + 0.000001:
-			best = south
-			faces.clear()
 		faces.append(i)
 	var tried: Array[Vector4] = []
+	var souths: Array[float] = []
 	for i in faces:
 		var n := acc.rn[i]
 		var plane := Vector4(n.x, n.y, n.z, n.dot(acc.rv[i]))
@@ -1889,7 +1885,16 @@ static func _solar_on_roof(acc: BldAcc, cx: BldCtx, start: int, end: int, flat: 
 		if seen:
 			continue
 		tried.append(plane)
-		if _solar_on_plane(acc, cx, faces, plane, flat):
+		souths.append(1.0 if flat else Vector2(n.x, n.z).normalized().y)
+	var order: Array[int] = []
+	for k in tried.size():
+		order.append(k)
+	order.sort_custom(func(a: int, b: int) -> bool:
+		if absf(souths[a] - souths[b]) > 0.000001:
+			return souths[a] > souths[b]
+		return a < b)
+	for k in order:
+		if _solar_on_plane(acc, cx, faces, tried[k], flat):
 			return
 
 
