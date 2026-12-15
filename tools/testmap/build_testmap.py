@@ -37,7 +37,7 @@ SIGNALS = [(320.0, 320.0)]
 
 TOWN_XS = [160.0, 320.0, 480.0, 640.0]
 TOWN_ZS = [160.0, 320.0, 480.0, 640.0]
-SITES = [[520.0, 850.0, -math.pi / 2, "ptm", 0]]
+SITES = [[520.0, 850.0, -math.pi / 2, "ptm", 0], [300.0, 664.0, math.pi, "pharmacy", 0], [350.0, 664.0, math.pi, "pharmacy", 1]]
 BLOCK_PLAN = {
     (0, 0): "houses", (1, 0): "kamienica", (2, 0): "mixed",
     (0, 1): "blocks", (1, 1): "park", (2, 1): "kamienica",

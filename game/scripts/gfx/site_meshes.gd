@@ -39,6 +39,7 @@ const TEXT := Color("#fff3da")
 class Batch:
 	var shell := Buffer.new()
 	var detail := Buffer.new()
+	var leds := Buffer.new()
 	var colliders: Array[Dictionary] = []
 	var signs: Array[Dictionary] = []
 	var spots: Array[Transform3D] = []
@@ -57,6 +58,17 @@ class Batch:
 				Vector3(-size.x, 0, -size.z) * 0.5, Vector3(size.x, 0, -size.z) * 0.5,
 				Vector3(size.x, 0, size.z) * 0.5, Vector3(-size.x, 0, size.z) * 0.5,
 			]))
+
+	func led_cross(at: Vector3, size: float) -> void:
+		var transform := placement.translated_local(at)
+		var phase := fposmod(transform.origin.x * 0.137 + transform.origin.z * 0.291, 1.0)
+		var half := size * 0.5
+		var arm := size * 0.34
+		detail.box(transform, Vector3(0.12, arm, size), FRAME)
+		detail.box(transform, Vector3(0.12, size, arm), FRAME)
+		detail.box(transform.translated_local(Vector3(0, 0, -half - 0.08)), Vector3(0.06, 0.06, 0.16), FRAME)
+		leds.plate(transform, Vector3(0.065, 0, 0), Vector3.FORWARD * half, Vector3.UP * half, phase)
+		leds.plate(transform, Vector3(-0.065, 0, 0), Vector3.BACK * half, Vector3.UP * half, phase)
 
 	func _occlude(transform: Transform3D, points: PackedVector3Array) -> void:
 		var flat: Array = []
@@ -107,7 +119,7 @@ class Batch:
 		return points
 
 	func finish() -> Dictionary:
-		return {"walls": shell.arrays(), "details": detail.arrays(), "colliders": colliders, "signs": signs, "spots": spots, "occluders": occluders}
+		return {"walls": shell.arrays(), "details": detail.arrays(), "leds": leds.arrays(), "colliders": colliders, "signs": signs, "spots": spots, "occluders": occluders}
 
 
 class Buffer:
@@ -138,6 +150,19 @@ class Buffer:
 			colors.append(color)
 			uv.append(Vector2(point.dot(across.normalized()), point.dot(up.normalized()) + up.length()))
 			uv2.append(Vector2(11.0, 0.0))
+		indices.append_array(PackedInt32Array([base, base + 1, base + 2, base, base + 2, base + 3]))
+
+	func plate(transform: Transform3D, center: Vector3, across: Vector3, up: Vector3, phase: float) -> void:
+		var base := vertices.size()
+		var normal := (transform.basis * center).normalized()
+		var corners := [center - across - up, center - across + up, center + across + up, center + across - up]
+		var coords := [Vector2(0, 0), Vector2(0, 1), Vector2(1, 1), Vector2(1, 0)]
+		for i: int in 4:
+			vertices.append(transform * (corners[i] as Vector3))
+			normals.append(normal)
+			colors.append(Color(phase, 0.0, 0.0, 1.0))
+			uv.append(coords[i])
+			uv2.append(Vector2.ZERO)
 		indices.append_array(PackedInt32Array([base, base + 1, base + 2, base, base + 2, base + 3]))
 
 	func polygon(transform: Transform3D, points: PackedVector3Array, outward: Vector3, color: Color) -> void:
@@ -185,6 +210,7 @@ static func storefront(batch: Batch, width: float, height: float, brand: Diction
 	if brand["cross"]:
 		batch.box(Vector3(-2.62 * sx, 2.65 * sy, 0.29), Vector3(0.38 * sx, 0.13 * sy, 0.045), accent)
 		batch.box(Vector3(-2.62 * sx, 2.65 * sy, 0.29), Vector3(0.13 * sx, 0.40 * sy, 0.046), accent)
+		batch.led_cross(Vector3(width * 0.5 - 0.3, 2.62 * sy, 0.25 + 0.425), 0.85)
 	for i: int in 2:
 		var px := (window_x + (float(i) - 0.5) * 1.08) * sx
 		batch.box(Vector3(px, 1.01 * sy, 0.226), Vector3(0.83 * sx, 0.52 * sy, 0.02), primary if i == 0 else FRAME)
