@@ -150,6 +150,15 @@ func _settings() -> void:
 		Settings.apply_radio_volume()
 		Settings.save_all())
 	UiKit.row(box, "Radio volume", radio_vol)
+	var ambient_vol := HSlider.new()
+	ambient_vol.max_value = 1.0
+	ambient_vol.step = 0.05
+	ambient_vol.value = Settings.ambient_volume
+	ambient_vol.value_changed.connect(func(v: float) -> void:
+		Settings.ambient_volume = v
+		Settings.apply_ambient_volume()
+		Settings.save_all())
+	UiKit.row(box, "Ambient volume", ambient_vol)
 	var fs := CheckButton.new()
 	fs.button_pressed = Settings.fullscreen
 	fs.toggled.connect(func(on: bool) -> void:

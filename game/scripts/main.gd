@@ -198,6 +198,11 @@ func _ready() -> void:
 	radio.player = player
 	radio.hud = hud
 	add_child(radio)
+	var ambient := AmbientSound.new()
+	ambient.name = "Ambient"
+	ambient.player = player
+	ambient.traffic = traffic
+	add_child(ambient)
 	hud.set_credit(streamer.region.get("attribution", ""))
 	if streamer.world_pieces == null:
 		hud.minimap.setup(streamer.region_dir, streamer.region)
