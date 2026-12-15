@@ -2,7 +2,11 @@ class_name Pedestrian
 extends Node3D
 
 enum State { WALK, DODGE, FLEE, DOWN, CALL, KNOCKED }
-enum Mode { MOVE, WAIT, IDLE }
+enum Mode { MOVE, WAIT, IDLE, WORK }
+enum Work { NONE, SWEEP, LITTER }
+
+const VEST_SWEEP := Color(0.95, 0.42, 0.04)
+const VEST_LITTER := Color(0.86, 0.9, 0.12)
 
 const JACKETS := [
 	Color(0.22, 0.26, 0.32), Color(0.45, 0.16, 0.14), Color(0.2, 0.34, 0.24), Color(0.52, 0.46, 0.36),
@@ -69,6 +73,11 @@ var _wstate := WaterState.DRY
 var _water_k := 1.0
 var _idle_phone := false
 var _road_exit := Vector2.INF
+var work := Work.NONE
+var _work_prop: Node3D
+var _work_bag: Node3D
+var _work_in := 0.0
+var _working := false
 
 
 func _ready() -> void:
@@ -79,7 +88,15 @@ func _ready() -> void:
 		body = adopt_body
 	else:
 		body = CharBody.new()
-		var pooled := LookPool.take(LookPool.Mode.RANDOM)
+		var pooled: CharLook = null
+		if work != Work.NONE:
+			pooled = LookPool.take(LookPool.Mode.TINTED, vest_color(work))
+			if pooled == null:
+				work = Work.NONE
+			else:
+				pooled.arms = CharLook.Arms.FREE
+		if pooled == null:
+			pooled = LookPool.take(LookPool.Mode.RANDOM)
 		body.setup(pooled if pooled else CharLook.random(_rng))
 		add_child(body)
 	body.settled.connect(_on_settled)
@@ -88,6 +105,71 @@ func _ready() -> void:
 	if body.look.arms == CharLook.Arms.TEXTING:
 		_speed_k *= 0.85
 	keep = _rng.randf_range(0.3, 0.55)
+	if work != Work.NONE:
+		_equip()
+
+
+static func vest_color(w: Work) -> Color:
+	return VEST_SWEEP if w == Work.SWEEP else VEST_LITTER
+
+
+func _carry_gesture() -> CharBody.Gesture:
+	return CharBody.Gesture.BROOM_CARRY if work == Work.SWEEP else CharBody.Gesture.GRAB_CARRY
+
+
+func _work_gesture() -> CharBody.Gesture:
+	return CharBody.Gesture.SWEEP if work == Work.SWEEP else CharBody.Gesture.PICKUP
+
+
+func _equip() -> void:
+	if work == Work.SWEEP:
+		_work_prop = WorkProps.broom()
+	else:
+		_work_prop = WorkProps.grabber()
+		_work_bag = WorkProps.bag()
+		body.hand_l().add_child(_work_bag)
+	body.hand_r().add_child(_work_prop)
+	body.hold(_carry_gesture())
+	_work_in = _rng.randf_range(4.0, 12.0)
+
+
+func _begin_work(duration: float) -> void:
+	_working = true
+	body.hold(_work_gesture())
+	wait_t = duration
+
+
+func _stop_work() -> void:
+	_working = false
+	_work_in = _rng.randf_range(7.0, 16.0)
+	if work != Work.NONE:
+		body.hold(_carry_gesture())
+
+
+func _drop_tool() -> void:
+	_working = false
+	if work == Work.NONE:
+		return
+	work = Work.NONE
+	body.stop_gesture()
+	var yaw := _rng.randf() * TAU
+	for item: Node3D in [_work_prop, _work_bag]:
+		if item == null or not is_instance_valid(item):
+			continue
+		var at := Terrain.at2(pos2() + Vector2.from_angle(yaw) * 0.5) + Vector3.UP * 0.1
+		item.get_parent().remove_child(item)
+		_land.call_deferred(item, at, yaw)
+	_work_prop = null
+	_work_bag = null
+
+
+func _land(item: Node3D, at: Vector3, yaw: float) -> void:
+	if not is_instance_valid(manager):
+		item.queue_free()
+		return
+	manager.add_child(item)
+	item.global_transform = Transform3D(Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, PI * 0.5) * Basis.from_scale(Vector3.ONE * CharLook.VIS), at)
+	item.get_tree().create_timer(30.0).timeout.connect(item.queue_free)
 
 
 func pos2() -> Vector2:
@@ -240,6 +322,9 @@ func _arrive() -> void:
 		manager.request_plan(self, false)
 		return
 	wait_t = _rng.randf_range(2.5, 8.0) * (1.8 if stroller else 1.0)
+	if work != Work.NONE:
+		_begin_work(_rng.randf_range(5.0, 11.0))
+		return
 	var roll := _rng.randf()
 	if roll < 0.3:
 		body.play(CharBody.Gesture.LOOK_AROUND)
@@ -251,6 +336,8 @@ func _arrive() -> void:
 
 
 func _end_idle() -> void:
+	if _working:
+		_stop_work()
 	if _idle_phone:
 		_idle_phone = false
 		body.stop_gesture(CharBody.Gesture.PHONE)
@@ -340,6 +427,7 @@ func start_call(sev: float) -> void:
 
 
 func _close_phone() -> void:
+	_drop_tool()
 	_idle_phone = false
 	if _phone:
 		_phone.queue_free()
@@ -380,6 +468,7 @@ func panic(from: Vector2, duration: float) -> void:
 	if state == State.DOWN or state == State.CALL or state == State.KNOCKED:
 		return
 	_end_idle()
+	_drop_tool()
 	if state != State.FLEE:
 		body.look_at_point(Vector3(from.x, global_position.y + 1.2, from.y), 0.7)
 		if _rng.randf() < 0.25 + body.look.nervous * 0.45:
@@ -473,6 +562,8 @@ func _tick_walk(delta: float) -> void:
 			_tick_idle(delta)
 		Mode.WAIT:
 			_tick_wait(delta)
+		Mode.WORK:
+			_tick_work(delta)
 		_:
 			_tick_move(delta)
 
@@ -481,6 +572,13 @@ func _tick_move(delta: float) -> void:
 	if path.size() < 2:
 		return
 	var crossing_now := crossing()
+	if work != Work.NONE and not crossing_now and path_len - path_d > 4.0:
+		_work_in -= delta
+		if _work_in <= 0.0:
+			_anchor = _pos
+			mode = Mode.WORK
+			_begin_work(_rng.randf_range(4.0, 9.0))
+			return
 	var spd := walk_speed() * _hurry if crossing_now else minf(walk_speed(), cap)
 	path_d = minf(path_d + spd * delta, path_len)
 	if path_d >= path_len and _pos.distance_to(path[-1]) <= 0.2:
@@ -523,6 +621,15 @@ func _tick_wait(delta: float) -> void:
 		_anchor = _pos
 		step_end = node
 		manager.request_plan(self, true, cur_edge)
+
+
+func _tick_work(delta: float) -> void:
+	_move_to(_anchor + nudge, 5.0, delta, false)
+	wait_t -= delta
+	if wait_t <= 0.0:
+		wait_t = 0.0
+		_stop_work()
+		mode = Mode.MOVE
 
 
 func _tick_idle(delta: float) -> void:
