@@ -902,6 +902,8 @@ func _animate_entry(v: Vehicle, delta: float) -> void:
 	var ground := Terrain.at(stand)
 	var seat := sill - v.global_basis.x * (_entry_side * (0.36 if door else 0.0))
 	seat.y = ground.y + (maxf(sill.y - ground.y, 0.0) * 0.22 if door else sin(mount * PI) * 0.16)
+	if v.two_wheel:
+		seat.y += v.mount_height(body) * mount
 	var recoil := sin(smoothstep(impact - 0.16, pull_end, t) * PI) if _entry_had_driver else 0.0
 	var clearance_step := Vector3.ZERO
 	if door:

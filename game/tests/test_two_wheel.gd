@@ -40,6 +40,31 @@ func _spawn(id: String, z: float) -> void:
 	phase += 1
 
 
+func _check_size(id: String) -> void:
+	var targets := {"bicycle": Vector2(0.68, 1.75), "scooter": Vector2(0.55, 1.85),
+		"moto_old": Vector2(0.62, 2.1), "moto_sport": Vector2(0.62, 2.1)}
+	var target: Vector2 = targets[id]
+	var spec := VehicleModels.spec(id)
+	var scale_factor := CharLook.VIS
+	var axles: Array = spec["axles"]
+	for axle: Dictionary in axles:
+		if absf(2.0 * float(axle["r"]) / scale_factor / target.x - 1.0) > 0.15:
+			_fail(id + " wheel diameter")
+	var span := float(axles[1]["z"]) - float(axles[0]["z"]) + float(axles[0]["r"]) + float(axles[1]["r"])
+	for size: float in [span, bike.length]:
+		if absf(size / scale_factor / target.y - 1.0) > 0.15:
+			_fail(id + " length")
+	var seat: Array = spec["ride"]["seat"]
+	var surface := -INF
+	for block: Dictionary in spec["blocks"]:
+		if block["z"][0] <= seat[1] and block["z"][1] >= seat[1] and block["x"][0] <= 0.0 and block["x"][1] >= 0.0:
+			surface = maxf(surface, block["y"][1])
+	var skel := bike.rider.body.skel
+	var hip := bike.rider.to_local(skel.to_global(skel.get_bone_global_pose(CharMesh.HIPS).origin))
+	if hip.distance_to(Vector3(0.0, surface, seat[1])) > 0.05:
+		_fail(id + " hip off seat")
+
+
 func _cleanup() -> void:
 	if is_instance_valid(wall):
 		wall.queue_free()
@@ -73,6 +98,8 @@ func _physics_process(delta: float) -> bool:
 					_fail("%s: no rider" % id)
 				elif bike.rider.body == null or not bike.rider.body.is_riding():
 					_fail("%s: rider body not in ride mode" % id)
+				else:
+					_check_size(id)
 				yaw0 = bike.rotation.y
 				lean_max = 0.0
 				t = 0.0

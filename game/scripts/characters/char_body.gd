@@ -328,7 +328,7 @@ func _ride_pose(crank: float, steer: float) -> void:
 	var s := _s
 	var lean := _r_lean
 	var br := sin(_time * 1.4 + _nph[2]) * 0.012
-	skel.set_bone_pose_position(CharMesh.HIPS, Vector3(0.0, _r_seat.x, _r_seat.y))
+	skel.set_bone_pose_position(CharMesh.HIPS, Vector3(-0.025 * _r_down, _r_seat.x - 0.035 * _r_down, _r_seat.y))
 	skel.set_bone_pose_rotation(CharMesh.HIPS, Quaternion.from_euler(Vector3(-lean * 0.3, 0.0, 0.0)))
 	skel.set_bone_pose_rotation(CharMesh.SPINE, Quaternion.from_euler(Vector3(-lean * 0.35, 0.0, -steer * 0.04)))
 	skel.set_bone_pose_rotation(CharMesh.CHEST, Quaternion.from_euler(Vector3(-lean * 0.35 + br, 0.0, -steer * 0.04)))
@@ -350,7 +350,7 @@ func _ride_pose(crank: float, steer: float) -> void:
 			var th := crank + (PI if left else 0.0)
 			fp = Vector3(sg * _r_feet.z, _r_feet.x - sin(th) * _r_crank_r, _r_feet.y - cos(th) * _r_crank_r)
 		if left and _r_down > 0.0:
-			var gd := Vector3(sg * (_r_feet.z + 0.12), 0.0, _r_feet.y - 0.1)
+			var gd := Vector3(sg * maxf(_r_feet.z, 0.26), 0.0, _r_seat.y - 0.06)
 			fp = fp.lerp(gd, smoothstep(0.0, 1.0, _r_down))
 		_ik(CharMesh.ULEG_L if left else CharMesh.ULEG_R, fp + ankle, Vector3(sg * 0.25, 0.0, -1.0), Quaternion.IDENTITY, false)
 

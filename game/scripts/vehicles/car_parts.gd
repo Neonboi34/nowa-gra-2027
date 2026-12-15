@@ -22,6 +22,8 @@ var bend := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
 var _paint: StandardMaterial3D
 var _sparks: Array = []
 var extras: Array = []
+var _bars: MeshInstance3D
+var _pedals: Array[MeshInstance3D] = []
 
 
 func setup(v: Vehicle) -> void:
@@ -36,6 +38,18 @@ func setup(v: Vehicle) -> void:
 		_cache[pk] = pm
 	_paint = _cache[pk]
 	var hpk := v.part_hp_k
+	if v.two_wheel:
+		var ride: Dictionary = sp["ride"]
+		var bars: Array = ride["bars"]
+		var handle := BoxMesh.new()
+		handle.size = Vector3(2.0 * float(bars[2]) + 0.06, 0.065, 0.065)
+		_bars = _mesh(handle, _trim, Vector3(0, bars[0], bars[1]))
+		if ride.has("crank"):
+			var pedal := BoxMesh.new()
+			pedal.size = Vector3(0.16, 0.04, 0.11)
+			for i in 2:
+				_pedals.append(_mesh(pedal, _trim, Vector3.ZERO))
+			set_crank(0.0)
 	for ax in sp["axles"]:
 		var r: float = ax["r"]
 		var hx: float = ax["x"]
@@ -188,7 +202,18 @@ func _mesh(m: Mesh, mat: Material, pos: Vector3) -> MeshInstance3D:
 	return mi
 
 
+func set_crank(angle: float) -> void:
+	var ride: Dictionary = VehicleModels.spec(vehicle.model)["ride"]
+	var feet: Array = ride["feet"]
+	var radius: float = ride["crank"]
+	for i in 2:
+		var phase := angle + (PI if i == 0 else 0.0)
+		_pedals[i].position = Vector3((-1.0 if i == 0 else 1.0) * float(feet[2]), float(feet[0]) - sin(phase) * radius - 0.02, float(feet[1]) - cos(phase) * radius)
+
+
 func steer_wheels(angle: float) -> void:
+	if _bars:
+		_bars.rotation.y = -angle * 0.45 / vehicle.steer_max
 	for p in parts:
 		if p["kind"] == WHEEL and int(p["index"]) < 2 and p.has("node"):
 			var n := p["node"] as Node3D
