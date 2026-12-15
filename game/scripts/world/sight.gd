@@ -55,6 +55,7 @@ static func build_index(blds: Array, origin: Array) -> Dictionary:
 	var si := PackedInt32Array()
 	var cells: Array = []
 	var rcells: Array = []
+	var hts := PackedFloat32Array()
 	for i in CELLS * CELLS:
 		cells.append(PackedInt32Array())
 		rcells.append(PackedInt32Array())
@@ -87,6 +88,7 @@ static func build_index(blds: Array, origin: Array) -> Dictionary:
 			lo = lo.min(p)
 			hi = hi.max(p)
 		rings.append(world)
+		hts.append(float(b.get("h", 6.0)))
 		_add_cells(rcells, bid, lo, hi)
 		for i in n:
 			var a := loc[i]
@@ -123,7 +125,7 @@ static func build_index(blds: Array, origin: Array) -> Dictionary:
 	shadow[Mesh.ARRAY_TEX_UV] = su
 	shadow[Mesh.ARRAY_COLOR] = sc
 	shadow[Mesh.ARRAY_INDEX] = si
-	return {"rings": rings, "edges": edges, "eb": eb, "cells": cells, "rcells": rcells, "stamp": stamp, "org": Vector2(ox, oz), "shadow": shadow}
+	return {"rings": rings, "edges": edges, "eb": eb, "cells": cells, "rcells": rcells, "hts": hts, "stamp": stamp, "org": Vector2(ox, oz), "shadow": shadow}
 
 
 static func _add_cells(grid: Array, id: int, lo: Vector2, hi: Vector2) -> void:
@@ -188,6 +190,35 @@ static func near_building(p: Vector2, radius: float) -> bool:
 				if local.distance_squared_to(Geometry2D.get_closest_point_to_segment(local, a, b)) <= r2:
 					return true
 	return false
+
+
+static func density(p: Vector2, radius: float) -> float:
+	var span := int(ceil(radius / CELL))
+	var base := (p / CELL).floor()
+	var total := 0.0
+	var score := 0.0
+	var r2 := radius * radius
+	for dx in range(-span, span + 1):
+		for dz in range(-span, span + 1):
+			var cx := int(base.x) + dx
+			var cz := int(base.y) + dz
+			var centre := Vector2((float(cx) + 0.5) * CELL, (float(cz) + 0.5) * CELL)
+			if centre.distance_squared_to(p) > r2:
+				continue
+			total += 1.0
+			var chunk: Dictionary = chunks.get(Vector2i(cx >> 4, cz >> 4), {})
+			if chunk.is_empty():
+				continue
+			var list: PackedInt32Array = (chunk["rcells"] as Array)[(cz & 15) * CELLS + (cx & 15)]
+			if list.is_empty():
+				continue
+			var hts: PackedFloat32Array = chunk.get("hts", PackedFloat32Array())
+			var top := 6.0
+			for id in list:
+				if id < hts.size():
+					top = maxf(top, hts[id])
+			score += 0.5 + 0.5 * clampf(top / 18.0, 0.0, 1.0)
+	return score / maxf(total, 1.0)
 
 
 static func inside_building(p: Vector2) -> bool:

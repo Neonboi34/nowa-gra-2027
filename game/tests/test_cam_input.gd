@@ -1,0 +1,120 @@
+extends SceneTree
+
+var failures := 0
+
+
+func _check(condition: bool, label: String) -> void:
+	print(("PASS " if condition else "FAIL ") + label)
+	if not condition:
+		failures += 1
+
+
+func _initialize() -> void:
+	_test_egg()
+	_test_egg_topdown()
+	_test_latch()
+	_test_pitch()
+	print("PASS cam input" if failures == 0 else "FAIL cam input (%d)" % failures)
+	quit(0 if failures == 0 else 1)
+
+
+func _rig(yaw_deg: float, pitch_deg: float) -> Dictionary:
+	var b := Basis.from_euler(Vector3(deg_to_rad(pitch_deg), deg_to_rad(yaw_deg), 0.0))
+	var chest := Vector3(0.0, 0.9, 0.0)
+	var yaw := deg_to_rad(yaw_deg)
+	return {
+		"cam": chest + b.z * 40.0,
+		"right": b.x,
+		"up": b.y,
+		"fwd": -b.z,
+		"fh": Vector3(-sin(yaw), 0.0, -cos(yaw)),
+		"chest": chest,
+		"steep": EggMath.steepness(pitch_deg),
+	}
+
+
+func _w(rig: Dictionary, wp: Vector3) -> float:
+	return EggMath.cut_weight(wp, rig["cam"], rig["right"], rig["up"], rig["fwd"], rig["fh"], rig["chest"], 0.0, 5.0, rig["steep"])
+
+
+func _test_egg() -> void:
+	for yaw in [45.0, 135.0, -135.0, -45.0, 0.0, 90.0]:
+		var rig := _rig(yaw, -38.0)
+		var fh: Vector3 = rig["fh"]
+		var fwd: Vector3 = rig["fwd"]
+		var chest: Vector3 = rig["chest"]
+		var tag := "yaw %.0f" % yaw
+		_check(_w(rig, chest - fwd * 6.0) > 0.95, "point on the sight line in front is cut (%s)" % tag)
+		_check(_w(rig, Vector3(0.0, 2.5, 0.0) - fh * 0.8) > 0.9, "wall face on the camera side is cut (%s)" % tag)
+		_check(_w(rig, Vector3(0.0, 2.5, 0.0) + fh * 0.8) == 0.0, "wall face behind the player stays solid (%s)" % tag)
+		_check(_w(rig, Vector3(0.0, 6.0, 0.0) + fh * 0.4) == 0.0, "high wall behind the touching player stays solid (%s)" % tag)
+		_check(_w(rig, chest - fwd * 6.0 + (rig["right"] as Vector3) * 12.0) == 0.0, "point far to the side is not cut (%s)" % tag)
+		_check(_w(rig, Vector3(0.0, 0.5, 0.0) - fh * 2.0) == 0.0, "low point in front is not cut (%s)" % tag)
+		var edge := _w(rig, chest - fwd * 6.0 + (rig["right"] as Vector3) * 5.5)
+		_check(edge > 0.0 and edge < 0.95, "rim is soft (%s, %.2f)" % [tag, edge])
+
+
+func _test_egg_topdown() -> void:
+	for pitch in [-90.0, -75.0]:
+		var rig := _rig(45.0, pitch)
+		var chest: Vector3 = rig["chest"]
+		var tag := "pitch %.0f" % pitch
+		_check(float(rig["steep"]) > 0.6, "steepness high (%s)" % tag)
+		_check(_w(rig, chest + Vector3(0.0, 6.0, 0.0)) > 0.95, "roof above the player is cut (%s)" % tag)
+		_check(_w(rig, chest + Vector3(8.0, 6.0, 0.0)) == 0.0, "roof far from the player stays (%s)" % tag)
+		_check(_w(rig, chest + Vector3(0.0, 1.0, 0.0)) == 0.0, "low point above the player stays (%s)" % tag)
+	_check(EggMath.steepness(-38.0) == 0.0 and EggMath.steepness(-90.0) == 1.0, "steepness range")
+
+
+func _test_latch() -> void:
+	var l := InputLatch.new()
+	var fwd := Vector2(0.0, -1.0)
+	var d0 := l.map(fwd, 0.0, 1000)
+	_check(d0.is_equal_approx(fwd), "latch maps with the current yaw")
+	var d1 := l.map(fwd, PI * 0.5, 1016)
+	_check(d1.is_equal_approx(fwd), "held forward keeps its world direction across a yaw change")
+	var d2 := l.map(fwd, PI, 1032)
+	_check(d2.is_equal_approx(fwd), "still latched after more rotation")
+	l.map(Vector2.ZERO, PI, 1048)
+	var d3 := l.map(fwd, PI, 1064)
+	_check(d3.is_equal_approx(fwd.rotated(-PI)), "re-maps after release")
+	var l2 := InputLatch.new()
+	l2.map(fwd, 0.0, 1000)
+	var d4 := l2.map(Vector2(1.0, -1.0).normalized(), PI * 0.5, 1016)
+	_check(d4.is_equal_approx(Vector2(1.0, -1.0).normalized().rotated(-PI * 0.5)), "re-maps when the direction changes")
+	var l3 := InputLatch.new()
+	l3.map(fwd, 0.0, 1000)
+	var d5 := l3.map(fwd, PI * 0.5, 2000)
+	_check(d5.is_equal_approx(fwd.rotated(-PI * 0.5)), "stale latch re-maps")
+
+
+func _test_pitch() -> void:
+	_check(is_equal_approx(TopDownCamera.pitch_for(0.0, -38.0), -38.0), "tilt 0 is the iso pitch")
+	_check(is_equal_approx(TopDownCamera.pitch_for(1.0, -38.0), -90.0), "tilt 1 is top-down")
+	_check(is_equal_approx(TopDownCamera.pitch_for(3.0, -38.0), -90.0) and is_equal_approx(TopDownCamera.pitch_for(-3.0, -38.0), -38.0), "pitch is clamped")
+	var path := ProjectSettings.globalize_path(Settings.PATH)
+	var backup := FileAccess.get_file_as_bytes(path) if FileAccess.file_exists(Settings.PATH) else PackedByteArray()
+	var had := FileAccess.file_exists(Settings.PATH)
+	var old_tilt := Settings.iso_tilt
+	var old_auto := Settings.iso_auto_tilt
+	var cam := TopDownCamera.new()
+	cam.adjust_tilt(5.0)
+	_check(Settings.iso_tilt == 1.0, "tilt clamps at 1")
+	cam.adjust_tilt(-5.0)
+	_check(Settings.iso_tilt == 0.0, "tilt clamps at 0")
+	cam.adjust_tilt(0.35)
+	Settings.iso_auto_tilt = true
+	Settings.save_all()
+	Settings.iso_tilt = 0.0
+	Settings.iso_auto_tilt = false
+	Settings.load_all()
+	_check(is_equal_approx(Settings.iso_tilt, 0.35) and Settings.iso_auto_tilt, "tilt and auto tilt persist")
+	cam.free()
+	Settings.iso_tilt = old_tilt
+	Settings.iso_auto_tilt = old_auto
+	if had:
+		var f := FileAccess.open(Settings.PATH, FileAccess.WRITE)
+		f.store_buffer(backup)
+		f.close()
+	else:
+		DirAccess.remove_absolute(path)

@@ -437,6 +437,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		cam.rotate_view(-1)
 	elif event.is_action_pressed("rotate_view_right") and cam:
 		cam.rotate_view(1)
+	elif event.is_action_pressed("toggle_auto_tilt") and cam:
+		Settings.iso_auto_tilt = not Settings.iso_auto_tilt
+		Settings.save_all()
+		if hud:
+			hud.toast("Auto tilt: On" if Settings.iso_auto_tilt else "Auto tilt: Off")
 	elif event.is_action_pressed("toggle_sight"):
 		Settings.sight = not Settings.sight
 		Settings.save_all()

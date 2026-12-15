@@ -5,7 +5,7 @@ signal pixel_changed(h: int)
 signal outline_changed(on: bool)
 signal iso_changed(on: bool)
 
-const CONTROLS := "WASD / arrows: move, drive (S brakes and reverses)\nShift: run   Space: dodge / handbrake\nF / Enter: enter or exit a vehicle (jump out while moving)\nH: horn   G: board or leave the bus\nMouse: aim   LMB / Ctrl: fire   RMB: aim   R: reload\nQ / E or 1-7: switch weapons\nWheel or +/-: zoom   V: isometric view   Z / C: rotate view   M: map   P: phone\nF5: quick save   F9: quick load   F6: readable look   F7 / L: outlines   F8 / O: pixel filter   F2 / K: character readability   F10: line of sight\nT: +1 hour   Y: toggle rain   F3: debug\nEsc: this menu"
+const CONTROLS := "WASD / arrows: move, drive (S brakes and reverses)\nShift: run   Space: dodge / handbrake\nF / Enter: enter or exit a vehicle (jump out while moving)\nH: horn   G: board or leave the bus\nMouse: aim   LMB / Ctrl: fire   RMB: aim   R: reload\nQ / E or 1-7: switch weapons\nWheel or +/-: zoom   V: isometric view   Z / C: rotate view   U / J: tilt view toward top-down   N: auto tilt   M: map   P: phone\nF5: quick save   F9: quick load   F6: readable look   F7 / L: outlines   F8 / O: pixel filter   F2 / K: character readability   F10: line of sight\nT: +1 hour   Y: toggle rain   F3: debug\nEsc: this menu"
 
 var open := false
 var _root: Control
@@ -116,6 +116,12 @@ func _settings() -> void:
 		Settings.iso_auto_rotate = on
 		Settings.save_all())
 	UiKit.row(box, "Auto-rotate view", ar)
+	var at := CheckButton.new()
+	at.button_pressed = Settings.iso_auto_tilt
+	at.toggled.connect(func(on: bool) -> void:
+		Settings.iso_auto_tilt = on
+		Settings.save_all())
+	UiKit.row(box, "Auto-tilt in dense areas", at)
 	var difficulty := OptionButton.new()
 	difficulty.add_item("Easy", Settings.Difficulty.EASY)
 	difficulty.add_item("Normal", Settings.Difficulty.NORMAL)

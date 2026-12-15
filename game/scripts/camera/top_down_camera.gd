@@ -29,6 +29,16 @@ const AUTO_GAIN := 0.3
 const AUTO_COOLDOWN := 3.0
 const MANUAL_SUPPRESS := 8.0
 const WORLD_MASK := 1
+const TILT_SPEED := 0.6
+const TILT_EASE := 3.0
+const AUTO_TILT_MAX := 0.7
+const AUTO_TILT_EASE := 1.1
+const DENSITY_RADIUS := 48.0
+const DENSITY_ON := 0.42
+const DENSITY_OFF := 0.28
+const DENSITY_CHECK := 0.5
+const DENSITY_BLEND := 0.4
+const DENSITY_HOLD := 1.5
 const SAMPLE_FRACS: Array[float] = [0.0, 0.34, 0.67, 1.0]
 const SAMPLE_WEIGHTS: Array[float] = [2.0, 1.5, 1.0, 0.7]
 
@@ -54,7 +64,13 @@ var _blocked := false
 var _blocked_t := 0.0
 var _best_turn := 0.0
 var _ray := PhysicsRayQueryParameters3D.new()
-var egg_values: Array[Vector4] = [Vector4.ZERO, Vector4.ZERO, Vector4.ZERO, Vector4.ZERO, Vector4.ZERO]
+var egg_values: Array[Vector4] = [Vector4.ZERO, Vector4.ZERO, Vector4.ZERO, Vector4.ZERO, Vector4.ZERO, Vector4.ZERO]
+var _tilt := 0.0
+var _tilt_dirty := false
+var _density := 0.0
+var _dense := false
+var _dense_t := 0.0
+var _density_t := 0.0
 var _rng := RandomNumberGenerator.new()
 
 
@@ -106,6 +122,23 @@ func input_yaw() -> float:
 	return deg_to_rad(_yaw) * _e
 
 
+func tilt() -> float:
+	return _tilt
+
+
+func is_dense() -> bool:
+	return _dense
+
+
+func adjust_tilt(amount: float) -> void:
+	Settings.iso_tilt = clampf(Settings.iso_tilt + amount, 0.0, 1.0)
+	_tilt_dirty = true
+
+
+static func pitch_for(tilt_amount: float, base_pitch: float) -> float:
+	return lerpf(base_pitch, -90.0, clampf(tilt_amount, 0.0, 1.0))
+
+
 func yaw_deg() -> float:
 	return _yaw
 
@@ -153,6 +186,7 @@ func set_iso(on: bool, instant := false) -> void:
 	if instant:
 		_iso_p = _iso_goal
 		_e = _iso_goal
+		_tilt = _tilt_goal()
 		_place(Vector2.ZERO)
 
 
@@ -199,11 +233,11 @@ func snap() -> void:
 
 func _place(shake_off: Vector2) -> void:
 	var e := _e
-	var pitch := lerpf(-90.0, iso_pitch, e)
+	var pitch := lerpf(-90.0, pitch_for(_tilt, iso_pitch), e)
 	var yaw := lerpf(0.0, _yaw, e)
 	rotation_degrees = Vector3(pitch, yaw, 0.0)
-	fov = lerpf(TOP_FOV, iso_fov, e)
-	_dist = _height * _zoom_s * lerpf(1.0, iso_dist, e)
+	fov = lerpf(TOP_FOV, lerpf(iso_fov, TOP_FOV, _tilt), e)
+	_dist = _height * _zoom_s * lerpf(1.0, lerpf(iso_dist, 1.0, _tilt), e)
 	var f := Vector3(_fxz.x + shake_off.x, _ground, _fxz.y + shake_off.y)
 	global_position = f + global_basis.z * _dist
 
@@ -229,11 +263,15 @@ func _update_egg() -> void:
 	var right := b.x
 	var up := b.y
 	var fwd := -b.z
+	var yaw := deg_to_rad(lerpf(0.0, _yaw, _e))
+	var fh := Vector3(-sin(yaw), 0.0, -cos(yaw))
+	var steep := EggMath.steepness(rotation_degrees.x)
 	egg_values = [Vector4(p.x, p.y, p.z, en), Vector4(right.x, right.y, right.z, clampf(_dist * egg_size, 3.0, 28.0)),
-		Vector4(up.x, up.y, up.z, foot), Vector4(fwd.x, fwd.y, fwd.z, 0.0),
-		Vector4(rel.dot(right), rel.dot(up), maxf(rel.dot(fwd), 1.0), 0.0)]
-	var names := [&"egg_cam", &"egg_r", &"egg_u", &"egg_f", &"egg_p"]
-	for i in 5:
+		Vector4(up.x, up.y, up.z, foot), Vector4(fwd.x, fwd.y, fwd.z, steep),
+		Vector4(rel.dot(right), rel.dot(up), maxf(rel.dot(fwd), 1.0), 0.0),
+		Vector4(fh.x, fh.y, fh.z, rel.dot(fh))]
+	var names := [&"egg_cam", &"egg_r", &"egg_u", &"egg_f", &"egg_p", &"egg_h"]
+	for i in 6:
 		RenderingServer.global_shader_parameter_set(names[i], egg_values[i])
 
 
@@ -245,6 +283,7 @@ func _camera_step(delta: float) -> void:
 	elif Input.is_action_pressed("zoom_out") and not Input.is_mouse_button_pressed(MOUSE_BUTTON_WHEEL_DOWN):
 		zoom = clampf(zoom + delta * 0.8, zoom_min, zoom_max)
 	_zoom_s = lerpf(_zoom_s, zoom, 1.0 - exp(-8.0 * delta))
+	_tilt_step(delta)
 	_iso_p = move_toward(_iso_p, _iso_goal, delta / maxf(iso_time, 0.01))
 	_e = smoothstep(0.0, 1.0, _iso_p)
 	if _yaw_p < 1.0:
@@ -277,10 +316,59 @@ func _camera_step(delta: float) -> void:
 	_fxz += shake_off
 
 
+func _tilt_goal() -> float:
+	var g := Settings.iso_tilt
+	if Settings.iso_auto_tilt and _dense:
+		g = maxf(g, AUTO_TILT_MAX)
+	return g
+
+
+func _tilt_step(delta: float) -> void:
+	var up := Input.is_action_pressed("tilt_up")
+	var down := Input.is_action_pressed("tilt_down")
+	if is_iso() and up != down:
+		adjust_tilt(TILT_SPEED * delta * (1.0 if up else -1.0))
+	elif _tilt_dirty and not up and not down:
+		_tilt_dirty = false
+		Settings.save_all()
+	_density_step(delta)
+	var goal := _tilt_goal()
+	var rate := TILT_EASE if (up or down) else AUTO_TILT_EASE
+	_tilt = lerpf(_tilt, goal, 1.0 - exp(-rate * delta))
+	if absf(_tilt - goal) < 0.0005:
+		_tilt = goal
+
+
+func _density_step(delta: float) -> void:
+	if not Settings.iso_auto_tilt or not is_iso():
+		_dense = false
+		_dense_t = 0.0
+		return
+	_density_t -= delta
+	if _density_t > 0.0:
+		return
+	_density_t = DENSITY_CHECK
+	var p := target.global_position
+	var raw := Sight.density(Vector2(p.x, p.z), DENSITY_RADIUS)
+	_density = lerpf(_density, raw, DENSITY_BLEND)
+	var want := _dense
+	if not _dense and _density > DENSITY_ON:
+		want = true
+	elif _dense and _density < DENSITY_OFF:
+		want = false
+	if want != _dense:
+		_dense_t += DENSITY_CHECK
+		if _dense_t >= DENSITY_HOLD:
+			_dense = want
+			_dense_t = 0.0
+	else:
+		_dense_t = 0.0
+
+
 func _auto_step(delta: float) -> void:
 	_suppress = maxf(_suppress - delta, 0.0)
 	_cooldown = maxf(_cooldown - delta, 0.0)
-	if target == null or not Settings.iso_auto_rotate or not is_iso() or _e < 0.99 or _yaw_p < 1.0:
+	if target == null or not Settings.iso_auto_rotate or not is_iso() or _e < 0.99 or _yaw_p < 1.0 or _tilt > 0.9:
 		_blocked = false
 		_blocked_t = 0.0
 		return
@@ -355,8 +443,8 @@ func _best_turn_deg() -> float:
 
 
 func _cam_pos_for(yaw_deg_v: float) -> Vector3:
-	var b := Basis.from_euler(Vector3(deg_to_rad(iso_pitch), deg_to_rad(yaw_deg_v), 0.0))
-	var d := _height * _zoom_s * iso_dist
+	var b := Basis.from_euler(Vector3(deg_to_rad(pitch_for(_tilt, iso_pitch)), deg_to_rad(yaw_deg_v), 0.0))
+	var d := _height * _zoom_s * lerpf(iso_dist, 1.0, _tilt)
 	return Vector3(_fxz.x, _ground, _fxz.y) + b.z * d
 
 
