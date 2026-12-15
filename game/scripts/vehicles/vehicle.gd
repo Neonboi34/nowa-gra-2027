@@ -1193,8 +1193,12 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 			target_steer = align
 		elif signf(steer_input) == signf(align):
 			target_steer = clampf(target_steer + align * 0.5, -steer_max, steer_max)
-	if flooded or (two_wheel and parts and parts.axle_missing(true) > 0):
+	var steer_lost: bool = parts != null and parts.axle_missing(true) >= (1 if two_wheel else 2)
+	if flooded or steer_lost:
 		target_steer = 0.0
+	if steer_lost:
+		_wob = fmod(_wob + dt * 3.0, TAU)
+		steer = sin(_wob) * 0.04 * clampf(spd / 8.0, 0.0, 1.0)
 	var rate := steer_rate if absf(target_steer) > absf(steer) else steer_return
 	if human:
 		rate /= 1.0 + absf(vlong_body) / 50.0
@@ -1393,6 +1397,31 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 	_impacts(state, dvt, right)
 	if two_wheel and (driver == null or roll.wheels_down < 2 or (parts and parts.axle_missing(true) + parts.axle_missing(false) > 0)):
 		_slide_off(state, fk)
+	_depenetrate(state)
+
+
+func _depenetrate(state: PhysicsDirectBodyState3D) -> void:
+	for i in state.get_contact_count():
+		var other := state.get_contact_collider_object(i) as Vehicle
+		if other == null or other == self or other.vehicle_mass < vehicle_mass * 1.5:
+			continue
+		var lp := other.global_transform.affine_inverse() * state.transform.origin
+		var hx := other.width * 0.5 + width * 0.25
+		var hz := other.length * 0.5 + length * 0.25
+		if absf(lp.x) >= hx or absf(lp.z) >= hz:
+			continue
+		var px := hx - absf(lp.x)
+		var pz := hz - absf(lp.z)
+		var local_dir := Vector3(signf(lp.x) if lp.x != 0.0 else 1.0, 0.0, 0.0) if px < pz else Vector3(0.0, 0.0, signf(lp.z) if lp.z != 0.0 else -1.0)
+		var dir := other.global_transform.basis * local_dir
+		dir.y = 0.0
+		dir = dir.normalized()
+		var pen := minf(px, pz)
+		state.transform.origin += dir * minf(pen, 0.3)
+		var out := state.linear_velocity.dot(dir)
+		if out < 3.0:
+			state.linear_velocity += dir * (3.0 - out)
+		return
 
 
 func _slide_off(state: PhysicsDirectBodyState3D, fk: float) -> void:
