@@ -1,6 +1,9 @@
 class_name ChunkBuilder
 extends RefCounted
 
+const DOOR_STUB := 3.0
+const DOOR_GATE_REACH := 30.0
+const DOOR_PATH_W := 1.1
 const GROUND_LAYERS := ["shore", "marsh", "rail", "road", "parking_asphalt", "parking_concrete", "gravel", "flower", "plaza", "sidewalk", "curb", "marks"]
 const GROUND_GRID_DIVISIONS := 32
 const SUB_LEN := 4.0
@@ -124,6 +127,16 @@ static func build(data: Dictionary, build_contact := true) -> Dictionary:
 	var origin: Array = data["origin"]
 	if Terrain.loaded():
 		out["terrain"] = _terrain_arrays(origin, size)
+	var b := _building_arrays(data.get("buildings", []), origin)
+	var path_tris := _door_paths(b[4], data.get("props", []))
+	var gdata := data
+	if not path_tris.is_empty():
+		gdata = data.duplicate()
+		var glayers: Dictionary = layers.duplicate()
+		var base: Array = glayers.get("gravel", []) if layers.has("gravel") else data.get("gravel", [])
+		glayers["gravel"] = base + path_tris
+		gdata["layers"] = glayers
+		layers = glayers
 	var ground := {}
 	var lane_ctx := RoadDetail.chunk_ctx(origin, float(data.get("size", 256.0)))
 	var contact: Dictionary = {}
@@ -150,8 +163,7 @@ static func build(data: Dictionary, build_contact := true) -> Dictionary:
 	var green := {}
 	var green_task := -1
 	if out.has("splat") and GreeneryBuilder.active():
-		green_task = WorkerThreadPool.add_task(GreeneryBuilder.build_into.bind(data, out["splat"], origin, green))
-	var b := _building_arrays(data.get("buildings", []), origin)
+		green_task = WorkerThreadPool.add_task(GreeneryBuilder.build_into.bind(gdata, out["splat"], origin, green))
 	out["walls"] = b[0]
 	out["roofs"] = b[1]
 	out["window_pools"] = b[3]
@@ -192,6 +204,45 @@ static func build(data: Dictionary, build_contact := true) -> Dictionary:
 	if green_task >= 0:
 		WorkerThreadPool.wait_for_task_completion(green_task)
 		out["greenery"] = green
+	return out
+
+
+static func _door_paths(doors: Array, props: Array) -> Array:
+	var out: Array = []
+	if doors.is_empty():
+		return out
+	var gates: Array[Vector2] = []
+	for pr: Array in props:
+		if int(pr[3]) == 11:
+			gates.append(Vector2(float(pr[0]), float(pr[1])))
+	for d: Array in doors:
+		var mid: Vector2 = d[0]
+		var nrm: Vector2 = d[1]
+		var start := mid + nrm * 0.25
+		var goal := mid + nrm * DOOR_STUB
+		var best := DOOR_GATE_REACH
+		for g in gates:
+			var rel := g - start
+			var dist := rel.length()
+			if dist > 2.0 and dist < best and rel.dot(nrm) > dist * 0.45:
+				best = dist
+				goal = g
+		var dir := goal - start
+		var ln := dir.length()
+		if ln < 1.0:
+			continue
+		dir /= ln
+		var side := Vector2(-dir.y, dir.x) * (DOOR_PATH_W * 0.5)
+		var q := [start - side, start + side, goal + side, goal - side]
+		for tri: Array in [[0, 1, 2], [0, 2, 3]]:
+			var p0: Vector2 = q[tri[0]]
+			var p1: Vector2 = q[tri[1]]
+			var p2: Vector2 = q[tri[2]]
+			if (p1 - p0).cross(p2 - p0) < 0.0:
+				var sw := p1
+				p1 = p2
+				p2 = sw
+			out.append_array([p0.x, p0.y, p1.x, p1.y, p2.x, p2.y])
 	return out
 
 
@@ -532,6 +583,7 @@ class BldAcc:
 	var style := 0.0
 	var lo := 0.0
 	var fh := 3.0
+	var doors: Array = []
 
 	func w_vert(p: Vector3, n: Vector3, u: float, col: Color, nowin: bool) -> void:
 		wv.append(p)
@@ -664,7 +716,7 @@ class BldAcc:
 			pools[Mesh.ARRAY_TEX_UV2] = pool_info
 			pools[Mesh.ARRAY_COLOR] = pool_colors
 			pools[Mesh.ARRAY_INDEX] = pool_indices
-		return [walls if wv.size() > 0 else [], roofs if rv.size() > 0 else [], faces, pools]
+		return [walls if wv.size() > 0 else [], roofs if rv.size() > 0 else [], faces, pools, doors]
 
 
 class BldCtx:
@@ -1615,6 +1667,8 @@ static func _deco_house(acc: BldAcc, cx: BldCtx) -> void:
 			var dcol := _shade(_pick(DOOR_COLS, hs >> 6), cx.shade, 1.0)
 			var doff := cx.nrm2 * 0.04
 			acc.w_quad(mid - cx.dir * 0.5 + doff, mid + cx.dir * 0.5 + doff, cx.lo, cx.lo + 2.1, cx.nrm, 0.0, 1.0, dcol, dcol, true, false)
+			if cx.door_i < 0:
+				acc.doors.append([mid, cx.nrm2])
 			if _bh(hs, 45) < 0.55:
 				_porch(acc, cx, mid)
 		if cx.ln >= 7.5 and cx.nf >= 2 and _bh(hs, 68) < 0.3:
