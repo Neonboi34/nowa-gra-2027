@@ -129,13 +129,25 @@ func _npc_exit_vehicle(driver: TrafficDriver, vehicle: Vehicle, urgent: bool) ->
 	f.style = temper
 	f.incident_car = vehicle
 	f.blame_player = blame_player
+	var fight := not urgent and action == Action.FIGHT and spot.distance_to(combat.player.target_position()) < 11.0
 	if urgent:
 		f.escape_time = 6.0
-	elif action == Action.FIGHT and spot.distance_to(combat.player.target_position()) < 11.0:
+	elif fight:
 		f.give_up = 18.0
-		f.say("Watch where you're going!")
 		f.inspect_time = 1.3
 	else:
 		f.inspect_time = 5.0
-	f.body.play(CharBody.Gesture.HANDS_HIPS, f.inspect_time if not urgent else 0.1)
+	var layer := f.collision_layer
+	f.collision_layer = 0
+	f.set_physics_process(false)
+	var e := VehicleExit.create(f.body, vehicle, false, f)
+	e.finished.connect(func(_mode: int) -> void:
+		if not is_instance_valid(f):
+			return
+		f.collision_layer = layer
+		f.set_physics_process(true)
+		if fight:
+			f.say("Watch where you're going!")
+		f.body.play(CharBody.Gesture.HANDS_HIPS, f.inspect_time if not urgent else 0.1))
+	e.start()
 	return true
