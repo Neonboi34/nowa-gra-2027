@@ -14,6 +14,7 @@ var _ground_cells: Array[PackedInt32Array] = []
 var _tree_body := RID()
 var _water_reg := false
 var _sight_reg := false
+var _grass_reg := false
 var applied := false
 var benches := PackedFloat64Array()
 var _break_state: Dictionary = {}
@@ -150,6 +151,9 @@ func apply_stage(built: Dictionary, stage: int, budget_us := 0) -> bool:
 				Sight.register(key, get_instance_id(), sidx)
 				_sight_reg = true
 			_apply_visuals(built)
+			if built.has("greenery") and built["greenery"].has("grass"):
+				GrassField.register(key, get_instance_id(), built["greenery"]["grass"])
+				_grass_reg = true
 		1:
 			_apply_faces(built)
 			if built.has("commercial_sites"):
@@ -367,6 +371,9 @@ func _exit_tree() -> void:
 	if _sight_reg:
 		Sight.unregister(key, get_instance_id())
 		_sight_reg = false
+	if _grass_reg:
+		GrassField.unregister(key, get_instance_id())
+		_grass_reg = false
 	if _tree_body.is_valid():
 		PhysicsServer3D.free_rid(_tree_body)
 		_tree_body = RID()

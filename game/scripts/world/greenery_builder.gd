@@ -70,7 +70,11 @@ static func _table() -> PackedFloat32Array:
 
 
 static func build_into(data: Dictionary, splat: Image, origin: Array, out: Dictionary) -> void:
-	out.merge(build(data, splat, origin))
+	var built := build(data, splat, origin)
+	var src: Dictionary = built["src"]
+	built.erase("src")
+	out.merge(built)
+	out["grass"] = GrassBuilder.pack(data, src, origin)
 
 
 static func build(data: Dictionary, splat: Image, origin: Array) -> Dictionary:
@@ -339,7 +343,8 @@ static func build(data: Dictionary, splat: Image, origin: Array) -> Dictionary:
 	for n in totals:
 		total += n
 	var t_end := Time.get_ticks_usec()
-	return {"tiles": tiles, "counts": totals, "total": total, "us": t_end - t0, "mask_us": t_mask - t0, "noise_us": t_end - t_mask}
+	var src := {"mn": mn, "blk": blk, "cls": clsm, "splat": sd, "sw": sw, "sh": sh, "stride": stride}
+	return {"tiles": tiles, "counts": totals, "total": total, "us": t_end - t0, "mask_us": t_mask - t0, "noise_us": t_end - t_mask, "src": src}
 
 
 static func _meadow_patch(bufs: Array[PackedFloat32Array], counts: PackedInt32Array,

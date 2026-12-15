@@ -99,6 +99,14 @@ func _settings() -> void:
 		Settings.save_all()
 		Settings.apply_look())
 	UiKit.row(box, "Readable look", lk)
+	var gq := OptionButton.new()
+	for q in 4:
+		gq.add_item(Settings.grass_label(q))
+	gq.selected = Settings.grass_quality
+	gq.item_selected.connect(func(i: int) -> void:
+		Settings.grass_quality = i
+		Settings.save_all())
+	UiKit.row(box, "Grass", gq)
 	var ls := CheckButton.new()
 	ls.button_pressed = Settings.sight
 	ls.toggled.connect(func(on: bool) -> void:

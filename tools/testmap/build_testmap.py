@@ -63,6 +63,8 @@ PAD = (120.0, 1070.0, 320.0, 1270.0)
 PAD_GRID = 25.0
 SURFACES = [{"rect": list(PAD), "name": "asphalt", "grip": 1.0, "roll": 1.0}]
 
+HILL = (1330.0, 600.0, 38.0, 9.0)
+POND = (1230.0, 860.0, 26.0)
 TERRAIN_CELL = 8.0
 TERRAIN_ORIGIN = (-64.0, -64.0)
 MINIMAP_MPP = 2.0
@@ -675,6 +677,39 @@ def pad_lines():
     return lines
 
 
+def hill_height(x, z):
+    cx, cz, sigma, peak = HILL
+    return peak * math.exp(-((x - cx) ** 2 + (z - cz) ** 2) / (2.0 * sigma * sigma))
+
+
+def make_meadow(rng):
+    cx, cz, _, _ = HILL
+    px, pz, pr = POND
+    trees = []
+    bushes = []
+    for i in range(14):
+        a = rng.uniform(0, math.tau)
+        d = rng.uniform(8, 62)
+        kind = rng.choice([2, 2, 3, 12, 6])
+        trees.append([cx + math.cos(a) * d, cz + math.sin(a) * d, rng.uniform(1.8, 2.8), kind])
+    for i in range(9):
+        a = rng.uniform(0, math.tau)
+        d = rng.uniform(5, 55)
+        bushes.append([cx + math.cos(a) * d, cz + math.sin(a) * d, rng.uniform(0, math.tau), 13])
+    for i in range(7):
+        a = rng.uniform(math.pi * 0.15, math.pi * 1.6)
+        d = pr + rng.uniform(5, 12)
+        trees.append([px + math.cos(a) * d, pz + math.sin(a) * d, rng.uniform(2.2, 3.0), 8 if i % 2 == 0 else 2])
+    for i in range(10):
+        a = rng.uniform(0, math.tau)
+        d = pr + rng.uniform(3, 9)
+        bushes.append([px + math.cos(a) * d, pz + math.sin(a) * d, rng.uniform(0, math.tau), 13])
+    pond = Point(px, pz).buffer(pr, 24)
+    shore = pond.buffer(1.4).difference(pond.buffer(-0.6))
+    marsh = pond.buffer(8.0, 16).difference(pond).difference(box(px - 12, pz + pr - 4, px + 12, pz + pr + 12))
+    return trees, bushes, {"water": pond, "shore": shore, "marsh": marsh}
+
+
 def make_arboretum():
     trees = [[820 + column * 28, 176 + kind * 38, size, kind]
              for kind in range(13) for column, size in enumerate((1.85, 2.45, 3.05, 2.65, 2.15))]
@@ -817,8 +852,10 @@ def main():
     props = town_props + street_props + showcase + [list(m) for m in TELECOM_MASTS]
     arboretum_trees, arboretum_paving, arboretum_splat = make_arboretum()
     props += yard_props
+    meadow_trees, meadow_bushes, meadow_layers = make_meadow(random.Random(77))
+    props += meadow_bushes
     trees = clear_street_trees([t for t in town_trees + street_trees if not plot_zone.covers(Point(t[:2]))]
-                               + arboretum_trees, props, blockers=[paths, drives])
+                               + arboretum_trees, props, blockers=[paths, drives]) + meadow_trees
     for p in props:
         if not (0 < p[0] < SIZE and 0 < p[1] < SIZE):
             raise SystemExit("prop out of bounds %s" % p)
@@ -833,6 +870,7 @@ def main():
         "road": road_zone, "sidewalk": sidewalk_zone, "curb": curb_zone, "marks": marks, "parking_asphalt": pad_poly,
         "gravel": paths, "parking_concrete": drives,
     }
+    geoms.update(meadow_layers)
     layer_names = ["water", "rail", "road", "sidewalk", "curb", "marks", "gravel", "flower", "plaza", "shore", "marsh",
                    "parking_asphalt", "parking_concrete"]
     splat = splat_b64()
@@ -878,7 +916,9 @@ def main():
 
     tw = int(math.ceil((SIZE - TERRAIN_ORIGIN[0] + 72.0) / TERRAIN_CELL)) + 1
     th = tw
-    (region_dir / "height.bin").write_bytes(struct.pack("<%df" % (tw * th), *([0.0] * (tw * th))))
+    heights = [hill_height(TERRAIN_ORIGIN[0] + ix * TERRAIN_CELL, TERRAIN_ORIGIN[1] + iz * TERRAIN_CELL)
+               for iz in range(th) for ix in range(tw)]
+    (region_dir / "height.bin").write_bytes(struct.pack("<%df" % (tw * th), *heights))
     mm = minimap(region_dir / "minimap.png", road_zone, sidewalk_zone, buildings, pad_poly)
 
     write_gz(region_dir / "walks.json.gz", walks)
@@ -898,7 +938,7 @@ def main():
         "bus_stops": [], "stations": [], "bus_routes": [], "landmarks": [], "plazas": [], "pins": [],
         "minimap": mm, "attribution": "", "sandbox": True, "surfaces": SURFACES,
         "terrain": {"file": "height.bin", "origin": list(TERRAIN_ORIGIN), "cell": TERRAIN_CELL, "w": tw, "h": th,
-                    "min": 0.0, "max": 0.0, "source": "flat test terrain"},
+                    "min": 0.0, "max": round(max(heights), 3), "source": "flat test terrain with one hill"},
     }
     (region_dir / "region.json").write_text(json.dumps(region, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
     manifest = {"pieces": [{"region": REGION, "own": [0.0, 0.0, SIZE, SIZE]}], "spawn_region": REGION}

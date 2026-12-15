@@ -18,6 +18,7 @@ static var show_help := true
 static var outline := true
 static var char_read := 2
 static var look := true
+static var grass_quality := 2
 static var sight := true
 static var iso_view := false
 static var iso_auto_rotate := true
@@ -36,6 +37,7 @@ static func load_all() -> void:
 		outline = bool(cf.get_value("video", "outline", outline))
 		char_read = clampi(int(cf.get_value("video", "char_read", char_read)), 0, 2)
 		look = bool(cf.get_value("video", "look", look))
+		grass_quality = clampi(int(cf.get_value("video", "grass", grass_quality)), 0, 3)
 		sight = bool(cf.get_value("video", "sight", sight))
 		iso_view = bool(cf.get_value("video", "iso_view", iso_view))
 		iso_auto_rotate = bool(cf.get_value("video", "iso_auto_rotate", iso_auto_rotate))
@@ -61,6 +63,7 @@ static func save_all() -> void:
 	cf.set_value("video", "outline", outline)
 	cf.set_value("video", "char_read", char_read)
 	cf.set_value("video", "look", look)
+	cf.set_value("video", "grass", grass_quality)
 	cf.set_value("video", "sight", sight)
 	cf.set_value("video", "iso_view", iso_view)
 	cf.set_value("video", "iso_auto_rotate", iso_auto_rotate)
@@ -120,6 +123,10 @@ static func char_read_label(mode: int) -> String:
 		2:
 			return "Ink + crisp"
 	return "Off"
+
+
+static func grass_label(q: int) -> String:
+	return ["Off", "Low", "Medium", "High"][clampi(q, 0, 3)]
 
 
 static func pixel_label(h: int) -> String:
