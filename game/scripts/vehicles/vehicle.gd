@@ -110,6 +110,7 @@ var _skid_keys: PackedStringArray = []
 var _tc := 1.0
 var _scrub_long := 0.0
 var _smoke: CPUParticles3D
+var _vfx: VehicleFx
 var _tails: Array[MeshInstance3D] = []
 var _heads: Array[MeshInstance3D] = []
 var _spot: SpotLight3D
@@ -1076,6 +1077,8 @@ func set_sight_hidden(h: bool) -> void:
 
 func _process(delta: float) -> void:
 	if sight_hidden or _resting():
+		if _vfx:
+			_vfx.stop()
 		return
 	var t0 := Prof.t()
 	_vehicle_visuals(delta)
@@ -1090,6 +1093,12 @@ func _vehicle_visuals(delta: float) -> void:
 	if freeze:
 		return
 	_update_skids()
+	if _vfx == null:
+		_vfx = VehicleFx.new()
+	if wrecked or flooded:
+		_vfx.stop()
+	else:
+		_vfx.update(self, delta)
 	if not wrecked and not flooded:
 		_update_lights()
 	_update_tilt()
@@ -1591,9 +1600,10 @@ func _update_smoke(paved: bool) -> void:
 	var rear := maxf(wheel_slip[2], wheel_slip[3])
 	if handbrake and absf(speed()) > 2.0:
 		rear = 1.0
-	var on := rear > 0.45 and linear_velocity.length() > 3.0 and roll.wheels_down > 0
+	var near := Vector2(global_position.x - focus.x, global_position.z - focus.z).length_squared() < 3600.0
+	var on := rear > 0.45 and linear_velocity.length() > 3.0 and roll.wheels_down > 0 and near
 	if _smoke == null:
-		if not on or not (driver is Player):
+		if not on:
 			return
 		_smoke = CPUParticles3D.new()
 		_smoke.amount = 48
@@ -1633,4 +1643,4 @@ func _update_smoke(paved: bool) -> void:
 		add_child(_smoke)
 	var tint := Color(0.85, 0.85, 0.85) if paved else Color(0.55, 0.47, 0.35)
 	_smoke.color = tint
-	_smoke.emitting = on and (driver is Player)
+	_smoke.emitting = on
