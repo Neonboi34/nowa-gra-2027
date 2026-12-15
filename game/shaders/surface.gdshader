@@ -63,6 +63,7 @@ void fragment() {
 	vec3 col = mix(base_color, base_color_b, look);
 	float rough = roughness_v;
 	float wet_k = 1.0;
+	float puddle_wpath = 0.0;
 	float fw = fwidth(p.x) + fwidth(p.y);
 	float fade = clamp(1.0 - fw * 1.5, 0.0, 1.0);
 	float moss = smoothstep(0.5, 0.75, texture(detail, p * 0.23 + vec2(0.9, 0.3)).r);
@@ -125,6 +126,7 @@ void fragment() {
 		rough = mix(0.9, 0.55, sealed * crack);
 		rough = mix(rough, 0.75, wpath * 0.5);
 		wet_k = 1.0 + 0.5 * wpath + 0.4 * oil;
+		puddle_wpath = wpath;
 	} else if (pattern == 0) {
 		float patch_n = smoothstep(0.55, 0.75, texture(detail, p * 0.006 + vec2(0.5, 0.2)).r);
 		col *= 0.9 + 0.16 * n1 + 0.08 * (n2 - 0.5);
@@ -293,8 +295,37 @@ void fragment() {
 	if (rain > 0.01 && pattern != 3) {
 		col += vec3(0.03) * min(ripples(p, TIME), 1.0) * rain * (pattern == 5 ? 1.5 : min(wet_k, 1.0));
 	}
+	float pud_k = 0.0;
+	float pud_b = 0.0;
+	if (pattern == 12) {
+		pud_k = 1.0;
+		pud_b = 0.1 * puddle_wpath + 0.07 * (1.0 - smoothstep(0.0, 1.2, to_edge)) * lane_ok * (1.0 - jn);
+	} else if (pattern == 0) {
+		pud_k = 1.0;
+	} else if (pattern == 11) {
+		pud_k = 0.8;
+	} else if (pattern == 6) {
+		pud_k = 0.9;
+	} else if (pattern == 8) {
+		pud_k = 0.5;
+		pud_b = -0.04;
+	} else if (pattern == 1) {
+		pud_k = 0.35;
+		pud_b = -0.08;
+	}
+	float pud = 0.0;
+	if (pud_k > 0.0 && wetness > 0.05) {
+		float pm = texture(detail, p * 0.052 + vec2(0.13, 0.47)).r * 0.65 + texture(detail, p * 0.21 + vec2(0.71, 0.29)).r * 0.35 + pud_b;
+		float thr = mix(1.25, 0.6, smoothstep(0.1, 0.9, wetness));
+		pud = smoothstep(thr, thr + 0.035, pm) * smoothstep(0.05, 0.3, wetness) * pud_k;
+	}
+	if (pud > 0.0) {
+		col *= 1.0 - 0.4 * pud;
+		rough = mix(rough, 0.05, pud);
+		col += vec3(0.04) * min(ripples(p * 1.3 + vec2(5.0, 9.0), TIME), 1.0) * rain * pud;
+	}
 	ALBEDO = col;
 	ROUGHNESS = rough;
-	SPECULAR = mix(0.2, 0.4, wet);
+	SPECULAR = mix(mix(0.2, 0.4, wet), 0.75, pud);
 	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(wnrm), 0.0)).xyz);
 }
