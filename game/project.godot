@@ -11,7 +11,7 @@ config_version=5
 [application]
 
 config/name="Nowa Gra 2027"
-run/main_scene="res://scenes/main.tscn"
+run/main_scene="res://scenes/testmap.tscn"
 config/features=PackedStringArray("4.7", "Double Precision", "Forward Plus")
 
 [display]
