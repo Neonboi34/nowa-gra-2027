@@ -15,6 +15,8 @@ enum { BENCH, STREET_LAMP, PARK_LAMP, LAMP_HEAD, PARK_HEAD, POOL, BIN, LITTER, F
 	CITYLIGHT, FENCE_BANNER, POSTER_COLUMN, NOTICE_BOARD, SIGN_DIRECTION, SIGN_B5, SIGN_B2, SIGN_B18,
 	SIGN_B1, RAILING_YELLOW, SIGN_DIRECTION_PLATE, BILLBOARD_LAMPS, MAST_GREY, MAST_BANDED, MAST_LIGHT, COUNT }
 
+const BLOCK := COUNT
+
 const FLAT_UP := [TUFT, WILD_HEADS, FLOWER_HEADS, GRASS]
 const LOW_PLANTS := [TUFT, WILD_HEADS, FLOWER_HEADS, GRASS, FLOWER_BED, VEG_BED, VEG_PLANTS]
 const SMALL := [GRASS, BAG_ONE, BAG_PILE, CANDLE, PLAYGROUND, GRAVE_SLAB, GRAVE_CROSS, GRAVE_FRAME, GRAVE_TOMB, ORNATE_HEAD, VEG_BED, VEG_PLANTS]
@@ -82,6 +84,8 @@ static func mesh(kind: int) -> Mesh:
 			var rm := TreeMeshes.prop_blob() if kind == ROCK else TreeMeshes.mesh(TreeMeshes.BLOB)
 			_meshes[kind] = rm
 			return rm
+		BLOCK:
+			_box(st, Vector3(0, 0.5, 0), Vector3(2.0, 1.0, 2.0), Color(0.6, 0.59, 0.56))
 		POOL:
 			var q := BoxMesh.new()
 			q.size = Vector3(2.0, 4.0, 2.0)
