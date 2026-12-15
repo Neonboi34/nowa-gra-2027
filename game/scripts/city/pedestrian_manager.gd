@@ -714,6 +714,40 @@ func release_seat(key: Vector3i) -> void:
 	_seats.erase(key)
 
 
+func find_free_seat(p: Vector2, radius: float) -> Array:
+	var best: Array = []
+	var best_d := radius * radius
+	var cs := streamer.chunk_size
+	for dx in range(-1, 2):
+		for dz in range(-1, 2):
+			var chunk := streamer.chunk_at(Vector3(p.x + dx * cs, 0.0, p.y + dz * cs))
+			if chunk == null:
+				continue
+			var b := chunk.benches
+			for i in range(0, b.size(), 3):
+				var bp := Vector2(b[i], b[i + 1])
+				var yaw := b[i + 2]
+				var ax := Vector2(cos(yaw), -sin(yaw))
+				var back := Vector2(sin(yaw), cos(yaw))
+				for side in 2:
+					var key := Vector3i(roundi(bp.x * 10.0), roundi(bp.y * 10.0), side)
+					if _seats.has(key):
+						continue
+					var seat := bp + ax * (-0.4 if side == 0 else 0.4) + back * 0.06
+					var d := seat.distance_squared_to(p)
+					if d < best_d:
+						best_d = d
+						best = [key, seat, yaw]
+	return best
+
+
+func take_seat(key: Vector3i) -> bool:
+	if _seats.has(key):
+		return false
+	_seats[key] = true
+	return true
+
+
 func try_bench(ped: Pedestrian) -> bool:
 	var chance := bench_share * (1.0 - 0.9 * smoothstep(0.3, 0.7, Atmosphere.night)) * (1.0 - clampf(Atmosphere.rain * 3.0, 0.0, 1.0))
 	if chance <= 0.0 or _rng.randf() > chance:

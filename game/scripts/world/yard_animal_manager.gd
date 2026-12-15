@@ -56,6 +56,7 @@ class Animal:
 	var flee_t := 0.0
 	var walker := false
 	var look_t := 0.0
+	var pet := 0.0
 
 var player: Node3D
 var streamer: WorldStreamer
@@ -475,7 +476,52 @@ func _nearest_threat(a: Animal, pp: Vector2, radius: float) -> Vector2:
 	return best
 
 
+func _pettable_dog(p: Vector2, radius: float) -> Animal:
+	var best: Animal = null
+	var best_d := radius
+	for a: Animal in _animals:
+		if a.cat or a.walker or a.gait > 0.6:
+			continue
+		var d := Vector2(a.pos.x, a.pos.z).distance_to(p)
+		if d < best_d:
+			best_d = d
+			best = a
+	return best
+
+
+func dog_near(p: Vector2, radius := 1.6) -> Vector2:
+	var a := _pettable_dog(p, radius)
+	return Vector2.INF if a == null else Vector2(a.pos.x, a.pos.z)
+
+
+func pet_dog(p: Vector2, seconds: float, radius := 1.6) -> Vector2:
+	var a := _pettable_dog(p, radius)
+	if a == null:
+		return Vector2.INF
+	a.pet = seconds
+	return Vector2(a.pos.x, a.pos.z)
+
+
+func _update_pet(a: Animal, delta: float, pp: Vector2) -> void:
+	a.pet = maxf(0.0, a.pet - delta)
+	a.alert = 0.0
+	a.burst = 0
+	a.cool = 2.0
+	a.seen = false
+	a.check = 0.3
+	a.lie = move_toward(a.lie, 0.45, delta * 3.0)
+	a.gait = move_toward(a.gait, 0.0, delta * 8.0)
+	var fl := pp - Vector2(a.pos.x, a.pos.z)
+	if fl.length() > 0.2:
+		a.yaw = lerp_angle(a.yaw, atan2(-fl.x, -fl.y), minf(1.0, delta * 6.0))
+	a.wag += delta * 26.0
+	a.pos.y = _ground(Vector2(a.pos.x, a.pos.z))
+
+
 func _update_dog(a: Animal, delta: float, pp: Vector2) -> void:
+	if a.pet > 0.0:
+		_update_pet(a, delta, pp)
+		return
 	var night := Atmosphere.night > 0.5
 	a.check -= delta
 	a.cool = maxf(0.0, a.cool - delta)

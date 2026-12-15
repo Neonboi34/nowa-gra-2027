@@ -25,6 +25,7 @@ var calm_t := 0.0
 var aim_point := Vector3.ZERO
 var aiming := false
 var target: CharBody
+var interact: PlayerInteract
 
 var body: CharBody
 var _surface := WorldChunk.SurfaceCache.new()
@@ -149,6 +150,31 @@ func target_position() -> Vector3:
 	return global_position
 
 
+func can_interact() -> bool:
+	if dead or phone_input_locked or _busy or vehicle != null or riding != null or is_instance_valid(_entry_car):
+		return false
+	if water_state != WaterState.DRY or _tumble_t > 0.0 or _roll_t > 0.0 or body.is_down() or aiming:
+		return false
+	return Wanted.inst == null or Wanted.inst.stars() == 0
+
+
+func vehicle_in_reach() -> bool:
+	for node in get_tree().get_nodes_in_group("vehicles"):
+		var v := node as Vehicle
+		if _entry_available(v) and absf(v.global_position.y - global_position.y) <= 2.0 and _dist_to_vehicle(v) < enter_range:
+			return true
+	return false
+
+
+func hold_at(at: Vector2, yaw: float, delta: float) -> void:
+	var cur := Vector2(global_position.x, global_position.z).move_toward(at, 3.5 * delta)
+	global_position.x = cur.x
+	global_position.z = cur.y
+	rotation.y = lerp_angle(rotation.y, yaw, 1.0 - exp(-8.0 * delta))
+	velocity = Vector3.ZERO
+	_snap_ground(delta)
+
+
 func rolling() -> bool:
 	return _roll_t > 0.0
 
@@ -211,8 +237,12 @@ func _player_step(delta: float) -> void:
 		_entry_requested = false
 		if is_instance_valid(_entry_car):
 			_entry_cancel_requested = true
+		elif interact != null and interact.holding():
+			interact.stand()
 		elif vehicle == null and riding == null:
 			_try_enter()
+			if not is_instance_valid(_entry_car) and interact != null:
+				interact.use()
 	if is_instance_valid(_entry_car):
 		_step_entry(delta)
 		return
@@ -250,6 +280,9 @@ func _player_step(delta: float) -> void:
 		_vehicle_fire()
 		return
 	_update_horn(delta, false)
+	if interact != null and interact.holding():
+		velocity = Vector3.ZERO
+		return
 	_move_on_foot(delta)
 	if not phone_input_locked:
 		_attack_on_foot()

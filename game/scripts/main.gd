@@ -226,6 +226,15 @@ func _ready() -> void:
 	footsteps.player = player
 	footsteps.streamer = streamer
 	add_child(footsteps)
+	var interact := PlayerInteract.new()
+	interact.name = "PlayerInteract"
+	interact.player = player
+	interact.peds = pedestrians
+	interact.birds = birds
+	interact.yard = yard_animals
+	interact.hud = hud
+	add_child(interact)
+	player.interact = interact
 	hud.set_credit(streamer.region.get("attribution", ""))
 	if streamer.world_pieces == null:
 		hud.minimap.setup(streamer.region_dir, streamer.region)
