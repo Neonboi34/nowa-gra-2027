@@ -120,13 +120,10 @@ func _run() -> void:
 	await _frames(4)
 	_press_entry()
 	await _frames(Engine.physics_ticks_per_second * 4 / 5)
-	_check(van._door_angle > 0.0, "The door should be visibly open before cancellation")
-	_press_entry()
-	await _frames(2 * Engine.physics_ticks_per_second)
-	_check(van.driver == null and van._door_angle == 0.0 and player.vehicle == null and player.visible, "Cancelling entry should close the door and leave the player on foot")
+	_check(van._door_angle > 0.0, "The door should be visibly open before the commit check")
 	_press_entry()
 	await _frames(3 * Engine.physics_ticks_per_second)
-	_check(player.vehicle == van and van.driver == player and not player.visible, "Parked van must be enterable after clearing the doorway")
+	_check(player.vehicle == van and van.driver == player and not player.visible, "Parked van must be enterable after clearing the doorway, and the enter key must not cancel a committed entry")
 
 	player.place_at(Vector3(10, 0, 10))
 	van.queue_free()
@@ -165,14 +162,16 @@ func _test_coupe_clearance_and_cancel() -> void:
 	_check(roof_error < 0.035, "Skinned character must stay below the coup? roof (%.3f m)" % roof_error)
 	Input.action_press("move_left")
 	await _frames(Engine.physics_ticks_per_second / 12)
-	_check(player._entry_reversing, "Movement must cancel even after crossing the sill")
+	_check(not player._entry_reversing and player._entry_car == coupe, "Movement must not cancel a committed entry")
+	await _frames(2 * Engine.physics_ticks_per_second)
 	Input.action_release("move_left")
-	await _frames(Engine.physics_ticks_per_second)
-	_check(player.vehicle == null and player.visible and player.body.visible and not player.body._entry_active,
-		"Cancellation should return the character to a visible standing pose")
-	_check(mesh.material_override == normal_material, "Cancellation should restore the ordinary character material")
-	_check(coupe.driver == null and coupe.entry_user == null and coupe._door_angle == 0.0,
-		"Cancellation should leave the vehicle free with its door shut")
+	_check(player.vehicle == coupe and coupe.driver == player and not player.visible, "A committed entry must finish while movement is held")
+	_check(mesh.material_override == normal_material, "Finishing the entry should restore the ordinary character material")
+	_check(coupe.entry_user == null and coupe._door_angle == 0.0, "A finished entry should leave the door shut and release the entry lock")
+	player.vehicle = null
+	coupe.driver = null
+	player.visible = true
+	player._set_collisions(true)
 	coupe.queue_free()
 	await _frames(4)
 
