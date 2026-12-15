@@ -76,7 +76,7 @@ var steer_input := 0.0
 var handbrake := false
 var auto_reverse := true
 var driver: Node = null
-var entry_user: Player
+var entry_user: Node
 var _entry_geometry: Dictionary
 var _door: MeshInstance3D
 var _door_angle := 0.0

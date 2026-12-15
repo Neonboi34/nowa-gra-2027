@@ -48,6 +48,11 @@ var _entry_move_armed := false
 var _entry_yaw := 0.0
 
 const ENTRY_MAX_SPEED := 1.8
+const ENTRY_CANCEL_WINDOW := 0.0
+const EXIT_LOCKOUT := 0.35
+var _exit: VehicleExit
+var _seat_time := 0.0
+var _exit_hit := {}
 const DOOR_SWING := 1.16
 var _shape: CollisionShape3D
 var _facing := Vector2(0, -1)
@@ -101,7 +106,7 @@ func _ready() -> void:
 
 func _refresh_gun() -> void:
 	var w := inventory.current
-	_gun.visible = not is_instance_valid(_entry_car) and (WeaponDefs.kind_of(w) == WeaponDefs.Kind.GUN or w == WeaponDefs.BAT) and water_state != WaterState.SWIM
+	_gun.visible = not is_instance_valid(_entry_car) and _exit == null and (WeaponDefs.kind_of(w) == WeaponDefs.Kind.GUN or w == WeaponDefs.BAT) and water_state != WaterState.SWIM
 	var bm := _gun.mesh as BoxMesh
 	match w:
 		WeaponDefs.PISTOL:
@@ -272,10 +277,8 @@ func _player_step(delta: float) -> void:
 			vehicle.clear_controls()
 			_update_horn(delta, false)
 			return
-		var t := Input.get_action_strength("move_up")
-		var b := Input.get_action_strength("move_down")
-		var s := Input.get_action_strength("move_right") - Input.get_action_strength("move_left")
-		vehicle.set_controls(t, b, s, Input.is_action_pressed("handbrake"))
+		_seat_time += delta
+		_apply_drive_input()
 		_update_horn(delta, Input.is_action_pressed("horn"))
 		if Input.is_action_just_pressed("signal_left"):
 			vehicle.toggle_indicator(-1)
@@ -292,6 +295,13 @@ func _player_step(delta: float) -> void:
 	_move_on_foot(delta)
 	if not phone_input_locked:
 		_attack_on_foot()
+
+
+func _apply_drive_input() -> void:
+	var t := Input.get_action_strength("move_up")
+	var b := Input.get_action_strength("move_down")
+	var s := Input.get_action_strength("move_right") - Input.get_action_strength("move_left")
+	vehicle.set_controls(t, b, s, Input.is_action_pressed("handbrake"))
 
 
 func _view_yaw() -> float:
@@ -770,21 +780,8 @@ func _entry_segment_clear(from: Vector3, to: Vector3) -> bool:
 
 
 func _entry_door_clear(v: Vehicle) -> bool:
-	if not v.has_entry_door(_entry_side):
-		return true
-	var space := get_world_3d().direct_space_state
-	var query := PhysicsRayQueryParameters3D.new()
-	query.exclude = [v.get_rid(), get_rid()]
-	query.collision_mask = 1 | 2
-	var hinge := v.to_global(v.entry_sill(_entry_side))
-	for height: float in [0.20, 0.65]:
-		for angle: float in [0.3, 0.6, 0.9, DOOR_SWING]:
-			query.from = Vector3(hinge.x, hinge.y + height, hinge.z)
-			var edge := v.entry_grip(angle, _entry_side) + v.global_basis.x * _entry_side * 0.13
-			query.to = Vector3(edge.x, query.from.y, edge.z)
-			if not space.intersect_ray(query).is_empty():
-				return false
-	return true
+	var exclude: Array[RID] = [v.get_rid(), get_rid()]
+	return VehicleExit.door_clear(v, _entry_side, exclude)
 
 
 func _step_entry(delta: float) -> void:
@@ -797,7 +794,8 @@ func _step_entry(delta: float) -> void:
 		if _entry_time < 0.0:
 			_cancel_entry()
 			return
-		_entry_reversing = true
+		if _entry_time < ENTRY_CANCEL_WINDOW:
+			_entry_reversing = true
 		_entry_cancel_requested = false
 	_entry_move_armed = _entry_move_armed or not moving
 	if _entry_time >= 0.0:
@@ -948,7 +946,10 @@ func _finish_enter(best: Vehicle) -> void:
 	best.handbrake = false
 	vehicle = best
 	visible = false
+	_seat_time = 0.0
 	_set_collisions(false)
+	if not phone_input_locked:
+		_apply_drive_input()
 	if DisplayServer.get_name() != "headless":
 		_audio = EngineAudio.new()
 		_audio.vehicle = best
@@ -1057,37 +1058,6 @@ func _update_horn(delta: float, on: bool) -> void:
 		ped.dodge(away, 1.2)
 
 
-func _bail_out() -> void:
-	var v := vehicle
-	var spot := v.exit_point(-1)
-	if _blocked(spot):
-		spot = v.exit_point(1)
-		if _blocked(spot):
-			return
-	_busy = true
-	var vel := v.linear_velocity
-	v.clear_controls()
-	v.handbrake = false
-	v.horn = false
-	v.driver = null
-	vehicle = null
-	_update_horn(0.0, false)
-	_stop_engine_audio()
-	_place_on_surface(spot)
-	visible = true
-	vehicle_changed.emit(null)
-	var side := spot - v.global_position
-	side.y = 0.0
-	var push := Vector3(vel.x, 0, vel.z) * 0.45 + side.normalized() * 3.0
-	_knockdown(push, 1.0, v)
-	Sfx.play_at("punch", global_position, -2.0, 0.7)
-	await get_tree().physics_frame
-	await get_tree().physics_frame
-	_set_collisions(true)
-	_busy = false
-	take_damage(clampf((vel.length() - 6.0) * 1.6, 2.0, 35.0), {"kind": "fall", "push": push})
-
-
 func knock_off(push: Vector3, dmg: float) -> void:
 	if vehicle == null or dead:
 		return
@@ -1114,32 +1084,45 @@ func knock_off(push: Vector3, dmg: float) -> void:
 
 
 func _exit_vehicle() -> void:
-	if absf(vehicle.speed()) > 6.0:
-		_bail_out()
+	if _seat_time < EXIT_LOCKOUT:
 		return
-	var spot := vehicle.exit_point(-1)
-	if _blocked(spot):
-		spot = vehicle.exit_point(1)
-		if _blocked(spot):
-			return
-	_busy = true
 	var v := vehicle
+	var urgent := VehicleExit.is_urgent(v)
 	v.clear_controls()
-	v.handbrake = true
 	v.horn = false
 	v.driver = null
 	vehicle = null
 	_update_horn(0.0, false)
 	_stop_engine_audio()
+	_busy = true
 	velocity = Vector3.ZERO
-	_place_on_surface(spot)
 	visible = true
 	vehicle_changed.emit(null)
-	await get_tree().physics_frame
-	await get_tree().physics_frame
+	_exit = VehicleExit.create(body, v, urgent, self)
+	_exit.dive_handler = _exit_dive
+	_exit.finished.connect(_on_exit_finished)
+	_refresh_gun()
+	_exit.start()
+
+
+func _exit_dive(push: Vector3, v: Vehicle) -> void:
+	_knockdown(push, VehicleExit.DIVE_LIFT, v)
+	Sfx.play_at("punch", global_position, -2.0, 0.7)
+	_exit_hit = {"dmg": clampf((v.linear_velocity.length() - 4.0) * 1.6, 0.0, 35.0), "push": push}
+
+
+func _on_exit_finished(mode: int) -> void:
+	_exit = null
+	if mode != VehicleExit.Mode.DIVE:
+		_place_on_surface(global_position)
 	_set_collisions(true)
-	v.handbrake = false
 	_busy = false
+	_refresh_gun()
+	if not _exit_hit.is_empty():
+		var hit := _exit_hit
+		_exit_hit = {}
+		if float(hit["dmg"]) > 0.0:
+			take_damage(float(hit["dmg"]), {"kind": "fall", "push": hit["push"]})
 
 
 func _blocked(p: Vector3) -> bool:
