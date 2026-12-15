@@ -73,6 +73,7 @@ var _acc := Vector3.ZERO
 var _yaw_prev := 0.0
 var _turn := 0.0
 var _phase := 0.0
+var _foot := 0
 var _walk := 0.0
 var _run := 0.0
 var _time := 0.0
@@ -901,6 +902,11 @@ func _animate(dt: float) -> void:
 	var step := _gs * clampf(0.42 + 0.2 * eff, 0.5, 1.45) * look.stride * (1.0 + joy * 0.06 - fear * 0.1 - sad * 0.15)
 	var prate := eff / (2.0 * step) * TAU if eff > 0.05 else 0.0
 	_phase = fposmod(_phase + prate * dt, TAU)
+	var foot := int(_phase / PI)
+	if foot != _foot and prate > 0.0:
+		if w > 0.3 and not _down and _rag == null and not _entry_active:
+			Footsteps.step(self, foot * 2 - 1, r)
+	_foot = foot
 	var lv := global_basis.inverse() * _vel
 	var elder := maxf(look.age - 0.6, 0.0)
 	var crouch := fear * 0.2 + elder * 0.08
