@@ -160,6 +160,9 @@ func _ready() -> void:
 	pedestrians.name = "Pedestrians"
 	add_child(pedestrians)
 	pedestrians.setup(streamer, traffic, player, cam)
+	if world_name == "test":
+		pedestrians.work_share = 0.35
+		pedestrians.work_min_density = 0.0
 	sight.pedestrians = pedestrians
 	parking = ParkingManager.new()
 	parking.name = "Parking"

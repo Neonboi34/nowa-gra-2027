@@ -4,7 +4,7 @@ extends Node3D
 signal settled
 signal got_up
 
-enum Gesture { NONE, WAVE, POINT, SHRUG, HANDS_UP, COVER_HEAD, FIST, PHONE, LOOK_AROUND, SCRATCH, STRETCH, WATCH, NOD, CHEER, PUNCH, SWING, THROW, ROLL, CROSS_ARMS, HANDS_HIPS }
+enum Gesture { NONE, WAVE, POINT, SHRUG, HANDS_UP, COVER_HEAD, FIST, PHONE, LOOK_AROUND, SCRATCH, STRETCH, WATCH, NOD, CHEER, PUNCH, SWING, THROW, ROLL, CROSS_ARMS, HANDS_HIPS, BROOM_CARRY, SWEEP, GRAB_CARRY, PICKUP }
 
 const GESTURE_LEN := {
 	Gesture.WAVE: 2.6, Gesture.POINT: 1.8, Gesture.SHRUG: 1.6, Gesture.HANDS_UP: 3.0, Gesture.COVER_HEAD: 2.0,
@@ -38,6 +38,8 @@ const P_CHEER := [Vector3(2.63, 0.94, -0.14), Vector3(0.28, 0, 0)]
 const P_UP := [Vector3(3.0, 0.0, -0.2), Vector3(0.1, 0, 0)]
 const P_BAG := [Vector3(0.02, 0.0, -0.13), Vector3(0.12, 0, 0)]
 const P_TUCK := [Vector3(1.2, 0.0, -0.1), Vector3(1.8, 0, 0)]
+const P_BROOM := [Vector3(0.5, -0.4, -0.3), Vector3(0.45, 0, 0)]
+const P_GRAB := [Vector3(0.5, -0.12, -0.1), Vector3(0.55, 0, 0)]
 const DOWNED_MAX := 24
 
 static var all: Array = []
@@ -117,6 +119,7 @@ var _getup_t := -1.0
 var _snap: Array[Quaternion] = []
 var _snap_hips := Vector3.ZERO
 var _hand_r: BoneAttachment3D
+var _hand_l: BoneAttachment3D
 var _q: Array[Quaternion] = []
 var _tq: Array[Quaternion] = []
 var _av := PackedVector3Array()
@@ -245,6 +248,14 @@ func hand_r() -> BoneAttachment3D:
 		_hand_r.bone_name = "Hand.R"
 		skel.add_child(_hand_r)
 	return _hand_r
+
+
+func hand_l() -> BoneAttachment3D:
+	if _hand_l == null:
+		_hand_l = BoneAttachment3D.new()
+		_hand_l.bone_name = "Hand.L"
+		skel.add_child(_hand_l)
+	return _hand_l
 
 
 func is_riding() -> bool:
@@ -1164,7 +1175,7 @@ func _update_look(dt: float, fear: float) -> void:
 func _g_w_of(left: bool) -> float:
 	if _g == Gesture.NONE:
 		return 0.0
-	var one_r := _g in [Gesture.WAVE, Gesture.POINT, Gesture.FIST, Gesture.PHONE, Gesture.SCRATCH, Gesture.PUNCH, Gesture.THROW]
+	var one_r := _g in [Gesture.WAVE, Gesture.POINT, Gesture.FIST, Gesture.PHONE, Gesture.SCRATCH, Gesture.PUNCH, Gesture.THROW, Gesture.GRAB_CARRY, Gesture.PICKUP]
 	if left and one_r:
 		return 0.0
 	return smoothstep(0.0, 1.0, _g_lin)
@@ -1313,6 +1324,34 @@ func _gestures(dt: float) -> void:
 			_layer(CharMesh.UARM_R, Vector3(lerpf(3.0, 1.3, e5), 0, lerpf(0.4, 0.2, e5)), wt)
 			_layer(CharMesh.LARM_R, Vector3(lerpf(1.2, 0.1, e5), 0, 0), wt)
 			_addq(CharMesh.CHEST, Vector3(lerpf(0.1, -0.15, e5), lerpf(-0.4, 0.4, e5), 0) * wt)
+		Gesture.BROOM_CARRY:
+			_arms2(P_BROOM, wt, Vector3(sin(t * 1.9) * 0.05, 0, 0))
+			_addq(CharMesh.CHEST, Vector3(0, sin(t * 1.9) * 0.06 * wt, 0))
+			_addq(CharMesh.HEAD, Vector3(0.1, 0, 0) * wt)
+		Gesture.SWEEP:
+			var sw := sin(t * 3.3)
+			_arms2(P_BROOM, wt, Vector3(0.18 - sw * 0.14, 0, 0))
+			_addq(CharMesh.SPINE, Vector3(-0.22, sw * 0.18, 0) * wt)
+			_addq(CharMesh.CHEST, Vector3(-0.16, sw * 0.4, 0) * wt)
+			_addq(CharMesh.HEAD, Vector3(0.3, 0, 0) * wt)
+		Gesture.GRAB_CARRY:
+			_arm(false, P_GRAB, wt, Vector3(sin(t * 1.9) * 0.04, 0, 0))
+			_arm(true, P_BAG, wt)
+			_addq(CharMesh.HEAD, Vector3(0.18, 0, 0) * wt)
+		Gesture.PICKUP:
+			var c := fposmod(t, 3.6) / 3.6
+			var e7 := smoothstep(0.2, 0.42, c) * (1.0 - smoothstep(0.62, 0.85, c))
+			var grab := smoothstep(0.46, 0.5, c) * (1.0 - smoothstep(0.54, 0.58, c))
+			_hip_off.y -= 0.22 * _s * e7 * wt
+			_layer(CharMesh.ULEG_L, Vector3(0.6, 0, 0), e7 * wt)
+			_layer(CharMesh.ULEG_R, Vector3(0.6, 0, 0), e7 * wt)
+			_layer(CharMesh.LLEG_L, Vector3(-0.85, 0, 0), e7 * wt)
+			_layer(CharMesh.LLEG_R, Vector3(-0.85, 0, 0), e7 * wt)
+			_addq(CharMesh.SPINE, Vector3(-0.6, 0, 0) * e7 * wt)
+			_addq(CharMesh.CHEST, Vector3(-0.35, 0, 0) * e7 * wt)
+			_addq(CharMesh.HEAD, Vector3(0.45, 0, 0) * e7 * wt)
+			_arm(false, P_GRAB, wt, Vector3(0.75 * e7 + grab * 0.1, 0, 0), Vector3(-0.2 * e7, 0, 0))
+			_arm(true, P_BAG, wt)
 		Gesture.ROLL:
 			var e6 := sin(u * PI)
 			_hip_off.y -= 0.42 * _s * e6

@@ -17,6 +17,8 @@ var net_ok := false
 var focus: Node3D
 var camera: Camera3D
 var max_peds := 60
+var work_share := 0.04
+var work_min_density := 0.6
 var spawn_max := 140.0
 const PATH_SHARE := 0.4
 var despawn_dist := 185.0
@@ -50,6 +52,8 @@ func setup(s: WorldStreamer, t: TrafficManager, focus_node: Node3D, cam: Camera3
 	camera = cam
 	_rng.seed = 2718
 	LookPool.prime(LookPool.Mode.RANDOM)
+	LookPool.prime(LookPool.Mode.TINTED, Pedestrian.vest_color(Pedestrian.Work.SWEEP))
+	LookPool.prime(LookPool.Mode.TINTED, Pedestrian.vest_color(Pedestrian.Work.LITTER))
 	if streamer.world_pieces == null:
 		net_ok = net.load_dir(streamer.region_dir, streamer.road_edits())
 	else:
@@ -690,6 +694,17 @@ func _in_view(p: Vector3) -> bool:
 	return rect.has_point(camera.unproject_position(p)) or rect.has_point(camera.unproject_position(p + Vector3.UP * 2.0))
 
 
+func _pick_work(p: Vector2) -> Pedestrian.Work:
+	if Atmosphere.night > 0.35 or Atmosphere.rain > 0.6 or _rng.randf() > work_share:
+		return Pedestrian.Work.NONE
+	if traffic.pedestrian_density_at(p) < work_min_density:
+		return Pedestrian.Work.NONE
+	var w := Pedestrian.Work.SWEEP if _rng.randf() < 0.55 else Pedestrian.Work.LITTER
+	if not LookPool.available(LookPool.Mode.TINTED, Pedestrian.vest_color(w)):
+		return Pedestrian.Work.NONE
+	return w
+
+
 func _spawn_some() -> void:
 	if not net_ok:
 		return
@@ -720,11 +735,12 @@ func _spawn_some() -> void:
 			continue
 		var ped := Pedestrian.new()
 		ped.manager = self
+		ped.work = _pick_work(p)
 		add_child(ped)
 		ped.global_position = position
 		ped._snap_feet(0.0)
-		ped.speed = _rng.randf_range(1.05, 1.6)
-		ped.stroller = _rng.randf() < (0.4 if net.e_kind[ei] == PedNetwork.PATH else 0.18)
+		ped.speed = _rng.randf_range(1.05, 1.6) if ped.work == Pedestrian.Work.NONE else _rng.randf_range(0.75, 0.95)
+		ped.stroller = ped.work == Pedestrian.Work.NONE and _rng.randf() < (0.4 if net.e_kind[ei] == PedNetwork.PATH else 0.18)
 		var fwd := _rng.randf() < 0.5
 		ped.start_lead(_lead_along(ei, d, fwd), net.e_kind[ei], net.e_b[ei] if fwd else net.e_a[ei])
 		peds.append(ped)
