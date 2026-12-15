@@ -842,7 +842,13 @@ func _make_lights() -> void:
 	iq.orientation = PlaneMesh.FACE_Y
 	for key in ["head", "tail"]:
 		var inward := 0.16 if key == "head" else -0.16
-		for lp in lamps[key]:
+		var points: Array = lamps[key]
+		if two_wheel and not points.is_empty():
+			var center: Array = points[0]
+			var offset := width * 0.28
+			points = [[-offset, center[1], center[2]], [offset, center[1], center[2]]]
+			inward = 0.0
+		for lp in points:
 			if absf(float(lp[0])) < 0.3:
 				continue
 			var il := MeshInstance3D.new()
@@ -1017,6 +1023,10 @@ func entry_side(from: Vector3) -> float:
 	return -1.0 if to_local(from).x <= 0.0 else 1.0
 
 
+func mount_height(body: CharBody) -> float:
+	return float(_spec["ride"]["seat"][0]) - (0.94 - 0.32 * 0.49) * body.look.body_scale()
+
+
 func entry_stand(side: float) -> Vector3:
 	var z: float = _entry_geometry["handle"].z + 0.12 if _door else _spec.get("ride", {}).get("seat", [0.0, 0.0])[1]
 	return Vector3(side * (width * 0.5 + 0.5), 0.0, z)
@@ -1069,7 +1079,7 @@ func entry_driver_position(side: float) -> Vector3:
 			return rider.chest_position()
 		var ride: Dictionary = _spec["ride"]
 		var seat: Array = ride["seat"]
-		return _tilt.to_global(Vector3(0.0, float(seat[0]) + 0.55, float(seat[1])))
+		return _tilt.to_global(Vector3(0.0, float(seat[0]) + 0.28 * CharLook.VIS, float(seat[1])))
 	var p := entry_sill(side)
 	p.x = side * (width * 0.5 - 0.03)
 	return _tilt.to_global(p)
@@ -1077,7 +1087,8 @@ func entry_driver_position(side: float) -> Vector3:
 
 func exit_point(side: int = -1) -> Vector3:
 	var right := global_transform.basis.x
-	return global_position + right * side * (width * 0.5 + 0.9)
+	var origin := to_global(Vector3(0.0, 0.0, entry_stand(side).z)) if two_wheel else global_position
+	return origin + right * side * (width * 0.5 + 0.9)
 
 
 func set_surface(grip_mul: float, roll_mul: float, name_s: String) -> void:

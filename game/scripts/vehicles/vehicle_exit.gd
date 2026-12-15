@@ -185,6 +185,8 @@ func _seat_point(s: float) -> Vector3:
 	var ground := Terrain.at(vehicle.to_global(vehicle.entry_stand(s)))
 	var seat := sill - vehicle.global_basis.x * (s * (0.36 if vehicle.has_entry_door(s) else 0.0))
 	seat.y = ground.y + (maxf(sill.y - ground.y, 0.0) * 0.22 if vehicle.has_entry_door(s) else 0.0)
+	if vehicle.two_wheel:
+		seat.y += vehicle.mount_height(body)
 	return seat
 
 
@@ -251,6 +253,8 @@ func _pose(t: float) -> void:
 	var ground := Terrain.at(stand)
 	var seat := sill - v.global_basis.x * (side * (0.36 if door else 0.0))
 	seat.y = ground.y + (maxf(sill.y - ground.y, 0.0) * 0.22 if door else sin(mount * PI) * 0.16)
+	if v.two_wheel:
+		seat.y += v.mount_height(body) * mount
 	var clearance_step := Vector3.ZERO
 	if door:
 		clearance_step = (v.global_basis.x * (side * 0.18) - v.global_basis.z * 0.18) * open * (1.0 - crouch)

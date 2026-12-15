@@ -56,4 +56,6 @@ func _process(delta: float) -> void:
 	var spd := vehicle.speed()
 	if vehicle.engine_sound == "none" and absf(spd) > 0.5:
 		_crank = fposmod(_crank + vehicle.rpm / 60.0 * TAU * delta, TAU)
+	if vehicle.kind == "bike" and vehicle.parts:
+		vehicle.parts.set_crank(_crank)
 	body.ride_tick(delta, _crank, spd, vehicle.steer / maxf(vehicle.steer_max, 0.01))

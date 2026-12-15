@@ -27,6 +27,7 @@ var _assist := 3.0
 var _settling := false
 var _settle_to := 0.0
 var _static := false
+var _lean_offset := 0.0
 var rider := false
 var spd := 0.0
 var _lean_lim := 0.45
@@ -37,6 +38,7 @@ func setup(v: Vehicle) -> void:
 	_cg = v.cg_height
 	cg_now = _cg
 	_static = v.two_wheel
+	_lean_offset = v.width * 0.3
 	_lean_lim = 0.7 if v.model in ["moto_sport", "moto_old"] else 0.45
 	var sp := VehicleModels.spec(v.model)
 	var heavy := v.heavy
@@ -200,7 +202,7 @@ func _two_wheel_step(dt: float, a_lat: float) -> void:
 	wheels_down = 0 if a > 0.9 else 2
 	tipped = false
 	flipped = false
-	cg_now = _cg * cos(a) + 0.22 * sin(a)
+	cg_now = _cg * cos(a) + _lean_offset * sin(a)
 	grip_k = 1.0 if wheels_down == 2 else 0.0
 
 

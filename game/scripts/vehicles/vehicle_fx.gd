@@ -86,6 +86,8 @@ func _update_ground(v: Vehicle) -> void:
 
 
 func _update_exhaust(v: Vehicle, has_driver: bool) -> void:
+	if not v.uses_fuel:
+		return
 	var hard := has_driver and not v.freeze and v.throttle > 0.7 and absf(v.speed()) < 22.0
 	var on := hard or _start_t > 0.0
 	if not on:
@@ -95,6 +97,8 @@ func _update_exhaust(v: Vehicle, has_driver: bool) -> void:
 	if _exhaust == null:
 		_exhaust = _build(v, 10, 0.8)
 		_exhaust.position = Vector3(-v.width * 0.3, 0.3, v.cg_to_rear + 0.15)
+		if v.two_wheel:
+			_exhaust.position = Vector3(v.width * 0.2, v.cg_height * 0.7, v.length * 0.46)
 		_exhaust.emission_box_extents = Vector3(0.03, 0.03, 0.03)
 		_exhaust.direction = Vector3(0, 0.2, 1)
 		_exhaust.spread = 20.0
