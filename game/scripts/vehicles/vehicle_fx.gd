@@ -79,7 +79,7 @@ func _update_ground(v: Vehicle) -> void:
 		_ground.scale_amount_min = (0.25 if mode == 2 else 0.6) * small
 		_ground.scale_amount_max = (0.45 if mode == 2 else 1.4) * small
 		_ground.gravity = Vector3(0, -3.0, 0) if mode == 2 else Vector3(0, 0.5, 0)
-	_ground.amount_ratio = k
+	_ground.color = Color(1.0, 1.0, 1.0, k)
 	_ground.initial_velocity_min = 0.3 + k
 	_ground.initial_velocity_max = 0.8 + 2.0 * k
 	_ground.emitting = true
