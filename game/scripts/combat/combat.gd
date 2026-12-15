@@ -4,6 +4,8 @@ extends Node3D
 const MAX_DECALS := 90
 const IMPACT_MIN_SPEED := 2.5
 
+signal shot_fired(pos: Vector3)
+
 static var inst: Combat
 static var _puddle_mat: StandardMaterial3D
 static var _scorch_mat: StandardMaterial3D
@@ -103,6 +105,7 @@ func _excludes(shooter: Node) -> Array[RID]:
 
 
 func fire(shooter: Node3D, origin: Vector3, dir2: Vector2, w: int, accuracy: float, team: String, vis := Vector3.INF, aim_at := Vector3.INF, range_override := 0.0) -> void:
+	shot_fired.emit(origin)
 	if not vis.is_finite():
 		vis = origin
 	var def := WeaponDefs.get_def(w)
