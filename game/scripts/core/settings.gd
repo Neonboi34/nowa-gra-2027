@@ -16,6 +16,7 @@ static var fullscreen := false
 static var vsync := true
 static var show_help := true
 static var outline := true
+static var char_read := 2
 static var look := true
 static var sight := true
 static var iso_view := false
@@ -31,6 +32,7 @@ static func load_all() -> void:
 		fullscreen = bool(cf.get_value("video", "fullscreen", fullscreen))
 		vsync = bool(cf.get_value("video", "vsync", vsync))
 		outline = bool(cf.get_value("video", "outline", outline))
+		char_read = clampi(int(cf.get_value("video", "char_read", char_read)), 0, 2)
 		look = bool(cf.get_value("video", "look", look))
 		sight = bool(cf.get_value("video", "sight", sight))
 		iso_view = bool(cf.get_value("video", "iso_view", iso_view))
@@ -53,6 +55,7 @@ static func save_all() -> void:
 	cf.set_value("video", "fullscreen", fullscreen)
 	cf.set_value("video", "vsync", vsync)
 	cf.set_value("video", "outline", outline)
+	cf.set_value("video", "char_read", char_read)
 	cf.set_value("video", "look", look)
 	cf.set_value("video", "sight", sight)
 	cf.set_value("video", "iso_view", iso_view)
@@ -102,6 +105,15 @@ static func apply_ambient_volume() -> void:
 		AudioServer.set_bus_send(index, &"Master")
 	AudioServer.set_bus_volume_db(index, linear_to_db(maxf(ambient_volume, 0.0001)))
 	AudioServer.set_bus_mute(index, ambient_volume <= 0.001)
+
+
+static func char_read_label(mode: int) -> String:
+	match mode:
+		1:
+			return "Ink outline"
+		2:
+			return "Ink + crisp"
+	return "Off"
 
 
 static func pixel_label(h: int) -> String:

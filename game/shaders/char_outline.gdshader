@@ -3,6 +3,7 @@ render_mode unshaded, cull_front, shadows_disabled, fog_disabled, depth_draw_nev
 
 uniform vec3 color : source_color = vec3(1.0);
 uniform float thickness = 0.0013;
+uniform float px_width = 0.0;
 uniform float opacity = 0.55;
 uniform float push = 0.3;
 instance uniform float outline_a : instance_index(0) = 1.0;
@@ -19,7 +20,8 @@ void vertex() {
 	float len = length(d);
 	d = len > 1e-6 ? d / len : vec2(0.0);
 	d.x *= VIEWPORT_SIZE.y / VIEWPORT_SIZE.x;
-	clip.xy += d * thickness * (0.3 + 0.7 * outline_a) * 2.0 * clip.w;
+	float t = max(thickness, px_width / VIEWPORT_SIZE.y);
+	clip.xy += d * t * (0.3 + 0.7 * outline_a) * 2.0 * clip.w;
 	POSITION = clip;
 }
 

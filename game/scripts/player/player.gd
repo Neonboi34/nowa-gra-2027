@@ -368,7 +368,7 @@ func _update_target(delta: float) -> void:
 			CharMesh.set_outline(b.skel, 0.0)
 			continue
 		_marks[k] = a
-		CharMesh.set_outline(b.skel, ease(a, 0.4))
+		CharMesh.set_outline(b.skel, ease(a, 0.4), ease(a, 0.4))
 
 
 func _snap_ground(delta: float) -> void:

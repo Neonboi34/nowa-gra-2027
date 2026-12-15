@@ -388,7 +388,7 @@ func _debug_state() -> Dictionary:
 		d["bus"] = {"route": bus_driver.route_name, "next_stop": bus_driver.next_stop_name(),
 			"waiting": snappedf(bus_driver.waiting, 0.1), "respawns": bus_respawns,
 			"stopped_t": snappedf(bus_driver.stopped_t, 0.1)}
-	d["settings"] = {"pixel": Settings.pixel, "outline": Settings.outline, "look": Settings.look,
+	d["settings"] = {"pixel": Settings.pixel, "outline": Settings.outline, "char_read": Settings.char_read, "look": Settings.look,
 		"fullscreen": Settings.fullscreen, "vsync": Settings.vsync}
 	if special:
 		d["special"] = special.debug_info()
@@ -421,6 +421,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		var omsg := outline.toggle()
 		if hud:
 			hud.toast(omsg)
+	elif event.is_action_pressed("char_readability") and pixel:
+		var cmsg := pixel.cycle_char_read()
+		if hud:
+			hud.toast(cmsg)
 	elif event.is_action_pressed("toggle_look"):
 		Settings.look = not Settings.look
 		Settings.save_all()

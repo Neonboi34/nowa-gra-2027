@@ -11,6 +11,7 @@ const NAMES := ["Hips", "Spine", "Chest", "Neck", "Head", "Shoulder.L", "UpperAr
 	"Shoulder.R", "UpperArm.R", "LowerArm.R", "Hand.R", "UpperLeg.L", "LowerLeg.L", "Foot.L", "UpperLeg.R", "LowerLeg.R", "Foot.R"]
 const PARENT := [-1, 0, 1, 2, 3, 2, 5, 6, 7, 2, 9, 10, 11, 0, 13, 14, 0, 16, 17]
 const CACHE_MAX := 160
+const CHAR_LAYER := 1 << 18
 const BLEND := [
 	[-1, 0.0, SPINE, 0.08], [HIPS, 0.07, CHEST, 0.07], [SPINE, 0.07, NECK, 0.04], [CHEST, 0.04, HEAD, 0.04], [-1, 0.0, -1, 0.0],
 	[CHEST, 0.05, UARM_L, 0.05], [CLAV_L, 0.06, LARM_L, 0.07], [UARM_L, 0.07, HAND_L, 0.04], [LARM_L, 0.03, -1, 0.0],
@@ -22,8 +23,14 @@ const END := [SPINE, CHEST, NECK, HEAD, -1, UARM_L, LARM_L, HAND_L, -1, UARM_R, 
 
 static var _cache: Dictionary = {}
 static var _mat: StandardMaterial3D
-static var _outline_mat: StandardMaterial3D
+static var _outline_mat: ShaderMaterial
 static var _entry_mat: ShaderMaterial
+static var _hl_mat: ShaderMaterial
+static var _ink_plain_mat: ShaderMaterial
+static var _ink_chain_mat: ShaderMaterial
+static var _ink_on := false
+static var _ink_px := 2.0
+static var _hl_px := 0.0
 
 var _v := PackedVector3Array()
 var _n := PackedVector3Array()
@@ -43,15 +50,15 @@ static func material() -> StandardMaterial3D:
 		_mat.vertex_color_is_srgb = true
 		_mat.roughness = 0.88
 		_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_mat.next_pass = _ink(false) if _ink_on else null
 	return _mat
 
 
-static func outline_material() -> StandardMaterial3D:
+static func outline_material() -> ShaderMaterial:
 	if _outline_mat == null:
-		_outline_mat = material().duplicate() as StandardMaterial3D
-		var sm := ShaderMaterial.new()
-		sm.shader = load("res://shaders/char_outline.gdshader") as Shader
-		_outline_mat.next_pass = sm
+		_outline_mat = ShaderMaterial.new()
+		_outline_mat.shader = preload("res://shaders/char_entry.gdshader")
+		_outline_mat.next_pass = _tail()
 	return _outline_mat
 
 
@@ -59,11 +66,58 @@ static func entry_material() -> ShaderMaterial:
 	if _entry_mat == null:
 		_entry_mat = ShaderMaterial.new()
 		_entry_mat.shader = preload("res://shaders/char_entry.gdshader")
-		_entry_mat.next_pass = outline_material().next_pass
+		_entry_mat.next_pass = _tail()
 	return _entry_mat
 
 
-static func set_outline(sk: Skeleton3D, a: float) -> void:
+static func _highlight() -> ShaderMaterial:
+	if _hl_mat == null:
+		_hl_mat = ShaderMaterial.new()
+		_hl_mat.shader = load("res://shaders/char_outline.gdshader") as Shader
+		_hl_mat.set_shader_parameter("px_width", _hl_px)
+	return _hl_mat
+
+
+static func _ink(chained: bool) -> ShaderMaterial:
+	var cur := _ink_chain_mat if chained else _ink_plain_mat
+	if cur == null:
+		cur = ShaderMaterial.new()
+		cur.shader = load("res://shaders/char_ink.gdshader") as Shader
+		cur.set_shader_parameter("px_width", _ink_px)
+		if chained:
+			cur.next_pass = _highlight()
+			_ink_chain_mat = cur
+		else:
+			_ink_plain_mat = cur
+	return cur
+
+
+static func _tail() -> Material:
+	return _ink(true) if _ink_on else _highlight()
+
+
+static func apply_ink(on: bool) -> void:
+	_ink_on = on
+	if _mat != null:
+		_mat.next_pass = _ink(false) if on else null
+	if _outline_mat != null:
+		_outline_mat.next_pass = _tail()
+	if _entry_mat != null:
+		_entry_mat.next_pass = _tail()
+
+
+static func set_ink_px(px: float, highlight_px: float) -> void:
+	_ink_px = px
+	_hl_px = highlight_px
+	if _hl_mat != null:
+		_hl_mat.set_shader_parameter("px_width", highlight_px)
+	if _ink_plain_mat != null:
+		_ink_plain_mat.set_shader_parameter("px_width", px)
+	if _ink_chain_mat != null:
+		_ink_chain_mat.set_shader_parameter("px_width", px)
+
+
+static func set_outline(sk: Skeleton3D, a: float, tint := 0.0) -> void:
 	var mi := sk.get_node_or_null("Mesh") as MeshInstance3D
 	if mi == null:
 		return
@@ -72,6 +126,7 @@ static func set_outline(sk: Skeleton3D, a: float) -> void:
 		return
 	mi.material_override = outline_material()
 	mi.set_instance_shader_parameter("outline_a", a)
+	mi.set_instance_shader_parameter("tint_a", tint)
 
 
 static func shoulder_x(l: CharLook) -> float:
@@ -122,6 +177,7 @@ static func build_rig(l: CharLook) -> Skeleton3D:
 	mi.name = "Mesh"
 	mi.mesh = mesh(l)
 	mi.material_override = material()
+	mi.layers = 1 | CHAR_LAYER
 	sk.add_child(mi)
 	mi.skin = sk.create_skin_from_rest_transforms()
 	mi.skeleton = NodePath("..")

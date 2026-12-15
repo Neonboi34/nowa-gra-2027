@@ -9,6 +9,8 @@ var _block := 3.0
 var _anchor := Vector3.ZERO
 var _anchored := false
 var _phase := Vector2.ZERO
+var _sub: SubViewport
+var _sub_cam: Camera3D
 
 
 func _ready() -> void:
@@ -28,6 +30,13 @@ func _ready() -> void:
 func set_height(h: int) -> void:
 	target_height = h
 	_resize()
+
+
+func cycle_char_read() -> String:
+	Settings.char_read = (Settings.char_read + 1) % 3
+	Settings.save_all()
+	_resize()
+	return "Characters: %s" % Settings.char_read_label(Settings.char_read)
 
 
 func block_size() -> float:
@@ -56,7 +65,56 @@ func _resize() -> void:
 		_mat.set_shader_parameter("block", _block)
 		scale = clampf(2.0 / _block, 0.5, 1.0)
 		msaa = Viewport.MSAA_DISABLED
+	var crisp := on and Settings.char_read == 2
+	if crisp:
+		scale = 1.0
+	_set_overlay(crisp, vp.get_visible_rect().size)
+	_mat.set_shader_parameter("crisp", crisp)
+	CharMesh.apply_ink(Settings.char_read >= 1)
+	var render_h := float(vp.get_visible_rect().size.y) * scale
+	var ink_px := maxf(1.2, render_h / 720.0)
+	var ring_px := maxf(1.5, render_h / 540.0)
+	if on:
+		ink_px = 0.8 * _block * scale
+		ring_px = maxf(1.5, _block * scale)
+	var hl_px := ink_px + ring_px if Settings.char_read >= 1 else 0.0
+	CharMesh.set_ink_px(ink_px, hl_px)
 	_apply_viewport.call_deferred(msaa, scale)
+
+
+func _set_overlay(active: bool, size: Vector2) -> void:
+	if _sub == null:
+		if not active:
+			return
+		_sub = SubViewport.new()
+		_sub.own_world_3d = false
+		_sub.transparent_bg = true
+		_sub.msaa_3d = Viewport.MSAA_DISABLED
+		_sub.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		add_child(_sub)
+		_sub_cam = Camera3D.new()
+		_sub_cam.cull_mask = CharMesh.CHAR_LAYER
+		_sub.add_child(_sub_cam)
+		_sub_cam.current = true
+		_mat.set_shader_parameter("char_tex", _sub.get_texture())
+	_sub.size = Vector2i(maxi(1, roundi(size.x)), maxi(1, roundi(size.y)))
+	_sub.render_target_update_mode = SubViewport.UPDATE_ALWAYS if active else SubViewport.UPDATE_DISABLED
+
+
+func _sync_overlay() -> void:
+	if _sub == null or _sub.render_target_update_mode == SubViewport.UPDATE_DISABLED or not is_instance_valid(camera):
+		return
+	_sub_cam.global_transform = camera.global_transform
+	_sub_cam.projection = camera.projection
+	_sub_cam.keep_aspect = camera.keep_aspect
+	_sub_cam.fov = camera.fov
+	_sub_cam.size = camera.size
+	_sub_cam.near = camera.near
+	_sub_cam.far = camera.far
+	_sub_cam.h_offset = camera.h_offset
+	_sub_cam.v_offset = camera.v_offset
+	_sub_cam.frustum_offset = camera.frustum_offset
+	_sub_cam.attributes = camera.attributes
 
 
 func _apply_viewport(msaa: Viewport.MSAA, scale: float) -> void:
@@ -119,3 +177,4 @@ func _process(_delta: float) -> void:
 	_phase = (_phase + cells).posmod(4.0)
 	_mat.set_shader_parameter("grid_offset", remainder / meters_per_pixel)
 	_mat.set_shader_parameter("dither_phase", _phase)
+	_sync_overlay()
