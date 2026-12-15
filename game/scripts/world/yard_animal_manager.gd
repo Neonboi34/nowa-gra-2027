@@ -57,6 +57,9 @@ class Animal:
 	var walker := false
 	var look_t := 0.0
 	var pet := 0.0
+	var safe_t := 0.0
+	var stuck := 0.0
+	var ghost := 0.0
 
 var player: Node3D
 var streamer: WorldStreamer
@@ -78,6 +81,7 @@ var _barks: Array[AudioStreamWAV] = []
 var _voices: Array[AudioStreamPlayer3D] = []
 var _bark_gap := 0.0
 var _time := 0.0
+var _space: PhysicsDirectSpaceState3D
 
 
 func setup(p: Node3D, s: WorldStreamer, peds: PedestrianManager, cam: Camera3D) -> void:
@@ -274,6 +278,8 @@ func _process(delta: float) -> void:
 		_flush()
 		return
 	_time += delta
+	if is_inside_tree():
+		_space = get_world_3d().direct_space_state
 	_bark_gap = maxf(0.0, _bark_gap - delta)
 	var pp := Vector2(player.global_position.x, player.global_position.z)
 	_scan_t -= delta
@@ -379,6 +385,8 @@ func _spawn_dog(key: Vector2i, hp: Vector2, yaw: float, house: bool) -> void:
 	var a := Animal.new()
 	a.key = key
 	_known[key] = true
+	if Sight.inside_building(hp):
+		return
 	a.home = hp
 	var h1 := _hash(hp.x, hp.y, 5.0)
 	var h2 := _hash(hp.x, hp.y, 6.0)
@@ -392,7 +400,9 @@ func _spawn_dog(key: Vector2i, hp: Vector2, yaw: float, house: bool) -> void:
 	var side := Vector2(cos(yaw), -sin(yaw)) * (0.9 + a.sc * 0.4) * (1.0 if h2 < 0.5 else -1.0)
 	if not house:
 		side = Vector2.ZERO
-	a.rest = hp + side if _road_clear(hp + side) > 0.5 else hp
+	a.rest = hp + side if _road_clear(hp + side) > 0.5 and GroundClear.free_at(hp + side, 0.4) else hp
+	if not GroundClear.free_at(a.rest, 0.2):
+		return
 	a.pos = Vector3(a.rest.x, _ground(a.rest), a.rest.y)
 	a.yaw = h3 * TAU
 	a.phase = h1 * TAU
@@ -502,6 +512,29 @@ func pet_dog(p: Vector2, seconds: float, radius := 1.6) -> Vector2:
 	return Vector2(a.pos.x, a.pos.z)
 
 
+func _walk(a: Animal, move: Vector2, radius: float) -> bool:
+	var ap := Vector2(a.pos.x, a.pos.z)
+	var allowed := move
+	if a.ghost <= 0.0 and a.perch < 0.3:
+		allowed = GroundClear.step(_space, ap, move, a.pos.y - a.perch + 0.3, radius)
+	a.pos.x += allowed.x
+	a.pos.z += allowed.y
+	return allowed.length_squared() >= move.length_squared() * GroundClear.STUCK_FRACTION * GroundClear.STUCK_FRACTION
+
+
+func _keep_out(a: Animal, delta: float) -> void:
+	a.ghost = maxf(0.0, a.ghost - delta)
+	a.safe_t -= delta
+	if a.safe_t > 0.0 or a.perch > 0.3:
+		return
+	a.safe_t = 0.6
+	var ap := Vector2(a.pos.x, a.pos.z)
+	if Sight.inside_building(ap):
+		var q := GroundClear.settle(ap, 0.4)
+		a.pos.x = q.x
+		a.pos.z = q.y
+
+
 func _update_pet(a: Animal, delta: float, pp: Vector2) -> void:
 	a.pet = maxf(0.0, a.pet - delta)
 	a.alert = 0.0
@@ -522,6 +555,7 @@ func _update_dog(a: Animal, delta: float, pp: Vector2) -> void:
 	if a.pet > 0.0:
 		_update_pet(a, delta, pp)
 		return
+	_keep_out(a, delta)
 	var night := Atmosphere.night > 0.5
 	a.check -= delta
 	a.cool = maxf(0.0, a.cool - delta)
@@ -558,8 +592,14 @@ func _update_dog(a: Animal, delta: float, pp: Vector2) -> void:
 	if moving:
 		if a.lie < 0.3 or a.alert > 0.0:
 			var step := to / dl * minf(dl, speed * delta)
-			a.pos.x += step.x
-			a.pos.z += step.y
+			if _walk(a, step, a.sc * 0.3):
+				a.stuck = maxf(0.0, a.stuck - delta)
+			else:
+				a.stuck += delta
+				if a.stuck > 0.7:
+					a.stuck = 0.0
+					a.alert = 0.0
+					a.rest = Vector2(a.pos.x, a.pos.z)
 			a.yaw = lerp_angle(a.yaw, atan2(-to.x, -to.y), minf(1.0, delta * 9.0))
 			a.gait = move_toward(a.gait, minf(1.0, speed / 3.5), delta * 6.0)
 			a.phase += delta * (9.0 + speed * 1.5)
@@ -588,6 +628,7 @@ func _update_dog(a: Animal, delta: float, pp: Vector2) -> void:
 
 
 func _update_cat(a: Animal, delta: float, pp: Vector2) -> void:
+	_keep_out(a, delta)
 	var ap := Vector2(a.pos.x, a.pos.z)
 	a.wag += delta * 2.0
 	a.check -= delta
@@ -617,6 +658,7 @@ func _update_cat(a: Animal, delta: float, pp: Vector2) -> void:
 			a.lie = 0.0
 			if a.perch > 0.0:
 				_gone[a.key] = _time
+				a.ghost = 1.2
 	if a.mode == 2:
 		a.flee_t -= delta
 		var to := a.goal - ap
@@ -624,8 +666,8 @@ func _update_cat(a: Animal, delta: float, pp: Vector2) -> void:
 		var sp := 5.0
 		if dl > 0.2:
 			var step := to / dl * minf(dl, sp * delta)
-			a.pos.x += step.x
-			a.pos.z += step.y
+			if not _walk(a, step, a.sc * 0.18):
+				a.flee_t = minf(a.flee_t, 0.0)
 			a.yaw = lerp_angle(a.yaw, atan2(-to.x, -to.y), minf(1.0, delta * 12.0))
 		a.perch = move_toward(a.perch, 0.0, delta * 3.5)
 		a.gait = 1.0
@@ -644,8 +686,8 @@ func _update_cat(a: Animal, delta: float, pp: Vector2) -> void:
 			a.gait = 0.0
 		else:
 			var step1 := to1 / dl1 * minf(dl1, 1.1 * delta)
-			a.pos.x += step1.x
-			a.pos.z += step1.y
+			if not _walk(a, step1, a.sc * 0.18):
+				a.timer = 0.0
 			a.yaw = lerp_angle(a.yaw, atan2(-to1.x, -to1.y), minf(1.0, delta * 6.0))
 			a.gait = 1.0
 			a.phase += delta * 7.0
@@ -658,7 +700,7 @@ func _update_cat(a: Animal, delta: float, pp: Vector2) -> void:
 			if a.walker and _rng.randf() < 0.7:
 				var net := _net()
 				var hit := net.nearest(ap + Vector2.from_angle(_rng.randf() * TAU) * 6.0, 8.0) if net != null else []
-				if not hit.is_empty():
+				if not hit.is_empty() and GroundClear.free_at(hit[2], 0.3) and GroundClear.line_free(_space, ap, hit[2], a.pos.y + 0.2, 0.2):
 					a.goal = hit[2]
 					a.mode = 1
 					a.timer = 10.0

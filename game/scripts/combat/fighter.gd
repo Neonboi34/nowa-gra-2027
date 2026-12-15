@@ -46,6 +46,7 @@ var _push := Vector3.ZERO
 var _wstate := WaterState.DRY
 var _swim := false
 var _far_t := 0.0
+var _safe_t := 0.0
 var _hold := false
 var body: CharBody
 var _surface := WorldChunk.SurfaceCache.new()
@@ -250,6 +251,10 @@ func _fighter_step(delta: float) -> void:
 		if body.is_ragdoll():
 			global_position = Terrain.at(body.ground_pos())
 		return
+	_safe_t -= delta
+	if _safe_t <= 0.0:
+		_safe_t = 0.7
+		_leave_building()
 	if _push.length() > 0.05 or _stagger_t > 0.0 or duel.stun > 0.0:
 		_stagger_t -= delta
 		velocity = _push
@@ -540,6 +545,15 @@ func _arrest(delta: float, d: Vector3, dist: float) -> void:
 		Wanted.inst.bust_contact = true
 	if _bubble_t <= 0.0 and _rng.randf() < delta * 0.4:
 		say(ARREST_LINES[_rng.randi() % ARREST_LINES.size()], 1.6)
+
+
+func _leave_building() -> void:
+	var here := Vector2(global_position.x, global_position.z)
+	if not Sight.inside_building(here):
+		return
+	var out := GroundClear.settle(here, 0.6)
+	global_position.x = out.x
+	global_position.z = out.y
 
 
 func _idle(delta: float, pl: Player) -> void:

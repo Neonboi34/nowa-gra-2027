@@ -236,6 +236,39 @@ static func inside_building(p: Vector2) -> bool:
 	return false
 
 
+static func eject(p: Vector2, margin := 0.5) -> Vector2:
+	var ent: Dictionary = chunks.get(Vector2i(floori(p.x / CHUNK), floori(p.y / CHUNK)), {})
+	if ent.is_empty():
+		return p
+	var org: Vector2 = ent["org"]
+	var gx := clampi(floori((p.x - org.x) / CELL), 0, CELLS - 1)
+	var gz := clampi(floori((p.y - org.y) / CELL), 0, CELLS - 1)
+	var list: PackedInt32Array = (ent["rcells"] as Array)[gz * CELLS + gx]
+	var rings: Array = ent["rings"]
+	for bid in list:
+		var ring: PackedVector2Array = rings[bid]
+		if not Geometry2D.is_point_in_polygon(p, ring):
+			continue
+		var best := p
+		var best_d := INF
+		var n := ring.size()
+		for i in n:
+			var q := Geometry2D.get_closest_point_to_segment(p, ring[i], ring[(i + 1) % n])
+			var d := p.distance_squared_to(q)
+			if d < best_d:
+				best_d = d
+				best = q
+		var out := best - p
+		if out.length_squared() < 0.000001:
+			return p
+		return best + out.normalized() * margin
+	return p
+
+
+static func clear_at(p: Vector2, radius: float) -> bool:
+	return not inside_building(p) and not near_building(p, radius)
+
+
 static func compute(e: Vector2, r: float, reach_r := -1.0) -> void:
 	ensure()
 	eye = e

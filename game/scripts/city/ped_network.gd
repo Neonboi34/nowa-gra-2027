@@ -379,12 +379,19 @@ func random_goal(from_node: int, rmin: float, rmax: float, rng: RandomNumberGene
 	return fallback
 
 
-func route(start: int, goal: int, path_mult: float, cross_pen: float, avoid := -1, max_iter := 2600) -> PackedInt32Array:
+static func edge_noise(ei: int, salt: int) -> float:
+	var h := (ei * 73856093) ^ (salt * 19349663)
+	h = (h ^ (h >> 13)) * 1274126177
+	h = h ^ (h >> 16)
+	return float(h & 0xffff) / 65535.0
+
+
+func route(start: int, goal: int, path_mult: float, cross_pen: float, avoid := -1, max_iter := 2600, noise := 0.0, salt := 0) -> PackedInt32Array:
 	var out := PackedInt32Array()
 	if start < 0 or goal < 0 or start == goal:
 		return out
 	var gp := nodes[goal]
-	var hk := minf(path_mult, 1.0) * 1.05
+	var hk := minf(path_mult, 1.0) * 1.05 * (1.0 - clampf(noise, 0.0, 0.6))
 	var heap: Array = []
 	var g_cost: Dictionary = {start: 0.0}
 	var came: Dictionary = {}
@@ -416,6 +423,8 @@ func route(start: int, goal: int, path_mult: float, cross_pen: float, avoid := -
 				c *= path_mult
 			elif k == CROSSING:
 				c += cross_pen
+			if noise > 0.0:
+				c *= 1.0 + noise * (edge_noise(ei, salt) * 2.0 - 1.0)
 			var ng := g + c
 			if ng < float(g_cost.get(other, INF)):
 				g_cost[other] = ng
