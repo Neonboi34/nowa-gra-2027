@@ -3,9 +3,16 @@ extends RefCounted
 
 const IDS := ["sedan", "micro", "hatch", "wagon", "suv", "mpv", "coupe", "old_sedan", "old_wagon", "luxury",
 	"pickup", "ute68", "van_small", "van", "minibus", "box_truck", "tipper", "timber", "curtain", "fire_truck",
-	"garbage", "bus", "tractor_old", "tractor_big", "moto_sport", "moto_old", "scooter", "bicycle"]
+	"garbage", "bus", "tractor_old", "tractor_big", "moto_sport", "moto_old", "scooter", "bicycle",
+	"fastback90", "hatch90", "state_limo", "scout", "cross", "targa", "panel", "city_pod",
+	"camper", "high_van", "shuttle", "flatbed", "tanker", "recovery", "orchard"]
 
 const LIVERIES := {
+	"taxi_mint": {"paint": Color("#98d5be")},
+	"patrol": {"paint": Color("#213a68"), "paint2": Color("#e6f651"), "bar": "blue", "police": true},
+	"works": {"paint": Color("#f0eee3"), "paint2": Color("#21966b"), "bar": "amber"},
+	"courier": {"paint": Color("#513881"), "paint2": Color("#ffb332")},
+	"gas": {"paint": Color("#fbd038"), "paint2": Color("#c52d20"), "bar": "amber"},
 	"taxi_w": {"paint": Color(0.93, 0.93, 0.92)},
 	"taxi_y": {"paint": Color(0.95, 0.76, 0.05)},
 	"taxi_k": {"paint": Color(0.05, 0.05, 0.06)},
@@ -18,12 +25,15 @@ const LIVERIES := {
 }
 
 const PALETTES := {
-	"modern": [[14.0, Color(0.72, 0.73, 0.75)], [12.0, Color(0.28, 0.29, 0.31)], [15.0, Color(0.93, 0.93, 0.92)],
+	"modern": [[4.0, Color("#59747a")], [3.0, Color("#822e51")], [3.0, Color("#9bafa3")],
+		[14.0, Color(0.72, 0.73, 0.75)], [12.0, Color(0.28, 0.29, 0.31)], [15.0, Color(0.93, 0.93, 0.92)],
 		[12.0, Color(0.06, 0.06, 0.07)], [7.0, Color(0.55, 0.56, 0.58)], [8.0, Color(0.08, 0.14, 0.30)],
 		[7.0, Color(0.60, 0.07, 0.08)], [5.0, Color(0.07, 0.22, 0.14)], [3.0, Color(0.45, 0.32, 0.22)],
 		[4.0, Color(0.78, 0.70, 0.55)], [2.0, Color(0.90, 0.45, 0.10)], [1.5, Color(0.95, 0.80, 0.10)],
 		[2.0, Color(0.10, 0.55, 0.60)], [2.5, Color(0.10, 0.35, 0.80)]],
-	"old": [[16.0, Color(0.80, 0.72, 0.55)], [14.0, Color(0.55, 0.72, 0.85)], [14.0, Color(0.62, 0.10, 0.09)],
+	"old": [[9.0, Color("#76503a")], [7.0, Color("#c09839")], [7.0, Color("#bd6254")],
+		[6.0, Color("#d9c9ad")], [6.0, Color("#83aeba")],
+		[16.0, Color(0.80, 0.72, 0.55)], [14.0, Color(0.55, 0.72, 0.85)], [14.0, Color(0.62, 0.10, 0.09)],
 		[14.0, Color(0.90, 0.90, 0.86)], [12.0, Color(0.12, 0.30, 0.18)], [10.0, Color(0.90, 0.62, 0.12)],
 		[10.0, Color(0.35, 0.07, 0.10)], [10.0, Color(0.15, 0.22, 0.38)]],
 	"van": [[60.0, Color(0.93, 0.93, 0.92)], [12.0, Color(0.72, 0.73, 0.75)], [6.0, Color(0.40, 0.41, 0.43)],
@@ -52,7 +62,8 @@ const SCOOTER_BOX := [[1.0, Color(0.10, 0.60, 0.25)], [1.0, Color(0.95, 0.50, 0.
 	[1.0, Color(0.05, 0.60, 0.65)]]
 
 const LIFT_CAT := {"car": 1.85, "van": 1.4, "truck": 1.3, "bus": 1.3, "tractor": 1.28}
-const LIFT_ID := {"suv": 1.7, "mpv": 1.75, "pickup": 1.6, "van_small": 1.45, "van": 1.35, "minibus": 1.35}
+const LIFT_ID := {"suv": 1.7, "mpv": 1.75, "pickup": 1.6, "van_small": 1.45, "van": 1.35, "minibus": 1.35,
+	"cross": 1.7, "scout": 1.6, "panel": 1.55, "camper": 1.35, "high_van": 1.35}
 
 static var _cache: Dictionary = {}
 
@@ -98,6 +109,21 @@ static func spec(id: String) -> Dictionary:
 		"moto_old": s = _m_moto_old()
 		"scooter": s = _m_scooter()
 		"bicycle": s = _m_bicycle()
+		"fastback90": s = _m_fastback90()
+		"hatch90": s = _m_hatch90()
+		"state_limo": s = _m_state_limo()
+		"scout": s = _m_scout()
+		"cross": s = _m_cross()
+		"targa": s = _m_targa()
+		"panel": s = _m_panel()
+		"city_pod": s = _m_city_pod()
+		"camper": s = _m_camper()
+		"high_van": s = _m_high_van()
+		"shuttle": s = _m_shuttle()
+		"flatbed": s = _m_flatbed()
+		"tanker": s = _m_tanker()
+		"recovery": s = _m_recovery()
+		"orchard": s = _m_orchard()
 		_:
 			return spec("sedan")
 	var d := _defaults()
@@ -106,10 +132,67 @@ static func spec(id: String) -> Dictionary:
 		d["kind"] = d["cat"]
 	d["id"] = id
 	_lift(d)
+	_variety(d)
 	d["decals"] = (d["decals"] as Array) + _details(d)
 	_tune(d)
 	_cache[id] = d
 	return d
+
+
+static func _variety(s: Dictionary) -> void:
+	var id: String = s["id"]
+	var opts: Array = s["opts"]
+	var a: Dictionary = s["anchors"]
+	var hl := float(s["L"]) * 0.5
+	var hw := float(s["W"]) * 0.5
+	var trim := {"side": "trim", "top": "trim"}
+	if id in ["sedan", "wagon", "old_sedan", "hatch"]:
+		s["liv"].append("taxi_mint")
+	if id in ["van", "van_small"]:
+		s["liv"].append_array(["courier", "gas", "works"])
+	if id == "cross":
+		s["liv"] = ["police", "patrol"]
+	if id in ["micro", "old_sedan", "old_wagon", "hatch90", "fastback90", "scout", "panel"]:
+		var hood: Array = a["hood"]
+		var z0 := float(hood[1]) + 0.14
+		var z1 := float(hood[3]) - 0.02
+		var x := hw - 0.2
+		opts.append(_opt("salvage", 0.14, [], [_dr(-x, z0, x, z1, hood[4], "paint2", {"r": 0.06})]))
+		opts.append(_opt("primer", 0.09, [], [
+			_dr(-x, z0, -0.07, z1, hood[4], "#797d80", {"r": 0.08}),
+			_dr(-0.2, z0 + 0.04, 0.09, z0 + 0.17, hood[4], "#797d80", {"r": 0.04})]))
+	if id in ["van", "van_small", "high_van"]:
+		for item in ["rack", "box"]:
+			opts.append(_car_opt(item, 0.12, a, hl, s["belt"], hw))
+		if id != "van":
+			var roof: Array = a["roof"]
+			var y: float = roof[4]
+			var ladder := []
+			for x in [-0.31, 0.25]:
+				ladder.append(_bx(x, x + 0.06, roof[1] + 0.1, roof[3] - 0.1, y, y + 0.09, trim))
+			for i in 8:
+				var z := lerpf(roof[1] + 0.24, roof[3] - 0.28, i / 7.0)
+				ladder.append(_b(0.25, z, z + 0.04, y, y + 0.06, {"top": "chrome"}))
+			opts.append(_opt("ladder", 0.15, ladder))
+	if id in ["hatch", "hatch90", "fastback90"]:
+		var z: float = a["roof"][3]
+		var y: float = s["roof"]
+		opts.append(_opt("lip", 0.18, [_b(hw - 0.13, z - 0.1, z + 0.19, y, y + 0.07, trim)]))
+	if id in ["scout", "suv", "pickup"]:
+		var guard := [_b(0.69, -hl - 0.044, -hl + 0.02, 0.78, 0.84, trim)]
+		for x in [-0.49, 0.42]:
+			guard.append(_bx(x, x + 0.07, -hl - 0.043, -hl + 0.04, 0.4, 0.79, trim))
+		opts.append(_opt("guard", 0.19, guard))
+	if id in ["scout", "pickup", "old_wagon", "wagon", "panel"]:
+		var gear := [_b(0.075, hl - 0.19, hl + 0.04, 0.22, 0.29, trim),
+			_b(0.045, hl - 0.05, hl + 0.04, 0.29, 0.38, {"top": "chrome", "side": "chrome"})]
+		var axle: Dictionary = s["axles"][1]
+		var z := float(axle["z"]) + float(axle["r"]) + 0.025
+		for x in [-hw, hw - 0.24]:
+			gear.append(_bx(x, x + 0.24, z, z + 0.04, 0.12, 0.44, trim))
+		opts.append(_opt("tow", 0.1 if id == "pickup" else 0.21, gear))
+	if id in ["targa", "cross", "state_limo", "luxury", "coupe", "mpv"]:
+		opts.append(_opt("tint", 0.26))
 
 
 static func _defaults() -> Dictionary:
@@ -214,6 +297,11 @@ static func pick_wear(sp: Dictionary, rng: RandomNumberGenerator) -> Vector4:
 		dirt = rng.randf_range(0.1, 0.6)
 		rust = rng.randf_range(0.2, 0.5) if rng.randf() < 0.3 else rng.randf_range(0.0, 0.2)
 		fade = rng.randf_range(0.1, 0.4)
+		if dirt > 0.5:
+			dirt += 0.24
+			rust += 0.22
+		if fade > 0.34:
+			fade += 0.25
 	else:
 		dirt = rng.randf_range(0.0, 0.25)
 		fade = rng.randf_range(0.0, 0.1)
@@ -247,6 +335,10 @@ static func assemble(id: String, liv: String, variant: int) -> Dictionary:
 	var decals: Array = sp["decals"].duplicate()
 	var opts: Array = sp["opts"]
 	if variant > 0 and variant <= opts.size():
+		if opts[variant - 1]["name"] == "tint":
+			blocks = blocks.duplicate(true)
+			for block: Dictionary in blocks:
+				block["tint"] = true
 		blocks.append_array(opts[variant - 1].get("blocks", []))
 		decals.append_array(opts[variant - 1].get("decals", []))
 	if liv != "":
@@ -456,6 +548,205 @@ static func _opt(name: String, p: float, blocks: Array = [], decals: Array = [],
 	if bar != "":
 		o["bar"] = bar
 	return o
+
+
+static func _passenger(shape: Dictionary, mass: float, torque: float, grip: float, speed: float, radius: float, old := false, rear := false) -> Dictionary:
+	var s := _car(shape)
+	var axle := float(s["L"]) * 0.305
+	var track := float(s["W"]) - 0.26
+	var x := track * 0.5 + 0.05
+	var p := _ph("old" if old else "car", mass, {"peak_torque": torque, "tire_mu": grip, "rear_drive": rear})
+	p.erase("drag_coef")
+	s.merge({"track": track, "cgf": axle, "cgr": axle, "wr": radius, "phys": p, "vmax_kmh": speed,
+		"axles": [_ax(-axle, radius, 0.21, x, 0), _ax(axle, radius, 0.21, x, 1)]}, true)
+	if old:
+		s["era"] = "old"
+		s["palette"] = "old"
+	return s
+
+
+static func _m_fastback90() -> Dictionary:
+	return _passenger({"L": 4.25, "W": 1.71, "gz0": -0.83, "gz1": 1.88, "gin": [0.52, 0.75, 0.1],
+		"win": [[-0.74, 0.26], [0.35, 1.42]], "r": 0.12, "bonnet": 0.035}, 1080.0, 124.0, 1.12, 168.0, 0.29, true)
+
+
+static func _m_hatch90() -> Dictionary:
+	return _passenger({"L": 3.64, "W": 1.63, "gz0": -0.66, "gz1": 1.67, "gin": [0.32, 0.12, 0.08],
+		"win": [[-0.58, 0.55], [0.65, 1.52]], "r": 0.09, "gr": 0.06}, 895.0, 96.0, 1.09, 151.0, 0.27, true)
+
+
+static func _m_state_limo() -> Dictionary:
+	var s := _passenger({"L": 5.65, "W": 1.99, "gz0": -1.12, "gz1": 1.68, "gin": [0.28, 0.26, 0.08],
+		"win": [[-1.0, -0.12], [0.0, 0.54], [0.67, 1.52]], "chrome": true, "r": 0.11, "boot": 0.07,
+		"bonnet": 0.06}, 2130.0, 335.0, 1.14, 193.0, 0.35, true, true)
+	s["engine"] = {"cyl": 8, "sound": "petrol"}
+	s["blocks"][3]["top"] = "dark"
+	return s
+
+
+static func _m_scout() -> Dictionary:
+	var s := _passenger({"L": 3.87, "W": 1.84, "gz0": -0.67, "gz1": 1.76, "gin": [0.13, 0.04, 0.04],
+		"win": [[-0.58, 0.36], [0.54, 1.52]], "r": 0.06, "gr": 0.04, "belt": 0.9, "gy": 1.49,
+		"roof": 1.57, "bonnet": 0.055}, 1640.0, 178.0, 1.04, 129.0, 0.38, true, true)
+	s["blocks"][3]["top"] = "#454634"
+	s["cgh"] = 0.72
+	return s
+
+
+static func _m_cross() -> Dictionary:
+	return _passenger({"L": 4.12, "W": 1.83, "gz0": -0.9, "gz1": 1.88, "gin": [0.55, 0.39, 0.15],
+		"win": [[-0.8, 0.21], [0.31, 1.55]], "r": 0.31, "belt": 0.83, "gy": 1.25, "roof": 1.33,
+		"opts": [["twotone", 0.32], ["rails", 0.25]]}, 1390.0, 207.0, 1.23, 184.0, 0.34)
+
+
+static func _m_targa() -> Dictionary:
+	var s := _passenger({"L": 4.08, "W": 1.9, "belt": 0.61, "gy": 0.95, "roof": 1.01, "gz0": -0.54,
+		"gz1": 1.06, "gin": [0.54, 0.15, 0.14], "win": [[-0.47, 0.82]], "boot": 0.065,
+		"r": 0.3}, 1250.0, 288.0, 1.39, 232.0, 0.32, false, true)
+	s["blocks"][3]["top"] = "glass"
+	for i in 4:
+		var z := 1.19 + i * 0.095
+		s["decals"].append(_dr(-0.49, z, 0.49, z + 0.047, 0.675, "trim"))
+	return s
+
+
+static func _m_panel() -> Dictionary:
+	var s := _passenger({"L": 4.18, "W": 1.68, "gz0": -0.72, "gz1": 0.52, "gin": [0.34, 0.0, 0.06],
+		"win": [[-0.64, 0.42]], "r": 0.12}, 1120.0, 119.0, 1.08, 141.0, 0.3, true)
+	s["blocks"].append(_b(0.82, 0.52, 2.08, 0.7, 1.45, {"r": 0.06, "side": "paint2", "top": "paint2"}))
+	s["paint2"] = "box"
+	s["roof"] = 1.45
+	s["body_h"] = 1.57
+	s["cargo"] = {"z0": 0.54, "z1": 2.08, "y0": 0.72, "y1": 1.44, "rail": 0.08}
+	return s
+
+
+static func _m_city_pod() -> Dictionary:
+	var s := _passenger({"L": 2.94, "W": 1.58, "gz0": -0.8, "gz1": 1.3, "gin": [0.5, 0.19, 0.09],
+		"win": [[-0.71, 0.82]], "r": 0.27, "belt": 0.76, "gy": 1.17, "roof": 1.24,
+		"opts": [["twotone", 0.48]]}, 840.0, 104.0, 1.19, 139.0, 0.27)
+	s["engine"] = {"cyl": 3, "sound": "petrol"}
+	return s
+
+
+static func _commercial(s: Dictionary, mass: float, torque: float, grip: float, speed: float) -> Dictionary:
+	var p := _ph("truck" if s["cat"] == "bus" else s["cat"], mass, {"peak_torque": torque, "tire_mu": grip})
+	p.erase("drag_coef")
+	s["phys"] = p
+	s["vmax_kmh"] = speed
+	return s
+
+
+static func compatible_variant(s: Dictionary, livery_id: String, variant: int) -> int:
+	if variant <= 0 or variant > s["opts"].size():
+		return 0
+	var option: String = s["opts"][variant - 1]["name"]
+	if livery_id != "" and option in ["salvage", "primer", "box", "rack", "ladder", "twotone", "sunroof"]:
+		return 0
+	return variant
+
+
+static func _m_camper() -> Dictionary:
+	var s := _m_van()
+	s.erase("cargo")
+	s["liv"] = []
+	s["opts"] = []
+	s["blocks"][1]["win"].append_array([[0.1, 1.0], [1.65, 2.56]])
+	s["blocks"].append(_b(0.9, -1.92, 0.19, 2.18, 2.64, {"in": [0.34, 0.12, 0.06], "r": 0.13, "front": "glass"}))
+	s["blocks"].append(_b(0.42, 1.28, 2.14, 2.18, 2.31, {"r": 0.08, "top": "glass"}))
+	s["blocks"].append(_bx(0.9, 1.03, -0.8, 2.89, 2.04, 2.16, {"side": "chrome"}))
+	s["roof"] = 2.64
+	s["body_h"] = 2.69
+	s["anchors"]["roof"] = [-0.84, -1.58, 0.84, 0.07, 2.64]
+	return _commercial(s, 3460.0, 330.0, 1.09, 135.0)
+
+
+static func _m_high_van() -> Dictionary:
+	var s := _m_van()
+	s["blocks"].append(_b(0.95, -1.0, 3.0, 2.18, 2.6, {"in": [0.43, 0.06, 0.09], "r": 0.1}))
+	s["anchors"]["roof"] = [-0.86, -0.57, 0.86, 2.94, 2.6]
+	s["roof"] = 2.6
+	s["body_h"] = 2.68
+	s["liv"] = ["courier", "gas", "works"]
+	s["opts"] = []
+	return _commercial(s, 2950.0, 312.0, 1.12, 144.0)
+
+
+static func _m_shuttle() -> Dictionary:
+	var s := _m_minibus()
+	s["cat"] = "bus"
+	s["kind"] = "bus"
+	s["engine"] = {"cyl": 6, "sound": "diesel"}
+	s["heavy"] = true
+	s["ai_vmax"] = 16.0
+	s["blocks"].append(_b(0.72, -0.4, 1.72, 2.2, 2.46, {"r": 0.13, "side": "trim", "top": "#c9cbd0"}))
+	for i in 6:
+		var z := 0.64 + i * 0.13
+		s["decals"].append(_dr(-0.49, z, 0.49, z + 0.07, 2.46, "trim"))
+	s["blocks"].append(_b(0.83, -2.63, -2.17, 1.98, 2.2, {"front": "dark", "top": "paint2"}))
+	s["roof"] = 2.46
+	s["body_h"] = 2.5
+	s["anchors"]["roof"] = [-0.72, -0.4, 0.72, 1.72, 2.46]
+	return _commercial(s, 4850.0, 390.0, 1.08, 105.0)
+
+
+static func _deck() -> Dictionary:
+	var s := _m_box_truck()
+	s.erase("cargo")
+	s["blocks"].pop_back()
+	s["blocks"].append(_b(1.14, -1.81, 3.7, 0.8, 1.03, {"side": "paint2", "top": "#575454"}))
+	s["roof"] = 2.45
+	s["body_h"] = 2.45
+	for lamp: Array in s["lamps"]["tail"]:
+		lamp[1] = 0.92
+	return s
+
+
+static func _m_flatbed() -> Dictionary:
+	var s := _deck()
+	for i in 7:
+		var x := -0.98 + i * 0.31
+		s["decals"].append(_dr(x, -1.72, x + 0.29, 3.65, 1.03, "#946b44"))
+	s["blocks"].append(_b(1.12, -1.79, -1.7, 1.03, 2.09, {"side": "paint2"}))
+	for x in [-1.12, 1.04]:
+		for z in [-0.75, 1.23, 3.49]:
+			s["blocks"].append(_bx(x, x + 0.08, z, z + 0.1, 1.03, 1.52, {"side": "trim"}))
+	return _commercial(s, 5200.0, 560.0, 1.06, 112.0)
+
+
+static func _m_tanker() -> Dictionary:
+	var s := _deck()
+	s["blocks"].append(_b(1.09, -1.66, 3.58, 1.03, 1.98, {"r": 0.59, "side": "paint2", "top": ""}))
+	s["blocks"].append(_b(1.09, -1.66, 3.58, 1.98, 2.79, {"r": 0.59, "in": [0.39, 0.39, 0.48], "side": "paint2", "top": "paint2"}))
+	for z in [-0.67, 0.91, 2.46]:
+		s["blocks"].append(_b(0.32, z - 0.32, z + 0.32, 2.79, 2.91, {"r": 0.3, "side": "trim", "top": "chrome"}))
+	s["roof"] = 2.91
+	s["body_h"] = 2.91
+	s["ai_vmax"] = 19.0
+	return _commercial(s, 12600.0, 1040.0, 1.01, 93.0)
+
+
+static func _m_recovery() -> Dictionary:
+	var s := _deck()
+	s["bar"] = "amber"
+	for x in [-0.96, 0.38]:
+		s["blocks"].append(_bx(x, x + 0.58, -1.14, 3.68, 1.03, 1.11, {"top": "chrome", "side": "trim"}))
+		for i in 12:
+			var z := -1.0 + 0.39 * i
+			s["decals"].append(_dr(x + 0.05, z, x + 0.53, z + 0.08, 1.11, "trim"))
+	s["blocks"].append(_b(0.58, -1.75, -1.22, 1.03, 1.62, {"r": 0.1, "side": "trim", "top": "amber"}))
+	return _commercial(s, 5900.0, 640.0, 1.09, 118.0)
+
+
+static func _m_orchard() -> Dictionary:
+	var s := _m_tractor_old()
+	s["L"] = 3.92
+	s["W"] = 2.02
+	s["blocks"].append(_b(0.65, -1.95, -1.53, 0.44, 0.88, {"r": 0.05, "side": "trim", "top": "dark"}))
+	s["blocks"].append(_b(0.76, 1.09, 1.95, 0.63, 1.66, {"r": 0.21, "side": "#e6bb40", "top": "#e6bb40"}))
+	s["blocks"].append(_b(0.23, 1.28, 1.75, 1.66, 1.74, {"r": 0.22, "side": "trim", "top": "trim"}))
+	s["ai_vmax"] = 9.0
+	return _commercial(s, 2870.0, 215.0, 1.03, 36.0)
 
 
 static func _m_sedan() -> Dictionary:
@@ -1250,7 +1541,7 @@ static func _cargo_lines(c: Dictionary, blocks: Array, out: Array) -> void:
 
 static func _door_lines(sp: Dictionary, blocks: Array, cabin: Dictionary, layout: Dictionary, out: Array) -> void:
 	var kind: String = sp["kind"]
-	if kind == "bus":
+	if sp["id"] == "bus":
 		var side_x := 1.28
 		var spans := [[-5.3, -4.05], [0.8, 2.05]]
 		for sp2: Array in spans:
@@ -1372,6 +1663,15 @@ static func _livery_parts(id: String, a: Dictionary) -> Dictionary:
 		ry = roof[4]
 		rw = (float(roof[2]) - float(roof[0])) * 0.5
 	match id:
+		"taxi_mint":
+			blocks.append(_b(0.38, cz - 0.14, cz + 0.14, ry, ry + 0.18,
+				{"in": [0.06, 0.06, 0.13], "side": "#174d48", "top": "white"}))
+		"patrol", "works", "courier", "gas":
+			var n := 3 if id == "gas" else 2
+			for i in n:
+				var x := (i - (n - 1) * 0.5) * 0.29
+				decals.append(_dr(x - 0.09, roof[1] + 0.12, x + 0.09, roof[3] - 0.12, ry, "paint2"))
+			decals.append(_dr(hood[0] + 0.1, hood[1] + 0.06, hood[2] - 0.1, hood[3] - 0.05, hood[4], "paint2"))
 		"taxi_w", "taxi_y", "taxi_k":
 			if has_roof:
 				var hx := minf(0.26, rw * 0.5)
@@ -1410,9 +1710,8 @@ static func _livery_parts(id: String, a: Dictionary) -> Dictionary:
 			if has_roof:
 				var hz := minf(0.22, (float(roof[3]) - float(roof[1])) * 0.3)
 				var hx2 := minf(0.35, rw * 0.6)
-				blocks.append(_bx(cx - hx2, cx + hx2, cz - hz, cz + hz, ry, ry + 0.12, {"r": 0.03, "side": "#264db3", "top": "#264db3", "shade": 1.0}))
-				decals.append(_dr(cx - 0.12, cz - hz + 0.04, cx - 0.04, cz + hz - 0.04, ry + 0.12, "white"))
-				decals.append(_dr(cx - 0.12, cz + hz - 0.1, cx + 0.1, cz + hz - 0.04, ry + 0.12, "white"))
+				blocks.append(_bx(cx - hx2, cx + hx2, cz - hz, cz + hz, ry, ry + 0.26,
+					{"in": [hz - 0.025, hz - 0.025, 0.02], "side": "#264db3", "top": "white"}))
 		"municipal":
 			if has_roof:
 				decals.append(_dr(cx - 0.15, float(roof[1]) + 0.05, cx + 0.15, float(roof[3]) - 0.05, ry, "paint2", {"lift": 0.0}))

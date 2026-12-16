@@ -17,6 +17,15 @@ func _check(ok: bool, msg: String) -> void:
 
 
 func _initialize() -> void:
+	var seen := {}
+	for tables: Dictionary in [TrafficMix.TABLES, TrafficMix.PARKED]:
+		for area: int in tables:
+			for key: String in tables[area]:
+				if not key.begins_with("@"):
+					_check(VehicleModels.ids().has(key) and tables[area][key] > 0.0, "invalid weight " + key)
+					seen[key] = true
+	for id in VehicleModels.ids():
+		_check(seen.has(id) or id in ["bus", "ute68"], "missing from traffic " + id)
 	var region := _read("region.json")
 	var roads := _read("roads.json")
 	var mix := TrafficMix.new()

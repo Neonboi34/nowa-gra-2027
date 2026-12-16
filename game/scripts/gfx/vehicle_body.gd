@@ -7,6 +7,34 @@ const DECAL_STEP := 0.006
 static var _cache: Dictionary = {}
 static var _entry_cache: Dictionary = {}
 static var _mat: ShaderMaterial
+static var _rims: Dictionary = {}
+
+
+static func styled_wheel(source: ArrayMesh, style: int) -> ArrayMesh:
+	var key := "%d/%d" % [source.get_instance_id(), style]
+	if _rims.has(key):
+		return _rims[key]
+	var arrays := source.surface_get_arrays(0)
+	var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var radius := source.get_aabb().size.x * 0.5
+	for i in range(0, vertices.size(), 3):
+		var center := (vertices[i] + vertices[i + 1] + vertices[i + 2]) / 3.0
+		if Vector2(center.x, center.z).length() > radius * 0.64:
+			continue
+		var col := Color("#36383a")
+		if style == 2:
+			col = Color("#d5d0c4")
+		elif style == 3:
+			var sector := floori(atan2(center.z, center.x) * 10.0 / TAU)
+			col = Color("#bac4ce") if sector % 2 == 0 else Color("#303338")
+		for j in 3:
+			colors[i + j] = col
+	arrays[Mesh.ARRAY_COLOR] = colors
+	var mesh_out := ArrayMesh.new()
+	mesh_out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_rims[key] = mesh_out
+	return mesh_out
 
 
 static func material() -> ShaderMaterial:
@@ -268,7 +296,7 @@ static func _block(b: Dictionary, verts: PackedVector3Array, norms: PackedVector
 					if mz > float(w[0]) and mz < float(w[1]):
 						role = "glass"
 						break
-		var col := role_color(role, shade, 0.0)
+		var col := role_color("#09202a" if role == "glass" and b.get("tint", false) else role, shade, 0.0)
 		var mid := (pa + pb) * 0.5
 		var hint := Vector3(mid.x - cx, 0.0, mid.z - cz)
 		if hint.length_squared() < 1e-8:

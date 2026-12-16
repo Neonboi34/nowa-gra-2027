@@ -12,7 +12,8 @@ static func prewarm() -> float:
 		var n: int = sp["opts"].size()
 		for lv in livs:
 			for o in n + 1:
-				VehicleBody.entry_meshes(id, lv, o)
+				if VehicleModels.compatible_variant(sp, lv, o) == o:
+					VehicleBody.entry_meshes(id, lv, o)
 	return float(Time.get_ticks_usec() - t0) / 1000.0
 
 
@@ -62,8 +63,35 @@ static func make(model_id: String, rng: RandomNumberGenerator, livery := "", col
 	if lv.has("paint"):
 		v.wear = Vector4(v.wear.x * 0.4, 0.0, 0.0, v.wear.w)
 	v.variant = VehicleModels.pick_opt(s, rng) if opt < 0 else opt
+	v.variant = VehicleModels.compatible_variant(s, livery, v.variant)
+	if v.variant > 0:
+		var option: String = s["opts"][v.variant - 1]["name"]
+		if option == "salvage":
+			v.paint2 = Color("#9e3024") if v.body_color.b > v.body_color.r else Color("#386187")
+		elif option == "twotone" and model_id != "sedan" and v.body_color.v < 0.55:
+			v.paint2 = Color("#ede3cd")
+	if s["cat"] in ["car", "van"] and model_id != "ute68":
+		var roll := v.wear.w * 0.01
+		var style := 1 if roll < 0.2 else (2 if roll < 0.4 else (3 if roll < 0.6 else 0))
+		if style != 0:
+			v.ready.connect(_dress_wheels.bind(v, style), CONNECT_ONE_SHOT)
 	v.police = lv.get("police", false)
 	return v
+
+
+static func _dress_wheels(v: Vehicle, style: int) -> void:
+	var replacements := {}
+	for part: Dictionary in v.parts.parts:
+		if part["kind"] == CarParts.WHEEL:
+			var node := part["node"] as MeshInstance3D
+			replacements[node.mesh] = VehicleBody.styled_wheel(node.mesh as ArrayMesh, style)
+			node.mesh = replacements[node.mesh]
+	v.parts.child_entered_tree.connect(_restore_rim.bind(replacements))
+
+
+static func _restore_rim(child: Node, replacements: Dictionary) -> void:
+	if child is MeshInstance3D and replacements.has(child.mesh):
+		child.mesh = replacements[child.mesh]
 
 
 static func car(color: Color, variant: int = 0) -> Vehicle:
@@ -81,7 +109,9 @@ static func police_car(model: String = "") -> Vehicle:
 	if id == "":
 		var r := rng.randf()
 		id = "sedan" if r < 0.5 else ("wagon" if r < 0.75 else ("suv" if r < 0.9 else "van_small"))
-	var v := make(id, rng, "police", Color(0, 0, 0, 0), 0)
+	if model == "" and rng.randf() < 0.15:
+		id = "cross"
+	var v := make(id, rng, "patrol" if id == "cross" else "police", Color(0, 0, 0, 0), 0)
 	v.max_hp = 850.0
 	v.peak_torque *= 4.0 / 3.0
 	v.tire_mu += 0.08
