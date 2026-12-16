@@ -1341,9 +1341,28 @@ static func _tier_tint(c: Color, tier: int) -> Color:
 	return c
 
 
+static func visual_height(h: float, kind: String) -> float:
+	match kind:
+		"house", "farm":
+			return maxf(h * 1.4, 7.4)
+		"barn":
+			return maxf(h * 1.25, 6.0)
+		"shop":
+			return maxf(h * 1.4, 5.6)
+		"kamienica":
+			return h * 1.3
+		"blok":
+			return h * 1.25
+		"hall", "industrial":
+			return maxf(h * 1.3, 8.5)
+	return h
+
+
 static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: float, kind: String, hs: int, lo: float, hi: float, osign: float, info: Dictionary = {}, gl: float = NAN) -> void:
 	if is_nan(gl):
 		gl = lo
+	if not acc.pinned and String(info.get("st", "")) != "rynek":
+		h = visual_height(h, kind)
 	var n := pts.size()
 	var kid := 1
 	var wall_col: Color
@@ -1515,17 +1534,17 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 			wall_top = maxf(lo + 0.5 * h, hi + 2.4)
 			ridge = wall_top + clampf(hw * 0.85, 1.8, 3.2)
 		elif rvar == 8:
-			wall_top = hi + 5.4 + 0.4 * _bh(hs, 605)
+			wall_top = hi + 6.0 + 0.4 * _bh(hs, 605)
 			ridge = wall_top + clampf(hw * 0.3, 0.8, 1.3)
 		else:
 			wall_top = maxf(lo + wk * h, hi + 2.5)
 			ridge = minf(maxf(hi + h, wall_top + 1.3), wall_top + hw * 0.95)
 	if rvar == 9:
-		wall_top = hi + 5.4 + 0.5 * _bh(hs, 605)
+		wall_top = hi + 6.2 + 0.5 * _bh(hs, 605)
 		ridge = wall_top
 		par_h = 0.3
 	elif rvar == 10:
-		wall_top = hi + clampf(h, 3.0, 6.0)
+		wall_top = hi + clampf(h, 3.4, 7.0)
 		ridge = wall_top
 		par_h = 0.45
 	var plan := {}
@@ -1540,6 +1559,8 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 	var wallh := wall_top - lo
 	var cw := 2.8 + 0.6 * _bh(hs, 6)
 	var floor_h := 2.8 + 0.6 * _bh(hs, 5)
+	if not acc.pinned and not rynek and kid != 7:
+		floor_h += 0.35
 	if kid == 7:
 		if lm_id == 3:
 			cw = 6.5

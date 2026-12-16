@@ -587,6 +587,78 @@
    "zoom": 2.6,
    "yaw": 0,
    "tilt": 0.0
+  },
+  {
+   "name": "bld_houses_iso",
+   "x": 240,
+   "z": 195,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.0,
+   "yaw": 45,
+   "tilt": 0.0
+  },
+  {
+   "name": "bld_houses_top",
+   "x": 240,
+   "z": 195,
+   "mode": "top",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.0,
+   "yaw": 45,
+   "tilt": 0.0
+  },
+  {
+   "name": "bld_kam_iso",
+   "x": 400,
+   "z": 250,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.0,
+   "yaw": 45,
+   "tilt": 0.0
+  },
+  {
+   "name": "bld_blocks_iso",
+   "x": 240,
+   "z": 420,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.4,
+   "yaw": 45,
+   "tilt": 0.0
+  },
+  {
+   "name": "bld_mixed_iso",
+   "x": 560,
+   "z": 200,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.0,
+   "yaw": 45,
+   "tilt": 0.0
+  },
+  {
+   "name": "bld_houses_low",
+   "x": 240,
+   "z": 195,
+   "mode": "low",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.8,
+   "yaw": 45,
+   "tilt": 0.0
   }
  ]
 }
