@@ -77,6 +77,7 @@ var handbrake := false
 var auto_reverse := true
 var driver: Node = null
 var entry_user: Node
+var jack_claim: Node
 var _entry_geometry: Dictionary
 var _door: MeshInstance3D
 var _door_angle := 0.0
@@ -345,6 +346,23 @@ func lod() -> int:
 
 func refresh_lamps() -> void:
 	_lamp_state = -1
+
+
+func lamp_nodes() -> Array[MeshInstance3D]:
+	var out: Array[MeshInstance3D] = []
+	out.append_array(_heads)
+	out.append_array(_tails)
+	out.append_array(_ind_l)
+	out.append_array(_ind_r)
+	return out
+
+
+func lamp_home(lamp: MeshInstance3D) -> Vector3:
+	return _lamp_home.get(lamp, lamp.position)
+
+
+func body_node() -> MeshInstance3D:
+	return _body
 
 
 func lamp_is_broken(lamp: MeshInstance3D) -> bool:
@@ -850,6 +868,9 @@ func _make_lights() -> void:
 		if two_wheel and not points.is_empty():
 			var center: Array = points[0]
 			var offset := width * 0.28
+			var half := VehicleModels.surface_half(_spec, float(center[2]), float(center[1]))
+			if half > 0.0:
+				offset = clampf(half - iq.size.x * 0.5, 0.06, offset)
 			points = [[-offset, center[1], center[2]], [offset, center[1], center[2]]]
 			inward = 0.0
 		for lp in points:
@@ -866,6 +887,7 @@ func _make_lights() -> void:
 			else:
 				_ind_l.append(il)
 			_ind_paint(il, false)
+			_lamp_home[il] = il.position
 
 
 func set_indicator(mode: int) -> void:
@@ -998,7 +1020,24 @@ func speed() -> float:
 	return linear_velocity.dot(forward())
 
 
+func jack_active() -> bool:
+	if jack_claim == null:
+		return false
+	if not is_instance_valid(jack_claim):
+		jack_claim = null
+		return false
+	if jack_claim is Player and (jack_claim as Player).entry_target() != self:
+		jack_claim = null
+		return false
+	return true
+
+
 func set_controls(t: float, b: float, s: float, hb: bool) -> void:
+	if jack_active():
+		t = 0.0
+		b = 1.0
+		s = 0.0
+		hb = linear_velocity.length() < 0.5
 	if is_instance_valid(entry_user):
 		t = 0.0
 		b = 1.0

@@ -1219,7 +1219,7 @@ static func _m_moto_sport() -> Dictionary:
 		"opts": [], "liv": [], "anchors": {},
 		"engine": {"cyl": 4, "sound": "petrol"}, "stiff_k": 0.5, "part_hp_k": 0.6, "crash_k": 1.5, "beam": [5.0, 15.0],
 		"phys": _ph("moto", 270.0, {"drag_coef": 0.22}),
-		"lamps": {"head": [[0.0, 0.89, -0.45]], "tail": [[0.0, 0.91, 0.92]], "size": [0.16, 0.08]},
+		"lamps": {"head": [[0.0, 0.89, -0.8]], "tail": [[0.0, 0.91, 0.92]], "size": [0.16, 0.08]},
 		"bumpers": {"style": "none"}, "mirrors": [[0.26, 0.98, -0.4], [-0.26, 0.98, -0.4]],
 		"eject_dv": 6.0,
 		"ride": {"kind": "moto", "stem": -0.4, "seat": [0.8, 0.22], "bars": [1.0, -0.29, 0.26], "feet": [0.3, 0.2, 0.2], "lean": 0.61},
@@ -1240,7 +1240,7 @@ static func _m_moto_old() -> Dictionary:
 		"bottom": 0.0, "vmax_kmh": 95.0, "ai_vmax": 22.0, "blocks": bl, "decals": [], "opts": [], "liv": [], "anchors": {},
 		"engine": {"cyl": 1, "sound": "two_stroke"}, "stiff_k": 0.5, "part_hp_k": 0.6, "crash_k": 1.5, "beam": [5.0, 14.0],
 		"phys": _ph("moto", 210.0, {"drag_coef": 0.25, "gears": PackedFloat32Array([2.8, 1.9, 1.4, 1.0]), "redline": 6500.0, "peak_rpm": 4500.0, "max_hp": 200.0}),
-		"lamps": {"head": [[0.0, 0.88, -0.45]], "tail": [[0.0, 0.82, 0.75]], "size": [0.16, 0.08]},
+		"lamps": {"head": [[0.0, 0.88, -0.45]], "tail": [[0.0, 0.82, 0.9]], "size": [0.16, 0.08]},
 		"bumpers": {"style": "none"}, "mirrors": [[0.3, 1.0, -0.55], [-0.3, 1.0, -0.55]],
 		"eject_dv": 5.0,
 		"ride": {"kind": "moto", "stem": -0.55, "seat": [0.78, 0.14], "bars": [1.0, -0.28, 0.3], "feet": [0.3, 0.05, 0.2], "lean": 0.39},
@@ -1359,6 +1359,10 @@ static func _size_two_wheeler(sp: Dictionary) -> void:
 	_scale_values(lamps["size"], k)
 	for point: Array in lamps["head"] + lamps["tail"] + sp["mirrors"]:
 		_scale_values(point, k)
+	for point: Array in lamps["head"] + lamps["tail"]:
+		var top := surface_top(blocks, float(point[0]), float(point[2]), float(point[1]))
+		if top > -INF:
+			point[1] = top + LAMP_LIFT
 	for key in ["seat", "bars", "feet"]:
 		_scale_values(ride[key], k)
 	if pedal:
@@ -1408,6 +1412,28 @@ static func _lift(sp: Dictionary) -> void:
 	var kw := 1.0 + (k - 1.0) * 0.5
 	for ax: Dictionary in sp["axles"]:
 		ax["r"] = float(ax["r"]) * kw
+
+
+const LAMP_LIFT := 0.012
+
+
+static func surface_top(blocks: Array, x: float, z: float, y: float) -> float:
+	var best := -INF
+	var gap := INF
+	for b: Dictionary in blocks:
+		var zr: Array = b["z"]
+		var xr: Array = b["x"]
+		if z < float(zr[0]) or z > float(zr[1]) or x < float(xr[0]) - 0.001 or x > float(xr[1]) + 0.001:
+			continue
+		var top: float = b["y"][1]
+		if absf(top - y) < gap:
+			gap = absf(top - y)
+			best = top
+	return best
+
+
+static func surface_half(sp: Dictionary, z: float, y: float) -> float:
+	return _surf_x(sp["blocks"], z, y - LAMP_LIFT)
 
 
 static func _surf_x(blocks: Array, z: float, y: float) -> float:

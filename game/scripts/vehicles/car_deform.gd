@@ -104,6 +104,7 @@ func dent(local: Vector3, dv: float, body: MeshInstance3D) -> void:
 		bins[b] = maxf(bins[b], target * falloff(absf(c - along), radius))
 	_bins[zone] = bins
 	_dent_mesh(p, dir, prev, target, radius, body)
+	_dent_lamps(p, dir, prev, target, radius)
 	_dent_parts(p, dir, prev, target, radius, dv, side)
 	_dent_collision(p, dir, target, radius)
 	if vehicle.systems:
@@ -330,6 +331,38 @@ func _dent_skin(s: Dictionary, p: Vector2, dir: Vector2, prev: float, target: fl
 	var m := ArrayMesh.new()
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	(s["mi"] as MeshInstance3D).mesh = m
+
+
+func _dent_lamps(p: Vector2, dir: Vector2, prev: float, target: float, radius: float) -> void:
+	var perp := Vector2(-dir.y, dir.x)
+	var gain := target - prev
+	var bottom := vehicle.bottom
+	if not _skins.is_empty():
+		bottom = _skins[0]["bottom"]
+	var parts := vehicle.parts
+	for lamp in vehicle.lamp_nodes():
+		if not lamp.visible:
+			continue
+		var q := Vector2(lamp.position.x, lamp.position.z)
+		var rel := q - p
+		var w := falloff(absf(rel.dot(perp)), radius)
+		if w <= 0.0:
+			continue
+		var plane := target * w
+		var push := plane - rel.dot(dir)
+		var sk := rel.dot(dir) - prev * w
+		var reach := gain * w + 0.12
+		var g := 1.0 if sk <= 0.0 else maxf(1.0 - sk / reach, 0.0)
+		var y := lamp.position.y
+		if g > 0.0 and y > bottom + 0.05:
+			y = maxf(vehicle.lamp_home(lamp).y * 0.62, y - (y - bottom) * 0.16 * w * g * minf(gain * 1.5, 1.0))
+		var in_parts := parts != null and (lamp in vehicle.lamp_heads() or lamp in vehicle.lamp_tails())
+		if not in_parts:
+			if push > 0.22:
+				lamp.visible = false
+			elif push > 0.0:
+				q += dir * (push + 0.02)
+		lamp.position = Vector3(q.x, y, q.y)
 
 
 func _dent_parts(p: Vector2, dir: Vector2, prev: float, target: float, radius: float, dv: float, side: bool) -> void:
