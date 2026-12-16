@@ -203,6 +203,13 @@ var _prop_p := Vector2.ZERO
 var _prop_v := Vector2.ZERO
 var _carry_l := false
 var _carry_r := false
+var _thin := false
+var _g_ankles := PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
+var _g_pitches := PackedFloat32Array([0.0, 0.0])
+var _g_lifts := PackedFloat32Array([0.0, 0.0])
+var _g_progress := PackedFloat32Array([0.0, 0.0])
+var _g_swings := PackedFloat32Array([0.0, 0.0])
+var _g_heights := PackedFloat32Array([0.0, 0.0])
 
 
 func setup(l: CharLook) -> void:
@@ -720,6 +727,7 @@ func _body_step(delta: float) -> void:
 		return
 	var edge := maxf(absf(gp.x - _view_c.x) / _view_half.x, absf(gp.z - _view_c.z) / _view_half.y)
 	var thin := _view_high or (_anim_last > 24 and edge > 0.6)
+	_thin = thin
 	if thin and _getup_t < 0.0 and (get_instance_id() + Engine.get_process_frames()) % 2 == 1:
 		_skip_acc += delta
 		return
@@ -859,11 +867,15 @@ func _gait_legs(direction: Vector3, step: float, weight: float, run: float, prat
 	var toe_off := lerpf(0.37, 0.55, run)
 	var landing := lerpf(0.18, 0.07, run)
 	var knee := lerpf(0.065, 0.34, run) * (1.0 + 0.16 * _spr)
-	var ankles := PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
-	var pitches := PackedFloat32Array([0.0, 0.0])
-	var lifts := PackedFloat32Array([0.0, 0.0])
-	var progress := PackedFloat32Array([0.0, 0.0])
-	var swings := PackedFloat32Array([0.0, 0.0])
+	var ankles := _g_ankles
+	var pitches := _g_pitches
+	var lifts := _g_lifts
+	var progress := _g_progress
+	var swings := _g_swings
+	swings[0] = 0.0
+	swings[1] = 0.0
+	lifts[0] = 0.0
+	lifts[1] = 0.0
 	for side in 2:
 		var sign_x := -1.0 if side == 0 else 1.0
 		var root := CharMesh.ULEG_L if side == 0 else CharMesh.ULEG_R
@@ -892,7 +904,10 @@ func _gait_legs(direction: Vector3, step: float, weight: float, run: float, prat
 		ankle.x += sign_x * 0.018 * _s
 		ankle.y += lifts[side]
 		ankles[side] = ankle
-	var heights := PackedFloat32Array([0.0, 0.0])
+	var heights := _g_heights
+	heights[0] = 0.0
+	heights[1] = 0.0
+	var slow := 2.5 if _thin else 1.0
 	var ground := weight > 0.02 and not _entry_active and _g != Gesture.SIT and _g != Gesture.ROLL
 	var flat := -xf.basis.z
 	flat.y = 0.0
@@ -932,12 +947,12 @@ func _gait_legs(direction: Vector3, step: float, weight: float, run: float, prat
 			lag = lag.limit_length(0.3)
 			if _fl_st[side] == 1:
 				at = _fl_pos[side] + lag
-				_fs_t[side] = 0.08
+				_fs_t[side] = 0.08 * slow
 			else:
 				var land := _jp[root + 2] + direction * (0.53 * travel * weight)
 				land.x += sign_x * 0.018 * _s
 				at = xf * land + _vel * ((1.0 - swings[side]) * (1.0 - stance) * cycle) + lag
-				_fs_t[side] = 0.05
+				_fs_t[side] = 0.05 * slow
 			var heel := WorldChunk.ground_height(at.x - flat.x * 0.09 * _s, at.z - flat.z * 0.09 * _s)
 			var toe := WorldChunk.ground_height(at.x + flat.x * 0.13 * _s, at.z + flat.z * 0.13 * _s)
 			var diff := toe - heel
