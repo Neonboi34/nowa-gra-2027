@@ -35,6 +35,12 @@ const TRUNK_RADII := {
 	WILLOW: 0.12, POPLAR: 0.075, FRUIT: 0.08, DEAD: 0.09, SAPLING: 0.035,
 	CHESTNUT: 0.17, ROWAN: 0.05, HORNBEAM: 0.11, ALDER: 0.065,
 }
+const CROWN_SIZES := {
+	BIRCH: Vector2(1.0, 3.4), OAK: Vector2(1.6, 3.5), PINE: Vector2(1.2, 3.9), SPRUCE: Vector2(1.2, 4.2),
+	LINDEN: Vector2(1.2, 4.1), MAPLE: Vector2(1.35, 3.65), WILLOW: Vector2(1.4, 3.4), POPLAR: Vector2(0.5, 4.7),
+	FRUIT: Vector2(1.2, 2.7), DEAD: Vector2(0.7, 2.7), SAPLING: Vector2(0.3, 1.7), CHESTNUT: Vector2(1.5, 3.8),
+	ROWAN: Vector2(0.75, 2.1), HORNBEAM: Vector2(0.85, 3.6), ALDER: Vector2(0.75, 3.2),
+}
 const SUBSTITUTES := {
 	BIRCH: [ALDER, 15], OAK: [HORNBEAM, 14], LINDEN: [CHESTNUT, 20], MAPLE: [HORNBEAM, 18],
 	SAPLING: [ROWAN, 30], WILLOW: [ALDER, 20], FRUIT: [ROWAN, 12],

@@ -12,6 +12,7 @@ func _check(condition: bool, label: String) -> void:
 func _initialize() -> void:
 	_test_egg()
 	_test_egg_topdown()
+	_test_gate_math()
 	_test_latch()
 	_test_pitch()
 	print("PASS cam input" if failures == 0 else "FAIL cam input (%d)" % failures)
@@ -47,7 +48,7 @@ func _test_egg() -> void:
 		_check(_w(rig, chest - fwd * 6.0) > 0.95, "point on the sight line in front is cut (%s)" % tag)
 		_check(_w(rig, Vector3(0.0, 2.5, 0.0) - fh * 0.8) > 0.9, "wall face on the camera side is cut (%s)" % tag)
 		_check(_w(rig, Vector3(0.0, 2.5, 0.0) + fh * 0.8) == 0.0, "wall face behind the player stays solid (%s)" % tag)
-		_check(_w(rig, Vector3(0.0, 6.0, 0.0) + fh * 0.4) == 0.0, "high wall behind the touching player stays solid (%s)" % tag)
+		_check(_w(rig, Vector3(0.0, 6.0, 0.0) + fh * 0.5) == 0.0, "high wall behind the touching player stays solid (%s)" % tag)
 		_check(_w(rig, chest - fwd * 6.0 + (rig["right"] as Vector3) * 12.0) == 0.0, "point far to the side is not cut (%s)" % tag)
 		_check(_w(rig, Vector3(0.0, 0.5, 0.0) - fh * 2.0) == 0.0, "low point in front is not cut (%s)" % tag)
 		var edge := _w(rig, chest - fwd * 6.0 + (rig["right"] as Vector3) * 5.5)
@@ -64,6 +65,47 @@ func _test_egg_topdown() -> void:
 		_check(_w(rig, chest + Vector3(8.0, 6.0, 0.0)) == 0.0, "roof far from the player stays (%s)" % tag)
 		_check(_w(rig, chest + Vector3(0.0, 1.0, 0.0)) == 0.0, "low point above the player stays (%s)" % tag)
 	_check(EggMath.steepness(-38.0) == 0.0 and EggMath.steepness(-90.0) == 1.0, "steepness range")
+
+
+func _test_gate_math() -> void:
+	var rig := _rig(45.0, -38.0)
+	var cam: Vector3 = rig["cam"]
+	var fh: Vector3 = rig["fh"]
+	var right: Vector3 = rig["right"]
+	var head := Vector3(0.0, 1.65, 0.0)
+	var feet := Vector3(0.0, 0.55, 0.0)
+	var pts: Array[Vector3] = [head, Vector3(0.0, 1.0, 0.0), feet]
+	var beside := PackedFloat32Array([right.x * 6.0, right.z * 6.0, 4.0, 2.5, 2.2])
+	_check(EggMath.blocked_points(pts, cam, beside).count(1) == 0, "crown beside the player blocks nothing")
+	var between := PackedFloat32Array([-fh.x * 8.0, -fh.z * 8.0, 7.0, 3.0, 3.0])
+	_check(EggMath.blocked_points(pts, cam, between).count(1) == 3, "crown between camera and player blocks all points")
+	var behind := PackedFloat32Array([fh.x * 6.0, fh.z * 6.0, 4.0, 3.0, 3.0])
+	_check(EggMath.blocked_points(pts, cam, behind).count(1) == 0, "crown behind the player blocks nothing")
+	_check(EggMath.blocked_points(pts, cam, PackedFloat32Array()).count(1) == 0, "no crowns block nothing")
+	var rig2 := _rig(45.0, -38.0)
+	var worst := 0.0
+	for h in [2.0, 6.0, 15.0, 40.0]:
+		for off in [0.5, 2.0, 6.0]:
+			for sx in [-6.0, 0.0, 6.0]:
+				worst = maxf(worst, _w(rig2, Vector3(0.0, h, 0.0) + fh * off + right * sx))
+	_check(worst == 0.0, "building behind the player is never cut at any height (%.2f)" % worst)
+	_check(EggMath.radius_for(1.0, 0.0) >= 2.0 and EggMath.radius_for(1.0, 0.0) <= 3.0, "on-foot radius near 2.5 m")
+	_check(EggMath.radius_for(0.45, 0.0) >= 1.5 and EggMath.radius_for(2.6, 0.0) <= 3.2, "radius range across zoom")
+	_check(EggMath.radius_for(1.0, 2.2) > EggMath.radius_for(1.0, 0.0), "vehicle radius follows its size")
+	var k := 0.0
+	var steps := 0
+	while k < 1.0 and steps < 100:
+		k = EggMath.step_strength(k, true, 0.0, 0.016)
+		steps += 1
+	_check(steps >= 6 and steps <= 9, "fade in takes about 0.12 s (%d frames)" % steps)
+	var held := EggMath.step_strength(1.0, false, 0.1, 0.016)
+	_check(held == 1.0, "hold keeps the egg open")
+	var out := 1.0
+	steps = 0
+	while out > 0.0 and steps < 200:
+		out = EggMath.step_strength(out, false, 0.0, 0.016)
+		steps += 1
+	_check(steps >= 17 and steps <= 21, "fade out takes about 0.3 s (%d frames)" % steps)
 
 
 func _test_latch() -> void:

@@ -3,11 +3,71 @@ extends RefCounted
 
 const MIN_HEIGHT := 1.2
 const MIN_HEIGHT_STEEP := 2.6
-const SIDE_MARGIN := -0.25
+const SIDE_MARGIN := -0.4
 const SIDE_MARGIN_STEEP := -3.0
 const RADIUS_STEEP := 0.5
 const STEEP_FROM := 50.0
 const STEEP_TO := 88.0
+const RADIUS_BASE := 1.6
+const RADIUS_ZOOM := 0.55
+const RADIUS_EXTENT := 0.7
+const RADIUS_EXTENT_PAD := 1.0
+const CROWN_SHRINK := 0.85
+const BLOCK_POINTS := 2
+const RISE_TIME := 0.12
+const FALL_TIME := 0.3
+const HOLD_TIME := 0.25
+
+
+static func radius_for(zoom: float, extent: float) -> float:
+	var base := RADIUS_BASE + RADIUS_ZOOM * zoom
+	if extent <= 0.0:
+		return base
+	return maxf(base, extent * RADIUS_EXTENT + RADIUS_EXTENT_PAD)
+
+
+static func step_strength(cur: float, blocked: bool, hold: float, delta: float) -> float:
+	if blocked or hold > 0.0:
+		return move_toward(cur, 1.0, delta / RISE_TIME)
+	return move_toward(cur, 0.0, delta / FALL_TIME)
+
+
+static func segment_hits_crown(a: Vector3, b: Vector3, center: Vector3, rh: float, rv: float) -> bool:
+	var k := rh / maxf(rv, 0.05)
+	var sa := Vector3(a.x, a.y * k, a.z)
+	var sb := Vector3(b.x, b.y * k, b.z)
+	var sc := Vector3(center.x, center.y * k, center.z)
+	var d := sb - sa
+	var len2 := d.length_squared()
+	if len2 < 0.0001:
+		return false
+	var t := clampf((sc - sa).dot(d) / len2, 0.0, 1.0)
+	var r := rh * CROWN_SHRINK
+	return (sa + d * t).distance_squared_to(sc) < r * r
+
+
+static func blocked_points(points: Array[Vector3], cam_pos: Vector3, crowns: PackedFloat32Array) -> PackedByteArray:
+	var out := PackedByteArray()
+	out.resize(points.size())
+	if points.is_empty():
+		return out
+	var anchor := Vector3.ZERO
+	for p in points:
+		anchor += p
+	anchor /= float(points.size())
+	var spread := 0.0
+	for p in points:
+		spread = maxf(spread, p.distance_to(anchor))
+	for i in range(0, crowns.size(), 5):
+		var center := Vector3(crowns[i], crowns[i + 2], crowns[i + 1])
+		var rh := crowns[i + 3]
+		var rv := crowns[i + 4]
+		if not segment_hits_crown(cam_pos, anchor, center, rh + spread, rv + spread):
+			continue
+		for j in points.size():
+			if out[j] == 0 and segment_hits_crown(cam_pos, points[j], center, rh, rv):
+				out[j] = 1
+	return out
 
 
 static func steepness(pitch_deg: float) -> float:

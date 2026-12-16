@@ -92,6 +92,61 @@ func _yaw_ok(cam: TopDownCamera) -> bool:
 			and absf(angle_difference(cam.input_yaw(), deg_to_rad(cam.yaw_deg()))) < 0.001
 
 
+func _box(main: Node, center: Vector3, size: Vector3) -> StaticBody3D:
+	var body := StaticBody3D.new()
+	body.collision_layer = 1
+	body.collision_mask = 0
+	var cs := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = size
+	cs.shape = box
+	body.add_child(cs)
+	main.add_child(body)
+	body.global_position = center
+	return body
+
+
+func _egg_w(cam: TopDownCamera) -> float:
+	return (cam.egg_values[0] as Vector4).w
+
+
+func _test_egg_gate(main: Node, player: Player, cam: TopDownCamera) -> void:
+	Settings.iso_auto_rotate = false
+	cam.rotate_view(1)
+	await _wait_s(1.0)
+	var pp := player.global_position
+	var d := cam.global_position - pp
+	d = Vector3(d.x, 0.0, d.z).normalized()
+	var side := Vector3(-d.z, 0.0, d.x)
+	var wall_yaw := atan2(d.x, d.z)
+	await _wait_s(0.6)
+	_check(_egg_w(cam) == 0.0, "gate: nothing around keeps the egg off (%.2f)" % _egg_w(cam))
+	var tall := _box(main, pp - d * 4.0 + Vector3(0.0, 20.0, 0.0), Vector3(14.0, 40.0, 6.0))
+	tall.rotation.y = wall_yaw
+	await _wait_s(0.8)
+	_check(_egg_w(cam) == 0.0, "gate: tall building behind the player is not cut (%.2f)" % _egg_w(cam))
+	tall.queue_free()
+	await _frames(2)
+	var tree_id := 987654321
+	TreeCrowns.register(tree_id, Vector2.ZERO, PackedFloat32Array([pp.x + side.x * 6.0, pp.z + side.z * 6.0, pp.y + 4.0, 2.5, 2.2]))
+	await _wait_s(0.8)
+	_check(_egg_w(cam) == 0.0, "gate: crown beside the player is not cut (%.2f)" % _egg_w(cam))
+	TreeCrowns.unregister(tree_id)
+	TreeCrowns.register(tree_id, Vector2.ZERO, PackedFloat32Array([pp.x + d.x * 8.0, pp.z + d.z * 8.0, pp.y + 7.0, 3.0, 3.0]))
+	await _wait_s(0.8)
+	_check(_egg_w(cam) > 0.99, "gate: crown between camera and player is cut (%.2f)" % _egg_w(cam))
+	TreeCrowns.unregister(tree_id)
+	await _wait_s(1.0)
+	_check(_egg_w(cam) == 0.0, "gate: egg fades out when the crown goes (%.2f)" % _egg_w(cam))
+	var wall := _box(main, pp + d * 5.0 + Vector3(0.0, 15.0, 0.0), Vector3(20.0, 30.0, 1.0))
+	wall.rotation.y = wall_yaw
+	await _wait_s(0.8)
+	_check(_egg_w(cam) > 0.99, "gate: building between camera and player is cut (%.2f)" % _egg_w(cam))
+	wall.queue_free()
+	await _wait_s(1.0)
+	_check(_egg_w(cam) == 0.0, "gate: egg off again after the building goes (%.2f)" % _egg_w(cam))
+
+
 func _test_rotation(main: Node, player: Player, cam: TopDownCamera) -> void:
 	Settings.iso_auto_rotate = false
 	_check(InputMap.has_action("rotate_view_left") and InputMap.has_action("rotate_view_right"), "rotate actions exist")
@@ -237,9 +292,9 @@ func _test_boot() -> void:
 	var egg_p: Vector4 = cam.egg_values[4]
 	var egg_r: Vector4 = cam.egg_values[1]
 	var egg_f: Vector4 = cam.egg_values[3]
-	_check(is_equal_approx(egg.w, 1.0), "egg is fully on in iso")
+	_check(egg.w == 0.0, "egg stays off in iso while nothing hides the player (%.2f)" % egg.w)
 	_check(egg_p.z > 5.0 and absf(egg_p.x) < 3.0 and absf(egg_p.y) < 3.0, "player is near the view axis (%s)" % str(egg_p))
-	_check(egg_r.w >= 3.0 and egg_r.w <= 28.0, "egg radius is sane (%.2f)" % egg_r.w)
+	_check(egg_r.w >= 1.5 and egg_r.w <= 5.0, "egg radius is sane (%.2f)" % egg_r.w)
 	_check(Vector3(egg_f.x, egg_f.y, egg_f.z).dot(-cam.global_basis.z) > 0.999, "egg forward matches the camera")
 	_check(absf(egg_p.z - (pp + Vector3(0, 0.9, 0) - cam.global_position).dot(-cam.global_basis.z)) < 0.05, "egg player depth matches")
 
@@ -256,6 +311,7 @@ func _test_boot() -> void:
 	cam.zoom = 1.0
 	await _frames(120)
 	await _test_rotation(main, player, cam)
+	await _test_egg_gate(main, player, cam)
 
 	cam.set_iso(false)
 	await _frames(TWEEN_FRAMES + 120)
