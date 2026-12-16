@@ -10,7 +10,13 @@ var _route_t := 0.0
 var _direct := false
 var _was_active := false
 var _los := false
-var _los_t := 0.0
+var vision := Combat.Observation.new()
+var _confirmed_goal := Vector3.INF
+var _noise_goal := Vector3.INF
+var _noise_time := 0.0
+var _pit_cd := 0.0
+var _pit_time := 0.0
+var _pit_side := 1.0
 var _rev_t := 0.0
 var _rev_steer := 0.0
 var _stuck_c := 0.0
@@ -47,8 +53,15 @@ static func brake_decel(spd: float, tspeed: float, gap: float) -> float:
 	return closing * closing / (2.0 * maxf(gap - 3.0, 0.5))
 
 
+func hear(pos: Vector3) -> void:
+	if not _los and not deployed:
+		_noise_goal = pos
+		_noise_time = 12.0
+		_route.clear()
+
+
 func active() -> bool:
-	return enabled and not deployed and target != null and not target.dead and Wanted.inst != null and Wanted.inst.level > 0.0
+	return enabled and not deployed and target != null and not target.dead and Wanted.inst != null and (Wanted.inst.level > 0.0 or _noise_time > 0.0)
 
 
 func _choose_next(lane: int) -> int:
@@ -81,8 +94,16 @@ func _can_repick() -> bool:
 	return not active()
 
 
+func _destination() -> Vector3:
+	if _noise_time > 0.0 and (not _los or Wanted.inst.level <= 0.0):
+		return _noise_goal
+	if not _los and Wanted.inst and not Wanted.inst.seen:
+		return _confirmed_goal if _direct and _confirmed_goal.is_finite() else Wanted.inst.search_c
+	return target.target_position()
+
+
 func _target2() -> Vector2:
-	var tp := target.target_position()
+	var tp := _destination()
 	return Vector2(tp.x, tp.z)
 
 
@@ -102,7 +123,7 @@ func _physics_process(delta: float) -> void:
 	_think_acc += delta
 	_think_i += 1
 	var every := 2 if _direct or _rev_t > 0.0 else (THINK_EVERY if vehicle == null or vehicle.lod() == 1 else THINK_EVERY * 2)
-	if _think_i % every != 0 and _recover_t <= 0.0:
+	if _think_i == 0 or (_think_i % every != 0 and _recover_t <= 0.0):
 		return
 	var t0 := Prof.t()
 	_police_ai_step(_think_acc)
@@ -113,8 +134,19 @@ func _physics_process(delta: float) -> void:
 func _police_ai_step(delta: float) -> void:
 	if vehicle == null or not enabled or vehicle.driver != self or vehicle.wrecked:
 		return
+	_pit_cd -= delta
+	_pit_time -= delta
+	_noise_time -= delta
+	if target and Combat.inst:
+		if _los and not _confirmed_goal.is_finite():
+			_confirmed_goal = target.target_position()
+		_los = vision.sample(Combat.inst, vehicle, target.target_position(), 40.0, delta, 0.3)
+		if _los:
+			_confirmed_goal = target.target_position()
+		if _los and Wanted.inst and Wanted.inst.level > 0.0:
+			_noise_time = 0.0
 	var act := active()
-	vehicle.siren = act
+	vehicle.siren = act and Wanted.inst.level > 0.0
 	_direct_cd -= delta
 	if not act:
 		if _was_active:
@@ -128,20 +160,18 @@ func _police_ai_step(delta: float) -> void:
 	if not _was_active:
 		_was_active = true
 		_route.clear()
-	var tp := target.target_position()
+	var tp := _destination()
 	var me := vehicle.global_position
 	var to := Vector2(tp.x - me.x, tp.z - me.z)
 	var dist := to.length()
-	_los_t -= delta
-	if _los_t <= 0.0:
-		_los_t = 0.3
-		aggression = 1.55 * Wanted.inst.director.aggression()
-		_los = dist < 40.0 and Combat.inst != null and Combat.inst.line_of_sight(me, tp, vehicle)
+	aggression = 1.55 * Wanted.inst.director.aggression()
+	if (not _los or Wanted.inst.level <= 0.0) and dist < 14.0:
+		_direct = true
 	if not _direct and dist < 30.0 and _los and _direct_cd <= 0.0:
 		_direct = true
 	elif _direct and (dist > 46.0 or (not _los and dist > 18.0)):
 		_lost_t += delta
-		if _lost_t > 1.0:
+		if _lost_t > 2.1:
 			_direct = false
 			_lost_t = 0.0
 			vehicle.auto_reverse = false
@@ -186,6 +216,12 @@ func _deploy_here() -> bool:
 	if Wanted.inst == null:
 		return false
 	Wanted.inst.deploy(vehicle)
+	if _noise_time > 0.0:
+		for node in get_tree().get_nodes_in_group("fighters"):
+			var officer := node as Fighter
+			if officer.home_car == vehicle:
+				officer.hear(_noise_goal)
+		_noise_time = 0.0
 	deployed = true
 	vehicle.clear_controls()
 	vehicle.handbrake = true
@@ -210,7 +246,7 @@ func _scan_ahead(delta: float, spd: float) -> void:
 		var rel := Vector2(o.global_position.x, o.global_position.z) - me
 		var along := rel.dot(fwd)
 		var halves := (vehicle.length + o.length) * 0.5
-		if along <= 0.0 or along > 4.0 + maxf(spd, 0.0) * 0.9 + halves:
+		if along <= 0.0 or along > 6.0 + maxf(spd, 0.0) * 0.4 + spd * spd / 8.0 + halves:
 			continue
 		if absf(rel.cross(fwd)) > (vehicle.width + o.width) * 0.5 + 0.4:
 			continue
@@ -238,7 +274,7 @@ func _drive_direct(delta: float, tp: Vector3, dist: float) -> void:
 				wants_despawn = true
 		return
 	_scan_ahead(delta, spd)
-	var car: Vehicle = target.vehicle if target.vehicle else target.riding
+	var car: Vehicle = (target.vehicle if target.vehicle else target.riding) if _los and Wanted.inst.level > 0.0 else null
 	var me := Vector2(vehicle.global_position.x, vehicle.global_position.z)
 	var aim := Vector2(tp.x, tp.z)
 	var want := 26.0
@@ -246,7 +282,7 @@ func _drive_direct(delta: float, tp: Vector3, dist: float) -> void:
 	var ts := 0.0
 	if car == null:
 		_pstop_t = 0.0
-		want = clampf((dist - 7.0) * 1.3, 0.0, 15.0)
+		want = clampf((dist - 7.0) * 1.3, 0.0, 9.0 if not _los else 15.0)
 		if absf(spd) < 3.0 and ((dist < 15.0 and absf(spd) < 2.5) or (_pa_idle and _pa_gap < INF and dist < 30.0)) and _deploy_here():
 			return
 	else:
@@ -255,10 +291,25 @@ func _drive_direct(delta: float, tp: Vector3, dist: float) -> void:
 		gap = dist - (vehicle.length + car.length) * 0.5
 		want = follow_speed(gap, ts, Wanted.inst.stars())
 		aim += cv * clampf((dist - 10.0) / 30.0, 0.0, 1.0) * 0.5
+		var forward := car.forward()
+		var axis := Vector2(forward.x, forward.z).normalized()
+		var rel := me - Vector2(tp.x, tp.z)
+		var behind := rel.dot(axis) < -dist * 0.75 and heading().dot(axis) > 0.7
+		if Wanted.inst.stars() >= 3 and behind and dist <= 8.0 and spd > ts + 0.5 and _pit_cd <= 0.0:
+			_pit_time = 0.85
+			_pit_cd = 6.0
+			_pit_side = 1.0 if axis.cross(rel) >= 0.0 else -1.0
+		if _pit_time > 0.0 and behind and Wanted.inst.stars() >= 3:
+			aim += Vector2(-axis.y, axis.x) * _pit_side * car.width * 0.45 - axis * car.length * 0.35
+			want = 26.0
+			gap = INF
 		_pstop_t = _pstop_t + delta if cv.length() < 1.5 else 0.0
 		if _pstop_t > 2.5 and dist < 16.0 and absf(spd) < 3.0 and _deploy_here():
 			return
 	if _pa_gap < INF:
+		if _pa_still:
+			gap = minf(gap, _pa_gap)
+			ts = 0.0
 		_pa_gap = maxf(_pa_gap - (spd - _pa_speed) * delta, 0.0)
 		var free := _pa_gap - 2.5
 		var allow := sqrt(maxf(10.0 * free, 0.0) + maxf(_pa_speed, 0.0) * maxf(_pa_speed, 0.0)) if free > 0.0 else 0.0

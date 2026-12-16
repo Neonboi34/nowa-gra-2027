@@ -42,6 +42,9 @@ var _no_progress_t := 0.0
 var _last_progress := 0.0
 var _lead_obj: Node3D = null
 var _lead_block_t := 0.0
+var _waiting_for := 0
+var _next_honk := 2.0
+var _creep_until := -1.0
 var _ignore: Dictionary = {}
 var _bypass_from := -1.0
 var _bypass_to := -1.0
@@ -295,6 +298,7 @@ func resync() -> bool:
 	wants_despawn = false
 	_bypass_from = -1.0
 	_bypass_to = -1.0
+	_creep_until = -1.0
 	_append(RoadNetwork.sub_line(pts, d, RoadNetwork.line_length(pts)))
 	if path.size() < 2:
 		_append(pts)
@@ -323,6 +327,9 @@ func _rebase() -> void:
 	cum = nc
 	progress -= off
 	_last_progress -= off
+	_creep_until -= off
+	_bypass_from -= off
+	_bypass_to -= off
 	for e in events:
 		e["d"] -= off
 	for l in limits:
@@ -485,7 +492,10 @@ func _traffic_ai_step(delta: float) -> void:
 		_scan_lead(front_off)
 		_predict_conflicts(spd)
 		_overtake_scan(front_off, spd)
-	if _lead_gap < INF and _lead_obj != null and not (_lead_obj is Pedestrian) and absf(spd) < 0.4 and _lead_gap < 4.0:
+	if _wait_for_person(spd, front_off, delta):
+		if _lead_gap < 3.0:
+			want = 0.0
+	elif _lead_gap < 4.0 and is_instance_valid(_lead_obj) and absf(spd) < 0.4:
 		_lead_block_t += delta
 		if _lead_block_t > 5.0 and is_instance_valid(_lead_obj):
 			var oh := Vector2.ZERO
@@ -518,6 +528,8 @@ func _traffic_ai_step(delta: float) -> void:
 			reason = "lead %.1f" % _lead_gap
 		want = minf(want, v_allow)
 
+	if progress < _creep_until:
+		want = minf(want, 1.65)
 	if pass_active():
 		want = minf(want, 3.0)
 	_yield_t -= delta
@@ -534,7 +546,7 @@ func _traffic_ai_step(delta: float) -> void:
 	var t := 0.0
 	var b := 0.0
 	if spd < want - 0.3:
-		t = clampf((want - spd) * 0.35, 0.12, 1.0)
+		t = 1.0 if response.panic > 0.0 and want - spd > 2.0 else clampf((want - spd) * 0.35, 0.12, 1.0)
 	elif spd > want + 0.4:
 		b = clampf((spd - want) * 0.35, 0.1, 1.0)
 	if want < 0.3 and absf(spd) < 0.6:
@@ -994,6 +1006,30 @@ func _event_dbg() -> String:
 	return "-"
 
 
+func _wait_for_person(spd: float, front_off: float, delta: float) -> bool:
+	if not is_instance_valid(_lead_obj) or not (_lead_obj is Pedestrian or _lead_obj is Player):
+		if _waiting_for != 0:
+			_lead_block_t = 0.0
+			_waiting_for = 0
+		return false
+	var id := _lead_obj.get_instance_id()
+	if id != _waiting_for or absf(spd) >= 0.4 or _lead_gap >= 4.0:
+		_waiting_for = id
+		_lead_block_t = 0.0
+		_next_honk = 2.0
+	if absf(spd) < 0.4 and _lead_gap < 4.0:
+		_lead_block_t += delta
+		if _lead_block_t >= _next_honk:
+			response.honk(self)
+			_next_honk += rng.randf_range(3.0, 5.0)
+		if _lead_block_t >= 8.0 and progress >= _creep_until:
+			_start_bypass(front_off)
+			_creep_until = _bypass_to
+			_bypass_from = progress - 2.0
+			_ignore.erase(id)
+	return true
+
+
 func _scan_lead(front_off: float) -> void:
 	_lead_gap = INF
 	_lead_speed = 0.0
@@ -1028,7 +1064,7 @@ func _scan_lead(front_off: float) -> void:
 		var k := maxf(front_off, ahead - 8.0 - half_l)
 		var k_end := minf(front_off + 42.0, ahead + 14.0)
 		while k < k_end:
-			var p := point_at(progress + k)
+			var p := _line_at(progress + k) if progress < _creep_until else point_at(progress + k)
 			var body := Geometry2D.get_closest_point_to_segment(p, o2 - ax, o2 + ax).distance_to(p) < lim
 			if body or (ov.length() > 1.0 and p.distance_to(o3) < lim - 0.25):
 				var gap := k - front_off - (half_l if not body else -0.3)

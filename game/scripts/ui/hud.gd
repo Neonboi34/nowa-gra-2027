@@ -532,6 +532,8 @@ func _draw_stars(vp: Vector2) -> void:
 		return
 	var n := Wanted.inst.stars()
 	var cx := vp.x * 0.5 - 2.0 * 34.0
+	if n > 0 and not Wanted.inst.seen:
+		_text(Vector2(cx + 160.0, 40.0), "Searching", 16, Color.GOLD)
 	var blink := not Wanted.inst.seen and n > 0 and fmod(_star_blink, 0.8) < 0.4
 	for i in 5:
 		var on := i < n
