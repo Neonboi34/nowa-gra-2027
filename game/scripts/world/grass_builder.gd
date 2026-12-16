@@ -181,10 +181,10 @@ static func generate(field: Dictionary, ci: int, cj: int, quality: int, tier: in
 		buf[o + 9] = 0.0
 		buf[o + 10] = c * sx
 		buf[o + 11] = lz - z0
-		var g := lerpf(0.34, 0.5, r1 * 0.5 + 0.5 * (tone * 0.5 + 0.5))
-		buf[o + 12] = lerpf(0.15, 0.3, r4) * shade
+		var g := lerpf(0.31, 0.43, r1 * 0.5 + 0.5 * (tone * 0.5 + 0.5))
+		buf[o + 12] = lerpf(0.14, 0.26, r4) * shade
 		buf[o + 13] = g * shade
-		buf[o + 14] = lerpf(0.06, 0.12, r2) * shade
+		buf[o + 14] = lerpf(0.07, 0.14, r2) * shade
 		buf[o + 15] = dry
 		buf[o + 16] = float(i) * inv_full
 		buf[o + 17] = r3 / maxf(dens, 0.01)
