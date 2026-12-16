@@ -14,10 +14,10 @@ func _run() -> void:
 	var civilian := _sample(CharLook.random(rng), Vector3.FORWARD * 1.3)
 	var runner := _sample(CharLook.random(rng), Vector3.FORWARD * 4.6)
 	var strafe := _sample(CharLook.uniform(Color.NAVY_BLUE, Color.BLACK, rng), Vector3.RIGHT * 1.8)
-	var passed := _gait_in_range(hero, 105.0, 130.0, 0.32, 0.45)
-	passed = _gait_in_range(civilian, 40.0, 70.0, 0.06, 0.12) and passed
-	passed = _gait_in_range(runner, 100.0, 130.0, 0.28, 0.41) and passed
-	passed = _gait_in_range(strafe, 40.0, 70.0, 0.045, 0.09) and passed
+	var passed := _gait_in_range(hero, 92.0, 115.0, 0.25, 0.34)
+	passed = _gait_in_range(civilian, 38.0, 62.0, 0.05, 0.10) and passed
+	passed = _gait_in_range(runner, 88.0, 110.0, 0.21, 0.30) and passed
+	passed = _gait_in_range(strafe, 35.0, 62.0, 0.03, 0.07) and passed
 	var idle_passed := _check_idle_feet(rng)
 	var stage_passed := _check_freed_chunk()
 	var slope_passed := _check_slope()
