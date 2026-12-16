@@ -6,6 +6,11 @@ const DOOR_GATE_REACH := 30.0
 const DOOR_PATH_W := 1.1
 const GROUND_LAYERS := ["shore", "marsh", "rail", "road", "parking_asphalt", "parking_concrete", "gravel", "flower", "plaza", "sidewalk", "curb", "marks"]
 const GROUND_GRID_DIVISIONS := 32
+const SUBMERGE_LAYERS := ["marsh", "parking_asphalt", "parking_concrete", "gravel", "flower", "plaza"]
+const SUBMERGE_TRAFFIC := ["road", "sidewalk", "curb", "marks", "rail"]
+const SUNK := 0.3
+const CUT_REACH := 4.5
+const CUT_DEPTH := 0.3
 const SUB_LEN := 4.0
 const DRAPE_TOL := 0.35
 const WINDOW_POOL_LIMIT := 192
@@ -126,8 +131,9 @@ static func build(data: Dictionary, build_contact := true) -> Dictionary:
 	var out := {"size": size}
 	var layers: Dictionary = data.get("layers", {})
 	var origin: Array = data["origin"]
+	var water_ix := _water_index(layers.get("water", []) if layers.has("water") else data.get("water", []))
 	if Terrain.loaded():
-		out["terrain"] = _terrain_arrays(origin, size)
+		out["terrain"] = _terrain_arrays(origin, size, layers.get("bridges", []) if layers.has("bridges") else data.get("bridges", []), water_ix)
 	var b := _building_arrays(data.get("buildings", []), origin, data.has("hk"))
 	var path_tris := _door_paths(b[4], data.get("props", []))
 	var gdata := data
@@ -142,6 +148,8 @@ static func build(data: Dictionary, build_contact := true) -> Dictionary:
 	var lane_ctx := RoadDetail.chunk_ctx(origin, float(data.get("size", 256.0)))
 	var contact: Dictionary = {}
 	for layer: String in GROUND_LAYERS:
+		if layer == "shore":
+			continue
 		var flat: Array = layers.get(layer, []) if layers.has(layer) else data.get(layer, [])
 		if layer == "curb" and layers.has("sidewalk_end"):
 			flat = flat + layers["sidewalk_end"]
@@ -150,7 +158,7 @@ static func build(data: Dictionary, build_contact := true) -> Dictionary:
 		var uv_rot := float(data.get("plaza_axis", 0.0)) if layer == "plaza" else 0.0
 		var fine: bool = layer == "flower" or layer == "gravel"
 		var layer_height: float = Mats.LAYER_HEIGHT[layer] + (0.03 if fine else 0.0)
-		ground[layer] = _ground_arrays(flat, layer_height, Mats.LAYER_UV[layer], origin, uv_rot, 2.0 if fine else SUB_LEN, lane_ctx if RoadDetail.LANE_LAYERS.has(layer) else {})
+		ground[layer] = _ground_arrays(flat, layer_height, Mats.LAYER_UV[layer], origin, uv_rot, 2.0 if fine else SUB_LEN, lane_ctx if RoadDetail.LANE_LAYERS.has(layer) else {}, layer, water_ix)
 		if build_contact and layer != "shore" and layer != "marsh":
 			contact[layer] = [flat, layer_height]
 	out["ground"] = ground
@@ -205,7 +213,7 @@ static func build(data: Dictionary, build_contact := true) -> Dictionary:
 		out["commercial_sites"] = site
 		sight_buildings = sight_buildings + site["occluders"]
 	out["sight"] = Sight.build_index(sight_buildings, origin)
-	out["water_index"] = _water_index(layers.get("water", []) if layers.has("water") else data.get("water", []))
+	out["water_index"] = water_ix
 	out["props"] = props
 	if green_task >= 0:
 		WorkerThreadPool.wait_for_task_completion(green_task)
@@ -370,7 +378,32 @@ class BoxRuns:
 			faces.append_array(PackedVector3Array([p[q[0]], p[q[1]], p[q[2]], p[q[0]], p[q[2]], p[q[3]]]))
 
 
-static func _terrain_arrays(origin: Array, size: float) -> Array:
+static func _bridge_cuts(bridges: Array, origin: Array) -> Array:
+	var cuts: Array = []
+	for b in bridges:
+		if b is Array and b.size() >= 7 and int(b[6]) == 1:
+			cuts.append([Vector2(float(b[0]) + float(origin[0]), float(b[1]) + float(origin[1])), Vector2(float(b[2]) + float(origin[0]), float(b[3]) + float(origin[1])), float(b[4]) * 0.5])
+	return cuts
+
+
+static func _cut_height(x: float, z: float, h: float, cuts: Array, reach: float, water_ix: Dictionary, origin: Array) -> float:
+	var lim := Terrain.NO_WATER * 0.5
+	var p := Vector2(x, z)
+	for cut: Array in cuts:
+		var a: Vector2 = cut[0]
+		var ab: Vector2 = (cut[1] as Vector2) - a
+		var l2 := ab.length_squared()
+		var t := clampf((p - a).dot(ab) / l2, 0.0, 1.0) if l2 > 1e-6 else 0.0
+		if p.distance_to(a + ab * t) > float(cut[2]) + reach:
+			continue
+		var lv := Terrain.water_level(x, z)
+		if lv > lim and h > lv + 0.2 and Terrain.point_in_index(water_ix, x - float(origin[0]), z - float(origin[1])):
+			return lv - CUT_DEPTH
+	return h
+
+
+static func _terrain_arrays(origin: Array, size: float, bridges: Array = [], water_ix: Dictionary = {}) -> Array:
+	var cuts := _bridge_cuts(bridges, origin)
 	var c := Terrain.cell
 	var n := int(round(size / c))
 	var gx0 := int(round((float(origin[0]) - Terrain.ox) / c))
@@ -388,7 +421,10 @@ static func _terrain_arrays(origin: Array, size: float) -> Array:
 			var gx := gx0 + i
 			var gz := gz0 + j
 			var k := j * row + i
-			verts[k] = Vector3(float(i) * c, Terrain.grid_height(gx, gz), float(j) * c)
+			var gy := Terrain.grid_height(gx, gz)
+			if not cuts.is_empty():
+				gy = _cut_height(float(origin[0]) + float(i) * c, float(origin[1]) + float(j) * c, gy, cuts, CUT_REACH, water_ix, origin)
+			verts[k] = Vector3(float(i) * c, gy, float(j) * c)
 			var dx := Terrain.grid_height(gx + 1, gz) - Terrain.grid_height(gx - 1, gz)
 			var dz := Terrain.grid_height(gx, gz + 1) - Terrain.grid_height(gx, gz - 1)
 			normals[k] = Vector3(-dx, 2.0 * c, -dz).normalized()
@@ -454,7 +490,7 @@ static func _index_ground(source: Dictionary, size_m: float) -> Array:
 	return [vertices, offsets, cells]
 
 
-static func _ground_arrays(flat: Array, lh: float, uvs: float, origin: Array, uv_rot: float = 0.0, sub_len: float = SUB_LEN, lane: Dictionary = {}) -> Array:
+static func _ground_arrays(flat: Array, lh: float, uvs: float, origin: Array, uv_rot: float = 0.0, sub_len: float = SUB_LEN, lane: Dictionary = {}, layer: String = "", water_ix: Dictionary = {}) -> Array:
 	var cols := PackedColorArray()
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
@@ -466,6 +502,14 @@ static func _ground_arrays(flat: Array, lh: float, uvs: float, origin: Array, uv
 	var tol := lh * DRAPE_TOL
 	var st := PackedVector2Array()
 	var cache := {}
+	var ys := {}
+	var sink_deep := 0.0
+	if SUBMERGE_LAYERS.has(layer):
+		sink_deep = 0.04
+	elif SUBMERGE_TRAFFIC.has(layer):
+		sink_deep = 0.5
+	var raster := Terrain.has_water()
+	var wlim := Terrain.NO_WATER * 0.5
 	var rc := cos(uv_rot)
 	var rs := sin(uv_rot)
 	var tris := flat.size() / 6
@@ -518,7 +562,16 @@ static func _ground_arrays(flat: Array, lh: float, uvs: float, origin: Array, uv
 					var nr := Terrain.normal(wx, wz, 2.0)
 					g = Vector4(Terrain.height(wx, wz), nr.x, nr.y, nr.z)
 					cache[p] = g
-				verts.append(Vector3(p.x, g.x + lh, p.y))
+					var yy := g.x + lh
+					if sink_deep > 0.0:
+						var lv := Terrain.water_level(wx, wz) if raster else Terrain.NO_WATER
+						if lv > wlim:
+							if lv - g.x > sink_deep:
+								yy = g.x - SUNK
+						elif not water_ix.is_empty() and sink_deep < 0.1 and Terrain.point_in_index(water_ix, p.x, p.y):
+							yy = g.x - SUNK
+					ys[p] = yy
+				verts.append(Vector3(p.x, ys[p], p.y))
 				normals.append(Vector3(g.y, g.z, g.w))
 				uv.append(Vector2(wx * rc + wz * rs, wz * rc - wx * rs) * uvs)
 	if not lane.is_empty() and tris > 0:

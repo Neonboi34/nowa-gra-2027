@@ -216,8 +216,13 @@ static func in_water_polygon(x: float, z: float) -> int:
 	if grid.is_empty():
 		return 0
 	var org: Vector2 = e["org"]
-	var lx := x - org.x
-	var lz := z - org.y
+	return 1 if point_in_index(e, x - org.x, z - org.y) else 0
+
+
+static func point_in_index(e: Dictionary, lx: float, lz: float) -> bool:
+	var grid: Dictionary = e.get("grid", {})
+	if grid.is_empty():
+		return false
 	var cx := clampi(int(lx / WATER_CELL), 0, WATER_CELLS - 1)
 	var cz := clampi(int(lz / WATER_CELL), 0, WATER_CELLS - 1)
 	var list: PackedInt32Array = grid.get(cz * WATER_CELLS + cx, PackedInt32Array())
@@ -236,8 +241,8 @@ static func in_water_polygon(x: float, z: float) -> int:
 		var sg := 1.0 if area > 0.0 else -1.0
 		if _edge_out(ax, az, bx, bz, lx, lz, sg) or _edge_out(bx, bz, qx, qz, lx, lz, sg) or _edge_out(qx, qz, ax, az, lx, lz, sg):
 			continue
-		return 1
-	return 0
+		return true
+	return false
 
 
 static func _edge_out(px: float, pz: float, qx: float, qz: float, lx: float, lz: float, sg: float) -> bool:
