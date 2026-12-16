@@ -95,7 +95,7 @@ void fragment() {
 		float wmod = 0.55 + 0.7 * texture(detail, vec2(along * 0.06, lat * 0.2) + vec2(0.3, 0.6)).r;
 		float wq = (abs(lm) - 0.8) / 0.38;
 		float wpath = exp(-wq * wq) * vw;
-		col *= 1.0 - 0.15 * wpath * wmod;
+		col *= 1.0 - 0.24 * wpath * wmod;
 		col *= 1.0 + 0.04 * vw * (1.0 - wpath);
 		float oil_n = texture(detail, p * 0.55 + vec2(0.6, 0.1)).r;
 		float oil_m = mix(exp(-(lm * lm) / 0.16) * vw, 1.0, jn * lane_ok);
@@ -103,20 +103,33 @@ void fragment() {
 		col *= 1.0 - 0.38 * oil;
 		float dust = (1.0 - smoothstep(0.0, 1.0, to_edge)) * vw;
 		col = mix(col, col * 1.22 + vec3(0.025, 0.022, 0.015), dust * (0.35 + 0.5 * n2));
+		float sseg = along / 7.3;
+		float sdist = abs(fract(sseg) - 0.5) * 7.3;
+		float sact = step(0.45, hash(vec2(floor(sseg + 0.5), floor(p.x * 0.01 + p.y * 0.013) + 2.0)));
+		float seam_t = (1.0 - smoothstep(0.018, 0.06, sdist)) * sact * vw;
+		float seam_b = (1.0 - smoothstep(0.07, 0.2, sdist)) * sact * vw;
+		col *= 1.0 + 0.16 * seam_b * fade;
+		col *= 1.0 - 0.6 * seam_t * fade;
+		float lseam = (1.0 - smoothstep(0.015, 0.05, abs(abs(lm) - (half_w / lanes) * 0.995))) * vw * step(1.5, lanes);
+		col *= 1.0 - 0.3 * lseam * fade;
+		float age = smoothstep(0.35, 0.7, texture(detail, p * 0.0075 + vec2(0.77, 0.52)).r);
+		col = mix(col * vec3(0.92, 0.92, 0.95), col * vec3(1.32, 1.3, 1.26), age);
 		float crumble = (1.0 - smoothstep(0.03, 0.3, to_edge + (n2 - 0.5) * 0.4)) * vw;
 		col = mix(col, vec3(0.3, 0.27, 0.22) * (0.8 + 0.4 * n2), crumble * 0.8);
+		float creep = (1.0 - smoothstep(0.0, 0.55, to_edge + (n1 - 0.5) * 0.6)) * vw * smoothstep(0.5, 0.7, n2) * fade;
+		col = mix(col, vec3(0.16, 0.24, 0.09) * (0.8 + 0.5 * n1), creep * 0.7);
 		vec2 pc = vec2(along / 8.0, (lat + 16.0) / 3.5);
 		vec2 pcell = floor(pc);
 		vec2 pf = fract(pc);
 		float ph = hash(pcell + 31.7);
-		if (ph > 0.88) {
+		if (ph > 0.8) {
 			vec2 plo = vec2(hash(pcell + 1.3), hash(pcell + 2.9)) * 0.35;
 			vec2 phi = plo + vec2(0.25 + 0.35 * hash(pcell + 5.5), 0.3 + 0.35 * hash(pcell + 8.1));
 			vec2 pin = step(plo, pf) * step(pf, phi);
 			float inside_p = pin.x * pin.y;
 			float seam = inside_p * (1.0 - step(0.03, min(min(pf.x - plo.x, phi.x - pf.x), min(pf.y - plo.y, phi.y - pf.y)) * 3.5));
-			col *= mix(1.0, mix(0.8, 1.14, hash(pcell + 4.4)), inside_p);
-			col *= 1.0 - 0.3 * seam * fade;
+			col *= mix(1.0, mix(0.68, 1.26, hash(pcell + 4.4)), inside_p);
+			col *= 1.0 - 0.5 * seam * fade;
 		}
 		float cr = abs(texture(detail, p * 0.75 + vec2(0.3, 0.1)).r - 0.5);
 		float cmask = texture(detail, p * 0.09 + vec2(0.4, 0.2)).r;
@@ -187,6 +200,9 @@ void fragment() {
 			float leaf = step(length((lfl - lo) * vec2(1.0, 1.7)), 0.17) * step(0.55, lh) * smoothstep(0.35, 0.6, n1) * fade;
 			col = mix(col, mix(vec3(0.62, 0.34, 0.1), vec3(0.45, 0.22, 0.08), hash(lcl + 9.9)), leaf * 0.9);
 		}
+		float miss = step(0.983, hash(sid + 77.7)) * (1.0 - setts) * lane_ok;
+		col = mix(col, vec3(0.28, 0.22, 0.15) * (0.7 + 0.6 * n2), miss * 0.9);
+		col = mix(col, vec3(0.2, 0.32, 0.1) * (0.8 + 0.4 * n2), miss * step(0.5, hash(sid + 5.5)) * 0.6);
 		col = mix(gcol, col, mix(1.0, grout, fade));
 	} else if (pattern == 2) {
 		float seg = floor(along / 1.0);
@@ -288,6 +304,11 @@ void fragment() {
 		col *= 0.85 + 0.3 * (w1 * 0.6 + w2 * 0.4);
 		rough = 0.12;
 		wet_k = 0.0;
+	}
+	if (pattern != 3 && pattern != 5 && pattern != 7) {
+		float mac = texture(detail, p * 0.0033 + vec2(0.12, 0.66)).r;
+		col *= 0.86 + 0.28 * mac;
+		col *= mix(vec3(0.97, 0.99, 1.03), vec3(1.04, 1.0, 0.95), mac);
 	}
 	float wet = clamp(wetness, 0.0, 1.0) * wet_k;
 	col *= 1.0 - 0.35 * wet;

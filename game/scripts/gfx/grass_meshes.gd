@@ -32,6 +32,7 @@ static func material() -> ShaderMaterial:
 	if _mat == null:
 		_mat = ShaderMaterial.new()
 		_mat.shader = load("res://shaders/grass.gdshader")
+		_mat.set_shader_parameter("detail", ProcTex.noise_gray(5, 0.0, 1.0, 0.03))
 	return _mat
 
 
