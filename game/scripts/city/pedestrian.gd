@@ -1,7 +1,8 @@
 class_name Pedestrian
 extends Node3D
 
-enum State { WALK, DODGE, FLEE, DOWN, CALL, KNOCKED }
+enum State { WALK, DODGE, FLEE, DOWN, CALL, KNOCKED, REACT }
+enum Reaction { NONE, AIM, WATCH, MEET, SHELTER }
 enum Mode { MOVE, WAIT, IDLE, WORK, SEEK, SIT, CHAT }
 enum Work { NONE, SWEEP, LITTER }
 
@@ -29,6 +30,24 @@ const JACKETS := [
 	Color(0.18, 0.3, 0.48), Color(0.55, 0.3, 0.32),
 ]
 
+var reaction := Reaction.NONE
+var generation := 0
+var panic_delay := 0.0
+var panic_origin := Vector2.ZERO
+var panic_cooldown := 0.0
+var social_until := 0.0
+var rain_checked := false
+var escape_path := PackedVector2Array()
+var escape_index := 0
+var _target := Vector2.ZERO
+var _centre := Vector2.ZERO
+var _partner: Pedestrian
+var _talk := false
+var _gesture_t := 0.0
+var _arrived := false
+var _wary := 0.0
+var _backing := false
+var _approach := 0.0
 var manager: PedestrianManager
 var state := State.WALK
 var mode := Mode.MOVE
@@ -254,7 +273,7 @@ func pos2() -> Vector2:
 
 
 func walk_speed() -> float:
-	return speed * _speed_k
+	return speed * _speed_k * (clampf(1.3 + body.look.energy * 0.15, 1.3, 1.6) if exposed() else 1.0)
 
 
 func heading() -> Vector2:
@@ -561,6 +580,7 @@ func knock(by: Vehicle, impact_v: Vector2) -> void:
 	hp -= spd * 3.5
 	if spd < 7.0 and hp > 0.0:
 		_close_phone()
+		_stop_reaction()
 		state = State.KNOCKED
 		body.ragdoll(push * 0.85, 0.5, lift, false, _rng.randf_range(1.4, 3.0), by)
 		CharEvents.emit(global_position, 20.0, CharEvents.Kind.SCREAM, 0.8)
@@ -578,6 +598,7 @@ func thrown(push: Vector3, dv: float, by: PhysicsBody3D) -> void:
 		_go_down(push, 0.8, lift, by)
 	else:
 		_close_phone()
+		_stop_reaction()
 		state = State.KNOCKED
 		body.ragdoll(push, 0.8, lift, false, _rng.randf_range(1.6, 3.2), by)
 		CharEvents.emit(global_position, 20.0, CharEvents.Kind.SCREAM, 0.8)
@@ -611,6 +632,7 @@ func take_damage(amount: float, info: Dictionary) -> void:
 		_threat = Vector2(from.x, from.z)
 		if impulse.length() >= 6.0 or hp < 10.0:
 			_close_phone()
+			_stop_reaction()
 			state = State.KNOCKED
 			body.ragdoll(impulse, 0.9, 0.65, false, 1.1)
 			return
@@ -626,6 +648,7 @@ func take_damage(amount: float, info: Dictionary) -> void:
 func start_call(sev: float) -> void:
 	if state == State.DOWN or state == State.KNOCKED or called:
 		return
+	_stop_reaction()
 	called = true
 	call_sev = sev
 	state = State.CALL
@@ -655,6 +678,7 @@ func _close_phone() -> void:
 
 
 func _go_down(push: Vector3, hit_y := 1.0, lift := 0.0, ignore: PhysicsBody3D = null) -> void:
+	_stop_reaction()
 	state = State.DOWN
 	_close_phone()
 	remove_from_group("traffic_obstacles")
@@ -693,12 +717,21 @@ func _on_got_up() -> void:
 	panic(_threat, 6.0)
 
 
-func panic(from: Vector2, duration: float) -> void:
+func panic(from: Vector2, duration: float, depth := 0) -> void:
 	if state == State.DOWN or state == State.CALL or state == State.KNOCKED:
 		return
+	_stop_reaction()
 	_end_idle()
 	_drop_tool()
+	manager.break_pair(self)
+	panic_delay = 0.0
+	generation = depth
+	panic_cooldown = duration + 12.0
 	if state != State.FLEE:
+		escape_path.clear()
+		escape_index = 0
+		if manager.net_ok:
+			manager.request_plan(self, false, -1, true)
 		body.look_at_point(Vector3(from.x, global_position.y + 1.2, from.y), 0.7)
 		if _rng.randf() < 0.25 + body.look.nervous * 0.45:
 			body.play(CharBody.Gesture.COVER_HEAD, _rng.randf_range(0.8, 1.8))
@@ -718,6 +751,11 @@ func recovering_road() -> bool:
 
 
 func tick(delta: float) -> void:
+	panic_cooldown = maxf(0.0, panic_cooldown - delta)
+	if panic_delay > 0.0:
+		panic_delay -= delta
+		if panic_delay <= 0.0 and state == State.WALK:
+			panic(panic_origin, 5.0 / generation, generation)
 	if state != State.DOWN and state != State.KNOCKED and mode != Mode.SIT and _recover_building(delta):
 		_snap_feet(delta)
 		return
@@ -732,6 +770,8 @@ func tick(delta: float) -> void:
 			if body.is_ragdoll():
 				global_position = Terrain.at(body.ground_pos())
 			return
+		State.REACT:
+			_tick_reaction(delta)
 		State.FLEE:
 			body.set_mood(1.0, 0.0, 0.0)
 			_tick_escape(delta)
@@ -742,7 +782,7 @@ func tick(delta: float) -> void:
 			body.set_mood(0.35, 0.2, 0.0)
 			_tick_call(delta)
 		_:
-			body.set_mood(0.0, 0.0, body.look.friendly * 0.4 - 0.1)
+			body.set_mood(0.32 if exposed() else 0.0, 0.0, body.look.friendly * 0.4 - 0.1)
 			_tick_walk(delta)
 
 	_snap_feet(delta)
@@ -1223,7 +1263,16 @@ func _tick_escape(delta: float) -> void:
 	_steer_t -= delta
 	if _steer_t <= 0.0 or _run_dir == Vector2.ZERO:
 		_steer_t = 0.12
-		var want := _free_dir(_away, 3.0)
+		var preferred := _away
+		if state == State.FLEE:
+			while escape_index < escape_path.size() and pos2().distance_to(escape_path[escape_index]) < 1.0:
+				escape_index += 1
+			if escape_index < escape_path.size():
+				preferred = pos2().direction_to(escape_path[escape_index])
+				if preferred.dot(_away) < -0.5 or manager.on_road(pos2() + preferred * 0.75):
+					escape_path.clear()
+					preferred = _away
+		var want := _free_dir(preferred, 3.0)
 		if _run_dir == Vector2.ZERO:
 			_run_dir = want
 		_away_goal = want
@@ -1302,6 +1351,7 @@ func _tick_call(delta: float) -> void:
 func dodge(away: Vector2, t: float) -> void:
 	if state == State.DOWN or state == State.FLEE or state == State.CALL or state == State.KNOCKED:
 		return
+	_stop_reaction()
 	if state != State.DODGE:
 		body.flinch(global_position - Vector3(away.x, 0, away.y), 0.35)
 	_end_idle()
@@ -1316,3 +1366,122 @@ func _tick_down(delta: float) -> void:
 		global_position = Terrain.at(body.ground_pos())
 	if _puddle:
 		_puddle.scale = Vector3.ONE * minf(0.2 + down_time * 0.3, 1.8)
+
+
+func exposed() -> bool:
+	return Atmosphere.rain > 0.3 and body.look.carry != CharLook.Carry.UMBRELLA
+
+
+func available() -> bool:
+	return moving() and not crossing() and leader == null and buddy == null and work == Work.NONE and panic_delay <= 0.0 and panic_cooldown <= 0.0
+
+
+func _stop_reaction() -> void:
+	if reaction == Reaction.NONE:
+		return
+	if reaction != Reaction.SHELTER:
+		body.stop_gesture()
+	body.clear_look()
+	_partner = null
+	reaction = Reaction.NONE
+
+
+func react(kind: Reaction, target: Vector2, centre: Vector2, duration: float) -> void:
+	_stop_reaction()
+	_end_idle()
+	manager.break_pair(self)
+	state = State.REACT
+	reaction = kind
+	_target = target
+	_centre = centre
+	timer = duration
+	_gesture_t = 0.0
+	_arrived = false
+	_approach = 30.0
+	_vel_s = 0.0
+	_pos = pos2()
+
+
+func aimed_at(origin: Vector2) -> void:
+	if reaction != Reaction.AIM:
+		if state != State.WALK and state != State.REACT:
+			return
+		react(Reaction.AIM, pos2(), origin, 2.0)
+		_wary = 0.0
+		_backing = false
+	_centre = origin
+	timer = 2.0
+	body.look_at_point(Vector3(origin.x, global_position.y + 1.5, origin.y), 0.4)
+
+
+func meet(other: Pedestrian, duration: float, first: bool) -> void:
+	react(Reaction.MEET, pos2(), other.pos2(), duration)
+	_partner = other
+	_talk = first
+
+
+func _tick_reaction(delta: float) -> void:
+	_pos = pos2()
+	_gesture_t -= delta
+	if reaction == Reaction.AIM:
+		if timer >= 1.75 or _arrived:
+			_wary += delta
+		elif not _arrived:
+			_wary = 0.0
+		timer -= delta
+		body.set_mood(minf(0.95, 0.15 + _wary * 1.6), 0.0, 0.0)
+		if _wary >= 0.45 and not _arrived:
+			_arrived = true
+			if body.look.nervous > 0.75:
+				panic(_centre, 5.0)
+				return
+			elif body.look.nervous > 0.5:
+				body.hold(CharBody.Gesture.COVER_HEAD)
+			elif body.look.energy > 1.05:
+				_backing = true
+			else:
+				body.hold(CharBody.Gesture.HANDS_UP)
+		if _backing:
+			var next := _pos + _centre.direction_to(_pos) * delta * 0.75
+			if manager.clear_step(self, next):
+				_move_to(next, 100.0, delta, false)
+	elif reaction == Reaction.MEET:
+		timer -= delta
+		if not is_instance_valid(_partner) or _partner.reaction != Reaction.MEET:
+			timer = 0.0
+		else:
+			_centre = _partner.pos2()
+			if _gesture_t <= 0.0:
+				_gesture_t = 1.6
+				body.play(CharBody.Gesture.TALK if _talk else CharBody.Gesture.NOD, 1.4)
+				_talk = not _talk
+				body.look_at_node(_partner, 1.7)
+	else:
+		body.set_mood(0.12, 0.0, 0.0)
+		if reaction == Reaction.SHELTER and not exposed():
+			timer = 0.0
+		elif not _arrived and _pos.distance_to(_target) > 0.25:
+			_approach -= delta
+			var next := _pos.move_toward(_target, walk_speed() * delta)
+			if _approach > 0.0 and not manager.on_road(next) and not Sight.inside_building(next):
+				_move_to(next, 150.0, delta, true)
+				return
+			timer = 0.0
+		else:
+			_arrived = true
+			timer -= delta
+			if reaction == Reaction.WATCH and _gesture_t <= 0.0:
+				_gesture_t = _rng.randf_range(2.0, 4.0)
+				var choices: Array[CharBody.Gesture] = [CharBody.Gesture.POINT, CharBody.Gesture.PHONE, CharBody.Gesture.SHRUG, CharBody.Gesture.TALK]
+				body.play(choices[_rng.randi_range(0, 3)], _gesture_t - 0.3)
+				body.look_at_point(Vector3(_centre.x, global_position.y + 0.8, _centre.y), _gesture_t)
+	_face(_centre - _pos, delta)
+	if timer <= 0.0:
+		var resume := reaction == Reaction.MEET
+		var report := reaction == Reaction.AIM and _arrived and not called and body.look.friendly > 0.8
+		_stop_reaction()
+		state = State.WALK
+		if report:
+			start_call(0.4)
+		elif not resume:
+			manager.rejoin(self)
