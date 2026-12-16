@@ -11,11 +11,11 @@ const LAYER_COLORS := {
 	"industrial": Color(0.44, 0.43, 0.41),
 	"water": Color(0.2, 0.3, 0.38),
 	"rail": Color(0.32, 0.28, 0.25),
-	"road": Color(0.36, 0.37, 0.39),
+	"road": Color(0.47, 0.48, 0.5),
 	"parking_asphalt": Color(0.28, 0.28, 0.29),
 	"parking_concrete": Color(0.43, 0.42, 0.4),
 	"sidewalk": Color(0.52, 0.5, 0.46),
-	"curb": Color(0.6, 0.58, 0.55),
+	"curb": Color(0.7, 0.68, 0.64),
 	"marks": Color(0.74, 0.72, 0.66),
 	"gravel": Color(0.78, 0.72, 0.58),
 	"flower": Color(0.17, 0.24, 0.12),
@@ -34,11 +34,11 @@ const LAYER_COLORS_B := {
 	"industrial": Color(0.44, 0.43, 0.41),
 	"water": Color(0.2, 0.3, 0.38),
 	"rail": Color(0.32, 0.28, 0.25),
-	"road": Color(0.38, 0.39, 0.42),
+	"road": Color(0.5, 0.51, 0.54),
 	"parking_asphalt": Color(0.21, 0.21, 0.23),
 	"parking_concrete": Color(0.50, 0.48, 0.45),
 	"sidewalk": Color(0.62, 0.61, 0.58),
-	"curb": Color(0.78, 0.77, 0.74),
+	"curb": Color(0.86, 0.85, 0.81),
 	"marks": Color(0.85, 0.84, 0.8),
 	"gravel": Color(0.84, 0.79, 0.66),
 	"flower": Color(0.17, 0.24, 0.12),
@@ -99,6 +99,7 @@ static var _mats: Dictionary = {}
 const SURFACE_PATTERN := {"road": 12, "sidewalk": 1, "curb": 2, "marks": 3, "rail": 4, "water": 5, "gravel": 6, "flower": 7,
 	"plaza": 8, "shore": 9, "marsh": 10, "parking_asphalt": 0, "parking_concrete": 11}
 static var _surface_shader: Shader
+static var _marks_shader: Shader
 
 
 static func ground(layer: String) -> Material:
@@ -107,8 +108,9 @@ static func ground(layer: String) -> Material:
 	if SURFACE_PATTERN.has(layer):
 		if _surface_shader == null:
 			_surface_shader = load("res://shaders/surface.gdshader")
+			_marks_shader = load("res://shaders/marks.gdshader")
 		var sm := ShaderMaterial.new()
-		sm.shader = _surface_shader
+		sm.shader = _marks_shader if layer == "marks" else _surface_shader
 		sm.set_shader_parameter("base_color", LAYER_COLORS[layer])
 		sm.set_shader_parameter("base_color_b", LAYER_COLORS_B[layer])
 		sm.set_shader_parameter("pattern", SURFACE_PATTERN[layer])

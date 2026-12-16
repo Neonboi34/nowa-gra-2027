@@ -18,6 +18,7 @@ const float TRAIL_SIDE = 256.0;
 uniform vec3 straw = vec3(0.62, 0.55, 0.26);
 uniform vec3 tip_warm = vec3(0.1, 0.1, 0.0);
 uniform float glow = 0.9;
+uniform sampler2D detail : filter_linear_mipmap, repeat_enable;
 uniform float sway_scale = 1.0;
 uniform float bend_scale = 1.0;
 
@@ -25,6 +26,7 @@ varying float v_h;
 varying float v_tone;
 varying float v_across;
 varying float v_tall;
+varying vec2 v_macro;
 
 vec2 trail_push(vec2 p) {
 	vec2 q = p / TRAIL_CELL - 0.5;
@@ -75,6 +77,8 @@ void vertex() {
 	v_across = UV.x * 2.0 - 1.0;
 	v_tone = UV2.x;
 	v_tall = INSTANCE_CUSTOM.w;
+	vec2 rp = MODEL_MATRIX[3].xz;
+	v_macro = vec2(textureLod(detail, rp * 0.0019 + vec2(0.63, 0.27), 0.0).r, textureLod(detail, rp * 0.0042 + vec2(0.17, 0.43), 0.0).r);
 	float rank = INSTANCE_CUSTOM.x;
 	float phase = INSTANCE_CUSTOM.y;
 	float lean = INSTANCE_CUSTOM.z;
@@ -115,8 +119,10 @@ void vertex() {
 void fragment() {
 	float h = clamp(v_h, 0.0, 1.0);
 	vec3 tip = COLOR.rgb * (0.92 + 0.16 * v_tone);
+	float zone = smoothstep(0.3, 0.7, v_macro.x * 0.65 + v_macro.y * 0.35);
+	tip *= mix(vec3(0.78, 0.97, 0.86), vec3(1.25, 1.04, 0.66), zone) * (0.82 + 0.34 * smoothstep(0.25, 0.75, v_macro.y));
 	if (nature_season == 0) {
-		tip *= vec3(1.0, 1.1, 0.92);
+		tip *= vec3(0.97, 1.03, 0.94);
 	} else if (nature_season == 2) {
 		tip = mix(tip, tip * vec3(1.3, 0.9, 0.65), 0.7);
 	} else if (nature_season == 3) {

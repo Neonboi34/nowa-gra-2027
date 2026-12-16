@@ -24,8 +24,8 @@ const BLOCK_PROPS := {
 }
 
 const PALETTES := {
-	GreenMeshes.SHORT: [Color(0.06, 0.24, 0.05), Color(0.13, 0.36, 0.07), Color(0.28, 0.5, 0.1)],
-	GreenMeshes.TALL: [Color(0.1, 0.3, 0.06), Color(0.22, 0.42, 0.09), Color(0.55, 0.52, 0.18)],
+	GreenMeshes.SHORT: [Color(0.07, 0.22, 0.08), Color(0.14, 0.31, 0.1), Color(0.28, 0.4, 0.14)],
+	GreenMeshes.TALL: [Color(0.1, 0.27, 0.08), Color(0.2, 0.35, 0.11), Color(0.44, 0.42, 0.2)],
 	GreenMeshes.WEED: [Color(0.05, 0.25, 0.07), Color(0.1, 0.34, 0.08), Color(0.2, 0.44, 0.1)],
 	GreenMeshes.FERN: [Color(0.04, 0.22, 0.06), Color(0.08, 0.3, 0.07), Color(0.16, 0.42, 0.1)],
 	GreenMeshes.SHRUB: [Color(0.05, 0.2, 0.07), Color(0.1, 0.3, 0.08), Color(0.2, 0.4, 0.1)],
@@ -151,6 +151,10 @@ static func build(data: Dictionary, splat: Image, origin: Array) -> Dictionary:
 	nw.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	nw.seed = 4417
 	nw.frequency = 0.013
+	var ncl := FastNoiseLite.new()
+	ncl.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	ncl.seed = 2207
+	ncl.frequency = 0.085
 	var npf := FastNoiseLite.new()
 	npf.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	npf.seed = 9931
@@ -231,6 +235,7 @@ static func build(data: Dictionary, splat: Image, origin: Array) -> Dictionary:
 						var budget := MEADOW_DETAIL_CAP / (TILES * TILES) - details
 						details += _meadow_patch(bufs, counts, tab, blk, sd, mn, sw, stride,
 							Vector2(ox, oz), Vector2(mcx, mcz), w, pf, budget, patch_rng)
+					var clump := smoothstep(0.0, 0.45, ncl.get_noise_2d(ox + mcx, oz + mcz))
 					var field_edge := not all_field
 					var forest_edge := not all_forest
 					var wf := fposmod(mx0 * 0.113 + mz0 * 0.071, 1.0)
@@ -269,11 +274,14 @@ static func build(data: Dictionary, splat: Image, origin: Array) -> Dictionary:
 							var y := Terrain.height(ox + x, oz + z) - 0.02
 							if roll < tp:
 								_add(bufs, counts, tab, tall_t, clampf(w * 0.7 + k2 * 0.4, 0.0, 1.0), x, y, z, yi, 0.8 + 0.5 * k1, 0.8 + 0.5 * k2, k4)
-							else:
-								_add(bufs, counts, tab, short_t, k2, x, y, z, yi, big, 0.8 + 0.5 * k2, k4)
+							elif k3 < 0.06 + 0.55 * clump + (0.2 if near else 0.0):
+								_add(bufs, counts, tab, short_t, k2, x, y, z, yi, 0.65 + 0.7 * k1, 0.6 + 0.8 * k2, k4 * 0.5 + 0.5 * clump * k1)
 							if near:
 								if k3 < 0.45:
-									_add(bufs, counts, tab, weed_t, k2, x, y, z, yi + 11, 0.9 + 0.5 * k1, 0.9 + 0.5 * k4, wf)
+									var wv := wf
+									if near_wall and k4 > 0.45:
+										wv = 0.8 + 0.19 * k1
+									_add(bufs, counts, tab, weed_t, k2, x, y, z, yi + 11, 0.9 + 0.5 * k1, 0.9 + 0.5 * k4, wv)
 								elif bank and k3 < 0.75:
 									_add(bufs, counts, tab, sedge_t, k2, x, y, z, yi + 5, 0.9 + 0.5 * k1, 0.9 + 0.5 * k4, k4)
 								elif bank and k3 < 0.82:
@@ -434,7 +442,7 @@ static func _add(bufs: Array[PackedFloat32Array], counts: PackedInt32Array, tab:
 	var nv: int = GreenMeshes.VARIANTS[t]
 	var vi := 0
 	if t == GreenMeshes.SHORT:
-		vi = int(vf * 2.0) if vf < 0.8 else 2
+		vi = 0 if vf < 0.1 else (1 if vf < 0.17 else (2 if vf < 0.24 else (3 if vf < 0.52 else (4 if vf < 0.72 else 5))))
 	else:
 		vi = mini(int(vf * float(nv)), nv - 1)
 	buf[o] = c
