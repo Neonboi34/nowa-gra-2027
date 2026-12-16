@@ -73,11 +73,12 @@ vec3 palette(vec3 c, float dn) {
 	float l = dot(c, vec3(0.299, 0.587, 0.114));
 	float warm = smoothstep(0.55, 0.9, l);
 	float cool = smoothstep(0.5, 0.12, l);
-	c *= mix(mix(vec3(1.0), vec3(1.07, 1.02, 0.9), warm), vec3(0.91, 0.95, 1.08), cool);
+	float keep = smoothstep(0.1, 0.26, rgb2hsv(clamp(c, 0.0, 1.0)).y);
+	c *= mix(vec3(1.0), mix(mix(vec3(1.0), vec3(1.07, 1.02, 0.9), warm), vec3(0.94, 0.97, 1.05), cool), keep);
 	vec3 h = rgb2hsv(clamp(c, 0.0, 1.0));
 	h.y = clamp(pow(h.y, 0.8) * sat, 0.0, 1.0);
-	h.y = h.y < 0.1 ? 0.0 : floor(h.y * 5.0 + 0.5) / 5.0;
-	h.x = floor(h.x * 20.0 + 0.5) / 20.0;
+	h.y = h.y < 0.16 ? 0.0 : floor(h.y * 5.0 + 0.5) / 5.0;
+	h.x = mix(h.x, floor(h.x * 20.0 + 0.5) / 20.0, keep);
 	h.z = floor(h.z * 8.0 + 0.5 + dn) / 8.0;
 	return hsv2rgb(vec3(h.x, h.y, max(h.z, 0.07)));
 }
@@ -128,7 +129,7 @@ vec3 ink_color(vec2 uv, vec2 p) {
 	c = pow(c, vec3(mix(0.86, 0.74, nt)));
 	l = dot(c, vec3(0.299, 0.587, 0.114));
 	float band = (floor(l * ink_bands) + 0.5) / ink_bands;
-	float tl = mix(l, band, 0.45);
+	float tl = mix(l, band, 0.45 * (1.0 - nt));
 	c *= clamp(tl / max(l, 0.03), 0.6, 1.5);
 	float g = dot(c, vec3(0.299, 0.587, 0.114));
 	c = mix(vec3(g), c, sat);

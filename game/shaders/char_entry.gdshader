@@ -29,7 +29,7 @@ void fragment() {
 	vec3 wn = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	float day = 1.0 - 0.75 * clamp(night, 0.0, 1.0);
 	EMISSION += mix(ground_fill, sky_fill, wn.y * 0.5 + 0.5) * fill * day * (0.35 + ALBEDO * 4.0);
-	float fres = pow(1.0 - clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0), 3.5);
+	float fres = pow(1.0 - clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0), 6.0);
 	EMISSION += mix(sky_fill, vec3(1.0), 0.5) * rim * fres * 0.5 * day;
 	ROUGHNESS = 0.88;
 }

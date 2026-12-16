@@ -106,7 +106,7 @@ func _resize() -> void:
 		if cells > 0:
 			scale = clampf(2.0 / _block, 0.5, 1.0)
 			msaa = Viewport.MSAA_DISABLED
-	var crisp := on and cells > 0 and Settings.char_read == 2
+	var crisp := on and cells > 0 and Settings.char_read == 2 and bool(style_params.get("crisp_chars", true))
 	if crisp:
 		scale = 1.0
 	_set_overlay(crisp, vp.get_visible_rect().size)
