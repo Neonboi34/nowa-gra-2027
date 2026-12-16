@@ -163,6 +163,7 @@ func _next_point(center: Vector3) -> Vector3:
 
 func _search(delta: float) -> void:
 	body.set_aim(false)
+	body.set_crouch(0.0)
 	var center := _investigation if _investigation.is_finite() else _last_seen
 	if not center.is_finite():
 		center = Wanted.inst.search_c if team == "police" else global_position
@@ -336,7 +337,14 @@ func take_damage(amount: float, info: Dictionary) -> void:
 	if hp <= 0.0:
 		_die(push, kind)
 		return
-	body.flinch(info.get("from", global_position), clampf(d / 30.0, 0.2, 1.0))
+	var hit_k := clampf(d / 30.0, 0.2, 1.0)
+	var hit_from: Vector3 = info.get("from", global_position)
+	if hit_k >= 0.45 and hit_k < 1.0:
+		var away := global_position - hit_from
+		away.y = 0.0
+		body.stagger(away.normalized() if away.length() > 0.01 else -global_basis.z, hit_k)
+	else:
+		body.flinch(hit_from, hit_k)
 	if team == "rage" and hp < max_hp * [0.45, 0.65, 0.16, 0.85][style]:
 		give_up = 0.0
 		escape_time = 6.0
@@ -406,6 +414,7 @@ func _fighter_step(delta: float) -> void:
 		return
 	if body.is_down():
 		body.set_aim(false)
+		body.set_crouch(0.0)
 		if body.is_ragdoll():
 			global_position = Terrain.at(body.ground_pos())
 		return
@@ -464,6 +473,7 @@ func _fighter_step(delta: float) -> void:
 		if _cover:
 			_cover.clear()
 		body.set_aim(false)
+		body.set_crouch(0.0)
 		body.set_mood(0.0, 0.5 if team == "rage" and give_up > 0.0 else 0.05, 0.0)
 		if team == "police" and _home_ready(60.0):
 			_board_walk(delta, 0.55)
@@ -554,7 +564,13 @@ func _fighter_step(delta: float) -> void:
 	want.y = 0.0
 	_face(dir, delta)
 	_move(want, delta)
-	body.set_aim(not melee and not _swim and (_los or calm) and dist < float(WeaponDefs.get_def(weapon)["range"]) * 1.3, weapon != WeaponDefs.PISTOL)
+	var aiming_now := not melee and not _swim and (_los or calm) and dist < float(WeaponDefs.get_def(weapon)["range"]) * 1.3
+	body.set_aim(aiming_now, weapon != WeaponDefs.PISTOL)
+	if aiming_now:
+		body.set_aim_target(tp + Vector3(0, 1.2, 0))
+	else:
+		body.clear_aim_target()
+	body.set_crouch(1.0 if cover_goal.is_finite() and not _swim and global_position.distance_to(cover_goal) < 0.8 else 0.0)
 	if not melee and not calm and not _swim and _los and (not cover_goal.is_finite() or (_peek_t > 0.0 and global_position.distance_to(cover_goal) < 0.65)) and dist < float(WeaponDefs.get_def(weapon)["range"]) * 1.05 and _cd <= 0.0 and _reload_t <= 0.0 and _facing_ok(dir):
 		_shoot(dir, in_car, pl)
 
@@ -624,6 +640,7 @@ func _vehicle_chase(delta: float, pl: Player, dist: float) -> bool:
 	if dist > float(WeaponDefs.get_def(weapon)["range"]) * 1.3:
 		abandoned = true
 		body.set_aim(false)
+		body.set_crouch(0.0)
 		_idle(delta, pl)
 		return true
 	_hold = true
@@ -646,6 +663,7 @@ func _board_walk(delta: float, pace: float) -> void:
 	var d := Vector3(goal.x - global_position.x, 0, goal.z - global_position.z)
 	var dir := d.normalized() if d.length() > 0.01 else Vector3.FORWARD
 	body.set_aim(false)
+	body.set_crouch(0.0)
 	_face(dir, delta)
 	_move(_navigate(goal, delta) * speed * pace, delta)
 	var local := c.to_local(global_position)
@@ -665,6 +683,7 @@ func _shoot(dir: Vector3, in_car: bool, pl: Player) -> void:
 	var def := WeaponDefs.get_def(weapon)
 	if mag <= 0:
 		_reload_t = float(def["reload"]) * 1.3
+		body.play(CharBody.Gesture.RELOAD, minf(_reload_t, 1.6))
 		mag = int(def["mag"])
 		if _bubble_t <= 0.0 and _rng.randf() < 0.4:
 			say(RELOAD_LINES[_rng.randi() % RELOAD_LINES.size()], 1.2)
@@ -697,6 +716,7 @@ func _shoot(dir: Vector3, in_car: bool, pl: Player) -> void:
 		_cd /= Wanted.inst.director.aggression()
 	if mag <= 0:
 		_reload_t = float(def["reload"]) * 1.3
+		body.play(CharBody.Gesture.RELOAD, minf(_reload_t, 1.6))
 		mag = int(def["mag"])
 
 

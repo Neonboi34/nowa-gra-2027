@@ -641,7 +641,13 @@ func take_damage(amount: float, info: Dictionary) -> void:
 		_run_spd = impulse.length()
 		_steer_t = 0.15
 		_away_goal = _run_dir
-	body.flinch(from, clampf(amount / 25.0, 0.3, 1.0))
+	var hit_k := clampf(amount / 25.0, 0.3, 1.0)
+	if hit_k >= 0.5 and hit_k < 1.0:
+		var away := global_position - from
+		away.y = 0.0
+		body.stagger(away.normalized() if away.length() > 0.01 else -global_basis.z, hit_k)
+	else:
+		body.flinch(from, hit_k)
 	panic(Vector2(from.x, from.z), 7.0)
 
 

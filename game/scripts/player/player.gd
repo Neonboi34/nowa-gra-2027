@@ -129,6 +129,10 @@ func _update_body() -> void:
 	body.set_aim(aiming and gun and on_foot and _tumble_t <= 0.0, inventory.current != WeaponDefs.PISTOL)
 	if aiming and on_foot:
 		body.look_at_point(aim_point, 0.25)
+	if aiming and gun and on_foot:
+		body.set_aim_target(aim_point)
+	else:
+		body.clear_aim_target()
 
 
 func _muzzle_vis() -> Vector3:
@@ -632,7 +636,14 @@ func take_damage(amount: float, info: Dictionary) -> void:
 	_last_push = push
 	if kind != "bullet":
 		_knock = push
-	body.flinch(info.get("from", global_position), clampf(d / 30.0, 0.2, 1.0))
+	var hit_k := clampf(d / 30.0, 0.2, 1.0)
+	var hit_from: Vector3 = info.get("from", global_position)
+	if hit_k >= 0.45 and hit_k < 1.0:
+		var away := global_position - hit_from
+		away.y = 0.0
+		body.stagger(away.normalized() if away.length() > 0.01 else -global_basis.z, hit_k)
+	else:
+		body.flinch(hit_from, hit_k)
 	if Combat.inst and Combat.inst.camera:
 		Combat.inst.camera.add_shake(clampf(d / 60.0, 0.05, 0.6))
 	if hp <= 0.0:

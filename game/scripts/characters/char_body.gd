@@ -4,19 +4,17 @@ extends Node3D
 signal settled
 signal got_up
 
-enum Gesture { NONE, WAVE, POINT, SHRUG, HANDS_UP, COVER_HEAD, FIST, PHONE, LOOK_AROUND, SCRATCH, STRETCH, WATCH, NOD, CHEER, PUNCH, SWING, THROW, ROLL, CROSS_ARMS, HANDS_HIPS, BROOM_CARRY, SWEEP, GRAB_CARRY, PICKUP, SIT, TALK, PET, KICK, SHOVE, GUARD }
+enum Gesture { NONE, WAVE, POINT, SHRUG, HANDS_UP, COVER_HEAD, FIST, PHONE, LOOK_AROUND, SCRATCH, STRETCH, WATCH, NOD, CHEER, PUNCH, SWING, THROW, ROLL, CROSS_ARMS, HANDS_HIPS, BROOM_CARRY, SWEEP, GRAB_CARRY, PICKUP, SIT, TALK, PET, KICK, SHOVE, GUARD, RELOAD }
 
 const GESTURE_LEN := {
 	Gesture.WAVE: 2.6, Gesture.POINT: 1.8, Gesture.SHRUG: 1.6, Gesture.HANDS_UP: 3.0, Gesture.COVER_HEAD: 2.0,
 	Gesture.FIST: 1.8, Gesture.PHONE: 4.0, Gesture.LOOK_AROUND: 3.4, Gesture.SCRATCH: 2.0, Gesture.STRETCH: 3.0,
 	Gesture.WATCH: 2.0, Gesture.NOD: 0.9, Gesture.CHEER: 2.4, Gesture.PUNCH: 0.32, Gesture.SWING: 0.45,
 	Gesture.THROW: 0.55, Gesture.ROLL: 0.35, Gesture.CROSS_ARMS: 8.0, Gesture.HANDS_HIPS: 5.0,
-	Gesture.PET: 2.4,
+	Gesture.PET: 2.4, Gesture.RELOAD: 1.1,
 }
 const FAST := [Gesture.PUNCH, Gesture.SWING, Gesture.THROW, Gesture.ROLL, Gesture.KICK, Gesture.SHOVE, Gesture.GUARD]
 const BLEND_IN := 0.45
-const GETUP_A := 0.85
-const GETUP_B := 0.95
 const RATE := [44.0, 12.0, 10.0, 8.0, 7.0, 8.0, 10.0, 11.0, 12.0, 8.0, 10.0, 11.0, 12.0, 44.0, 44.0, 44.0, 44.0, 44.0, 44.0]
 const FREQ := [0.0, 15.0, 13.0, 12.0, 11.0, 13.0, 11.5, 12.5, 15.0, 13.0, 11.5, 12.5, 15.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 const ZETA := [1.0, 0.7, 0.62, 0.55, 0.5, 0.6, 0.48, 0.42, 0.36, 0.6, 0.48, 0.42, 0.36, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
@@ -53,7 +51,7 @@ const SPRINT_TO := 7.5
 const UPPER_ONLY := [Gesture.TALK, Gesture.PHONE, Gesture.POINT, Gesture.WAVE, Gesture.NOD, Gesture.SHRUG, Gesture.HANDS_UP,
 	Gesture.FIST, Gesture.COVER_HEAD, Gesture.CHEER, Gesture.CROSS_ARMS, Gesture.HANDS_HIPS, Gesture.WATCH, Gesture.SCRATCH,
 	Gesture.LOOK_AROUND, Gesture.STRETCH, Gesture.BROOM_CARRY, Gesture.GRAB_CARRY, Gesture.GUARD, Gesture.PUNCH, Gesture.SWING,
-	Gesture.THROW, Gesture.SHOVE]
+	Gesture.THROW, Gesture.SHOVE, Gesture.RELOAD]
 const LEG_BONES := [CharMesh.HIPS, CharMesh.ULEG_L, CharMesh.LLEG_L, CharMesh.FOOT_L, CharMesh.ULEG_R, CharMesh.LLEG_R, CharMesh.FOOT_R]
 
 static var all: Array = []
@@ -125,6 +123,21 @@ var _g_out := false
 var _aim := false
 var _aim_two := false
 var _aim_w := 0.0
+var _aim_pt := Vector3.ZERO
+var _aim_has := false
+var _aim_pitch := 0.0
+var _aim_yaw := 0.0
+var _reload_w := 0.0
+var _crouch_t := 0.0
+var _crouch := 0.0
+var _stag_t := -1.0
+var _stag_dir := Vector2.ZERO
+var _stag_k := 0.0
+var _swim_on := false
+var _swim_w := 0.0
+var _swim_c := 0.0
+var _swim_chk := 0.0
+var _getup_up := false
 
 var _sp := Vector2.ZERO
 var _spv := Vector2.ZERO
@@ -543,6 +556,47 @@ func set_aim(on: bool, two_hands := false) -> void:
 	_aim_two = two_hands
 
 
+func set_aim_target(p: Vector3) -> void:
+	_aim_pt = p
+	_aim_has = true
+
+
+func clear_aim_target() -> void:
+	_aim_has = false
+
+
+func aim_pitch() -> float:
+	return _aim_pitch
+
+
+func set_crouch(k: float) -> void:
+	_crouch_t = clampf(k, 0.0, 1.0)
+
+
+func crouch_level() -> float:
+	return _crouch
+
+
+func stagger(push_dir: Vector3, k: float) -> void:
+	if _down or _rag != null or skel == null:
+		return
+	var local := global_basis.inverse() * push_dir
+	var d := Vector2(local.x, local.z)
+	if d.length() < 0.01:
+		d = Vector2(0.0, 1.0)
+	_stag_dir = d.normalized()
+	_stag_k = clampf(k, 0.2, 1.0)
+	_stag_t = 0.0
+
+
+func is_staggering() -> bool:
+	return _stag_t >= 0.0
+
+
+func is_swimming() -> bool:
+	return _swim_w > 0.5
+
+
 func flinch(from: Vector3, strength: float) -> void:
 	var away := global_basis.inverse() * (global_position - from)
 	away.y = 0.0
@@ -566,6 +620,7 @@ func ragdoll(push: Vector3, hit_y := 1.0, lift := 0.0, kill := true, getup_delay
 	if skel == null:
 		return
 	_ride = false
+	_stag_t = -1.0
 	_getup_t = -1.0
 	_down = true
 	_down_t = 0.0
@@ -596,6 +651,7 @@ func reset() -> void:
 	_down = false
 	_getup_t = -1.0
 	_getup_after = -1.0
+	_stag_t = -1.0
 	_g = Gesture.NONE
 	_g_lin = 0.0
 	_aim_w = 0.0
@@ -621,10 +677,12 @@ func _on_rag_settled() -> void:
 
 func _begin_getup() -> void:
 	var hips_w := skel.global_transform * skel.get_bone_global_pose(CharMesh.HIPS)
+	var chest_w := skel.global_transform * skel.get_bone_global_pose(CharMesh.CHEST)
+	_getup_up = chest_w.basis.z.y < 0.0
 	var fwd := -hips_w.basis.z
 	fwd.y = 0.0
 	if fwd.length() < 0.2:
-		fwd = hips_w.basis.y
+		fwd = -hips_w.basis.y if _getup_up else hips_w.basis.y
 		fwd.y = 0.0
 	if fwd.length() < 0.01:
 		fwd = Vector3.FORWARD
@@ -1336,16 +1394,37 @@ func _animate(dt: float) -> void:
 		for i in LEG_BONES.size():
 			_tq[LEG_BONES[i]] = kept[i]
 	_aim_w = move_toward(_aim_w, 1.0 if _aim else 0.0, dt * 7.0)
+	var aim_left_ik := 0.0
 	if _aim_w > 0.0:
 		var aw := smoothstep(0.0, 1.0, _aim_w)
-		_layer(CharMesh.UARM_R, Vector3(1.5, 0.0, 0.05), aw)
-		_layer(CharMesh.LARM_R, Vector3(0.05, 0, 0), aw)
-		_layer(CharMesh.HAND_R, Vector3.ZERO, aw)
-		_layer(CharMesh.CLAV_R, Vector3(0, 0.12, 0.02), aw)
+		var ak := 1.0 - _reload_w
+		var goal := Vector2.ZERO
+		if _aim_has:
+			goal = CharActions.aim_angles(to_local(_aim_pt), _jp[CharMesh.UARM_R])
+		var ka := 1.0 - exp(-16.0 * dt)
+		_aim_pitch = lerpf(_aim_pitch, goal.x, ka)
+		_aim_yaw = lerpf(_aim_yaw, goal.y, ka)
+		var arm_w := aw * ak
 		if _aim_two:
-			_layer(CharMesh.UARM_L, Vector3(1.35, -0.55, 0.0), aw)
-			_layer(CharMesh.LARM_L, Vector3(0.5, 0, 0), aw)
-			_layer(CharMesh.CLAV_L, Vector3(0, -0.12, 0), aw)
+			_layer(CharMesh.UARM_R, Vector3(1.3 + _aim_pitch, 0.0, 0.12 - _aim_yaw * 0.6), arm_w)
+			_layer(CharMesh.LARM_R, Vector3(0.45, 0, 0), arm_w)
+			_layer(CharMesh.UARM_L, Vector3(1.35, -0.55, 0.0), arm_w)
+			_layer(CharMesh.LARM_L, Vector3(0.5, 0, 0), arm_w)
+			_layer(CharMesh.CLAV_L, Vector3(0, -0.12, 0), arm_w)
+			_addq(CharMesh.CHEST, Vector3(_aim_pitch * 0.1, _aim_yaw * 0.4 - 0.18 * aw, 0))
+			_addq(CharMesh.HEAD, Vector3(0.12 * aw, 0, 0))
+			aim_left_ik = arm_w
+		else:
+			_layer(CharMesh.UARM_R, Vector3(1.5 + _aim_pitch, 0.0, 0.05 - _aim_yaw * 0.6), arm_w)
+			_layer(CharMesh.LARM_R, Vector3(0.05, 0, 0), arm_w)
+			_arm(true, [Vector3(0.75, -0.2, -0.12), Vector3(1.75, 0, 0)], arm_w * 0.8)
+			_addq(CharMesh.CHEST, Vector3(_aim_pitch * 0.08, _aim_yaw * 0.4 + 0.1 * aw, 0))
+		_layer(CharMesh.HAND_R, Vector3.ZERO, arm_w)
+		_layer(CharMesh.CLAV_R, Vector3(0, 0.12, 0.02), arm_w)
+	elif _aim_pitch != 0.0 or _aim_yaw != 0.0:
+		_aim_pitch = 0.0
+		_aim_yaw = 0.0
+	_actions(dt)
 	if auto_idle and w < 0.1 and _g == Gesture.NONE and not _aim and fear < 0.3:
 		_idle_t += dt
 		if _idle_t > _idle_next:
@@ -1358,8 +1437,10 @@ func _animate(dt: float) -> void:
 			_g_out = true
 	if _entry_active:
 		_animate_entry_pose()
-	var plant := not _entry_active and _getup_t < 0.0 and _g != Gesture.ROLL and spd < 0.12 and _gw < 0.1 and _g != Gesture.SIT and WaterState.depth_at(global_position.x, global_position.z) <= WaterState.SWIM_OUT
+	var plant := not _entry_active and _getup_t < 0.0 and _stag_t < 0.0 and _crouch < 0.05 and _g != Gesture.ROLL and spd < 0.12 and _gw < 0.1 and _g != Gesture.SIT and WaterState.depth_at(global_position.x, global_position.z) <= WaterState.SWIM_OUT
 	_write(dt)
+	if aim_left_ik > 0.01:
+		_aim_support_ik(aim_left_ik)
 	if plant:
 		_plant_idle_feet(1.0 - smoothstep(0.0, 0.1, _gw))
 	else:
@@ -1376,6 +1457,85 @@ func _animate(dt: float) -> void:
 			var local := mesh.global_basis.transposed() * _entry_clip_normal
 			var offset := _entry_clip_normal.dot(mesh.global_position - _entry_clip_point)
 			mesh.set_instance_shader_parameter("entry_plane", Vector4(local.x, local.y, local.z, offset))
+
+
+func _aim_support_ik(w: float) -> void:
+	var hand := skel.get_bone_global_pose(CharMesh.HAND_R).origin
+	var fore := skel.get_bone_global_pose(CharMesh.LARM_R).origin
+	var dir := (hand - fore).normalized()
+	_ik(CharMesh.UARM_L, hand + dir * 0.34 * _s + Vector3.DOWN * 0.05 * _s, Vector3(-0.5, -1.0, 0.3), Quaternion.IDENTITY, true, w)
+
+
+func _actions(dt: float) -> void:
+	_swim_chk -= dt
+	if _swim_chk <= 0.0:
+		_swim_chk = 0.2
+		var gp := global_position
+		_swim_on = WaterState.char_state(WaterState.depth_at(gp.x, gp.z), WaterState.SWIM if _swim_on else WaterState.DRY) == WaterState.SWIM
+	if _crouch_t == 0.0 and _crouch == 0.0 and _stag_t < 0.0 and not _swim_on and _swim_w == 0.0:
+		return
+	_crouch = lerpf(_crouch, _crouch_t, 1.0 - exp(-9.0 * dt))
+	if absf(_crouch - _crouch_t) < 0.005:
+		_crouch = _crouch_t
+	if _crouch > 0.0:
+		var thigh := 0.85 * _crouch
+		var shin := 1.45 * _crouch
+		var leg := _rest[CharMesh.LLEG_L].length()
+		_hip_off.y -= CharActions.crouch_drop(leg, thigh, shin) * 0.9
+		for b: int in [CharMesh.ULEG_L, CharMesh.ULEG_R]:
+			_addq(b, Vector3(thigh, 0, 0))
+		for b: int in [CharMesh.LLEG_L, CharMesh.LLEG_R]:
+			_addq(b, Vector3(-shin, 0, 0))
+		for b: int in [CharMesh.FOOT_L, CharMesh.FOOT_R]:
+			_addq(b, Vector3(shin - thigh, 0, 0))
+		_addq(CharMesh.SPINE, Vector3(-0.22 * _crouch, 0, 0))
+		_addq(CharMesh.CHEST, Vector3(-0.12 * _crouch, 0, 0))
+		_addq(CharMesh.HEAD, Vector3(0.2 * _crouch, 0, 0))
+	if _stag_t >= 0.0:
+		_stag_t += dt
+		if _stag_t >= CharActions.STAGGER_LEN:
+			_stag_t = -1.0
+		else:
+			var env := CharActions.stagger_env(_stag_t / CharActions.STAGGER_LEN)
+			var kk := _stag_k
+			var d := _stag_dir
+			var kn := env.x * kk
+			_hip_off += Vector3(d.x * 0.2, -0.07, d.y * 0.2) * _s * kn
+			_addq(CharMesh.HIPS, Vector3(0.15 * d.y * kn, 0, -0.12 * d.x * kn))
+			_addq(CharMesh.SPINE, Vector3(0.25 * d.y * kn, 0, -0.2 * d.x * kn))
+			_addq(CharMesh.CHEST, Vector3(0.3 * d.y * kn, 0, -0.2 * d.x * kn))
+			_addq(CharMesh.HEAD, Vector3(0.3 * d.y * kn, 0, -0.15 * d.x * kn))
+			_arms2([Vector3(0.45, 0, -0.85), Vector3(0.5, 0, 0)], minf(kn * 1.2, 1.0))
+			var st_l := env.y * kk
+			var st_r := env.z * kk
+			_addq(CharMesh.ULEG_L, Vector3(-d.y * 0.7 * st_l, 0, d.x * 0.5 * st_l))
+			_addq(CharMesh.LLEG_L, Vector3(-0.5 * st_l, 0, 0))
+			_addq(CharMesh.ULEG_R, Vector3(-d.y * 0.7 * st_r, 0, d.x * 0.5 * st_r))
+			_addq(CharMesh.LLEG_R, Vector3(-0.5 * st_r, 0, 0))
+	_swim_w = move_toward(_swim_w, 1.0 if _swim_on else 0.0, dt * 4.0)
+	if _swim_w > 0.0:
+		var sw := smoothstep(0.0, 1.0, _swim_w)
+		_swim_c = fposmod(_swim_c + dt * 4.2, TAU)
+		_layer(CharMesh.HIPS, Vector3(-1.2, 0, 0), sw)
+		_layer(CharMesh.SPINE, Vector3(0.1, 0, 0), sw)
+		_layer(CharMesh.CHEST, Vector3(0.25, 0, 0), sw)
+		_layer(CharMesh.NECK, Vector3(0.55, 0, 0), sw)
+		_layer(CharMesh.HEAD, Vector3(0.45, 0, 0), sw)
+		_layer(CharMesh.CLAV_L, Vector3.ZERO, sw)
+		_layer(CharMesh.CLAV_R, Vector3.ZERO, sw)
+		_hip_off.y = lerpf(_hip_off.y, 0.0, sw)
+		for side in 2:
+			var sg := -1.0 if side == 0 else 1.0
+			var ua := CharMesh.UARM_L if side == 0 else CharMesh.UARM_R
+			var arm := CharActions.swim_arm(_swim_c, sg)
+			_layer(ua, arm[0], sw)
+			_layer(ua + 1, arm[1], sw)
+			_layer(ua + 2, Vector3.ZERO, sw)
+			var ul := CharMesh.ULEG_L if side == 0 else CharMesh.ULEG_R
+			var leg_p := CharActions.swim_leg(_swim_c + float(side) * 0.15, sg)
+			_layer(ul, leg_p[0], sw)
+			_layer(ul + 1, leg_p[1], sw)
+			_layer(ul + 2, leg_p[2], sw)
 
 
 func _animate_entry_pose() -> void:
@@ -1542,6 +1702,7 @@ func _idle_fidget() -> void:
 
 func _gestures(dt: float) -> void:
 	_rate_mul = 1.0
+	_reload_w = 0.0
 	if _g == Gesture.NONE:
 		_g_lin = 0.0
 		return
@@ -1641,33 +1802,71 @@ func _gestures(dt: float) -> void:
 			_layer(CharMesh.CLAV_L, Vector3(0, 0.08, -0.04), wt)
 			_layer(CharMesh.CLAV_R, Vector3(0, -0.08, 0.04), wt)
 		Gesture.GUARD, Gesture.KICK, Gesture.SHOVE:
+			var ph := CharActions.melee_phase(u)
 			var extension := sin(u * PI) * wt
 			_arm(true, P_GUARD, wt)
 			_arm(false, P_GUARD, wt)
 			if _g == Gesture.KICK:
-				_layer(CharMesh.ULEG_R, Vector3(1.55, 0, 0), extension)
-				_layer(CharMesh.LLEG_R, Vector3(-0.15, 0, 0), extension)
-				_addq(CharMesh.SPINE, Vector3(-0.28, 0, 0) * extension)
+				var kw := ph.x * wt
+				var ks := ph.y * wt
+				_layer(CharMesh.ULEG_R, Vector3(lerpf(0.85, 1.55, ph.y), 0, 0), maxf(kw, ks))
+				_layer(CharMesh.LLEG_R, Vector3(lerpf(-1.3, -0.15, ph.y), 0, 0), maxf(kw, ks))
+				_arm(true, [Vector3(0.25, 0, -1.0), Vector3(0.5, 0, 0)], ks)
+				_arm(false, [Vector3(0.9, 0, -0.55), Vector3(0.9, 0, 0)], ks)
+				_addq(CharMesh.SPINE, Vector3(-0.28, 0, 0) * ks)
+				_addq(CharMesh.CHEST, Vector3(0, -0.2 * ks + 0.12 * kw, 0))
+				_hip_off.x -= 0.05 * _s * ks
+				_hip_off.z -= 0.06 * _s * ks
 			elif _g == Gesture.SHOVE:
-				_arm(true, [Vector3(1.5, 0, 0), Vector3.ZERO], extension)
-				_arm(false, [Vector3(1.5, 0, 0), Vector3.ZERO], extension)
+				_arm(true, [Vector3(lerpf(1.1, 1.5, ph.y), 0, 0), Vector3(lerpf(1.2, 0.0, ph.y), 0, 0)], extension)
+				_arm(false, [Vector3(lerpf(1.1, 1.5, ph.y), 0, 0), Vector3(lerpf(1.2, 0.0, ph.y), 0, 0)], extension)
+				_hip_off.z -= 0.1 * _s * ph.y * wt
+				_addq(CharMesh.ULEG_L, Vector3(0.3 * ph.y * wt, 0, 0))
+				_addq(CharMesh.ULEG_R, Vector3(-0.2 * ph.y * wt, 0, 0))
+				_addq(CharMesh.SPINE, Vector3(-0.12 * ph.y * wt, 0, 0))
 		Gesture.PUNCH:
-			var e3 := pow(sin(u * PI), 0.7)
+			var pp := CharActions.melee_phase(u)
 			_arm(true, P_GUARD, wt)
 			var gu: Vector3 = P_GUARD[0]
 			var gl: Vector3 = P_GUARD[1]
-			_arm(false, [gu.lerp(Vector3(1.55, -0.1, -0.1), e3), gl.lerp(Vector3(0.05, 0, 0), e3)], wt)
-			_layer(CharMesh.CLAV_R, Vector3(0, 0.25 * e3, 0.05), wt)
-			_addq(CharMesh.CHEST, Vector3(-0.05, 0.4 * e3, 0) * wt)
-			_addq(CharMesh.SPINE, Vector3(0, 0.15 * e3, 0) * wt)
+			var cocked := gu.lerp(Vector3(0.7, -0.35, -0.3), pp.x)
+			var cocked_l := gl.lerp(Vector3(2.4, 0, 0), pp.x)
+			_arm(false, [cocked.lerp(Vector3(1.55, -0.1, -0.1), pp.y), cocked_l.lerp(Vector3(0.05, 0, 0), pp.y)], wt)
+			_layer(CharMesh.CLAV_R, Vector3(0, 0.25 * pp.y - 0.12 * pp.x, 0.05), wt)
+			_addq(CharMesh.CHEST, Vector3(-0.05, 0.4 * pp.y - 0.25 * pp.x, 0) * wt)
+			_addq(CharMesh.SPINE, Vector3(0, 0.15 * pp.y - 0.1 * pp.x, 0) * wt)
+			_addq(CharMesh.HIPS, Vector3(0, 0.22 * pp.y - 0.15 * pp.x, 0) * wt)
+			_hip_off.z -= 0.1 * _s * pp.y * wt
+			_hip_off.x -= 0.03 * _s * pp.y * wt
+			_addq(CharMesh.ULEG_L, Vector3(0.3 * pp.y * wt, 0, 0))
+			_addq(CharMesh.ULEG_R, Vector3(-0.22 * pp.y * wt, 0, 0))
 		Gesture.SWING:
-			var e4 := smoothstep(0.0, 1.0, u)
-			_layer(CharMesh.UARM_R, Vector3(1.3, lerpf(1.3, -1.2, e4), 0.2), wt)
+			var sp := CharActions.melee_phase(u)
+			var e4 := smoothstep(0.2, 0.95, u)
+			var back := 1.0 - 0.6 * sp.x
+			_layer(CharMesh.UARM_R, Vector3(1.3, lerpf(1.3 * back + sp.x * 0.5, -1.2, e4), 0.2), wt)
 			_layer(CharMesh.LARM_R, Vector3(0.3, 0, 0), wt)
-			_layer(CharMesh.UARM_L, Vector3(1.2, lerpf(0.9, -1.0, e4), -0.1), wt)
+			_layer(CharMesh.UARM_L, Vector3(1.2, lerpf(0.9 * back + sp.x * 0.4, -1.0, e4), -0.1), wt)
 			_layer(CharMesh.LARM_L, Vector3(0.6, 0, 0), wt)
-			_addq(CharMesh.CHEST, Vector3(0, lerpf(0.5, -0.6, e4), 0) * wt)
+			_addq(CharMesh.CHEST, Vector3(0, lerpf(0.5 + sp.x * 0.25, -0.6, e4), 0) * wt)
 			_addq(CharMesh.SPINE, Vector3(0, lerpf(0.2, -0.25, e4), 0) * wt)
+			_addq(CharMesh.HIPS, Vector3(0, lerpf(0.2, -0.3, e4), 0) * wt)
+			_hip_off.z -= 0.1 * _s * sp.y * wt
+			_addq(CharMesh.ULEG_L, Vector3(0.28 * sp.y * wt, 0, 0))
+			_addq(CharMesh.ULEG_R, Vector3(-0.2 * sp.y * wt, 0, 0))
+			_hip_off.x += 0.04 * _s * (sp.x - sp.y) * wt
+		Gesture.RELOAD:
+			var rl := sin(u * PI)
+			var belt := smoothstep(0.1, 0.35, u) * (1.0 - smoothstep(0.45, 0.65, u))
+			_reload_w = wt
+			_layer(CharMesh.UARM_R, Vector3(1.0, 0.0, 0.1), wt)
+			_layer(CharMesh.LARM_R, Vector3(1.0, 0, 0), wt)
+			_layer(CharMesh.HAND_R, Vector3.ZERO, wt)
+			var hold := Vector3(1.0, -0.4, 0.0)
+			var low := Vector3(0.15, -0.1, 0.0)
+			_arm(true, [hold.lerp(low, belt), Vector3(lerpf(1.1, 0.5, belt), 0, 0)], wt)
+			_addq(CharMesh.HEAD, Vector3(-0.3 * rl, 0, 0) * wt)
+			_addq(CharMesh.SPINE, Vector3(-0.08 * rl, 0, 0) * wt)
 		Gesture.THROW:
 			var e5 := smoothstep(0.35, 1.0, u)
 			_layer(CharMesh.UARM_R, Vector3(lerpf(3.0, 1.3, e5), 0, lerpf(0.4, 0.2, e5)), wt)
@@ -1801,18 +2000,41 @@ func _write(dt: float) -> void:
 		return
 	_getup_t += dt
 	var kneel_hips := _rest[CharMesh.HIPS] + Vector3(0, -0.42, 0.05) * _s
-	var a := smoothstep(0.0, 1.0, clampf(_getup_t / GETUP_A, 0.0, 1.0))
-	var bb := smoothstep(0.0, 1.0, clampf((_getup_t - GETUP_A) / GETUP_B, 0.0, 1.0))
+	var stage_hips := CharActions.stage_hips(_getup_up, _rest, _s)
+	var t1 := CharActions.GETUP_1
+	var t2 := t1 + CharActions.GETUP_2
+	var p1 := smoothstep(0.0, 1.0, clampf(_getup_t / t1, 0.0, 1.0))
+	var p2 := smoothstep(0.0, 1.0, clampf((_getup_t - t1) / CharActions.GETUP_2, 0.0, 1.0))
+	var p3 := smoothstep(0.0, 1.0, clampf((_getup_t - t2) / CharActions.GETUP_3, 0.0, 1.0))
 	for i in CharMesh.COUNT:
+		var sq := Quaternion.from_euler(CharActions.stage_pose(_getup_up, i))
 		var kq := Quaternion.from_euler(_kneel(i))
-		var q := _snap[i].slerp(kq, a) if bb <= 0.0 else kq.slerp(_tq[i], bb)
+		var q: Quaternion
+		if _getup_t < t1:
+			q = _snap[i].slerp(sq, p1)
+		elif _getup_t < t2:
+			q = sq.slerp(kq, p2)
+		else:
+			q = kq.slerp(_tq[i], p3)
 		_q[i] = q
 		skel.set_bone_pose_rotation(i, q)
-	var hp := _snap_hips.lerp(kneel_hips, a) if bb <= 0.0 else kneel_hips.lerp(hips, bb)
-	_hips_cur = hp
+	var hp: Vector3
+	if _getup_t < t1:
+		hp = _snap_hips.lerp(stage_hips, p1)
+	elif _getup_t < t2:
+		hp = stage_hips.lerp(kneel_hips, p2)
+	else:
+		hp = kneel_hips.lerp(hips, p3)
 	skel.set_bone_pose_position(CharMesh.HIPS, hp)
+	var lowest := INF
+	for i in CharMesh.COUNT:
+		lowest = minf(lowest, skel.get_bone_global_pose(i).origin.y)
+	if lowest < 0.02:
+		hp.y += 0.02 - lowest
+		skel.set_bone_pose_position(CharMesh.HIPS, hp)
+	_hips_cur = hp
 	_pose_snap = false
-	if _getup_t >= GETUP_A + GETUP_B:
+	if _getup_t >= t2 + CharActions.GETUP_3:
 		_getup_t = -1.0
 		for i in CharMesh.COUNT:
 			_av[i] = Vector3.ZERO
