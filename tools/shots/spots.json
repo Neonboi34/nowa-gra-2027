@@ -263,6 +263,30 @@
    "zoom": 0.8,
    "yaw": 200,
    "tilt": 0.0
+  },
+  {
+   "name": "field_top",
+   "x": 890,
+   "z": 735,
+   "mode": "top",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.0,
+   "yaw": 45,
+   "tilt": 0.0
+  },
+  {
+   "name": "field_iso",
+   "x": 890,
+   "z": 730,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.8,
+   "yaw": 200,
+   "tilt": 0.0
   }
  ]
 }

@@ -3,7 +3,7 @@ extends RefCounted
 
 enum { SHORT, TALL, FLOWER, FERN, SHRUB, WEED, SEDGE, BRAMBLE, SAPLING, MOSS, THISTLE, MEADOW_DEBRIS, COUNT }
 
-const VARIANTS := [3, 3, 3, 2, 4, 3, 2, 2, 3, 2, 1, 2]
+const VARIANTS := [6, 3, 3, 2, 4, 4, 2, 2, 3, 2, 1, 2]
 const NAMES := ["short", "tall", "flower", "fern", "shrub", "weed", "sedge", "bramble", "sapling", "moss", "thistle", "meadow_debris"]
 
 const P_BIRCH := 8
@@ -61,7 +61,7 @@ static func _variant(st: SurfaceTool, kind: int, v: int, rng: RandomNumberGenera
 			elif v == 1:
 				_rosette(st, rng, 12, 0.7, 0.95, 0.18, 0.28, 0.16, 0.4, 1.0)
 				_rosette(st, rng, 6, 0.4, 0.55, 0.38, 0.5, 0.14, 0.5, 0.6)
-			else:
+			elif v == 2:
 				_rosette(st, rng, 8, 0.7, 0.9, 0.2, 0.28, 0.22, 0.3, 1.0)
 				_rosette(st, rng, 4, 0.4, 0.5, 0.3, 0.4, 0.16, 0.5, 0.6)
 				for i in 4:
@@ -70,6 +70,25 @@ static func _variant(st: SurfaceTool, kind: int, v: int, rng: RandomNumberGenera
 					var h := 0.33 + 0.1 * rng.randf()
 					_cp = -1.0
 					_head(st, Vector3(cos(a) * r, h, sin(a) * r), 0.1 + 0.03 * rng.randf(), a, 2.0)
+			elif v == 3:
+				for i in 11:
+					var a := TAU * float(i) / 11.0 + rng.randf() * 0.5
+					_lblade(st, Vector3(cos(a) * 0.04, 0, sin(a) * 0.04), a, 0.12 + 0.14 * rng.randf(), 0.3 + 0.3 * rng.randf(), 0.045, 0.5, 1.0, 1.0)
+			elif v == 4:
+				_rosette(st, rng, 7, 0.38, 0.5, 0.08, 0.14, 0.13, 0.3, 0.5)
+				for i in 2:
+					var a := rng.randf() * TAU
+					var base := Vector3(cos(a) * 0.1, 0, sin(a) * 0.1)
+					var h := 0.4 + 0.15 * rng.randf()
+					_blade(st, base, a, h, 0.014, 0.05, 0.0, false)
+					_cp = float(P_BROWN)
+					_head(st, base + Vector3(0, h, 0), 0.05, a, 2.0)
+					_cp = -1.0
+			else:
+				for i in 9:
+					var a := TAU * float(i) / 9.0 + rng.randf() * 0.6
+					var r := 0.1 + 0.42 * sqrt(rng.randf())
+					_leaf(st, Vector3(cos(a) * r, 0.05, sin(a) * r), a, 0.15 + 0.06 * rng.randf(), 0.15)
 		TALL:
 			if v == 0:
 				for i in 13:
@@ -79,7 +98,9 @@ static func _variant(st: SurfaceTool, kind: int, v: int, rng: RandomNumberGenera
 				for i in 9:
 					var a := TAU * float(i) / 9.0 + rng.randf() * 0.4
 					_lblade(st, Vector3(cos(a) * 0.05, 0, sin(a) * 0.05), a, 0.7 + 0.3 * rng.randf(), 0.8 + 0.3 * rng.randf(), 0.22, 0.4, 1.0, 1.0)
-				_rosette(st, rng, 6, 0.4, 0.5, 0.3, 0.4, 0.16, 0.5, 0.6)
+				for i in 7:
+					var a := TAU * float(i) / 7.0 + rng.randf()
+					_lblade(st, Vector3(cos(a) * 0.03, 0, sin(a) * 0.03), a, 0.2 + 0.2 * rng.randf(), 0.5 + 0.35 * rng.randf(), 0.06, 0.45, 1.0, 1.0)
 			else:
 				for i in 10:
 					var a := TAU * float(i) / 10.0 + rng.randf() * 0.4
@@ -134,6 +155,13 @@ static func _variant(st: SurfaceTool, kind: int, v: int, rng: RandomNumberGenera
 				_cp = float(P_THISTLE)
 				_head(st, Vector3(0, 1.08, 0), 0.12, 0.0, 2.0)
 				_cp = -1.0
+			elif v == 3:
+				_blade(st, Vector3.ZERO, 0.0, 1.0, 0.03, 0.05, 0.0, false)
+				for i in 6:
+					var a := float(i) * 2.0
+					var hy := 0.2 + 0.13 * float(i)
+					_leaf(st, Vector3(0, hy, 0), a, 0.3 - 0.02 * float(i), 0.3)
+					_leaf(st, Vector3(0, hy, 0), a + PI, 0.3 - 0.02 * float(i), 0.3)
 			else:
 				_blade(st, Vector3.ZERO, 0.0, 0.95, 0.03, 0.05, 0.0, false)
 				for i in 7:

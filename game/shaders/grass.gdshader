@@ -122,7 +122,7 @@ void fragment() {
 	float zone = smoothstep(0.3, 0.7, v_macro.x * 0.65 + v_macro.y * 0.35);
 	tip *= mix(vec3(0.78, 0.97, 0.86), vec3(1.25, 1.04, 0.66), zone) * (0.82 + 0.34 * smoothstep(0.25, 0.75, v_macro.y));
 	if (nature_season == 0) {
-		tip *= vec3(1.0, 1.1, 0.92);
+		tip *= vec3(0.97, 1.03, 0.94);
 	} else if (nature_season == 2) {
 		tip = mix(tip, tip * vec3(1.3, 0.9, 0.65), 0.7);
 	} else if (nature_season == 3) {
