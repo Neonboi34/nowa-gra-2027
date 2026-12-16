@@ -88,7 +88,7 @@ static func build_index(blds: Array, origin: Array) -> Dictionary:
 			lo = lo.min(p)
 			hi = hi.max(p)
 		rings.append(world)
-		hts.append(float(b.get("h", 6.0)))
+		hts.append(ChunkBuilder.visual_height(float(b.get("h", 6.0)), String(b.get("k", ""))))
 		_add_cells(rcells, bid, lo, hi)
 		for i in n:
 			var a := loc[i]
