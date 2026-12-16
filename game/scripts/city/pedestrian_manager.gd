@@ -49,6 +49,12 @@ var _skirt_t := 0.0
 var _crowd_t := 0.0
 var _pair_t := 0.0
 var _grid := {}
+var _reactions := RandomNumberGenerator.new()
+var _rays := 12
+var _pending := {}
+var _last_event := 0
+var _seen_bodies := {}
+var _incident_tick := 0.0
 var _r_push := Vector2.ZERO
 var _r_cap := INF
 var _plan_queue: Array = []
@@ -168,6 +174,8 @@ func _peds_step(delta: float) -> void:
 	if not enabled or focus == null:
 		return
 	_time += delta
+	_rays = 12
+	_drain_panic()
 	_skip = not _skip
 	if _skip:
 		_skipped += delta
@@ -232,11 +240,11 @@ func _peds_spawn_step(delta: float) -> void:
 		_spawn_some()
 
 
-func request_plan(ped: Pedestrian, keep_goal: bool, avoid := -1) -> void:
+func request_plan(ped: Pedestrian, keep_goal: bool, avoid := -1, escape := false) -> void:
 	if ped.plan_pending or (ped.leader != null and is_instance_valid(ped.leader)):
 		return
 	ped.plan_pending = true
-	_plan_queue.append([ped, keep_goal, avoid])
+	_plan_queue.append([ped, keep_goal, avoid, escape])
 
 
 func _run_plans() -> void:
@@ -247,7 +255,14 @@ func _run_plans() -> void:
 		if not is_instance_valid(item[0]):
 			continue
 		var ped := item[0] as Pedestrian
-		if ped.state != Pedestrian.State.WALK or not net_ok:
+		if ped.state == Pedestrian.State.FLEE and net_ok:
+			ped.plan_pending = false
+			_escape_plan(ped)
+			budget -= 1
+			if Time.get_ticks_usec() >= t_end:
+				break
+			continue
+		if item[3] or ped.state != Pedestrian.State.WALK or not net_ok:
 			ped.plan_pending = false
 			continue
 		budget -= 1
@@ -368,6 +383,7 @@ func _update_crowd() -> void:
 		if bucket.is_empty():
 			_grid[key] = bucket
 		bucket.append(i)
+	_stimuli(list)
 	for i in n:
 		var cx := floori(pos[i].x / CROWD_R)
 		var cz := floori(pos[i].y / CROWD_R)
@@ -385,6 +401,8 @@ func _update_crowd() -> void:
 					var mates := list[i].leader == list[j] or list[j].leader == list[i]
 					if mates and dist > 0.5:
 						continue
+					if dist > 1.0 and dist < 2.8 and not mates:
+						_encounter(list[i], list[j], rel / dist)
 					_react(list[i], list[j], rel, dist)
 					push[i] += _r_push
 					caps[i] = minf(caps[i], _r_cap)
@@ -570,6 +588,9 @@ func _scan_cars() -> Array:
 	_cars.clear()
 	var moving := []
 	for veh in Vehicle.all:
+		var callback := _impact.bind(veh)
+		if not veh.impact.is_connected(callback):
+			veh.impact.connect(callback)
 		var vel := Vector2(veh.linear_velocity.x, veh.linear_velocity.z)
 		var speed := vel.length()
 		var reach := veh.length * 0.5 + speed * 1.8 + 2.0
@@ -619,6 +640,9 @@ func _hit(ped: Pedestrian, veh: Vehicle, cv: Vector2) -> void:
 
 
 func panic_around(p: Vector2, r: float, dur: float) -> void:
+	for incident in CharEvents.incidents:
+		if incident.centre.distance_to(p) < r + 7.0:
+			incident.closed = true
 	_panic_around(p, r, dur)
 
 
@@ -651,7 +675,13 @@ func _panic_around(p: Vector2, r: float, dur: float) -> void:
 	for o in peds:
 		var ped := o as Pedestrian
 		if is_instance_valid(ped) and ped.state != Pedestrian.State.DOWN and ped.pos2().distance_to(p) < r:
-			ped.panic(p, dur * _rng.randf_range(0.8, 1.3))
+			var duration := dur * _reactions.randf_range(0.8, 1.3)
+			if ped.pos2().distance_squared_to(p) < 64.0:
+				_pending.erase(ped)
+				ped.panic(p, duration)
+			elif ped.state != Pedestrian.State.FLEE:
+				_pending[ped] = [p, duration]
+	_drain_panic()
 
 
 func _reversed(pts: PackedVector2Array) -> PackedVector2Array:
@@ -969,4 +999,209 @@ func _spawn_some() -> void:
 		request_plan(ped, false)
 		if not ped.stroller and ped.work == Pedestrian.Work.NONE and _rng.randf() < pair_share:
 			_spawn_buddy(ped, ei, d, fwd)
+		return
+
+
+func _impact(strength: float, vehicle: Vehicle) -> void:
+	if strength >= 1.6:
+		CharEvents.emit(vehicle.global_position, 24.0, CharEvents.Kind.CRASH)
+
+
+func _drain_panic() -> void:
+	if _pending.is_empty():
+		return
+	for key in _pending.keys():
+		if _rays <= 0:
+			break
+		var data: Array = _pending[key]
+		_pending.erase(key)
+		if not is_instance_valid(key):
+			continue
+		var ped := key as Pedestrian
+		if clear_step(ped, data[0]):
+			ped.panic(data[0], data[1])
+
+
+func clear_step(ped: Pedestrian, point: Vector2) -> bool:
+	if _rays <= 0:
+		return false
+	_rays -= 1
+	return not ped._world_ray(ped.pos2(), point, 1.2)
+
+
+func _escape_plan(ped: Pedestrian) -> void:
+	var p := ped.pos2()
+	var near := net.nearest(p, 8.0)
+	if near.is_empty():
+		return
+	var edge: int = near[0]
+	if net.e_kind[edge] == PedNetwork.CROSSING:
+		return
+	var start := net.e_a[edge]
+	if (net.nodes[net.e_b[edge]] - net.nodes[start]).dot(ped._away) > 0.0:
+		start = net.e_b[edge]
+	var goal := -1
+	var best := 0.0
+	for i in 5:
+		var candidate := net.random_goal(start, 15.0, 65.0, _reactions, false)
+		if candidate >= 0:
+			var score := (net.nodes[candidate] - net.nodes[start]).dot(ped._away)
+			if score > best:
+				best = score
+				goal = candidate
+	if goal < 0:
+		return
+	var route := net.route(start, goal, ped.path_mult(), CROSS_PEN, edge, 600)
+	if route.is_empty():
+		return
+	ped.escape_path = _lead_along(edge, near[1], start == net.e_b[edge])
+	for step in route:
+		if net.e_kind[step >> 1] == PedNetwork.CROSSING:
+			break
+		ped.escape_path.append_array(net.step_points(step))
+	ped.escape_index = 0
+
+
+func _encounter(a: Pedestrian, b: Pedestrian, dir: Vector2) -> void:
+	if a.social_until > _time or b.social_until > _time or not a.available() or not b.available():
+		return
+	if a.heading().dot(dir) < 0.7 or b.heading().dot(dir) > -0.7 or a.heading().dot(b.heading()) > -0.75:
+		return
+	a.social_until = _time + 18.0
+	b.social_until = a.social_until
+	var chance := 0.003 if Atmosphere.night > 0.6 else 0.03
+	if Atmosphere.rain <= 0.3 and minf(a.body.look.friendly, b.body.look.friendly) > 0.4 and _reactions.randf() < chance and clear_step(a, b.pos2()):
+		var duration := _reactions.randf_range(5.0, 15.0)
+		a.meet(b, duration, true)
+		b.meet(a, duration, false)
+	elif _reactions.randf() < 0.1:
+		a.body.look_at_node(b, 1.2)
+		b.body.look_at_node(a, 1.2)
+		a.body.play(CharBody.Gesture.WAVE, 1.0)
+		b.body.play(CharBody.Gesture.NOD, 0.8)
+
+
+func _stimuli(walkers: Array[Pedestrian]) -> void:
+	var player := focus as Player
+	var origin := _walker_pos()
+	var armed := origin.is_finite() and player.aiming and WeaponDefs.kind_of(player.inventory.current) == WeaponDefs.Kind.GUN
+	var aim := origin.direction_to(Vector2(player.aim_point.x, player.aim_point.z)) if armed else Vector2.ZERO
+	if _last_event != CharEvents.serial:
+		for event: Array in CharEvents.events:
+			if event[5] > _last_event and event[2] == CharEvents.Kind.HORN and Time.get_ticks_msec() * 0.001 - float(event[3]) < 0.5:
+				_horn(event[0])
+		_last_event = CharEvents.serial
+	for obj in peds:
+		var ped := obj as Pedestrian
+		if not is_instance_valid(ped):
+			continue
+		if armed and (ped.state == Pedestrian.State.WALK or ped.state == Pedestrian.State.REACT) and origin.distance_squared_to(ped.pos2()) <= 144.0 and origin.direction_to(ped.pos2()).dot(aim) >= 0.9063:
+			if ped.reaction != Pedestrian.Reaction.AIM and not clear_step(ped, origin):
+				continue
+			ped.aimed_at(origin)
+		if ped.state == Pedestrian.State.FLEE and ped.generation < 2 and _rays > 0:
+			_spread(ped, walkers)
+	_incident_tick -= 0.1
+	if _incident_tick > 0.0:
+		return
+	_incident_tick = 0.5
+	CharEvents.prune(Time.get_ticks_msec() * 0.001)
+	var seen := {}
+	for body: CharBody in CharBody.downed:
+		if is_instance_valid(body):
+			seen[body] = true
+			if not _seen_bodies.has(body):
+				CharEvents.incident(body.ground_pos(), CharEvents.Kind.BODY)
+	_seen_bodies = seen
+	for ped in walkers:
+		if not ped.exposed():
+			ped.rain_checked = false
+		elif not ped.rain_checked and _rays >= 8 and ped.available():
+			ped.rain_checked = true
+			if _reactions.randf() < 0.15:
+				_shelter(ped)
+		if not CharEvents.incidents.is_empty() and _rays > 0 and ped.available() and ped.body.look.curiosity >= 0.55:
+			_watch(ped)
+
+
+func _spread(source: Pedestrian, walkers: Array[Pedestrian]) -> void:
+	var p := source.pos2()
+	var cx := floori(p.x / CROWD_R)
+	var cz := floori(p.y / CROWD_R)
+	for x in range(cx - 3, cx + 4):
+		for z in range(cz - 3, cz + 4):
+			for i: int in _grid.get(_cell_key(x, z), []):
+				var ped := walkers[i]
+				if _rays <= 0:
+					return
+				if ped.state != Pedestrian.State.WALK or ped.panic_delay > 0.0 or ped.panic_cooldown > 0.0:
+					continue
+				if ped.pos2().distance_squared_to(p) <= 100.0 and clear_step(ped, p):
+					ped.panic_origin = p
+					ped.generation = source.generation + 1
+					ped.panic_delay = _reactions.randf_range(0.3, 1.0)
+
+
+func _watch(ped: Pedestrian) -> void:
+	var p := ped.pos2()
+	for item in CharEvents.incidents:
+		if item.closed or item.slots == 31 or p.distance_squared_to(item.centre) > 1600.0 or ped.get_instance_id() in item.visitors:
+			continue
+		var first := roundi((p - item.centre).angle() * 5.0 / TAU)
+		for offset: int in [0, 1, -1, 2, -2]:
+			var slot := posmod(first + offset, 5)
+			if item.slots & (1 << slot):
+				continue
+			var target := item.centre + Vector2.from_angle(slot * TAU / 5.0) * (4.5 + ped.body.look.curiosity * 2.0)
+			if _rays <= 0:
+				return
+			if not on_road(target) and clear_step(ped, target) and _off_road_link(p, target):
+				if _rays <= 0:
+					return
+				_rays -= 1
+				if ped._world_ray(target, item.centre, 1.2):
+					continue
+				item.visitors.append(ped.get_instance_id())
+				item.slots |= 1 << slot
+				ped.react(Pedestrian.Reaction.WATCH, target, item.centre, _reactions.randf_range(10.0, 25.0))
+				return
+
+
+func _shelter(ped: Pedestrian) -> void:
+	var space := get_world_3d().direct_space_state
+	var start := ped.global_position + Vector3.UP * 1.4
+	var best := 10.0
+	var target := Vector2.INF
+	for i in 8:
+		var dir := Vector2.from_angle(i * TAU / 8.0)
+		var end := start + Vector3(dir.x, 0, dir.y) * best
+		_rays -= 1
+		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(start, end, 1))
+		if hit.is_empty():
+			continue
+		var distance := start.distance_to(hit.position)
+		var point := ped.pos2() + dir * (distance - 0.65)
+		if distance > 0.65 and absf(hit.normal.y) < 0.25 and _off_road_link(ped.pos2(), point):
+			best = distance
+			target = point
+	if target.is_finite():
+		ped.react(Pedestrian.Reaction.SHELTER, target, ped.pos2(), _reactions.randf_range(30.0, 60.0))
+
+
+func _horn(at: Vector3) -> void:
+	for car: Array in _cars:
+		var vehicle := car[0] as Vehicle
+		if not is_instance_valid(vehicle) or vehicle.global_position.distance_to(at) > 4.0:
+			continue
+		var f := vehicle.forward()
+		var forward := Vector2(f.x, f.z).normalized()
+		for ped: Pedestrian in peds:
+			if not is_instance_valid(ped) or ped.state not in [Pedestrian.State.WALK, Pedestrian.State.REACT]:
+				continue
+			var rel := ped.pos2() - Vector2(at.x, at.z)
+			if rel.length_squared() <= 100.0 and forward.dot(rel.normalized()) > 0.65:
+				var side := forward.orthogonal()
+				ped.dodge(side if side.dot(rel) >= 0.0 else -side, 0.7)
+				if ped.body.look.nervous < 0.35:
+					ped.body.play(CharBody.Gesture.FIST, 1.4)
 		return
