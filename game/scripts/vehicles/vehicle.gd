@@ -1431,6 +1431,8 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 		_tc = move_toward(_tc, 1.0, 2.0 * dt)
 
 	state.apply_central_force((-v * spd * drag_coef) * fk)
+	if WindField.speed() > 6.0 and spd > 3.0:
+		state.apply_central_force(right * (WindField.crosswind_accel(o, right, vehicle_mass, length * 1.4) * vehicle_mass) * fk)
 	if _wet_drag > 0.0:
 		state.apply_central_force((-v * vehicle_mass * _wet_drag) * fk)
 		state.apply_torque(Vector3(0, -state.angular_velocity.y * inertia.y * _wet_drag, 0) * fk)

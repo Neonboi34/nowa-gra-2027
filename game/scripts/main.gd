@@ -19,6 +19,9 @@ var traffic: TrafficManager
 var pedestrians: PedestrianManager
 var birds: BirdManager
 var wind_litter: WindLitter
+var wind: WindField
+var wind_props: WindProps
+var clouds: CloudLayer
 var yard_animals: YardAnimalManager
 var parking: ParkingManager
 var special: SpecialVehicles
@@ -194,6 +197,23 @@ func _ready() -> void:
 	wind_litter.name = "WindLitter"
 	add_child(wind_litter)
 	wind_litter.setup(player, streamer, pedestrians)
+	wind = WindField.new()
+	wind.name = "Wind"
+	add_child(wind)
+	wind.setup(player, atmosphere, null)
+	wind_props = WindProps.new()
+	wind_props.name = "WindProps"
+	add_child(wind_props)
+	wind_props.setup(player, streamer)
+	clouds = CloudLayer.new()
+	clouds.name = "Clouds"
+	add_child(clouds)
+	clouds.setup(cam, atmosphere, player)
+	if world_name == "test":
+		for sock_at: Vector2 in [Vector2(338.0, 340.0), Vector2(314.0, 358.0)]:
+			var sock := Windsock.make_windsock()
+			add_child(sock)
+			sock.global_position = Terrain.at2(sock_at)
 	yard_animals = YardAnimalManager.new()
 	yard_animals.name = "YardAnimals"
 	add_child(yard_animals)
@@ -217,6 +237,7 @@ func _ready() -> void:
 	hud.camera = cam
 	hud.atmosphere = atmosphere
 	add_child(hud)
+	wind.set_hud(hud)
 	var radio := CarRadio.new()
 	radio.player = player
 	radio.hud = hud

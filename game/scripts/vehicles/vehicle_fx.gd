@@ -78,7 +78,9 @@ func _update_ground(v: Vehicle) -> void:
 		_ground.lifetime = 0.5 if mode == 2 else (0.6 if mode == 1 else 1.1)
 		_ground.scale_amount_min = (0.25 if mode == 2 else 0.6) * small
 		_ground.scale_amount_max = (0.45 if mode == 2 else 1.4) * small
-		_ground.gravity = Vector3(0, -3.0, 0) if mode == 2 else Vector3(0, 0.5, 0)
+	var wv := WindField.dir() * WindField.speed()
+	var drift := Vector3(wv.x, 0.0, wv.y) * 0.5
+	_ground.gravity = Vector3(drift.x, -3.0 if mode == 2 else 0.5, drift.z)
 	_ground.color = Color(1.0, 1.0, 1.0, k)
 	_ground.initial_velocity_min = 0.3 + k
 	_ground.initial_velocity_max = 0.8 + 2.0 * k
@@ -104,10 +106,11 @@ func _update_exhaust(v: Vehicle, has_driver: bool) -> void:
 		_exhaust.spread = 20.0
 		_exhaust.initial_velocity_min = 0.6
 		_exhaust.initial_velocity_max = 1.4
-		_exhaust.gravity = Vector3(0, 0.4, 0)
 		_exhaust.scale_amount_min = 0.3
 		_exhaust.scale_amount_max = 0.6
 		v.add_child(_exhaust)
+	var ev := WindField.dir() * WindField.speed()
+	_exhaust.gravity = Vector3(ev.x * 0.6, 0.4, ev.y * 0.6)
 	var cold := clampf(Atmosphere.night * 0.6 + (1.0 if Atmosphere.hour < 7.0 else 0.0) * 0.2, 0.0, 0.7)
 	var a := 0.18 + cold * 0.5 + (0.15 if _start_t > 0.0 else 0.0)
 	var grad := Gradient.new()

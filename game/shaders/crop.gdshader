@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode cull_disabled;
 
 #include "res://shaders/plant_bend.gdshaderinc"
+#include "res://shaders/wind.gdshaderinc"
 
 uniform bool plants = false;
 uniform vec4 plant_colors[12] : source_color;
@@ -86,8 +87,9 @@ void vertex() {
 		}
 		vec3 root = MODEL_MATRIX[3].xyz;
 		vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-		float gust = sin(dot(root.xz, vec2(0.34, 0.26)) + TIME * 2.1);
-		vec3 sway = vec3(0.65, 0.0, 0.42) * (gust + 0.4) * plant_height * plant_height * 0.14;
+		float push_w = wind_push(root.xz);
+		float gust = 0.12 + push_w * 1.6 + wind_flutter(root.xz, TIME, 0.0) * (0.04 + push_w * 0.4);
+		vec3 sway = vec3(wind_dir.x, 0.0, wind_dir.y) * gust * plant_height * plant_height * 0.14;
 		vec3 bend = plant_bend(wp, wp.y - root.y, 0.93);
 		VERTEX += inverse(mat3(MODEL_MATRIX)) * (sway + bend);
 	}
@@ -115,8 +117,8 @@ void fragment() {
 	float n2 = texture(detail, p * 0.31 + vec2(0.31, 0.77)).r;
 	float n3 = texture(detail, p * 0.07 + vec2(0.7, 0.2)).r;
 	float streak = texture(detail, vec2(q.x * 0.08 + sv * 7.0, q.y * 3.0 + sv * 3.0)).r;
-	float gust = texture(detail, p * 0.04 + vec2(TIME * 0.03, TIME * 0.018)).r;
-	float wave = (gust - 0.5) * 0.3 + 0.03 * sin(dot(p, vec2(0.7, 0.45)) + TIME * 1.6);
+	float gust = wind_front(p);
+	float wave = (gust - 0.4) * (0.1 + wind_speed * 0.9) + 0.03 * wind_speed * sin(dot(p, vec2(0.7, 0.45)) + TIME * 1.6);
 
 	vec3 col = COLOR.rgb;
 	float patch_n = smoothstep(0.52, 0.72, n1);

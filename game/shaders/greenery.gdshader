@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode cull_disabled;
 
 #include "res://shaders/plant_bend.gdshaderinc"
+#include "res://shaders/wind.gdshaderinc"
 
 uniform float step_rate = 7.0;
 uniform vec3 stem_col = vec3(0.3, 0.44, 0.19);
@@ -36,9 +37,10 @@ void vertex() {
 		VERTEX.x += INSTANCE_CUSTOM.y * vh * 0.3;
 		vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 		float tq = floor(TIME * step_rate) / step_rate;
-		float gust = sin(dot(wp.xz, vec2(0.09, 0.06)) + tq * 0.8) + sin(dot(wp.xz, vec2(-0.04, 0.11)) - tq * 0.55);
-		float amp = (0.5 + gust * 0.3) * sway * vh * vh;
-		vec3 off = vec3(0.85, 0.0, 0.5) * amp;
+		float push_w = wind_push(wp.xz);
+		float wob = sin(tq * 1.7 + dot(wp.xz, vec2(0.37, 0.29)));
+		float amp = (0.22 + 1.8 * push_w + 0.5 * push_w * wob) * sway * vh * vh;
+		vec3 off = vec3(wind_dir.x, 0.0, wind_dir.y) * amp;
 		vec3 bend = plant_bend(wp, wp.y - MODEL_MATRIX[3].y, 0.94);
 		VERTEX += inverse(mat3(MODEL_MATRIX)) * (off + bend);
 	}

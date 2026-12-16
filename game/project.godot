@@ -112,3 +112,31 @@ egg_h={
 "type": "vec4",
 "value": Vector4(0, 0, -1, 0)
 }
+wind_dir={
+"type": "vec2",
+"value": Vector2(0.83, 0.56)
+}
+wind_speed={
+"type": "float",
+"value": 0.2
+}
+wind_mps={
+"type": "float",
+"value": 3.5
+}
+wind_offset={
+"type": "vec2",
+"value": Vector2(0, 0)
+}
+wind_gust={
+"type": "float",
+"value": 0.4
+}
+cloud_cover={
+"type": "float",
+"value": 0.4
+}
+cloud_offset={
+"type": "vec2",
+"value": Vector2(0, 0)
+}

@@ -523,8 +523,9 @@ func _move_on_foot(delta: float) -> void:
 	_loco_frame = frame
 	_loco.heading = rotation.y
 	var flow := _loco.step(dir.normalized() if dir.length() > 0.02 else Vector2.ZERO, spd * minf(dir.length(), 1.0), delta)
-	velocity = Vector3(flow.x, 0, flow.y) + _knock
-	var knock := _knock
+	var wind_push := WindField.walk_push(global_position)
+	velocity = Vector3(flow.x, 0, flow.y) + _knock + wind_push
+	var knock := _knock + wind_push
 	_knock = _knock.move_toward(Vector3.ZERO, 18.0 * delta)
 	move_and_slide()
 	var actual := get_real_velocity()

@@ -138,7 +138,7 @@ func _apply(_delta: float) -> void:
 	var overcast := rain * 0.7
 	var lk := 1.0 if Settings.look else 0.0
 	var g := AtmosphereGrade.sample(hour)
-	var sun_e := float(g[AtmosphereGrade.K.SUN_ENERGY]) * lerpf(0.72, 1.0, lk) * (1.0 - overcast * 0.9)
+	var sun_e := float(g[AtmosphereGrade.K.SUN_ENERGY]) * lerpf(0.72, 1.0, lk) * (1.0 - overcast * 0.9) * CloudLayer.sun_factor()
 	var moon_e := MOON_ENERGY * night * (1.0 - overcast * 0.7)
 	if sun_e >= moon_e:
 		var az := lerpf(-100.0, 100.0, clampf(day_t, 0.0, 1.0))
@@ -186,6 +186,8 @@ func _apply(_delta: float) -> void:
 	RenderingServer.global_shader_parameter_set("wetness", wetness)
 	RenderingServer.global_shader_parameter_set("rain", rain)
 	if _rain_fx:
+		var rw := WindField.dir() * minf(WindField.speed() * 0.9, 22.0)
+		_rain_mat.direction = Vector3(rw.x, -44.0, rw.y).normalized()
 		_rain_fx.emitting = rain > 0.03
 		_rain_fx.amount_ratio = clampf(rain, 0.05, 1.0)
 		if camera:

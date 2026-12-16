@@ -51,6 +51,8 @@ func _debris_step(delta: float) -> void:
 	if _resting:
 		return
 	vel.y -= 9.81 * delta
+	var rel := WindField.velocity_at(global_position) - vel
+	vel += rel * (minf(1.0, delta * 0.35 * minf(rel.length() * 0.15, 1.0)))
 	global_position += vel * delta
 	rotate_object_local(Vector3.RIGHT, spin.x * delta)
 	rotate_object_local(Vector3.UP, spin.y * delta)

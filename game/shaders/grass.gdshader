@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode cull_disabled;
 
+#include "res://shaders/wind.gdshaderinc"
+
 global uniform sampler2D plant_discs : filter_nearest, repeat_disable;
 global uniform int plant_disc_count;
 global uniform vec4 plant_disc_bounds;
@@ -90,13 +92,10 @@ void vertex() {
 		vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 		float hv = max(wp.y - root.y, 0.0);
 		float hw = v_h * v_h;
-		vec2 wd = vec2(0.83, 0.56);
-		float tr = dot(wp.xz, wd);
-		float g1 = sin(tr * 0.05 - TIME * 0.7);
-		float g2 = sin(tr * 0.13 - TIME * 1.35 + dot(wp.xz, vec2(-wd.y, wd.x)) * 0.07);
-		float gust = 0.5 + 0.5 * g1;
-		float amp = (0.07 + 0.22 * gust * gust + 0.05 * g2) * (v_tall > 1.5 ? 0.55 : 1.0) * sway_scale;
-		float flutter = sin(TIME * 3.1 + phase * 6.2832 + wp.x * 0.9) * 0.05 * (0.4 + gust);
+		vec2 wd = wind_dir;
+		float push_w = wind_push(wp.xz);
+		float amp = min(0.03 + 0.42 * push_w, 0.7) * (v_tall > 1.5 ? 0.55 : 1.0) * sway_scale;
+		float flutter = sin(TIME * 3.1 + phase * 6.2832 + wp.x * 0.9) * (0.015 + 0.12 * push_w);
 		vec2 sway = wd * amp + vec2(-wd.y, wd.x) * flutter;
 		vec2 push = live_push(wp.xz) + trail_push(wp.xz);
 		float pl = length(push);
