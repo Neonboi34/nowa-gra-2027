@@ -601,34 +601,77 @@ func _scan_cars() -> Array:
 	return moving
 
 
+static func cross_reacts(look: CharLook, distracted: bool) -> float:
+	if look == null:
+		return 0.0
+	var score: float = look.nervous * 0.55 + (look.energy - 0.5) * 0.35 + look.curiosity * 0.2 - look.age * 0.25
+	if distracted:
+		score -= 0.25
+	if score < 0.32:
+		return 0.0
+	var window: float = 0.95 + clampf(score - 0.32, 0.0, 0.5) * 0.8
+	return window * 0.45 if distracted else window
+
+
+static func _ped_distracted(ped: Pedestrian) -> bool:
+	if ped._idle_phone or ped._pause_phone:
+		return true
+	if ped.body == null:
+		return false
+	if ped.body.gesture() == CharBody.Gesture.PHONE:
+		return true
+	return ped.body.look != null and ped.body.look.arms == CharLook.Arms.TEXTING
+
+
+static func _dodge_dir(cv: Vector2, closest: Vector2) -> Vector2:
+	var perp: Vector2 = Vector2(-cv.y, cv.x).normalized()
+	return -perp if perp.dot(closest) < 0.0 else perp
+
+
 func _vehicle_check(ped: Pedestrian, cars: Array, avoid: bool) -> void:
-	var pp := ped.pos2()
-	var crossing := ped.state == Pedestrian.State.WALK and ped.mode == Pedestrian.Mode.MOVE and ped.cur_kind == PedNetwork.CROSSING
-	for c in cars:
+	var pp: Vector2 = ped.pos2()
+	var crossing: bool = ped.state == Pedestrian.State.WALK and ped.mode == Pedestrian.Mode.MOVE and ped.cur_kind == PedNetwork.CROSSING
+	var cross_win: float = cross_reacts(ped.body.look if ped.body != null else null, _ped_distracted(ped)) if (avoid and crossing) else 0.0
+	for c: Array in cars:
 		var cp: Vector2 = c[1]
-		var rel := pp - cp
+		var rel: Vector2 = pp - cp
 		if rel.length_squared() > float(c[3]):
 			continue
 		var veh: Vehicle = c[0]
 		var cv: Vector2 = c[2]
-		var local := veh.global_transform.affine_inverse() * ped.global_position
+		var local: Vector3 = veh.global_transform.affine_inverse() * ped.global_position
 		if absf(local.x) < veh.width * 0.5 + 0.3 and absf(local.z) < veh.length * 0.5 + 0.3:
 			_hit(ped, veh, cv)
 			return
-		if not avoid:
+		if not avoid or (crossing and ped.state != Pedestrian.State.WALK):
 			continue
-		var v2 := cv.length_squared()
-		var t := rel.dot(cv) / v2
-		if t <= 0.0 or t > (1.0 if crossing else 1.6):
+		if crossing and cross_win <= 0.0:
 			continue
-		var closest := rel - cv * t
-		if not crossing and closest.length() < veh.width * 0.5 + 1.0:
-			var perp := Vector2(-cv.y, cv.x).normalized()
-			if perp.dot(closest) < 0.0:
-				perp = -perp
-			ped.dodge(perp, 0.75)
-			if cv.length() > 9.0:
-				_panic_around(pp, 9.0, 3.0)
+		var v2: float = cv.length_squared()
+		if v2 <= 0.0001:
+			continue
+		var t: float = rel.dot(cv) / v2
+		if t <= 0.0 or t > (cross_win if crossing else 1.6):
+			continue
+		var closest: Vector2 = rel - cv * t
+		var miss: float = closest.length()
+		if not crossing:
+			if miss < veh.width * 0.5 + 1.0:
+				ped.dodge(_dodge_dir(cv, closest), 0.75)
+				if cv.length() > 9.0:
+					_panic_around(pp, 9.0, 3.0)
+			continue
+		if miss >= veh.width * 0.5 + 1.0:
+			continue
+		var speed: float = sqrt(v2)
+		var t_bumper: float = t - veh.length * 0.5 / speed
+		if t_bumper <= 0.3 and miss < veh.width * 0.5 + 0.6:
+			ped.dodge(_dodge_dir(cv, closest), 0.75)
+			continue
+		if ped.path_d > ped.path_len * 0.5:
+			ped.cross_hurry(2.0)
+		else:
+			ped.cross_retreat(1.9)
 
 
 func _hit(ped: Pedestrian, veh: Vehicle, cv: Vector2) -> void:
