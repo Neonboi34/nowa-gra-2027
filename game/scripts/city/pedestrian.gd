@@ -891,25 +891,29 @@ func _tick_move(delta: float) -> void:
 	if path.size() < 2:
 		return
 	var crossing_now := crossing()
-	if work != Work.NONE and not crossing_now and path_len - path_d > 4.0:
+	var hurry_now := crossing_now or cur_kind == PedNetwork.CROSSING
+	if work != Work.NONE and not hurry_now and path_len - path_d > 4.0:
 		_work_in -= delta
 		if _work_in <= 0.0:
 			_anchor = _pos
 			mode = Mode.WORK
 			_begin_work(_rng.randf_range(4.0, 9.0))
 			return
-	if not crossing_now:
+	if not hurry_now:
 		_behave(delta)
+	elif _back_wait > 0.0:
+		_back_wait = maxf(_back_wait - delta, 0.0)
 	var backing := _back_left > 0.0
 	_rev = -1.0 if backing else 1.0
 	var want := 0.0
-	if crossing_now:
-		want = walk_speed() * _hurry
+	if hurry_now:
+		if _back_wait <= 0.0:
+			want = walk_speed() * _hurry
 	elif _pause_t <= 0.0 and _back_wait <= 0.0:
 		want = minf(walk_speed() * _pace_now() * buddy_k, cap)
 		if backing:
 			want = minf(want, 0.5 + _back_left * 1.2)
-	var rate := CROSS_ACCEL if crossing_now else (DECEL if want < _vel_s else ACCEL)
+	var rate := CROSS_ACCEL if hurry_now else (DECEL if want < _vel_s else ACCEL)
 	_vel_s = move_toward(_vel_s, want, rate * delta)
 	var dist := _vel_s * delta
 	var end_d := path_len + _c_extra
@@ -929,7 +933,7 @@ func _tick_move(delta: float) -> void:
 		p = _corner_point(path_d)
 	else:
 		p = _advance(path_d)
-	if crossing_now or (path_d >= end_d and not _c_on):
+	if hurry_now or (path_d >= end_d and not _c_on):
 		_move_to(p, 12.0, delta, true)
 		return
 	_probe_t -= delta
@@ -1097,8 +1101,38 @@ func _end_pause() -> void:
 func _finish_back() -> void:
 	_back_left = 0.0
 	_vel_s = 0.0
-	_back_wait = _rng.randf_range(0.7, 1.5)
+	_rev = 1.0
 	body.play(CharBody.Gesture.LOOK_AROUND)
+	if cur_kind == PedNetwork.CROSSING and cur_edge >= 0:
+		_back_wait = 0.0
+		_hurry = 1.0
+		path_d = 0.0
+		mode = Mode.WAIT
+		wait_t = 0.0
+		_check_t = 0.3
+		return
+	_back_wait = _rng.randf_range(0.7, 1.5)
+
+
+func cross_hurry(k: float = 2.0) -> void:
+	if _back_left > 0.0:
+		_back_left = 0.0
+		_rev = 1.0
+	_pause_t = 0.0
+	_back_wait = 0.0
+	_hurry = maxf(_hurry, k)
+
+
+func cross_retreat(hurry: float = 1.9) -> void:
+	if _back_left > 0.0 or _back_wait > 0.0:
+		_hurry = maxf(_hurry, hurry)
+		if _back_wait > 0.0 and cur_kind == PedNetwork.CROSSING:
+			_back_wait = maxf(_back_wait, 0.5)
+		return
+	_pause_t = 0.0
+	_back_left = maxf(path_d, 0.5)
+	_rev = -1.0
+	_hurry = maxf(_hurry, hurry)
 
 
 func _cancel_pause() -> void:
