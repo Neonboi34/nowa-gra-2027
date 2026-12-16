@@ -239,9 +239,10 @@ func _ready() -> void:
 	_tilt = Node3D.new()
 	_tilt.name = "Tilt"
 	add_child(_tilt)
-	var shade := ContactShade.make_blob(width * 0.68, length * 0.62, 0.7)
-	shade.position.y = 0.05
-	add_child(shade)
+	if not (self is Aircraft):
+		var shade := ContactShade.make_blob(width * 0.68, length * 0.62, 0.7)
+		shade.position.y = 0.05
+		add_child(shade)
 	roll = CarRoll.new()
 	roll.setup(self)
 	_body = MeshInstance3D.new()
