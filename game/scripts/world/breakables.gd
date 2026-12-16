@@ -141,7 +141,7 @@ static func build_trees(records: Array, origin: Array, hashes: Dictionary, build
 		var kind: int = records[i][3]
 		var trunk_idx := -1
 		if TreeMeshes.is_species(kind):
-			kind = TreeMeshes.batch_key(kind, records[i][0], records[i][1], origin)
+			kind = TreeMeshes.batch_key(kind, records[i][0], records[i][1], origin, not hashes.is_empty())
 		else:
 			var conifer := is_equal_approx(c.z, 0.09 + float(records[i][2]) * 0.04)
 			kind = TreeMeshes.CONIFER if conifer else TreeMeshes.BLOB

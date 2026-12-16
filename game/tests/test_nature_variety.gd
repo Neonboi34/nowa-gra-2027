@@ -2,7 +2,7 @@ extends SceneTree
 
 const CHUNKS := "res://data/worlds/test/testbed/chunks"
 const TREE_NAMES := ["birch", "oak", "pine", "spruce", "linden", "maple",
-	"willow", "poplar", "fruit tree", "dead tree", "sapling"]
+	"willow", "poplar", "fruit tree", "dead tree", "sapling", "conifer", "chestnut", "rowan", "hornbeam", "alder"]
 
 var failures := 0
 
@@ -63,6 +63,10 @@ func _test_variant_selection() -> void:
 		var origin := [128_000.0, -72_192.0]
 		var records: Array = []
 		var batches := {}
+		var variants_seen := {}
+		var family := [kind]
+		if TreeMeshes.SUBSTITUTES.has(kind):
+			family.append(TreeMeshes.SUBSTITUTES[kind][0])
 		var stable := true
 		for i in 48:
 			var x := 3.125 + i * 4.875
@@ -71,11 +75,12 @@ func _test_variant_selection() -> void:
 			stable = stable and batch == TreeMeshes.batch_key(kind, x, z, origin)
 			stable = stable and batch == TreeMeshes.batch_key(kind, x + 256.0, z, [origin[0] - 256.0, origin[1]])
 			batches[batch] = int(batches.get(batch, 0)) + 1
+			variants_seen[batch / TreeMeshes.COUNT] = true
 			records.append([x, z, 0.75, kind])
 		var built := Breakables.build_trees(records, origin, {}, ChunkBuilder._tree_transforms)
 		for batch: int in batches:
 			var instances: PackedFloat32Array = built.get(batch, PackedFloat32Array())
-			stable = stable and batch % TreeMeshes.COUNT == kind and instances.size() == int(batches[batch]) * 16
+			stable = stable and family.has(batch % TreeMeshes.COUNT) and instances.size() == int(batches[batch]) * 16
 		var entries: Array = built["breakables"]
 		stable = stable and entries.size() == records.size()
 		for entry: Dictionary in entries:
@@ -86,8 +91,8 @@ func _test_variant_selection() -> void:
 			var offset := int(span[1]) * 16
 			stable = stable and span[0] == batch and offset + 11 < instances.size()
 			stable = stable and is_equal_approx(instances[offset + 3], pos.x) and is_equal_approx(instances[offset + 11], pos.z)
-		_check(stable and batches.size() == TreeMeshes.VARIANT_COUNT,
-			"%s position hash uses all three variants and keeps breakable instance indices" % TREE_NAMES[kind - TreeMeshes.BIRCH])
+		_check(stable and variants_seen.size() == TreeMeshes.VARIANT_COUNT,
+			"%s position hash uses all six variants and keeps breakable instance indices" % TREE_NAMES[kind - TreeMeshes.BIRCH])
 
 
 func _test_materials() -> void:

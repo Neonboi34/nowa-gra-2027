@@ -70,7 +70,7 @@ func _has_lit_window(walls: Array, center: Vector2, outward: Vector2, cool: bool
 	var info: PackedVector2Array = walls[Mesh.ARRAY_TEX_UV2]
 	var colors: PackedColorArray = walls[Mesh.ARRAY_COLOR]
 	for i in range(0, vertices.size() - 5, 3):
-		var kind := roundi(info[i].x)
+		var kind := (roundi(info[i].x) % 32) % 16
 		if kind == 6 or kind >= 8 or absf(uv[i].y - uv[i + 1].y) > 0.001:
 			continue
 		if uv[i].y > 0.1 or uv[i + 2].y < 0.55:
@@ -87,7 +87,7 @@ func _has_lit_window(walls: Array, center: Vector2, outward: Vector2, cool: bool
 		if absf(window_u - float(cell) - 0.5) > 0.001:
 			continue
 		var seed := roundi(colors[i].a * 255.0)
-		var rynek := kind != 7 and info[i].y >= 1.95
+		var rynek := kind != 7 and fposmod(info[i].y, 10.0) >= 1.95
 		var shop := kind == 3 or ((kind == 2 or (kind == 1 and rynek)) and _reference_random(cell, 5, seed) < 70)
 		if _reference_random(cell, 0, seed) >= (35 if shop else 55) and cool == (_reference_random(0, cell, 3) >= 86):
 			return true
