@@ -106,7 +106,7 @@ SLOPE_PROPS = [
     [1362.0, 427.0, 0.4, 0], [1330.0, 447.0, 0.0, 44, 1], [1352.0, 444.0, 0.0, 5], [1345.0, 405.0, 1.0, 24],
     [1335.0, 424.0, 0.0, 2], [1356.0, 447.0, 0.0, 2], [1345.0, 414.0, math.pi, 1],
     [1355.0, 424.0, 0.0, 3], [1322.0, 440.0, 1.2, 3], [1368.0, 441.0, 2.0, 3], [1340.0, 455.0, 0.5, 3],
-    [1285.0, 235.0, 0.0, 5], [1290.0, 300.0, 0.0, 4],
+    [1285.0, 235.0, 0.0, 5],
 ]
 SLOPE_TREES = [
     [1315.0, 420.0, 2.4, 2], [1372.0, 421.0, 2.2, 6], [1371.0, 454.0, 2.6, 8], [1318.0, 454.0, 2.0, 12],
@@ -831,7 +831,7 @@ def make_meadow(rng, wz, water_poly):
     for i in range(9):
         a = rng.uniform(0, math.tau)
         d = rng.uniform(5, 55)
-        bushes.append([cx + math.cos(a) * d, cz + math.sin(a) * d, rng.uniform(0, math.tau), 13])
+        bushes.append([cx + math.cos(a) * d, cz + math.sin(a) * d, rng.uniform(0, math.tau), 3])
     keep = water_poly.buffer(3.2)
     placed = 0
     while placed < 7:
@@ -849,7 +849,7 @@ def make_meadow(rng, wz, water_poly):
         x, z = pc.x + math.cos(a) * d * 1.1, pc.y + math.sin(a) * d * 0.9
         if keep.contains(Point(x, z)):
             continue
-        bushes.append([x, z, rng.uniform(0, math.tau), 13])
+        bushes.append([x, z, rng.uniform(0, math.tau), 3])
         placed += 1
     marsh = Point(1142.0, 757.0).buffer(9.0, 8).union(Point(1156.0, 768.0).buffer(6.0, 8)).difference(water_poly.buffer(0.4))
     return trees, bushes, {"marsh": marsh}
@@ -868,7 +868,7 @@ def make_terrain(wz):
     carve = wz.carve(fx[sel], fz[sel])
     flat = grid.ravel()
     flat[sel] += carve
-    grid = flat.reshape(th, tw)
+    grid = wz.enforce(flat.reshape(th, tw), TERRAIN_ORIGIN[0], TERRAIN_ORIGIN[1], TERRAIN_CELL)
     poly = wz.make_polygon(grid, TERRAIN_ORIGIN[0], TERRAIN_ORIGIN[1], TERRAIN_CELL)
     for _ in range(2):
         render = wz.apply_cut(grid, poly, fx, fz)
@@ -1056,7 +1056,7 @@ def main():
     for p0, p1 in wz.rail_lines():
         props += line_props(p0, p1, 36)
     props += wz.headwalls()
-    props += [[240.0, 709.0, 0.0, 0], [360.0, 709.0, 0.0, 0], [620.0, 731.0, math.pi, 0], [400.0, 731.0, math.pi, 0]]
+    props += [[240.0, 709.0, math.pi, 0], [360.0, 709.0, math.pi, 0], [620.0, 731.0, 0.0, 0], [400.0, 731.0, 0.0, 0]]
     wprops = wz.wprops(water_poly, random.Random(909))
     props += slope_props
     trees = clear_street_trees([t for t in town_trees + street_trees if not plot_zone.covers(Point(t[:2]))]

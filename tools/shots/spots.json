@@ -1139,6 +1139,102 @@
    "weather": "clear",
    "zoom": 0.6,
    "yaw": 45
+  },
+  {
+   "name": "inlet_low",
+   "x": 1170,
+   "z": 808,
+   "mode": "low",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.6,
+   "yaw": 0,
+   "tilt": 0.0
+  },
+  {
+   "name": "inlet_top",
+   "x": 1170,
+   "z": 810,
+   "mode": "top",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.7,
+   "yaw": 45,
+   "tilt": 0.0
+  },
+  {
+   "name": "stream_south_top",
+   "x": 1398,
+   "z": 1322,
+   "mode": "top",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.8,
+   "yaw": 0,
+   "tilt": 0.0
+  },
+  {
+   "name": "culvert_top",
+   "x": 1402,
+   "z": 1300,
+   "mode": "top",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.7,
+   "yaw": 0,
+   "tilt": 0.0
+  },
+  {
+   "name": "stream_south_low",
+   "x": 1396,
+   "z": 1330,
+   "mode": "low",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.6,
+   "yaw": 0,
+   "tilt": 0.0
+  },
+  {
+   "name": "stream_south_iso",
+   "x": 1400,
+   "z": 1330,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.8,
+   "yaw": 135,
+   "tilt": 0.0
+  },
+  {
+   "name": "stream_mid_iso",
+   "x": 1405,
+   "z": 1200,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.8,
+   "yaw": 135,
+   "tilt": 0.0
+  },
+  {
+   "name": "culvert_low",
+   "x": 1403,
+   "z": 1284,
+   "mode": "low",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.5,
+   "yaw": 0,
+   "tilt": 0.0
   }
  ]
 }
