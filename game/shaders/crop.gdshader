@@ -45,6 +45,16 @@ float dots(vec2 g, float density, float radius, float fw) {
 	return mix(density * 3.1416 * radius * radius, m, fade);
 }
 
+vec3 cereal_head(int kind, vec3 base) {
+	if (nature_season == 0) {
+		return vec3(0.46, 0.6, 0.2);
+	}
+	if (nature_season == 1) {
+		return base * vec3(1.45, 1.4, 1.5);
+	}
+	return vec3(0.6, 0.5, 0.3);
+}
+
 void vertex() {
 	if (plants) {
 		int kind = clamp(int(INSTANCE_CUSTOM.x + 0.5), 0, 11);
@@ -81,7 +91,7 @@ void vertex() {
 		plant_color = plant_colors[kind].rgb * mix(0.86, 1.14, INSTANCE_CUSTOM.y);
 		if (head) {
 			plant_color = kind == 5 ? vec3(0.94, 0.74, 0.035) :
-				(kind == 9 ? vec3(0.85, 0.73, 0.76) : plant_color * 1.47);
+				(kind == 9 ? vec3(0.85, 0.73, 0.76) : (kind <= 2 ? cereal_head(kind, plant_color) : plant_color * 1.47));
 		} else if (kind <= 2 && nature_season == 0) {
 			plant_color = mix(plant_color, vec3(0.27, 0.43, 0.085), 0.65);
 		}
@@ -103,7 +113,7 @@ void vertex() {
 
 void fragment() {
 	if (plants) {
-		ALBEDO = plant_color * mix(0.55, 1.14, smoothstep(0.0, 0.9, plant_height));
+		ALBEDO = plant_color * mix(0.72, 1.14, smoothstep(0.0, 0.9, plant_height));
 		ROUGHNESS = 1.0;
 		SPECULAR = 0.08;
 	} else {
@@ -127,51 +137,94 @@ void fragment() {
 	float wind_k = 0.0;
 	float wet_k = 0.6;
 
+	float fw1 = fwidth(q.y);
+	float g1 = hash(floor(q * vec2(7.0, 9.0)) + sv * 31.0);
+	float g2 = hash(floor(p * 11.0) + 3.3);
+	float g3 = hash(floor(p * 23.0) + 8.1);
+	float fine = 1.0 - clamp(fw1 * 5.0, 0.0, 1.0);
+	float lodge = smoothstep(0.62, 0.8, n1 * 0.6 + n3 * 0.5);
+	float pale = smoothstep(0.46, 0.2, n1 * 0.7 + n3 * 0.3);
+
 	if (crop <= 2) {
-		col *= 0.9 + 0.2 * n2 + 0.1 * (streak - 0.5);
+		vec3 green = vec3(0.3, 0.46, 0.14) * (0.9 + 0.2 * n3);
+		float ripe = nature_season == 1 ? 0.85 : (nature_season == 0 ? 0.0 : (nature_season == 2 ? 0.5 : 0.1));
+		col = mix(green, col, ripe);
+		float rv = q.y / 0.85;
+		float ridge = 0.5 + 0.5 * cos(rv * 6.2832);
+		float ridge_f = mix(0.5, ridge, clamp(1.0 - fwidth(rv) * 1.2, 0.0, 1.0));
+		float ears = mix(0.5, g1, fine);
+		float blot = mix(0.5, g2, fine);
+		col *= 0.8 + 0.2 * n2 + 0.12 * (streak - 0.5);
+		col *= mix(0.84, 1.08, ridge_f);
+		col *= 0.94 + 0.12 * ears * 0.5 + 0.1 * blot * 0.4;
+		col *= 0.9 + 0.2 * texture(detail, p * 0.9).r;
+		col = mix(col, col * vec3(1.06, 0.98, 0.8), pale * 0.6);
+		col = mix(col, col * vec3(0.82, 0.8, 0.72), lodge * 0.55);
 		float pv = mod(q.y + sv * 18.0, 18.0);
-		float tl = max(band(pv, 6.0, 0.13, fwy), band(pv, 7.8, 0.13, fwy));
-		col = mix(col, col * 0.68, tl * 0.85);
-		wind_k = 1.0;
+		float tl = max(band(pv, 6.0, 0.16, fwy), band(pv, 7.8, 0.16, fwy));
+		col = mix(col, soil_col * 1.15 * (0.85 + 0.3 * n2), tl * 0.55);
+		wind_k = 2.6;
 	} else if (crop == 3) {
-		float r = rows(q.y / 0.85, 0.62, fwy / 0.85);
-		col *= 0.88 + 0.24 * n2;
-		col = mix(soil_col * (0.9 + 0.2 * n2), col, r);
-		wind_k = 0.25;
+		float rv = q.y / 0.85;
+		float r = rows(rv, 0.8, fwy / 0.85);
+		float cx = abs(fract(rv) - 0.5);
+		float leaf = 0.6 + 0.4 * mix(0.5, g2, fine) + 0.25 * (texture(detail, p * vec2(0.9, 0.9)).r - 0.5);
+		vec3 canopy = col * leaf * (0.78 + 0.4 * (1.0 - cx * 1.4));
+		vec3 soil = mix(soil_col * (0.75 + 0.35 * n2), vec3(0.26, 0.38, 0.13) * (0.8 + 0.4 * n3), 0.45 * smoothstep(0.35, 0.6, n3 + 0.3 * n2)) * (0.55 + 0.45 * smoothstep(0.0, 0.5, cx * 1.3 + 0.1));
+		col = mix(soil, canopy, r);
+		wind_k = 0.7;
 		wet_k = 0.8;
-	} else if (crop == 4) {
-		float r = rows(q.y / 0.85, 0.48, fwy / 0.85);
-		col *= 0.88 + 0.24 * n2;
-		col = mix(soil_col * (0.95 + 0.2 * n2), col, r);
+	} else if (crop == 4 || crop == 10) {
+		float duty = crop == 4 ? 0.72 : 0.8;
+		float rv = q.y / 0.75;
+		float r = rows(rv, duty, fwidth(rv));
+		float cx = abs(fract(rv) - 0.5);
+		float leaf = 0.62 + 0.38 * mix(0.5, g3, fine) + 0.35 * (texture(detail, p * 1.3).r - 0.5);
+		vec3 canopy = col * leaf * (0.72 + 0.5 * (1.0 - cx * 1.6));
+		vec3 soil = mix(soil_col * (0.7 + 0.4 * n2), vec3(0.26, 0.38, 0.13) * (0.8 + 0.4 * n3), 0.4 * smoothstep(0.35, 0.6, n3 + 0.3 * n2)) * (0.5 + 0.5 * smoothstep(0.0, 0.45, cx * 1.5));
+		col = mix(soil, canopy, r);
 		wet_k = 1.0;
-	} else if (crop == 10) {
-		float r = rows(q.y / 0.85, 0.58, fwy / 0.85);
-		col *= 0.88 + 0.24 * n2;
-		col = mix(soil_col * (0.9 + 0.2 * n2), col, r);
-		wet_k = 0.9;
 	} else if (crop == 6) {
 		float fv = q.y / 0.7 + sv * 5.0;
 		float tri = abs(fract(fv) - 0.5) * 2.0;
 		float fade = clamp(1.0 - fwy / 0.7 * 1.5, 0.0, 1.0);
-		col *= mix(0.92, 0.66 + 0.5 * (1.0 - tri), fade);
-		col *= 0.85 + 0.3 * n2;
+		float clod = mix(0.5, g3, fine) * 0.5 + mix(0.5, g2, fine) * 0.5;
+		col *= mix(0.9, 0.55 + 0.6 * (1.0 - tri), fade);
+		col *= 0.78 + 0.3 * n2 + 0.3 * (clod - 0.5);
+		col = mix(col, col * 0.7, smoothstep(0.55, 0.8, n1) * 0.7);
 		wet_k = 1.2;
 	} else if (crop == 7) {
-		col *= 0.82 + 0.34 * streak;
-		col *= 0.95 + 0.1 * n2;
+		float rv = q.y / 0.85 + sv * 3.0;
+		float fr = mix(0.5, 0.5 + 0.5 * cos(rv * 6.2832), clamp(1.0 - fwidth(rv) * 1.2, 0.0, 1.0));
+		float straw = texture(detail, vec2(q.x * 0.5, q.y * 6.0)).r;
+		col *= 0.74 + 0.4 * streak + 0.3 * (straw - 0.5);
+		col *= mix(0.8, 1.08, fr);
+		col *= 0.9 + 0.2 * n2;
+		col = mix(col, soil_col * 1.4, smoothstep(0.58, 0.74, n3) * 0.55);
+		col = mix(col, vec3(0.34, 0.42, 0.15), smoothstep(0.55, 0.7, n1) * 0.45 * float(nature_season != 3));
 	} else if (crop == 5) {
-		col *= 0.82 + 0.34 * streak;
-		float rg = smoothstep(0.45, 0.7, n3);
-		col = mix(col, vec3(0.26, 0.4, 0.15) * (0.9 + 0.2 * n2), rg * 0.6);
+		float rv = q.y / 0.3 + sv * 2.0;
+		float ridge = mix(0.5, 0.5 + 0.5 * cos(rv * 6.2832), clamp(1.0 - fwidth(rv) * 1.2, 0.0, 1.0));
+		float bloom = mix(0.45, g2, fine);
+		vec3 leaf = vec3(0.28, 0.42, 0.14) * (0.85 + 0.3 * n2);
+		float yel = smoothstep(0.25, 0.7, bloom + 0.25 * (n2 - 0.5) + 0.15);
+		vec3 petal = mix(vec3(0.82, 0.68, 0.06), vec3(0.96, 0.82, 0.12), g3);
+		col = mix(leaf, petal, yel * 0.9);
+		col *= mix(0.78, 1.1, ridge);
+		col *= 0.9 + 0.2 * n3;
+		float pv = mod(q.y + sv * 18.0, 18.0);
+		float tl = max(band(pv, 6.0, 0.16, fwy), band(pv, 7.8, 0.16, fwy));
+		col = mix(col, col * 0.6, tl * 0.6);
+		wind_k = 0.8;
 	} else if (crop == 8) {
-		col *= 0.88 + 0.22 * n2;
-		wind_k = 0.4;
+		col *= 0.8 + 0.3 * n2 + 0.25 * (mix(0.5, g3, fine) - 0.5);
+		wind_k = 1.2;
 		wet_k = 0.5;
 	} else if (crop == 9) {
 		float fl = dots(p * 5.5, 0.55, 0.3, fwp * 5.5);
-		col *= 0.9 + 0.2 * n2;
+		col *= 0.85 + 0.25 * n2 + 0.2 * (mix(0.5, g3, fine) - 0.5);
 		col = mix(col, vec3(0.92, 0.84, 0.86), fl * 0.85);
-		wind_k = 0.7;
+		wind_k = 1.0;
 	} else {
 		col *= 0.85 + 0.3 * n2;
 		vec2 g = p * 2.4;

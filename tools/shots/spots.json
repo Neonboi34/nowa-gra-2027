@@ -659,6 +659,114 @@
    "zoom": 0.8,
    "yaw": 45,
    "tilt": 0.0
+  },
+  {
+   "name": "field_wheat_iso",
+   "x": 892,
+   "z": 734,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.6,
+   "yaw": 200,
+   "tilt": 0.0
+  },
+  {
+   "name": "field_maize_iso",
+   "x": 892,
+   "z": 806,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.6,
+   "yaw": 200,
+   "tilt": 0.0
+  },
+  {
+   "name": "field_potato_iso",
+   "x": 892,
+   "z": 878,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.6,
+   "yaw": 200,
+   "tilt": 0.0
+  },
+  {
+   "name": "field_rape_iso",
+   "x": 1020,
+   "z": 734,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.6,
+   "yaw": 200,
+   "tilt": 0.0
+  },
+  {
+   "name": "field_plough_iso",
+   "x": 1020,
+   "z": 806,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.6,
+   "yaw": 200,
+   "tilt": 0.0
+  },
+  {
+   "name": "field_stubble_iso",
+   "x": 1020,
+   "z": 878,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.6,
+   "yaw": 200,
+   "tilt": 0.0
+  },
+  {
+   "name": "field_wheat_low",
+   "x": 892,
+   "z": 745,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.35,
+   "yaw": 160,
+   "tilt": 0.0
+  },
+  {
+   "name": "field_dusk_iso",
+   "x": 892,
+   "z": 780,
+   "mode": "iso",
+   "hour": 19,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.8,
+   "yaw": 200,
+   "tilt": 0.0
+  },
+  {
+   "name": "field_rain_iso",
+   "x": 892,
+   "z": 780,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "rain",
+   "player": true,
+   "zoom": 0.8,
+   "yaw": 200,
+   "tilt": 0.0
   }
  ]
 }
