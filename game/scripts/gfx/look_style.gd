@@ -29,7 +29,7 @@ const CRISP_P := {
 	"line_width": 1.0, "line_strength": 1.0, "line_tint": 0.3, "line_color": Color(0.03, 0.02, 0.06),
 	"line_dist": 0.0, "line_wobble": 0.0, "depth_th": 0.007, "normal_th": 0.3, "line_fade_end": 700.0,
 	"line_grass": false,
-	"ssao_radius": 0.9, "ssao_intensity": 2.6, "ssao_power": 1.8, "ssao_light_affect": 0.35,
+	"ssao_radius": 1.5, "ssao_intensity": 3.4, "ssao_power": 1.7, "ssao_light_affect": 0.5,
 	"glow": 0.2, "exposure": 1.0, "env_sat": 1.12, "env_con": 1.04, "shadow_blur": 0.35,
 	"char_fill": 0.03, "char_rim": 0.2,
 }

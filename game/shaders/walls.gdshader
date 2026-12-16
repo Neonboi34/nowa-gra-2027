@@ -250,6 +250,7 @@ void fragment() {
 	}
 	float dirt = 1.0 - smoothstep(0.0, 1.5, UV.y);
 	base *= 1.0 - 0.2 * dirt * (0.4 + grain);
+	base *= 1.0 - 0.5 * (1.0 - smoothstep(0.0, 0.7, UV.y)) * (0.8 + 0.4 * grain);
 
 	if (kd == 1 && !nowin) {
 		float seam = min(step(f.x, 0.025) + step(f.y, 0.03), 1.0);

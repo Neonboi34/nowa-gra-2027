@@ -169,6 +169,7 @@ func _apply(_delta: float) -> void:
 		sun.light_color = MOON
 		sun.light_energy = moon_e
 	sun.shadow_enabled = sun.light_energy > 0.05
+	sun.shadow_opacity = lerpf(0.92, 0.5, clampf(overcast * 1.2, 0.0, 1.0))
 	var day := 1.0 - night
 	var amb: Color = g[AtmosphereGrade.K.AMB_COLOR]
 	amb = amb.lerp(Color(0.52, 0.57, 0.66), overcast * day)
@@ -182,8 +183,8 @@ func _apply(_delta: float) -> void:
 	env.background_color = haze * lerpf(0.7, 1.0, night)
 	var mist := float(g[AtmosphereGrade.K.HAZE_K])
 	mist = lerpf(mist, 1.0 + (mist - 1.0) * 0.3, minf(overcast * 1.4, 1.0))
-	env.fog_density = FOG_BASE * mist * (1.0 + overcast * 0.9 * day)
-	env.adjustment_saturation = float(g[AtmosphereGrade.K.SAT]) * (1.0 - 0.28 * overcast) * _style_sat
+	env.fog_density = FOG_BASE * mist * (1.0 + overcast * 3.2)
+	env.adjustment_saturation = float(g[AtmosphereGrade.K.SAT]) * (1.0 - 0.36 * overcast) * _style_sat
 	env.adjustment_contrast = (1.0 + (float(g[AtmosphereGrade.K.CON]) - 1.0) * (1.0 - 0.5 * overcast)) * _style_con
 	grade_lift = g[AtmosphereGrade.K.LIFT]
 	grade_gain = g[AtmosphereGrade.K.GAIN]

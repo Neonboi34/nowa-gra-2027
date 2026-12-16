@@ -163,6 +163,9 @@ static func build(data: Dictionary, build_contact := true) -> Dictionary:
 			contact[layer] = [flat, layer_height]
 	out["ground"] = ground
 	out["road_detail"] = RoadDetail.build(data, lane_ctx)
+	var shade := ContactShade.build(data, origin)
+	if shade != null:
+		out["contact_shade"] = shade
 	if not contact.is_empty():
 		out["ground_contact"] = _index_ground(contact, size)
 	if data.has("splat"):
