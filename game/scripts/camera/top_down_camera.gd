@@ -39,6 +39,13 @@ const DENSITY_OFF := 0.28
 const DENSITY_CHECK := 0.5
 const DENSITY_BLEND := 0.4
 const DENSITY_HOLD := 1.5
+const AIR_BASE_HEIGHT := 60.0
+const AIR_SPEED_K := 0.7
+const AIR_ALT_K := 0.55
+const AIR_MAX_HEIGHT := 360.0
+const AIR_LEAD := 0.9
+const AIR_FAR_MIN := 900.0
+const AIR_FAR_MAX := 4200.0
 const SAMPLE_FRACS: Array[float] = [0.0, 0.34, 0.67, 1.0]
 const SAMPLE_WEIGHTS: Array[float] = [2.0, 1.5, 1.0, 0.7]
 
@@ -72,6 +79,8 @@ var _dense := false
 var _dense_t := 0.0
 var _density_t := 0.0
 var _rng := RandomNumberGenerator.new()
+var _air_alt := 0.0
+var _flying := false
 
 
 func _ready() -> void:
@@ -196,7 +205,7 @@ func toggle_iso() -> bool:
 
 
 func view_height() -> float:
-	var top := global_position.y - Terrain.height(global_position.x, global_position.z)
+	var top := global_position.y - Terrain.height(global_position.x, global_position.z) - _air_alt
 	if _e <= 0.0:
 		return top
 	return lerpf(top, _dist * 1.05, _e)
@@ -298,22 +307,37 @@ func _camera_step(delta: float) -> void:
 		v = (target as Player).riding
 	elif target is Vehicle:
 		v = target as Vehicle
-	if v:
+	var ac := v as Aircraft
+	var cap := max_height
+	var lead_k := lead
+	if ac:
+		vel = ac.linear_velocity
+		var alt := maxf(ac.altitude, 0.0)
+		want_h = AIR_BASE_HEIGHT + vel.length() * AIR_SPEED_K + alt * AIR_ALT_K
+		cap = AIR_MAX_HEIGHT
+		lead_k = AIR_LEAD
+	elif v:
 		vel = v.linear_velocity
 		want_h = vehicle_height + vel.length() * speed_height
-	want_h = minf(want_h, max_height)
-	_height = lerpf(_height, want_h, 1.0 - exp(-height_sharpness * delta))
-	_lead = _lead.lerp(Vector3(vel.x, 0, vel.z) * lead, 1.0 - exp(-2.0 * delta))
+	_flying = ac != null and ac.airborne
+	_air_alt = lerpf(_air_alt, maxf(ac.altitude, 0.0) if ac else 0.0, 1.0 - exp(-3.0 * delta))
+	want_h = minf(want_h, cap)
+	_height = lerpf(_height, want_h, 1.0 - exp(-(height_sharpness * (0.8 if ac else 1.0)) * delta))
+	_lead = _lead.lerp(Vector3(vel.x, 0, vel.z) * lead_k, 1.0 - exp(-2.0 * delta))
 	var goal := target.global_position + _lead
 	var k := 1.0 - exp(-follow_sharpness * delta)
 	var shake_off := Vector2.ZERO
 	if _shake > 0.01:
 		shake_off = Vector2(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1)) * _shake * 0.6
 		_shake = maxf(0.0, _shake - delta * 2.5)
-	_ground = lerpf(_ground, target.global_position.y, 1.0 - exp(-3.0 * delta))
+	_ground = lerpf(_ground, target.global_position.y, 1.0 - exp(-(6.0 if ac else 3.0) * delta))
 	_fxz = Vector2(lerpf(_fxz.x, goal.x, k), lerpf(_fxz.y, goal.z, k))
 	_place(shake_off)
 	_fxz += shake_off
+	var want_far := AIR_FAR_MIN
+	if ac:
+		want_far = clampf((_dist + _air_alt) * 2.4 + 400.0, AIR_FAR_MIN, AIR_FAR_MAX)
+	far = lerpf(far, want_far, 1.0 - exp(-2.0 * delta))
 
 
 func _tilt_goal() -> float:
@@ -340,7 +364,7 @@ func _tilt_step(delta: float) -> void:
 
 
 func _density_step(delta: float) -> void:
-	if not Settings.iso_auto_tilt or not is_iso():
+	if not Settings.iso_auto_tilt or not is_iso() or _flying:
 		_dense = false
 		_dense_t = 0.0
 		return
@@ -368,7 +392,7 @@ func _density_step(delta: float) -> void:
 func _auto_step(delta: float) -> void:
 	_suppress = maxf(_suppress - delta, 0.0)
 	_cooldown = maxf(_cooldown - delta, 0.0)
-	if target == null or not Settings.iso_auto_rotate or not is_iso() or _e < 0.99 or _yaw_p < 1.0 or _tilt > 0.9:
+	if target == null or not Settings.iso_auto_rotate or not is_iso() or _e < 0.99 or _yaw_p < 1.0 or _tilt > 0.9 or _flying:
 		_blocked = false
 		_blocked_t = 0.0
 		return

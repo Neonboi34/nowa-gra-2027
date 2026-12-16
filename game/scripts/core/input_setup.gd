@@ -73,6 +73,10 @@ static func ensure() -> void:
 	_pad_button("signal_left", JOY_BUTTON_DPAD_LEFT)
 	_pad_button("signal_right", JOY_BUTTON_DPAD_RIGHT)
 	_pad_button("hazard_lights", JOY_BUTTON_DPAD_UP)
+	_key("plane_pitch_up", [KEY_SPACE])
+	_key("plane_pitch_down", [KEY_SHIFT])
+	_pad_button("plane_pitch_up", JOY_BUTTON_A)
+	_pad_axis("plane_pitch_down", JOY_AXIS_TRIGGER_LEFT, 1.0)
 	_key("throw_crumbs", [KEY_B])
 	_pad_button("throw_crumbs", JOY_BUTTON_RIGHT_STICK)
 

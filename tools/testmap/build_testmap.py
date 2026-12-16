@@ -63,7 +63,18 @@ ROADS = [
 
 PAD = (120.0, 1070.0, 320.0, 1270.0)
 PAD_GRID = 25.0
-SURFACES = [{"rect": list(PAD), "name": "asphalt", "grip": 1.0, "roll": 1.0}]
+AIR_RUNWAY = (570.0, 967.5, 1020.0, 1002.5)
+AIR_APRON = (605.0, 1008.0, 695.0, 1042.0)
+AIR_STRIP = (640.0, 1002.0, 652.0, 1056.3)
+AIR_HANGAR = (700.0, 1016.0, 724.0, 1042.0, 8.5)
+AIR_FUEL = (686.0, 1034.0)
+AIR_SOCKS = [(612.0, 944.0), (1002.0, 1026.0)]
+SURFACES = [
+    {"rect": list(PAD), "name": "asphalt", "grip": 1.0, "roll": 1.0},
+    {"rect": list(AIR_APRON), "name": "asphalt", "grip": 1.0, "roll": 1.0},
+    {"rect": list(AIR_STRIP), "name": "asphalt", "grip": 1.0, "roll": 1.0},
+    {"rect": list(AIR_RUNWAY), "name": "grass", "grip": 0.78, "roll": 2.2},
+]
 
 HILL = (1330.0, 600.0, 38.0, 9.0)
 POND = (1230.0, 860.0, 26.0)
@@ -711,6 +722,38 @@ def pad_lines():
     return lines
 
 
+def airstrip_zone():
+    return unary_union([box(*AIR_RUNWAY).buffer(24.0), box(*AIR_APRON).buffer(3.0), box(*AIR_STRIP).buffer(6.0)])
+
+
+def airstrip_marks():
+    x0, z0, x1, z1 = AIR_RUNWAY
+    zc = (z0 + z1) * 0.5
+    parts = []
+    for edge, sign in ((x0, 1.0), (x1, -1.0)):
+        for k in range(-3, 4):
+            a = edge + sign * 3.0
+            b = edge + sign * 15.0
+            parts.append(box(min(a, b), zc + k * 4.4 - 0.7, max(a, b), zc + k * 4.4 + 0.7))
+    x = x0 + 15.0
+    while x < x1 - 10.0:
+        parts.append(box(x, z0 + 0.8, x + 2.0, z0 + 2.8))
+        parts.append(box(x, z1 - 2.8, x + 2.0, z1 - 0.8))
+        x += 30.0
+    x = x0 + 28.0
+    while x < x1 - 30.0:
+        parts.append(box(x, zc - 0.35, x + 12.0, zc + 0.35))
+        x += 26.0
+    return unary_union(parts)
+
+
+def airstrip_region():
+    x0, z0, x1, z1 = AIR_RUNWAY
+    return [{"id": "testowo_strip", "threshold": [x0 + 18.0, (z0 + z1) * 0.5], "dir": [1.0, 0.0], "length": x1 - x0,
+             "width": z1 - z0, "apron": list(AIR_APRON), "fuel": list(AIR_FUEL), "windsocks": [list(p) for p in AIR_SOCKS],
+             "hangar": list(AIR_HANGAR[:4])}]
+
+
 def hill_height(x, z):
     cx, cz, sigma, peak = HILL
     return peak * math.exp(-((x - cx) ** 2 + (z - cz) ** 2) / (2.0 * sigma * sigma))
@@ -759,7 +802,8 @@ def check_flat_elsewhere(road_zone, lane_zone):
         for x, z in poly.exterior.coords:
             worst = max(worst, abs(terrain_height(x, z) - hill_height(x, z)))
     zones = [box(64, 64, 660, 1060), box(*PAD), box(820, 176, 940, 640), box(1010, 181, 1206, 480),
-             box(832, 704, 1080, 908), Point(*POND[:2]).buffer(60.0), box(760, 70, 800, 140), box(1175, 70, 1230, 140)]
+             box(832, 704, 1080, 908), Point(*POND[:2]).buffer(60.0), box(760, 70, 800, 140), box(1175, 70, 1230, 140),
+             box(560, 957, 1040, 1060)]
     for zone in zones:
         x0, z0, x1, z1 = zone.bounds
         for ix in range(21):
@@ -852,7 +896,7 @@ def write_gz(path, obj):
         f.write(gzip.compress(raw, 9, mtime=0))
 
 
-def minimap(path, road_zone, sidewalk_zone, buildings, pad):
+def minimap(path, road_zone, sidewalk_zone, buildings, pad, runway=None):
     mpp = MINIMAP_MPP
     w = int(SIZE / mpp) + 1
     img = Image.new("RGB", (w, w), (88, 112, 66))
@@ -867,6 +911,8 @@ def minimap(path, road_zone, sidewalk_zone, buildings, pad):
                 md.polygon([(x / mpp, z / mpp) for x, z in h.coords], fill=0)
         img.paste(col, (0, 0, w, w), mask)
 
+    if runway is not None:
+        fill(runway, (122, 150, 92))
     fill(pad, (120, 122, 112))
     fill(sidewalk_zone, (150, 148, 138))
     for b in buildings:
@@ -915,14 +961,17 @@ def main():
                             + [Point(nodes[i]).buffer(jr[i]) for i in town_nodes if jr[i] > 0])
     sidewalk_zone = road_zone.buffer(SIDEWALK).intersection(wide_zone).difference(road_zone)
     curb_zone = road_zone.buffer(0.3).difference(road_zone).intersection(sidewalk_zone)
-    pad_poly = box(*PAD)
-    avoid = unary_union([road_zone.buffer(SIDEWALK + 1.0), pad_poly.buffer(2.0)])
+    air_zone = airstrip_zone()
+    pad_poly = unary_union([box(*PAD), box(*AIR_APRON), box(*AIR_STRIP)])
+    avoid = unary_union([road_zone.buffer(SIDEWALK + 1.0), pad_poly.buffer(2.0), air_zone])
 
     buildings, town_props, town_trees = make_town(avoid, rng)
     for x, z, front in [(770, 111, -1), (1195, 116, -1), (980, 1420, 1)]:
         b = rect_building(x, z, x + 15, z + 11, 6.3, "house", rng.randrange(1, 1 << 20))
         b.update(front=front, frontage=76 if front == -1 else 1460, isolated=True)
         buildings.append(b)
+    hx0, hz0, hx1, hz1, hh = AIR_HANGAR
+    buildings.append(rect_building(hx0, hz0, hx1, hz1, hh, "hall", random.Random(515).randrange(1, 1 << 20)))
     slope_buildings, slope_props, slope_trees = make_slope_zone()
     lane_zone = unary_union([LineString(e["pts"]).buffer(e["w"] * 0.5) for e in edges if e["road"] == "hill_lane"])
     check_flat_elsewhere(road_zone, lane_zone)
@@ -941,6 +990,7 @@ def main():
     for b in buildings:
         if box(*b["box"]).intersects(pad_poly):
             raise SystemExit("building on pad")
+    runway_poly = box(*AIR_RUNWAY)
     building_geoms = unary_union([box(*b["box"]) for b in buildings])
     street_props, street_trees = street_furniture(nodes, edges, jr, road_zone, building_geoms, rng)
     plot_zone = unary_union(plots)
@@ -964,12 +1014,16 @@ def main():
         if not (0 < p[0] < SIZE and 0 < p[1] < SIZE):
             raise SystemExit("prop out of bounds %s" % p)
 
+    props = [p for p in props if not air_zone.contains(Point(p[:2]))]
+    trees = [t for t in trees if not air_zone.contains(Point(t[:2]))]
+    if any(runway_poly.buffer(24.0).intersects(box(*b["box"])) for b in buildings if b["k"] != "hall"):
+        raise SystemExit("building near the airstrip")
     zebras = zebra_marks(crossings, edges)
     stops = stop_marks(crossings, edges, signals)
     assert abs(unary_union(zebras + stops).area - sum(mark.area for mark in zebras + stops)) < 1e-6
     assert all(road_zone.covers(mark) for mark in zebras + stops)
     marks = unary_union(dash_marks(edges, nodes, jr) + zebras + stops).intersection(road_zone.buffer(-0.15))
-    marks = marks.union(unary_union(pad_lines()))
+    marks = marks.union(unary_union(pad_lines())).union(airstrip_marks())
     geoms = {
         "road": road_zone, "sidewalk": sidewalk_zone, "curb": curb_zone, "marks": marks, "parking_asphalt": pad_poly,
         "gravel": paths, "parking_concrete": drives,
@@ -1023,7 +1077,7 @@ def main():
     heights = [terrain_height(TERRAIN_ORIGIN[0] + ix * TERRAIN_CELL, TERRAIN_ORIGIN[1] + iz * TERRAIN_CELL)
                for iz in range(th) for ix in range(tw)]
     (region_dir / "height.bin").write_bytes(struct.pack("<%df" % (tw * th), *heights))
-    mm = minimap(region_dir / "minimap.png", road_zone, sidewalk_zone, buildings, pad_poly)
+    mm = minimap(region_dir / "minimap.png", road_zone, sidewalk_zone, buildings, pad_poly, runway_poly)
 
     write_gz(region_dir / "walks.json.gz", walks)
     roads_out = {
@@ -1040,7 +1094,7 @@ def main():
         "places": [{"name": TOWN["name"], "type": TOWN["kind"], "pos": list(TOWN["pos"])}],
         "centers": [{"name": TOWN["name"], "kind": TOWN["kind"], "pos": list(TOWN["pos"]), "core": TOWN["core"]}],
         "bus_stops": [], "stations": [], "bus_routes": [], "landmarks": [], "plazas": [], "pins": [],
-        "minimap": mm, "attribution": "", "sandbox": True, "surfaces": SURFACES,
+        "minimap": mm, "attribution": "", "sandbox": True, "surfaces": SURFACES, "airstrips": airstrip_region(),
         "terrain": {"file": "height.bin", "origin": list(TERRAIN_ORIGIN), "cell": TERRAIN_CELL, "w": tw, "h": th,
                     "min": 0.0, "max": round(max(heights), 3), "source": "flat test terrain with hills and a slope zone"},
     }
