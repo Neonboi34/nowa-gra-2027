@@ -5,6 +5,7 @@ static var night := 0.0
 var _window_pools_on := false
 static var wetness := 0.0
 static var rain := 0.0
+static var gloom := 0.0
 static var hour := 9.0
 static var lights_on := false
 
@@ -15,13 +16,14 @@ var camera: Camera3D
 var env: Environment
 var sun: DirectionalLight3D
 var raining := false
+var gloomy := false
 
 var _weather_t := 0.0
 var _rng := RandomNumberGenerator.new()
 var _rain_fx: GPUParticles3D
 var _rain_mat: ParticleProcessMaterial
 
-const MOON := Color(0.5, 0.58, 0.85)
+const MOON := Color(0.66, 0.72, 0.84)
 const MOON_ENERGY := 0.3
 const FOG_BASE := 0.0006
 const EXPOSURE := 1.0
@@ -124,7 +126,9 @@ func _atmosphere_step(delta: float) -> void:
 	_weather_t -= delta
 	if _weather_t <= 0.0:
 		raining = _rng.randf() < (0.35 if not raining else 0.45)
+		gloomy = not raining and _rng.randf() < 0.3
 		_weather_t = _rng.randf_range(180.0, 540.0)
+	gloom = move_toward(gloom, 1.0 if gloomy else 0.0, delta / 25.0)
 	rain = move_toward(rain, 1.0 if raining else 0.0, delta / 25.0)
 	if rain > 0.05:
 		wetness = minf(1.0, wetness + delta * rain / 40.0)
@@ -154,7 +158,7 @@ func _apply(_delta: float) -> void:
 	var elev := sin(day_t * PI)
 	var light := clampf(elev * 2.2 + 0.25, 0.0, 1.0)
 	night = 1.0 - smoothstep(0.0, 0.55, light)
-	var overcast := rain * 0.7
+	var overcast := maxf(rain * 0.7, gloom * 0.75)
 	var lk := 1.0 if Settings.look else 0.0
 	var g := AtmosphereGrade.sample(hour)
 	var sun_e := float(g[AtmosphereGrade.K.SUN_ENERGY]) * lerpf(0.72, 1.0, lk) * (1.0 - overcast * 0.9) * CloudLayer.sun_factor()
@@ -175,7 +179,7 @@ func _apply(_delta: float) -> void:
 	amb = amb.lerp(Color(0.52, 0.57, 0.66), overcast * day)
 	env.ambient_light_color = amb
 	var amb_e := float(g[AtmosphereGrade.K.AMB_ENERGY]) * lerpf(1.3, 1.0, lk)
-	env.ambient_light_energy = amb_e * (1.0 + overcast * 0.35 * day)
+	env.ambient_light_energy = amb_e * (1.0 + overcast * 0.35 * day + gloom * 0.3 * day)
 	var haze: Color = g[AtmosphereGrade.K.HAZE_COLOR]
 	var hl := haze.get_luminance()
 	haze = haze.lerp(Color(hl * 0.96, hl, hl * 1.06), overcast)
@@ -183,7 +187,7 @@ func _apply(_delta: float) -> void:
 	env.background_color = haze * lerpf(0.7, 1.0, night)
 	var mist := float(g[AtmosphereGrade.K.HAZE_K])
 	mist = lerpf(mist, 1.0 + (mist - 1.0) * 0.3, minf(overcast * 1.4, 1.0))
-	env.fog_density = FOG_BASE * mist * (1.0 + overcast * 3.2)
+	env.fog_density = FOG_BASE * mist * (1.0 + rain * 0.7 * 3.2 + gloom * 0.5)
 	env.adjustment_saturation = float(g[AtmosphereGrade.K.SAT]) * (1.0 - 0.36 * overcast) * _style_sat
 	env.adjustment_contrast = (1.0 + (float(g[AtmosphereGrade.K.CON]) - 1.0) * (1.0 - 0.5 * overcast)) * _style_con
 	grade_lift = g[AtmosphereGrade.K.LIFT]

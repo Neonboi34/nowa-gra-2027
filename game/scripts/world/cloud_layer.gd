@@ -147,7 +147,7 @@ func _target_cover() -> float:
 	base = clampf(base, 0.12, 0.72)
 	var rain := Atmosphere.rain
 	var storm := clampf(float(WindField.level() - 1) * 0.08, 0.0, 0.16)
-	return clampf(lerpf(base + storm, 0.97, clampf(rain * 1.3, 0.0, 1.0)), 0.05, 0.98)
+	return clampf(lerpf(base + storm, 0.97, clampf(maxf(rain, Atmosphere.gloom) * 1.3, 0.0, 1.0)), 0.05, 0.98)
 
 
 func _process(delta: float) -> void:

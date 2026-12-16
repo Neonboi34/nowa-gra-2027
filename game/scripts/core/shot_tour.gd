@@ -214,6 +214,8 @@ func _set_time_weather(hour: float, weather: String) -> void:
 	Atmosphere.hour = hour
 	var amount := 1.0 if weather == "rain" else (0.4 if weather == "drizzle" else 0.0)
 	atmosphere.raining = amount > 0.0
+	atmosphere.gloomy = weather == "overcast"
+	Atmosphere.gloom = 1.0 if weather == "overcast" else 0.0
 	Atmosphere.rain = amount
 	Atmosphere.wetness = minf(1.0, amount * 1.5)
 	atmosphere._apply(0.0)

@@ -4,6 +4,10 @@ extends RefCounted
 const LIFT := 0.22
 const SHADER := preload("res://shaders/contact_shade.gdshader")
 const MAX_TREE_DISCS := 900
+const MAX_PROP_SHADES := 700
+const STRIP_HALF := {11: 1.7, 12: 1.25, 13: 1.25, 26: 1.0, 36: 1.25, 37: 1.25, 61: 1.25, 69: 1.25}
+const PROP_DISC := {0: Vector2(1.1, 0.55), 1: Vector2(0.85, 0.65), 2: Vector2(0.7, 0.6), 5: Vector2(0.75, 0.55), 23: Vector2(0.65, 0.55), 24: Vector2(0.6, 0.5)}
+const STREET_DISC := Vector2(0.85, 0.5)
 
 static var _material: ShaderMaterial
 static var _blobs := {}
@@ -22,6 +26,20 @@ static func build(data: Dictionary, origin: Array) -> ArrayMesh:
 		var t: Array = trees[i]
 		var r := clampf(float(t[2]) * 0.3, 0.9, 4.5)
 		_disc_quad(verts, cols, uvs, float(t[0]), float(t[1]), r, 0.34, ox, oz)
+	var shaded := 0
+	for pr: Array in data.get("props", []):
+		if shaded >= MAX_PROP_SHADES:
+			break
+		var kind := int(pr[3])
+		var x := float(pr[0])
+		var z := float(pr[1])
+		if STRIP_HALF.has(kind):
+			_strip(verts, cols, uvs, x, z, float(pr[2]), float(STRIP_HALF[kind]), ox, oz)
+			shaded += 1
+		elif PROP_DISC.has(kind) or (kind >= 54 and kind <= 70):
+			var d: Vector2 = PROP_DISC.get(kind, STREET_DISC)
+			_disc_quad(verts, cols, uvs, x, z, d.x, d.y, ox, oz)
+			shaded += 1
 	if verts.is_empty():
 		return null
 	var normals := PackedVector3Array()
@@ -94,6 +112,28 @@ static func _disc_quad(verts: PackedVector3Array, cols: PackedColorArray, uvs: P
 		verts.append(Vector3(x + c.x * r, y, z + c.y * r))
 		cols.append(Color(1.0, 0.0, 0.0, alpha))
 		uvs.append(c)
+
+
+static func _strip(verts: PackedVector3Array, cols: PackedColorArray, uvs: PackedVector2Array, x: float, z: float, yaw: float, half: float, ox: float, oz: float) -> void:
+	var d := Vector2(cos(yaw), -sin(yaw))
+	var nrm := Vector2(-d.y, d.x) * 0.7
+	var a := Vector2(x, z) - d * half
+	var b := Vector2(x, z) + d * half
+	var ya := _y(a.x, a.y, ox, oz)
+	var yb := _y(b.x, b.y, ox, oz)
+	var rows := [[-nrm, 0.0], [Vector2.ZERO, 0.65], [nrm, 0.0]]
+	for r in 2:
+		var r0: Array = rows[r]
+		var r1: Array = rows[r + 1]
+		var q := [
+			[a + (r0[0] as Vector2), ya, r0[1]], [b + (r0[0] as Vector2), yb, r0[1]],
+			[b + (r1[0] as Vector2), yb, r1[1]], [a + (r1[0] as Vector2), ya, r1[1]]]
+		for ci: int in [0, 1, 2, 0, 2, 3]:
+			var e: Array = q[ci]
+			var p: Vector2 = e[0]
+			verts.append(Vector3(p.x, float(e[1]), p.y))
+			cols.append(Color(0.0, 0.0, 0.0, float(e[2])))
+			uvs.append(Vector2.ZERO)
 
 
 static func _skirt(verts: PackedVector3Array, cols: PackedColorArray, uvs: PackedVector2Array, b: Dictionary, ox: float, oz: float) -> void:
