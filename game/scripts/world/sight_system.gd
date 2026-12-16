@@ -16,6 +16,8 @@ const ACTOR_STEP := 0.08
 const FAN_PERIOD := 0.1
 const FAN_JUMP := 4.0
 const FAN_STILL := 0.05
+const AIR_LOW := 7.0
+const AIR_HIGH := 16.0
 
 var player: Player
 var camera: Camera3D
@@ -57,6 +59,9 @@ var _now := 0.0
 var _act_t := 0.0
 var _purge_t := 0.0
 var _seen_at: Dictionary = {}
+var _veil: ColorRect
+var _air_k := 0.0
+var _drawn_air := -1.0
 
 
 func _ready() -> void:
@@ -78,6 +83,10 @@ func _ready() -> void:
 	_root2.add_child(_shadow_root)
 	_seen_root = Node2D.new()
 	_root2.add_child(_seen_root)
+	_veil = ColorRect.new()
+	_veil.color = Color(1.0, 1.0, 1.0, 0.0)
+	_veil.size = Vector2(MASK_PX, MASK_PX)
+	_vp.add_child(_veil)
 	_shadow_mat = ShaderMaterial.new()
 	_shadow_mat.shader = load("res://shaders/sight_shadow.gdshader") as Shader
 	RenderingServer.global_shader_parameter_set("los_mask", _vp.get_texture().get_rid())
@@ -149,7 +158,11 @@ func _process(delta: float) -> void:
 	var tp := player.target_position()
 	var e := Vector2(tp.x, tp.z)
 	_eye = e
-	_footprint(e, tp.y)
+	var ac := (player.vehicle if player.vehicle else player.riding) as Aircraft
+	var was_open := _air_k >= 0.999
+	_air_k = smoothstep(AIR_LOW, AIR_HIGH, ac.altitude) if ac != null else 0.0
+	var ground_y := tp.y - (maxf(ac.altitude, 0.0) if ac != null else 0.0)
+	_footprint(e, ground_y)
 	Sight.reach = maxf(reach, Sight.radius)
 	_light_r = move_toward(_light_r, LIGHT_VEH if in_veh else LIGHT_FOOT, LIGHT_RATE * delta)
 	_inside = Sight.inside_building(e)
@@ -159,22 +172,27 @@ func _process(delta: float) -> void:
 	_now += delta
 	var want_r := minf(reach, CPU_MAX)
 	var moved := e.distance_to(_fan_eye)
-	if Sight.version != _fan_ver or moved > FAN_JUMP or (_fan_t >= FAN_PERIOD and (moved > FAN_STILL or absf(want_r - _fan_r) > 1.0)):
-		_fan_t = 0.0
-		_fan_eye = e
-		_fan_r = want_r
-		radius = want_r
-		var t := Time.get_ticks_usec()
-		Sight.compute(e, want_r, reach)
-		rays_ms = lerpf(rays_ms, float(Time.get_ticks_usec() - t) / 1000.0, 0.1)
-		_fan_ver = Sight.version
-		_update_seen()
+	if _air_k >= 0.999:
+		_fan_eye = Vector2(INF, INF)
+	else:
+		if was_open:
+			_fan_ver = -1
+		if Sight.version != _fan_ver or moved > FAN_JUMP or (_fan_t >= FAN_PERIOD and (moved > FAN_STILL or absf(want_r - _fan_r) > 1.0)):
+			_fan_t = 0.0
+			_fan_eye = e
+			_fan_r = want_r
+			radius = want_r
+			var t := Time.get_ticks_usec()
+			Sight.compute(e, want_r, reach)
+			rays_ms = lerpf(rays_ms, float(Time.get_ticks_usec() - t) / 1000.0, 0.1)
+			_fan_ver = Sight.version
+			_update_seen()
 	_update_mask(e)
 	RenderingServer.global_shader_parameter_set("los_eye", Vector4(e.x, e.y, _light_r, 1.0))
 	_act_t -= delta
 	if _act_t <= 0.0:
 		_act_t = ACTOR_STEP
-		_actors(false)
+		_actors(_air_k > 0.5)
 	Prof.add(&"sight", t0)
 
 
@@ -217,7 +235,11 @@ func _update_mask(e: Vector2) -> void:
 	_shadow_mat.set_shader_parameter("eye_px", (e - _org) * k)
 	_shadow_mat.set_shader_parameter("on", 0.0 if _inside else 1.0)
 	RenderingServer.global_shader_parameter_set("los_rect", Vector4(_org.x, _org.y, _side, 1.0))
-	if _dirty or e != _drawn_eye or _org != _drawn_org or _side != _drawn_side or _inside != _drawn_inside:
+	var open_still := _air_k >= 0.999 and _drawn_air >= 0.999
+	var air_moved := absf(_air_k - _drawn_air) > 0.002
+	if _dirty or air_moved or (not open_still and (e != _drawn_eye or _org != _drawn_org or _side != _drawn_side or _inside != _drawn_inside)):
+		_drawn_air = _air_k
+		_veil.color.a = _air_k
 		_drawn_eye = e
 		_drawn_org = _org
 		_drawn_side = _side

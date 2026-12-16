@@ -239,7 +239,12 @@ func _hud_step(delta: float) -> void:
 	_overlay.queue_redraw()
 	var v := player.vehicle
 	_rpm_bar.visible = v != null
-	if v:
+	if v is Aircraft:
+		var ac := v as Aircraft
+		_speed.text = "%d km/h" % int(round(ac.airspeed * 3.6))
+		_gear.text = "%s   ALT %d m" % [ac.gear_label(), int(round(maxf(ac.altitude, 0.0)))]
+		_rpm_bar.value = clampf(ac.lever, 0.0, 1.0)
+	elif v:
 		_speed.text = "%d km/h" % int(round(absf(v.speed()) * 3.6))
 		_gear.text = "%s   %d rpm" % [v.gear_label(), int(v.rpm / 50.0) * 50]
 		_rpm_bar.value = clampf(v.rpm / v.redline, 0.0, 1.0)
@@ -394,12 +399,14 @@ func _draw_vehicle_bars(vp: Vector2) -> void:
 		return
 	var x := vp.x - 300.0
 	var y := vp.y - 132.0
+	if v is Aircraft:
+		_draw_flight(vp, v as Aircraft)
 	if v.uses_fuel:
 		_text(Vector2(x, y + 9), "FUEL", 12, Color(1, 1, 1, 0.8))
 		var fr := v.fuel_ratio()
 		var fcol := Color(0.95, 0.6, 0.15) if fr > 0.15 else (Color(1.0, 0.2, 0.15) if fmod(_star_blink, 0.6) < 0.3 else Color(0.5, 0.1, 0.1))
 		_bar(Vector2(x + 44, y), 232.0, 9.0, fr, fcol)
-	_text(Vector2(x, y + 25), "BIKE" if v.kind == "bike" else ("SCOOTER" if v.model == "scooter" else "CAR"), 12, Color(1, 1, 1, 0.8))
+	_text(Vector2(x, y + 25), "PLANE" if v is Aircraft else ("BIKE" if v.kind == "bike" else ("SCOOTER" if v.model == "scooter" else "CAR")), 12, Color(1, 1, 1, 0.8))
 	var hr := v.health_ratio()
 	_bar(Vector2(x + 44, y + 16), 232.0, 9.0, hr, Color(0.35, 0.8, 0.35).lerp(Color(0.9, 0.2, 0.1), 1.0 - hr))
 	if v.systems:
@@ -412,6 +419,58 @@ func _draw_vehicle_bars(vp: Vector2) -> void:
 		_text_center(Vector2(vp.x * 0.5, vp.y * 0.64), "Engine destroyed", 22, Color(1.0, 0.5, 0.3))
 	elif v.systems and v.systems.hp[CarSystems.GEARBOX] <= 0.0:
 		_text_center(Vector2(vp.x * 0.5, vp.y * 0.64), "Gearbox destroyed", 22, Color(1.0, 0.5, 0.3))
+
+
+func _horizon_poly(radius: float, off: float, bank: float, centre: Vector2) -> PackedVector2Array:
+	var n := 48
+	var out := PackedVector2Array()
+	for i in n:
+		var a0 := TAU * float(i) / float(n)
+		var a1 := TAU * float(i + 1) / float(n)
+		var p0 := Vector2(cos(a0), sin(a0)) * radius
+		var p1 := Vector2(cos(a1), sin(a1)) * radius
+		var in0 := p0.y >= off
+		var in1 := p1.y >= off
+		if in0:
+			out.append(centre + p0.rotated(-bank))
+		if in0 != in1:
+			var t := (off - p0.y) / (p1.y - p0.y)
+			out.append(centre + p0.lerp(p1, t).rotated(-bank))
+	return out
+
+
+func _draw_flight(vp: Vector2, ac: Aircraft) -> void:
+	var c := Vector2(vp.x - 168.0, vp.y - 292.0)
+	var r := 56.0
+	_overlay.draw_circle(c, r + 3.0, Color(0, 0, 0, 0.7))
+	_overlay.draw_circle(c, r, Color(0.35, 0.58, 0.86))
+	var pitch_deg := rad_to_deg(ac.flight.pitch)
+	var off := clampf(pitch_deg * (r / 40.0), -r * 1.2, r * 1.2)
+	var poly := _horizon_poly(r, off, ac.flight.bank, c)
+	if poly.size() >= 3:
+		_overlay.draw_colored_polygon(poly, Color(0.45, 0.33, 0.2))
+	var h0 := c + Vector2(-r, off).rotated(-ac.flight.bank)
+	var h1 := c + Vector2(r, off).rotated(-ac.flight.bank)
+	if absf(off) < r:
+		_overlay.draw_line(h0.lerp(h1, 0.02), h0.lerp(h1, 0.98), Color(1, 1, 1, 0.9), 2.0)
+	_overlay.draw_arc(c, r, 0.0, TAU, 40, Color(1, 1, 1, 0.8), 2.0)
+	_overlay.draw_line(c + Vector2(-22, 0), c + Vector2(-8, 0), Color(1.0, 0.85, 0.2), 3.0)
+	_overlay.draw_line(c + Vector2(8, 0), c + Vector2(22, 0), Color(1.0, 0.85, 0.2), 3.0)
+	_overlay.draw_circle(c, 2.5, Color(1.0, 0.85, 0.2))
+	var tx := vp.x - 300.0
+	var ty := vp.y - 224.0
+	_text(Vector2(tx, ty), "IAS %d km/h" % roundi(ac.airspeed * 3.6), 14, Color(1, 1, 1, 0.9))
+	_text(Vector2(tx, ty + 17.0), "ALT %d m" % roundi(maxf(ac.altitude, 0.0)), 14, Color(1, 1, 1, 0.9))
+	_text(Vector2(tx, ty + 34.0), "CLIMB %+.1f m/s" % ac.climb, 14, Color(1, 1, 1, 0.9))
+	_text(Vector2(tx + 150.0, ty), "PITCH %+d" % roundi(pitch_deg), 12, Color(1, 1, 1, 0.75))
+	_text(Vector2(tx + 150.0, ty + 14.0), "BANK %+d" % roundi(rad_to_deg(ac.flight.bank)), 12, Color(1, 1, 1, 0.75))
+	_text(Vector2(vp.x - 300.0, vp.y - 288.0), "THR", 12, Color(1, 1, 1, 0.8))
+	_overlay.draw_rect(Rect2(vp.x - 292.0, vp.y - 278.0, 12.0, 70.0), Color(0, 0, 0, 0.6))
+	_overlay.draw_rect(Rect2(vp.x - 292.0, vp.y - 208.0 - 70.0 * ac.lever, 12.0, 70.0 * ac.lever), Color(0.95, 0.75, 0.2))
+	if ac.stall_warn and fmod(_star_blink, 0.4) < 0.24:
+		_text_center(Vector2(vp.x * 0.5, vp.y * 0.62), "STALL", 30, Color(1.0, 0.3, 0.2))
+	if ac.flight.is_grounded() and ac.ground_speed() < 1.0 and ac.lever < 0.02:
+		_text_center(Vector2(vp.x * 0.5, vp.y * 0.66), "W: throttle   Space: pull up   Shift: push down   A/D: bank", 15, Color(1, 1, 0.85, 0.8))
 
 
 func _draw_mission(vp: Vector2) -> void:

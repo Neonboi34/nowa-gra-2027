@@ -1137,6 +1137,10 @@ func knock_off(push: Vector3, dmg: float) -> void:
 func _exit_vehicle() -> void:
 	if _seat_time < EXIT_LOCKOUT:
 		return
+	if vehicle is Aircraft and not (vehicle as Aircraft).can_exit():
+		if Hud.inst:
+			Hud.inst.toast("Land first")
+		return
 	var v := vehicle
 	var urgent := VehicleExit.is_urgent(v)
 	v.clear_controls()

@@ -22,6 +22,8 @@ var wind_litter: WindLitter
 var wind: WindField
 var wind_props: WindProps
 var clouds: CloudLayer
+var airstrip: Airstrip
+var aircraft: AircraftManager
 var yard_animals: YardAnimalManager
 var parking: ParkingManager
 var special: SpecialVehicles
@@ -214,6 +216,15 @@ func _ready() -> void:
 			var sock := Windsock.make_windsock()
 			add_child(sock)
 			sock.global_position = Terrain.at2(sock_at)
+	airstrip = Airstrip.new()
+	airstrip.name = "Airstrip"
+	add_child(airstrip)
+	airstrip.plane_spawned.connect(_on_plane_spawned)
+	airstrip.setup(player, streamer)
+	aircraft = AircraftManager.new()
+	aircraft.name = "AmbientAircraft"
+	add_child(aircraft)
+	aircraft.setup(player, streamer, cam)
 	yard_animals = YardAnimalManager.new()
 	yard_animals.name = "YardAnimals"
 	add_child(yard_animals)
@@ -275,6 +286,8 @@ func _ready() -> void:
 		hud.minimap.overlay_roads = streamer.overlay_polylines()
 	if bus:
 		hud.minimap.markers.append([bus, BUS_COLOR])
+	if airstrip.plane != null:
+		hud.minimap.markers.append([airstrip.plane, Color(0.35, 0.85, 1.0)])
 	if OS.is_debug_build():
 		hud.minimap.debug_teleport = true
 		hud.minimap.teleport_requested.connect(_debug_teleport)
@@ -421,6 +434,12 @@ func _debug_state() -> Dictionary:
 		d["sight"] = sight.debug()
 	d["respawn_t"] =snappedf(_respawn_t, 0.01)
 	return d
+
+
+func _on_plane_spawned(v: Vehicle) -> void:
+	_hook_vehicle(v)
+	if hud and hud.minimap:
+		hud.minimap.markers.append([v, Color(0.35, 0.85, 1.0)])
 
 
 func _hook_vehicle(v: Vehicle) -> void:
