@@ -44,6 +44,17 @@ const P_GRAB := [Vector3(0.5, -0.12, -0.1), Vector3(0.55, 0, 0)]
 const DOWNED_MAX := 24
 const STEP_TURN_AT := 0.75
 const STEP_TURN_RATE := 5.5
+const MOTION_TAU := 0.1
+const SETTLE_CYCLE := 0.5
+const SETTLE_AMP := 0.5
+const SETTLE_H := 0.22
+const SPRINT_FROM := 5.2
+const SPRINT_TO := 7.5
+const UPPER_ONLY := [Gesture.TALK, Gesture.PHONE, Gesture.POINT, Gesture.WAVE, Gesture.NOD, Gesture.SHRUG, Gesture.HANDS_UP,
+	Gesture.FIST, Gesture.COVER_HEAD, Gesture.CHEER, Gesture.CROSS_ARMS, Gesture.HANDS_HIPS, Gesture.WATCH, Gesture.SCRATCH,
+	Gesture.LOOK_AROUND, Gesture.STRETCH, Gesture.BROOM_CARRY, Gesture.GRAB_CARRY, Gesture.GUARD, Gesture.PUNCH, Gesture.SWING,
+	Gesture.THROW, Gesture.SHOVE]
+const LEG_BONES := [CharMesh.HIPS, CharMesh.ULEG_L, CharMesh.LLEG_L, CharMesh.FOOT_L, CharMesh.ULEG_R, CharMesh.LLEG_R, CharMesh.FOOT_R]
 
 static var all: Array = []
 static var downed: Array = []
@@ -166,6 +177,32 @@ var _r_lean := 0.0
 var _r_crank_r := 0.17
 var _r_down := 0.0
 var _r_think := 0.0
+var _mv_d := Vector3.ZERO
+var _mv_t := 0.0
+var _gw := 0.0
+var _spr := 0.0
+var _was_moving := false
+var _settling := false
+var _landed := false
+var _land_kick := false
+var _dir_ref := Vector2.ZERO
+var _hi_t := 0.0
+var _pivot_t := 0.0
+var _pivot_side := 0
+var _fl_st := PackedInt32Array([0, 0])
+var _fl_pos := PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
+var _fl_w := PackedFloat32Array([0.0, 0.0])
+var _fy_abs := PackedFloat32Array([0.0, 0.0])
+var _fy_tgt := PackedFloat32Array([0.0, 0.0])
+var _fp_tgt := PackedFloat32Array([0.0, 0.0])
+var _fp_cur := PackedFloat32Array([0.0, 0.0])
+var _fs_t := PackedFloat32Array([0.0, 0.0])
+var _ft_pos := PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
+var _fy_ready := false
+var _prop_p := Vector2.ZERO
+var _prop_v := Vector2.ZERO
+var _carry_l := false
+var _carry_r := false
 
 
 func setup(l: CharLook) -> void:
@@ -231,7 +268,7 @@ func _update_umbrella() -> void:
 	var folded := Atmosphere.rain <= 0.1
 	_canopy.scale = Vector3(0.13, 3.2, 0.13) if folded else Vector3.ONE
 	_canopy.position.y = (0.41 if folded else 0.59) * _s
-	_umbrella.basis = skel.get_bone_global_pose(CharMesh.HAND_L).basis.inverse() * Basis(Vector3.RIGHT, PI if folded else -0.18)
+	_umbrella.basis = skel.get_bone_global_pose(CharMesh.HAND_L).basis.inverse() * Basis(Vector3.RIGHT, PI if folded else -0.18) * Basis(Vector3.RIGHT, _prop_p.x) * Basis(Vector3.BACK, _prop_p.y)
 
 
 func _enter_tree() -> void:
@@ -679,6 +716,7 @@ func _body_step(delta: float) -> void:
 			_attend()
 	if not on_screen and _getup_t < 0.0:
 		_skip_acc = 0.0
+		_pose_snap = true
 		return
 	var edge := maxf(absf(gp.x - _view_c.x) / _view_half.x, absf(gp.z - _view_c.z) / _view_half.y)
 	var thin := _view_high or (_anim_last > 24 and edge > 0.6)
@@ -697,15 +735,19 @@ func _motion(delta: float, gp: Vector3) -> void:
 		_prev = gp
 		_yaw_prev = yaw
 		_has_prev = true
+		_mv_d = Vector3.ZERO
+		_mv_t = 0.0
 		return
 	var dt := maxf(delta, 0.0001)
-	var raw := (gp - _prev) / dt
+	var move := gp - _prev
 	_prev = gp
-	raw.y = 0.0
-	if raw.length() > 25.0:
-		raw = _vel
+	move.y = 0.0
 	var old := _vel
-	_vel = _vel.lerp(raw, 1.0 - exp(-14.0 * delta))
+	if move.length() / dt <= 25.0:
+		var decay := exp(-dt / MOTION_TAU)
+		_mv_d = _mv_d * decay + move
+		_mv_t = _mv_t * decay + dt
+		_vel = _mv_d / maxf(_mv_t, 0.0001)
 	var acc := global_basis.inverse() * ((_vel - old) / dt)
 	_acc = _acc.lerp(acc, 1.0 - exp(-8.0 * delta))
 	var dy := angle_difference(_yaw_prev, yaw) / dt
@@ -809,12 +851,19 @@ func _nz(i: int, f: float) -> float:
 	return sin(_time * f + _nph[i]) * 0.6 + sin(_time * f * 2.31 + _nph[i + 1]) * 0.4
 
 
-func _gait_legs(direction: Vector3, step: float, weight: float, run: float) -> void:
-	var pelvis := Transform3D(Basis(_tq[CharMesh.HIPS]), _rest[CharMesh.HIPS] + _hip_off)
+func _gait_legs(direction: Vector3, step: float, weight: float, run: float, prate: float, dt: float) -> void:
+	var xf := skel.global_transform
+	var inv := xf.affine_inverse()
 	var stance := lerpf(0.61, 0.35, run)
 	var travel := 2.0 * step * stance
 	var toe_off := lerpf(0.37, 0.55, run)
 	var landing := lerpf(0.18, 0.07, run)
+	var knee := lerpf(0.065, 0.34, run) * (1.0 + 0.16 * _spr)
+	var ankles := PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
+	var pitches := PackedFloat32Array([0.0, 0.0])
+	var lifts := PackedFloat32Array([0.0, 0.0])
+	var progress := PackedFloat32Array([0.0, 0.0])
+	var swings := PackedFloat32Array([0.0, 0.0])
 	for side in 2:
 		var sign_x := -1.0 if side == 0 else 1.0
 		var root := CharMesh.ULEG_L if side == 0 else CharMesh.ULEG_R
@@ -823,26 +872,105 @@ func _gait_legs(direction: Vector3, step: float, weight: float, run: float) -> v
 		var lift := 0.0
 		var pitch: float
 		if phase < stance:
-			var progress := phase / stance
-			along = travel * (0.53 - progress)
-			pitch = landing * (1.0 - smoothstep(0.0, 0.24, progress))
-			pitch -= toe_off * smoothstep(0.60, 1.0, progress)
+			var along_progress := phase / stance
+			progress[side] = along_progress
+			along = travel * (0.53 - along_progress)
+			pitch = landing * (1.0 - smoothstep(0.0, 0.24, along_progress))
+			pitch -= toe_off * smoothstep(0.60, 1.0, along_progress)
 		else:
 			var swing := (phase - stance) / (1.0 - stance)
-			# The foot finishes pushing back before it starts to swing forward.
+			progress[side] = -1.0
+			swings[side] = swing
 			var overshoot := sin(TAU * swing) * (1.0 - stance) / (TAU * stance)
 			along = travel * (smoothstep(0.0, 1.0, swing) - 0.47 - overshoot)
 			var arc := sin(PI * pow(swing, lerpf(1.0, 0.73, run)))
-			lift = lerpf(0.065, 0.34, run) * _s * arc * arc
+			lift = knee * _s * arc * arc
 			pitch = lerpf(-toe_off, landing, smoothstep(0.08, 0.78, swing))
-		pitch *= weight * -direction.z
-		var toe_yaw := Quaternion(Vector3.UP, -sign_x * lerpf(0.09, 0.025, weight))
-		var foot := toe_yaw * Quaternion(Vector3.RIGHT, pitch)
-		# Raise the ankle around the edge of the sole as the shoe rolls.
-		var sole := (0.19 if pitch < 0.0 else 0.08) * absf(sin(pitch)) * _s
+		pitches[side] = pitch * weight * (weight if _landed else 1.0) * -direction.z
+		lifts[side] = lift * weight
 		var ankle := _jp[root + 2] + direction * (along * weight)
 		ankle.x += sign_x * 0.018 * _s
-		ankle.y += lift * weight + sole
+		ankle.y += lifts[side]
+		ankles[side] = ankle
+	var heights := PackedFloat32Array([0.0, 0.0])
+	var ground := weight > 0.02 and not _entry_active and _g != Gesture.SIT and _g != Gesture.ROLL
+	var flat := -xf.basis.z
+	flat.y = 0.0
+	flat = flat.normalized() if flat.length_squared() > 0.0001 else Vector3.FORWARD
+	var calm := 1.0 - clampf((absf(_acc.x) + absf(_acc.z)) * 0.3, 0.0, 1.0)
+	var cycle := TAU / prate if prate > 0.5 else 1.0
+	for side in 2:
+		var root := CharMesh.ULEG_L if side == 0 else CharMesh.ULEG_R
+		var sign_x := -1.0 if side == 0 else 1.0
+		var forced := _pivot_t > 0.0 and side == _pivot_side and _fl_st[side] == 1
+		var planted := progress[side] >= 0.0 and weight > 0.05
+		var nominal := ankles[side]
+		if planted or forced:
+			if _fl_st[side] == 0:
+				_fl_st[side] = 1
+				_fl_pos[side] = xf * nominal
+				_fl_w[side] = 0.0
+				_fs_t[side] = 0.0
+			var hold := (1.0 - smoothstep(0.78, 1.0, maxf(progress[side], 0.0))) * calm
+			if forced or _landed:
+				hold = 1.0
+			_fl_w[side] = move_toward(_fl_w[side], hold, 12.0 * dt)
+			var locked := inv * _fl_pos[side]
+			ankles[side].x = lerpf(nominal.x, locked.x, _fl_w[side])
+			ankles[side].z = lerpf(nominal.z, locked.z, _fl_w[side])
+			if forced:
+				ankles[side].y -= lifts[side]
+				pitches[side] *= 0.3
+		else:
+			_fl_st[side] = 0
+			_fl_w[side] = 0.0
+		_fs_t[side] -= dt
+		if ground and (_fs_t[side] <= 0.0 or not _fy_ready):
+			var at: Vector3
+			var lag := xf * skel.get_bone_global_pose(root + 2).origin - _ft_pos[side]
+			lag.y = 0.0
+			lag = lag.limit_length(0.3)
+			if _fl_st[side] == 1:
+				at = _fl_pos[side] + lag
+				_fs_t[side] = 0.08
+			else:
+				var land := _jp[root + 2] + direction * (0.53 * travel * weight)
+				land.x += sign_x * 0.018 * _s
+				at = xf * land + _vel * ((1.0 - swings[side]) * (1.0 - stance) * cycle) + lag
+				_fs_t[side] = 0.05
+			var heel := WorldChunk.ground_height(at.x - flat.x * 0.09 * _s, at.z - flat.z * 0.09 * _s)
+			var toe := WorldChunk.ground_height(at.x + flat.x * 0.13 * _s, at.z + flat.z * 0.13 * _s)
+			var diff := toe - heel
+			var edge := smoothstep(0.1 * _s, 0.18 * _s, absf(diff))
+			_fy_tgt[side] = lerpf((toe + heel) * 0.5, maxf(toe, heel), edge)
+			_fp_tgt[side] = clampf(atan2(diff, 0.22 * _s), -0.5, 0.5) * (1.0 - edge)
+		elif not ground:
+			_fy_tgt[side] = xf.origin.y
+			_fp_tgt[side] = 0.0
+		if not _fy_ready:
+			_fy_abs[side] = _fy_tgt[side]
+			_fp_cur[side] = _fp_tgt[side]
+		var k := 1.0 - exp(-(22.0 if _fl_st[side] == 1 else 10.0) * dt)
+		_fy_abs[side] = lerpf(_fy_abs[side], _fy_tgt[side], k)
+		_fp_cur[side] = lerpf(_fp_cur[side], _fp_tgt[side], k)
+		var rel := _fy_abs[side] - xf.origin.y
+		rel *= (1.0 - smoothstep(0.22, 0.38, absf(rel))) * minf(weight * 3.0, 1.0)
+		heights[side] = rel
+	_fy_ready = ground
+	var drop := clampf(-minf(heights[0], heights[1]), 0.0, 0.14) * minf(weight, 1.0)
+	_hip_off.y -= drop
+	if _pivot_t > 0.0:
+		_hip_off.y -= 0.03 * _s * minf(_pivot_t * 6.0, 1.0)
+	var pelvis := Transform3D(Basis(_tq[CharMesh.HIPS]), _rest[CharMesh.HIPS] + _hip_off)
+	for side in 2:
+		var sign_x := -1.0 if side == 0 else 1.0
+		var root := CharMesh.ULEG_L if side == 0 else CharMesh.ULEG_R
+		var pitch := pitches[side] + _fp_cur[side] * weight
+		var toe_yaw := Quaternion(Vector3.UP, -sign_x * lerpf(0.09, 0.025, weight))
+		var foot := toe_yaw * Quaternion(Vector3.RIGHT, pitch)
+		var sole := (0.19 if pitches[side] < 0.0 else 0.08) * absf(sin(pitches[side])) * _s
+		var ankle := ankles[side]
+		ankle.y += heights[side] + sole
 		var hip := pelvis * _rest[root]
 		var reach := _rest[root + 1].length() + _rest[root + 2].length() - 0.005
 		var offset := ankle - hip
@@ -850,6 +978,11 @@ func _gait_legs(direction: Vector3, step: float, weight: float, run: float) -> v
 			var horizontal := Vector2(offset.x, offset.z).limit_length(sqrt(maxf(reach * reach - offset.y * offset.y, 0.0)))
 			ankle.x = hip.x + horizontal.x
 			ankle.z = hip.z + horizontal.y
+			if _fl_st[side] == 1:
+				var held := xf * ankle
+				_fl_pos[side].x = held.x
+				_fl_pos[side].z = held.z
+		_ft_pos[side] = xf * ankle
 		var pole := Vector3.FORWARD.lerp(direction, weight * 0.45) + Vector3.RIGHT * sign_x * 0.17
 		var pose := _limb_pose(root, ankle, pole, pelvis, foot)
 		for i in 3:
@@ -957,8 +1090,34 @@ func _arms2(pose: Array, wt: float, add_ua := Vector3.ZERO, add_la := Vector3.ZE
 	_arm(false, pose, wt, add_ua, add_la)
 
 
+func _track_reversal(dt: float, spd: float) -> void:
+	_pivot_t = maxf(_pivot_t - dt, 0.0)
+	if spd <= 0.4:
+		_hi_t = maxf(_hi_t - dt, 0.0)
+		return
+	var heading := Vector2(_vel.x, _vel.z) / spd
+	if _hi_t > 0.0 and _dir_ref.dot(heading) < -0.5:
+		_hi_t = 0.0
+		_dir_ref = heading
+		if _fl_st[0] + _fl_st[1] > 0:
+			_pivot_side = 0 if _fl_st[0] == 1 and (_fl_st[1] == 0 or _fl_w[0] >= _fl_w[1]) else 1
+			_pivot_t = 0.3
+		return
+	if spd > 1.8:
+		_dir_ref = heading if _dir_ref == Vector2.ZERO else _dir_ref.lerp(heading, 1.0 - exp(-1.6 * dt)).normalized()
+		_hi_t = 1.0
+	else:
+		_hi_t = maxf(_hi_t - dt, 0.0)
+
+
 func _animate(dt: float) -> void:
 	_time += dt
+	if _pose_snap:
+		_fl_st = PackedInt32Array([0, 0])
+		_fl_w = PackedFloat32Array([0.0, 0.0])
+		_fs_t = PackedFloat32Array([0.0, 0.0])
+		_fy_ready = false
+		_pivot_t = 0.0
 	var k := 1.0 - exp(-2.0 * dt)
 	_fear = lerpf(_fear, _fear_t, 1.0 - exp(-3.5 * dt))
 	_anger = lerpf(_anger, _anger_t, k)
@@ -972,19 +1131,52 @@ func _animate(dt: float) -> void:
 	var spd := Vector2(_vel.x, _vel.z).length()
 	_walk = lerpf(_walk, clampf((spd - 0.12) / 0.8, 0.0, 1.0), 1.0 - exp(-7.0 * dt))
 	_run = lerpf(_run, smoothstep(2.5, 5.2, spd), 1.0 - exp(-6.0 * dt))
+	_spr = lerpf(_spr, smoothstep(SPRINT_FROM, SPRINT_TO, spd), 1.0 - exp(-5.0 * dt))
+	_track_reversal(dt, spd)
 	var turn_step := _turn_w * (1.0 - _walk)
 	var w := maxf(_walk, turn_step * 0.55)
 	var r := _run
 	var idle := 1.0 - w
 	var eff := maxf(spd, turn_step * 0.9)
-	var step := _gs * clampf(0.38 + 0.15 * eff, 0.45, 1.2) * look.stride * (1.0 + joy * 0.06 - fear * 0.1 - sad * 0.15)
+	var step := _gs * clampf(0.38 + 0.15 * eff, 0.45, 1.2) * look.stride * (1.0 + joy * 0.06 - fear * 0.1 - sad * 0.15) * (1.0 + 0.12 * _spr)
 	var prate := eff / (2.0 * step) * TAU if eff > 0.05 else 0.0
-	_phase = fposmod(_phase + prate * dt, TAU)
+	if spd > 0.45:
+		_was_moving = true
+		_settling = false
+		_landed = false
+	elif turn_step >= 0.05:
+		_was_moving = false
+		_settling = false
+		_landed = false
+	elif _was_moving:
+		_was_moving = false
+		_settling = fposmod(_phase / TAU, 0.5) * 2.0 > SETTLE_H
+		_landed = not _settling
+	if _settling:
+		var before := fposmod(_phase / TAU, 0.5) * 2.0
+		prate = TAU / SETTLE_CYCLE
+		_phase = fposmod(_phase + prate * dt, TAU)
+		if fposmod(_phase / TAU, 0.5) * 2.0 < before:
+			_phase = floorf(_phase / PI) * PI
+			_settling = false
+			_landed = true
+			_land_kick = true
+		_gw = move_toward(maxf(_gw, w), SETTLE_AMP, 3.0 * dt)
+	else:
+		if _landed and spd < 0.25:
+			prate = 0.0
+		_phase = fposmod(_phase + prate * dt, TAU)
+		_gw = maxf(w, _gw * exp(-(16.0 if _landed else 7.0) * dt))
 	var foot := int(_phase / PI)
 	if foot != _foot and prate > 0.0:
-		if w > 0.3 and not _down and _rag == null and not _entry_active:
+		if _gw > 0.3 and not _down and _rag == null and not _entry_active:
 			Footsteps.step(self, foot * 2 - 1, r)
 	_foot = foot
+	if _land_kick:
+		_land_kick = false
+		_av[CharMesh.CHEST] += Vector3(-0.6, 0.0, 0.0)
+		_av[CharMesh.NECK] += Vector3(-0.4, 0.0, 0.0)
+		_av[CharMesh.HEAD] += Vector3(-0.9, 0.0, 0.0)
 	var lv := global_basis.inverse() * _vel
 	var elder := maxf(look.age - 0.6, 0.0)
 	var crouch := fear * 0.2 + elder * 0.08
@@ -1011,8 +1203,8 @@ func _animate(dt: float) -> void:
 	var hx := -0.022 * _s * sv * sin(_phase) * w * (1.0 - r * 0.6) + _ws * 0.035 * _s + _nz(0, 0.35) * 0.006 * _s * idle
 	var hroll := -0.06 * sv * sin(_phase) * w * (1.0 - r * 0.5) + _ws * 0.05 + (_nph[14] / TAU - 0.5) * 0.03 * idle
 	_hip_off = Vector3(hx, hy - crouch * 0.2 * _s - elder * 0.03 * _s - absf(_ws) * 0.016 * _s, 0)
-	_eul[CharMesh.HIPS] = Vector3(-0.07 * r, -sin(_phase + 0.65) * lerpf(0.11, 0.18, r) * w * (1.0 + float(look.fem) * 0.4), hroll)
-	var lean := r * 0.27 + fear * 0.32 - look.posture * 0.1 + elder * 0.35 - anger * 0.03 + sad * 0.14
+	_eul[CharMesh.HIPS] = Vector3(-0.07 * r - 0.05 * _spr, -sin(_phase + 0.65) * lerpf(0.11, 0.18, r) * w * (1.0 + float(look.fem) * 0.4), hroll)
+	var lean := r * 0.27 + _spr * 0.13 + fear * 0.32 - look.posture * 0.1 + elder * 0.35 - anger * 0.03 + sad * 0.14
 	var sdt := minf(dt, 0.05)
 	var st_t := clampf(-_acc.z * 0.025, -0.2, 0.26)
 	_stv += (-(_stp - st_t) * 90.0 - _stv * 7.0) * sdt
@@ -1032,7 +1224,7 @@ func _animate(dt: float) -> void:
 	_eul[CharMesh.HEAD] = Vector3(gaze * 0.45 + anger * 0.1 + _nz(8, 0.55) * 0.035, -twist * 0.16 + clampf(_turn * 0.06, -0.2, 0.2) * w + _nz(10, 0.7) * 0.06 * idle,
 		-roll * 0.3 + sin(_phase) * 0.035 * w * joy)
 	var swing_k := clampf(0.4 + spd * 0.2, 0.4, 1.0)
-	var arm_amp := lerpf(0.2, 0.46, r) * swing_k * w * look.arm_swing * (1.0 + anger * 0.25 + joy * 0.25 - fear * 0.5 - sad * 0.45 - elder * 0.4)
+	var arm_amp := (lerpf(0.2, 0.46, r) + 0.12 * _spr) * swing_k * w * look.arm_swing * (1.0 + anger * 0.25 + joy * 0.25 - fear * 0.5 - sad * 0.45 - elder * 0.4)
 	var lagp := _phase + 0.45
 	var a_l := -cos(lagp) * arm_amp * (1.0 + look.asym)
 	var a_r := cos(lagp) * arm_amp * (1.0 - look.asym)
@@ -1043,11 +1235,11 @@ func _animate(dt: float) -> void:
 	var brc := br * 0.02 * idle
 	_eul[CharMesh.CLAV_L] = Vector3(0, -prot - a_l * 0.15, -raise - brc)
 	_eul[CharMesh.CLAV_R] = Vector3(0, prot + a_r * 0.15, raise + brc)
-	var outw := 0.07 + look.belly * 0.1 + anger * 0.16 - fear * 0.04 + (0.0 if look.fem else 0.02)
-	var elbow := 0.22 + lerpf(0.12, 1.02, r) * w + fear * 0.55 + anger * 0.15
+	var outw := (0.07 + look.belly * 0.1 + anger * 0.16 - fear * 0.04 + (0.0 if look.fem else 0.02)) * (1.0 - 0.6 * _spr)
+	var elbow := 0.22 + (lerpf(0.12, 1.02, r) + 0.38 * _spr) * w + fear * 0.55 + anger * 0.15
 	var sway := _nz(12, 0.45) * 0.03 * idle
-	_eul[CharMesh.UARM_L] = Vector3(a_l + 0.05 + fear * 0.35 + sway, -0.12, -outw - absf(a_l) * 0.07)
-	_eul[CharMesh.UARM_R] = Vector3(a_r + 0.05 + fear * 0.35 - sway, 0.12, outw + absf(a_r) * 0.07)
+	_eul[CharMesh.UARM_L] = Vector3(a_l + 0.05 + fear * 0.35 + sway, -0.12, -outw - absf(a_l) * 0.07 * (1.0 - 0.8 * _spr))
+	_eul[CharMesh.UARM_R] = Vector3(a_r + 0.05 + fear * 0.35 - sway, 0.12, outw + absf(a_r) * 0.07 * (1.0 - 0.8 * _spr))
 	_eul[CharMesh.LARM_L] = Vector3(elbow + maxf(0.0, f_l) * 1.2, 0, 0)
 	_eul[CharMesh.LARM_R] = Vector3(elbow + maxf(0.0, f_r) * 1.2, 0, 0)
 	_eul[CharMesh.HAND_L] = Vector3(0.12 + r * 0.2 - a_l * 0.15, 0, 0)
@@ -1069,6 +1261,17 @@ func _animate(dt: float) -> void:
 		_kick[ua] = Vector3(fa * 1.4, 0, -sa * 1.0)
 		_kick[ua + 1] = Vector3(-va * 0.8 + fa * 1.0, 0, 0)
 		_kick[ua + 2] = Vector3(-va * 0.6 + fa * 0.8, 0, 0)
+	_carry_l = look.bag or _umbrella != null or (_hand_l != null and _hand_l.get_child_count() > 0)
+	_carry_r = not _aim and (look.carry == CharLook.Carry.TWO
+		or (_hand_r != null and _hand_r.get_child_count() > 0 and not (rig_owner is Fighter or rig_owner is Player)))
+	if _carry_l:
+		_kick[CharMesh.HAND_L] += Vector3(-va * 1.4 + fa * 1.6, 0, -sa * 1.6)
+	if _carry_r:
+		_kick[CharMesh.HAND_R] += Vector3(-va * 1.4 + fa * 1.6, 0, -sa * 1.6)
+	if _umbrella != null:
+		var swing_to := Vector2(clampf(-_acc.z * 0.035, -0.4, 0.4) + clampf(va * 0.01, -0.1, 0.1) + a_l * 0.25, clampf(_acc.x * 0.035, -0.4, 0.4))
+		_prop_v += (-(_prop_p - swing_to) * 55.0 - _prop_v * 3.5) * sdt
+		_prop_p += _prop_v * sdt
 	_update_look(dt, fear)
 	var lead := clampf(_lead, -1.0, 1.0)
 	_eul[CharMesh.SPINE].y += _look_yaw_c * 0.1 + lead * (0.15 + 0.05 * idle)
@@ -1082,7 +1285,7 @@ func _animate(dt: float) -> void:
 		_tq[i] = Quaternion.from_euler(_eul[i])
 	var direction := global_basis.inverse() * _vel
 	direction.y = 0.0
-	_gait_legs(direction.normalized() if spd > 0.25 else Vector3.FORWARD, step, w, r)
+	_gait_legs(direction.normalized() if spd > 0.25 else Vector3.FORWARD, step, _gw, r, prate, dt)
 	var style := look.arms
 	var st := 1.0 if style != CharLook.Arms.FREE else 0.0
 	st *= (1.0 - r) * (1.0 - clampf(fear * 1.6, 0.0, 1.0))
@@ -1106,7 +1309,17 @@ func _animate(dt: float) -> void:
 			_arm(false, P_BAG, 1.0 - _g_w_of(false), Vector3(a_r * 0.35, 0, 0))
 		elif _umbrella != null and Atmosphere.rain > 0.1:
 			_arm(true, P_BAG, 1.0, Vector3(0.21, 0, -0.22), Vector3(1.48, 0, 0))
+	var masked := _g != Gesture.NONE and spd > 0.5 and _g in UPPER_ONLY
+	var kept_hip := _hip_off
+	var kept: Array[Quaternion] = []
+	if masked:
+		for b: int in LEG_BONES:
+			kept.append(_tq[b])
 	_gestures(dt)
+	if masked:
+		_hip_off = kept_hip
+		for i in LEG_BONES.size():
+			_tq[LEG_BONES[i]] = kept[i]
 	_aim_w = move_toward(_aim_w, 1.0 if _aim else 0.0, dt * 7.0)
 	if _aim_w > 0.0:
 		var aw := smoothstep(0.0, 1.0, _aim_w)
@@ -1130,10 +1343,10 @@ func _animate(dt: float) -> void:
 			_g_out = true
 	if _entry_active:
 		_animate_entry_pose()
-	var plant := not _entry_active and _getup_t < 0.0 and _g != Gesture.ROLL and spd < 0.12 and w < 0.1 and _g != Gesture.SIT and WaterState.depth_at(global_position.x, global_position.z) <= WaterState.SWIM_OUT
+	var plant := not _entry_active and _getup_t < 0.0 and _g != Gesture.ROLL and spd < 0.12 and _gw < 0.1 and _g != Gesture.SIT and WaterState.depth_at(global_position.x, global_position.z) <= WaterState.SWIM_OUT
 	_write(dt)
 	if plant:
-		_plant_idle_feet(1.0 - smoothstep(0.0, 0.1, w))
+		_plant_idle_feet(1.0 - smoothstep(0.0, 0.1, _gw))
 	else:
 		_idle_sample_position = Vector3.INF
 	if _entry_active:
@@ -1562,7 +1775,8 @@ func _write(dt: float) -> void:
 				_av[i] = Vector3.ZERO
 			elif float(FREQ[i]) > 0.0:
 				var right := i >= CharMesh.CLAV_R and i <= CharMesh.HAND_R
-				_spring(i, dt, wmul, steady if right else 0.0)
+				var carried := (i == CharMesh.HAND_L and _carry_l) or (i == CharMesh.HAND_R and _carry_r)
+				_spring(i, dt, wmul * (0.62 if carried else 1.0), steady if right else 0.0, 0.3 if carried else -1.0)
 			else:
 				_q[i] = _q[i].slerp(_tq[i], 1.0 - exp(-float(RATE[i]) * _rate_mul * dt))
 			skel.set_bone_pose_rotation(i, _q[i])
@@ -1592,9 +1806,9 @@ func _write(dt: float) -> void:
 		got_up.emit()
 
 
-func _spring(i: int, dt: float, wmul: float, zmin: float) -> void:
+func _spring(i: int, dt: float, wmul: float, zmin: float, zset := -1.0) -> void:
 	var w := float(FREQ[i]) * wmul
-	var z := clampf(maxf(float(ZETA[i]), zmin), 0.05, 0.98)
+	var z := clampf(maxf(float(ZETA[i]) if zset < 0.0 else zset, zmin), 0.05, 0.98)
 	var e := _qlog(_q[i] * _tq[i].inverse())
 	var v := _av[i] + _kick[i] * dt
 	var wd := w * sqrt(1.0 - z * z)
