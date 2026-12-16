@@ -19,6 +19,182 @@ float bh(float seed, float k) {
 	return fract(sin(seed * 12.9898 + k * 78.233) * 43758.5453);
 }
 
+
+void panel_surface(int ptype, vec2 uv, vec3 wp, vec3 tint, float seed, float grain, vec3 base, out vec3 alb, out float rough, out float spec, out vec3 emis) {
+	float along = wp.x + wp.z;
+	vec3 c = base;
+	rough = 0.8;
+	spec = 0.3;
+	emis = vec3(0.0);
+	if (ptype == 0) {
+		float slat = fract(wp.y * 9.0);
+		c = tint * (0.78 + 0.22 * smoothstep(0.0, 0.5, slat) * (1.0 - 0.3 * smoothstep(0.85, 1.0, slat)));
+		c *= 0.9 + 0.1 * grain;
+		rough = 0.5;
+		spec = 0.5;
+	} else if (ptype == 1) {
+		float sec = fract(wp.y * 2.2);
+		float groove = 1.0 - 0.35 * (1.0 - smoothstep(0.0, 0.05, sec)) ;
+		float rib = 0.94 + 0.06 * step(0.5, fract(sec * 4.0));
+		c = tint * groove * rib * (0.92 + 0.1 * grain);
+		rough = 0.45;
+		spec = 0.45;
+	} else if (ptype == 2 || ptype == 3) {
+		float h = clamp(uv.y * 0.5 + 0.2, 0.0, 1.0);
+		vec3 gl = mix(vec3(0.09, 0.11, 0.14), vec3(0.34, 0.4, 0.46), h);
+		if (ptype == 3) {
+			gl = mix(vec3(0.2, 0.28, 0.33), vec3(0.55, 0.65, 0.72), h);
+		}
+		float step_m = ptype == 2 ? 1.1 : 0.85;
+		float bar = step(fract(along / step_m), 0.04) + step(abs(fract(wp.y * 0.55) - 0.5), 0.015);
+		c = mix(gl, tint * 0.8, clamp(bar, 0.0, 1.0));
+		rough = 0.12;
+		spec = 0.8;
+	} else {
+		float pl = floor(along * 3.2);
+		float edge = step(0.06, fract(along * 3.2));
+		c = tint * (0.8 + 0.3 * hash(vec3(pl, 0.0, seed))) * mix(0.6, 1.0, edge);
+		float br = step(abs(fract(wp.y * 0.6) - 0.5), 0.03);
+		c = mix(c, tint * 0.6, br);
+	}
+	alb = c;
+}
+
+vec3 facade_finish(int fin, int kd, vec3 base, vec3 vcol, vec3 wp, vec2 uv, float seed, float grain, float along) {
+	vec3 c = base;
+	if (fin == 1) {
+		float brow = floor(wp.y * 4.0);
+		float boff = 0.5 * mod(brow, 2.0);
+		float bu = along * 1.1 + boff;
+		float mortar = min(step(fract(wp.y * 4.0), 0.1) + step(fract(bu), 0.05), 1.0);
+		vec3 g = vcol * (0.8 + 0.3 * hash(vec3(floor(bu), brow, seed))) * (0.9 + 0.15 * grain);
+		c = mix(g, g * 0.62 + vec3(0.03), mortar);
+	} else if (fin == 2) {
+		float brow = floor(wp.y * 12.0);
+		float bu = along * 3.6 + 0.5 * mod(brow, 2.0);
+		float mortar = min(step(fract(wp.y * 12.0), 0.14) + step(fract(bu), 0.07), 1.0);
+		vec3 b = vcol * (0.74 + 0.4 * hash(vec3(floor(bu), brow, seed))) * (0.9 + 0.12 * grain);
+		c = mix(b, vec3(0.66, 0.64, 0.58) * (0.9 + 0.1 * grain), mortar);
+	} else if (fin == 3) {
+		vec2 pc = floor(vec2(along * 0.3, wp.y * 0.45));
+		float cover = 0.35 + 0.5 * bh(seed, 24.0);
+		float on = step(hash(vec3(pc, seed + 3.0)), cover);
+		vec3 foam = vec3(0.92, 0.91, 0.86);
+		if (bh(seed, 25.0) < 0.3) {
+			foam = vec3(0.9, 0.84, 0.62);
+		} else if (bh(seed, 25.0) < 0.5) {
+			foam = vec3(0.8, 0.86, 0.9);
+		}
+		float seam = min(step(fract(along * 1.0), 0.03) + step(fract(wp.y * 2.0), 0.04), 1.0);
+		vec2 dw = fract(vec2(along * 2.0, wp.y * 2.0)) - 0.5;
+		float dowel = 1.0 - smoothstep(0.03, 0.06, length(dw));
+		vec3 fc = foam * (0.9 + 0.1 * grain) * (1.0 - 0.1 * seam);
+		fc = mix(fc, fc * 0.7, dowel * 0.5);
+		c = mix(base * 0.93, fc, on);
+	} else if (fin == 4) {
+		float lowzone = 1.0 - step(1.0, uv.y);
+		vec3 t2 = vec3(0.45, 0.32, 0.26);
+		float tr = bh(seed, 21.0);
+		if (tr >= 0.25 && tr < 0.5) {
+			t2 = vec3(0.3, 0.42, 0.5);
+		} else if (tr >= 0.5 && tr < 0.72) {
+			t2 = vec3(0.35, 0.45, 0.33);
+		} else if (tr >= 0.72) {
+			t2 = vec3(0.55, 0.52, 0.48);
+		}
+		float line = step(abs(uv.y - 1.0), 0.03);
+		c = mix(base, t2 * (0.9 + 0.15 * grain), lowzone * 0.82);
+		c = mix(c, vec3(0.9, 0.89, 0.85), line * 0.8);
+	} else if (fin == 5) {
+		float dado = 1.0 - step(0.3, uv.y);
+		vec2 tp = floor(vec2(along * 7.0, wp.y * 7.0));
+		float th = hash(vec3(tp, seed));
+		vec3 tcol = th < 0.34 ? vec3(0.72, 0.6, 0.38) : (th < 0.67 ? vec3(0.45, 0.5, 0.52) : vec3(0.8, 0.78, 0.72));
+		tcol *= 1.0 - 0.18 * step(fract(along * 7.0), 0.1) - 0.18 * step(fract(wp.y * 7.0), 0.1);
+		c = mix(base, tcol, dado);
+		float band = step(abs(uv.y - 0.9), 0.05);
+		vec2 bp = floor(vec2(along * 9.0, wp.y * 9.0));
+		float bt = hash(vec3(bp, seed + 5.0));
+		vec3 bcol = bt < 0.5 ? vec3(0.2, 0.42, 0.55) : vec3(0.88, 0.84, 0.7);
+		c = mix(c, bcol, band * 0.9);
+	} else if (fin == 6) {
+		float board = fract(wp.y * 5.5);
+		float edge = smoothstep(0.0, 0.12, board) * (1.0 - 0.25 * smoothstep(0.85, 1.0, board));
+		float lane = floor(wp.y * 5.5);
+		float plank = 0.82 + 0.28 * hash(vec3(lane, floor(along * 0.45), seed));
+		c = base * plank * mix(0.7, 1.0, edge) * (0.9 + 0.2 * grain);
+	} else if (fin == 7) {
+		float col_i = floor(uv.x);
+		float pr = hash(vec3(col_i, 3.0, seed));
+		vec3 t1 = vec3(0.95, 0.78, 0.6);
+		vec3 t2 = vec3(0.7, 0.84, 0.72);
+		vec3 t3 = vec3(0.7, 0.78, 0.92);
+		float pick = bh(seed, 26.0);
+		if (pick > 0.5) {
+			t1 = vec3(0.92, 0.72, 0.75);
+			t2 = vec3(0.95, 0.88, 0.6);
+			t3 = vec3(0.82, 0.82, 0.9);
+		}
+		vec3 panel = pr < 0.34 ? t1 : (pr < 0.67 ? t2 : t3);
+		float band = step(fract(uv.y), 0.14);
+		c = mix(base, panel * (0.9 + 0.12 * grain), 0.75);
+		c = mix(c, base * 0.8, band * 0.5 * step(0.5, bh(seed, 27.0)));
+	} else if (fin == 8) {
+		float rib = 0.82 + 0.2 * step(0.5, fract(along * 4.0)) + 0.06 * sin(along * 25.0);
+		c = vcol * rib * (0.92 + 0.12 * grain);
+		float lap = step(fract(wp.y * 0.4), 0.02);
+		c = mix(c, c * 0.7, lap);
+	} else if (fin == 9) {
+		float stone = 1.0 - step(0.35, uv.y + 0.2 * (grain - 0.5));
+		vec2 sp = floor(vec2(along * 3.0, wp.y * 4.0 + 0.5 * mod(floor(along * 3.0), 2.0)));
+		vec3 sc = vec3(0.5, 0.48, 0.45) * (0.7 + 0.5 * hash(vec3(sp, seed)));
+		c = mix(base, sc, stone);
+	}
+	return c;
+}
+
+float texture_noise(vec3 wp, float along) {
+	vec2 q = vec2(along * 0.8, wp.y * 0.9);
+	vec2 i = floor(q);
+	vec2 f = fract(q);
+	f = f * f * (3.0 - 2.0 * f);
+	float a = hash(vec3(i, 1.0));
+	float b = hash(vec3(i + vec2(1.0, 0.0), 1.0));
+	float c = hash(vec3(i + vec2(0.0, 1.0), 1.0));
+	float d = hash(vec3(i + vec2(1.0, 1.0), 1.0));
+	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+vec3 facade_wear(int wear, vec3 base, vec3 wp, vec2 uv, float seed, float grain, float along, float streak) {
+	vec3 c = base;
+	if (wear <= 0) {
+		return c;
+	}
+	if ((wear & 1) != 0) {
+		float edge = uv.y + 0.28 * (grain - 0.5);
+		float damp = 1.0 - smoothstep(0.1, 0.62, edge);
+		c = mix(c, c * 0.5 + vec3(0.0, 0.025, 0.0), damp * 0.7);
+	}
+	if ((wear & 2) != 0) {
+		float lane = floor(along * 0.8);
+		float on = step(0.7, hash(vec3(lane, 1.0, seed)));
+		float w = step(abs(fract(along * 0.8) - 0.5), 0.07 + 0.05 * hash(vec3(lane, 2.0, seed)));
+		float fade = smoothstep(0.0, 1.2, uv.y) * (0.5 + 0.5 * streak);
+		c = mix(c, vec3(0.42, 0.24, 0.14), on * w * fade * 0.7);
+	}
+	if ((wear & 4) != 0) {
+		float soot = 0.78 + 0.22 * streak;
+		float patch = smoothstep(0.62, 0.7, texture_noise(wp, along));
+		c = mix(c * soot, vec3(0.5, 0.47, 0.42) * 0.9, patch * 0.6);
+	}
+	if ((wear & 8) != 0) {
+		float moss = smoothstep(0.58, 0.68, texture_noise(wp * 1.7 + vec3(7.0), along * 1.7));
+		float low = 1.0 - smoothstep(0.0, 2.0, uv.y);
+		c = mix(c, vec3(0.2, 0.32, 0.14), moss * (0.3 + 0.6 * low) * 0.7);
+	}
+	return c;
+}
+
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	info = UV2;
@@ -26,12 +202,24 @@ void vertex() {
 
 void fragment() {
 	egg_cut(wpos, FRAGCOORD.xy);
-	int kd = int(info.x + 0.5);
+	int kdc = int(info.x + 0.5);
+	int wear = kdc / 32;
+	kdc -= wear * 32;
+	bool gable = kdc >= 16;
+	if (gable) {
+		kdc -= 16;
+	}
+	int kd = kdc;
 	bool nowin = kd >= 8;
 	if (nowin) {
 		kd -= 8;
 	}
 	float st = info.y;
+	float code = floor(st / 10.0);
+	st -= code * 10.0;
+	float winf = floor(code / 10.0);
+	int fin = int(code - winf * 10.0 + 0.5);
+	int winv = int(winf + 0.5);
 	vec2 cell = floor(UV);
 	vec2 f = fract(UV);
 	float along = wpos.x + wpos.z;
@@ -40,6 +228,26 @@ void fragment() {
 	float seed = floor(COLOR.a * 997.0);
 	int light_seed = int(round(COLOR.a * 255.0));
 	vec3 base = COLOR.rgb * (0.88 + 0.16 * grain) * (0.92 + 0.12 * streak);
+	if (kd == 5) {
+		vec3 p_alb;
+		float p_rough;
+		float p_spec;
+		vec3 p_emis;
+		panel_surface(int(st + 0.5), UV, wpos, COLOR.rgb, seed, grain, base, p_alb, p_rough, p_spec, p_emis);
+		ALBEDO = p_alb;
+		ROUGHNESS = p_rough;
+		SPECULAR = p_spec;
+		EMISSION = p_emis;
+		float plit = window_random(ivec3(int(floor(wpos.x + wpos.z)), 4, light_seed)) >= 40 ? 1.0 : 0.0;
+		if (int(st + 0.5) == 2 || int(st + 0.5) == 3) {
+			EMISSION = vec3(1.0, 0.72, 0.4) * plit * smoothstep(0.15, 0.6, night) * 0.7;
+		}
+	} else {
+	bool wallsurf = !nowin || gable;
+	if (wallsurf && (kd == 0 || kd == 1 || kd == 2 || kd == 6)) {
+		base = facade_finish(fin, kd, base, COLOR.rgb, wpos, UV, seed, grain, along);
+		base = facade_wear(wear, base, wpos, UV, seed, grain, along, streak);
+	}
 	float dirt = 1.0 - smoothstep(0.0, 1.5, UV.y);
 	base *= 1.0 - 0.2 * dirt * (0.4 + grain);
 
@@ -50,7 +258,7 @@ void fragment() {
 	if (kd == 4) {
 		base *= 0.88 + 0.14 * (0.5 + 0.5 * sin(along * 14.0));
 	}
-	if (kd == 6) {
+	if (kd == 6 && (fin == 0 || fin == 6)) {
 		float plank = floor(along * 3.0);
 		float edge = step(0.07, fract(along * 3.0));
 		base *= (0.82 + 0.3 * hash(vec3(plank, 0.0, seed))) * mix(0.65, 1.0, edge);
@@ -128,6 +336,11 @@ void fragment() {
 	}
 	bool ground = abs(cell.y) < 0.5;
 	bool rynek = kd != 7 && st >= 1.95;
+	float fwk = 1.0;
+	vec3 fover = vec3(-1.0);
+	bool shut = false;
+	bool nadok = false;
+	bool xbar = false;
 	if (rynek) {
 		ww = 0.42 + 0.06 * fract(st * 7.13);
 		wh = 0.62;
@@ -140,6 +353,35 @@ void fragment() {
 			wh = 0.6;
 			sill = 0.1;
 			shopwin = true;
+		}
+	}
+	if (winv > 0 && (kd == 0 || kd == 1) && !rynek && !shopwin) {
+		if (winv == 1) {
+			ww *= 0.62;
+			wh *= 1.3;
+		} else if (winv == 2) {
+			ww *= 1.45;
+			wh *= 0.7;
+			sill += 0.08;
+		} else if (winv == 3) {
+			ww *= 1.25;
+			wh *= 1.25;
+		} else if (winv == 4) {
+			ww *= 1.3;
+			xbar = true;
+		} else if (winv == 5) {
+			fover = vec3(0.3, 0.19, 0.1);
+			fwk = 1.5;
+		} else if (winv == 6) {
+			fover = vec3(0.96, 0.96, 0.94);
+			fwk = 1.9;
+		} else if (winv == 7) {
+			shut = true;
+		} else if (winv == 8) {
+			nadok = true;
+			fwk = 1.2;
+		} else if (winv == 9) {
+			arch = true;
 		}
 	}
 	bool can = !nowin && kd != 6 && cell.y > -0.5 && lmrow;
@@ -155,7 +397,7 @@ void fragment() {
 	}
 	float inwin = 0.0;
 	float frame = 0.0;
-	float fw = 0.035 + 0.012 * bh(seed, 2.0);
+	float fw = (0.035 + 0.012 * bh(seed, 2.0)) * fwk;
 	bool deco = !rynek && !shopwin && (kd == 0 || kd == 2);
 	float mull = 0.0;
 	if (can) {
@@ -167,6 +409,9 @@ void fragment() {
 			float vbar = step(wx, 0.012) * step(mk, 0.45);
 			float hbar = step(abs(wy - wh * 0.68), 0.012) * step(0.45, mk) * step(mk, 0.7);
 			mull = inwin * max(vbar, hbar);
+			if (xbar) {
+				mull = inwin * max(step(wx, 0.014), step(abs(wy - wh * 0.55), 0.014));
+			}
 		}
 	}
 
@@ -209,6 +454,9 @@ void fragment() {
 		fcol = vec3(0.66, 0.64, 0.58);
 	}
 	vec3 frame_col = shopwin ? vec3(0.16, 0.16, 0.17) : fcol;
+	if (fover.r >= 0.0) {
+		frame_col = fover;
+	}
 	if (kd == 7) {
 		frame_col = vec3(0.92, 0.9, 0.84);
 	}
@@ -216,13 +464,28 @@ void fragment() {
 		frame_col = vec3(0.95, 0.94, 0.9);
 	}
 	col = mix(col, frame_col, max(frame * 0.9, mull));
+	if (can && nadok) {
+		float nr = bh(seed, 22.0);
+		vec3 ncol = vec3(0.94, 0.93, 0.88);
+		if (nr >= 0.4 && nr < 0.65) {
+			ncol = vec3(0.3, 0.5, 0.74);
+		} else if (nr >= 0.65 && nr < 0.82) {
+			ncol = vec3(0.24, 0.5, 0.38);
+		} else if (nr >= 0.82) {
+			ncol = vec3(0.55, 0.3, 0.2);
+		}
+		float side = step(hwin + fw, wx) * step(wx, hwin + fw + 0.075) * step(-0.05, wy) * step(wy, wh + 0.04);
+		float crown = step(wx, hwin + fw + 0.1) * step(wh + fw, wy) * step(wy, wh + fw + 0.12 - 0.5 * wx * wx * 3.0);
+		float sillb = step(wx, hwin + fw + 0.09) * step(-0.07, wy) * step(wy, -0.02);
+		col = mix(col, ncol * (0.92 + 0.1 * grain), max(max(side, crown), sillb));
+	}
 	if (can && deco) {
 		float wcell = hash(vec3(cell, seed + 21.0));
-		if (kd == 0 && bh(seed, 4.0) < 0.3) {
+		if (kd == 0 && (bh(seed, 4.0) < 0.3 || shut)) {
 			float sx = step(hwin + fw, wx) * step(wx, hwin + fw + 0.1);
 			float sy = step(-0.02, wy) * step(wy, wh + 0.02);
 			float sh = sx * sy;
-			float sr = bh(seed, 5.0);
+			float sr = shut ? bh(seed, 23.0) : bh(seed, 5.0);
 			vec3 scol = vec3(0.2, 0.4, 0.25);
 			if (sr >= 0.3 && sr < 0.55) {
 				scol = vec3(0.4, 0.26, 0.16);
@@ -279,4 +542,5 @@ void fragment() {
 	bool cool = window_random(ivec3(ivec2(cell.yx), 3)) >= 86;
 	vec3 lamp = cool ? vec3(0.8, 0.88, 1.0) : vec3(1.0, 0.66, 0.34);
 	EMISSION = lamp * inwin * lit * smoothstep(0.15, 0.6, night) * 1.0;
+	}
 }

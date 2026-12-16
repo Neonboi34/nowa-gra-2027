@@ -128,7 +128,7 @@ static func build(data: Dictionary, build_contact := true) -> Dictionary:
 	var origin: Array = data["origin"]
 	if Terrain.loaded():
 		out["terrain"] = _terrain_arrays(origin, size)
-	var b := _building_arrays(data.get("buildings", []), origin)
+	var b := _building_arrays(data.get("buildings", []), origin, data.has("hk"))
 	var path_tris := _door_paths(b[4], data.get("props", []))
 	var gdata := data
 	if not path_tris.is_empty():
@@ -624,12 +624,17 @@ class BldAcc:
 	var lo := 0.0
 	var fh := 3.0
 	var doors: Array = []
+	var pinned := false
+	var wear := 0.0
+	var gable_flag := 0.0
+	var rects: Array[Rect2] = []
+	var self_index := -1
 
 	func w_vert(p: Vector3, n: Vector3, u: float, col: Color, nowin: bool) -> void:
 		wv.append(p)
 		wn.append(n)
 		wu.append(Vector2(u, (p.y - lo) / fh))
-		wu2.append(Vector2(kind_id + (8.0 if nowin else 0.0), style))
+		wu2.append(Vector2(kind_id + (8.0 if nowin else 0.0) + wear * 32.0 + gable_flag, style))
 		wc.append(Color(col.r, col.g, col.b, minf((roundf(col.a * 255.0) + 0.25) / 255.0, 1.0)))
 
 	func w_quad(p0: Vector2, p1: Vector2, y0: float, y1: float, n: Vector3, u0: float, u1: float, c0: Color, c1: Color, nowin: bool, collide: bool) -> void:
@@ -652,9 +657,11 @@ class BldAcc:
 			faces.append(d)
 
 	func w_tri(a: Vector3, b: Vector3, c: Vector3, n: Vector3, ua: float, ub: float, uc: float, col: Color, collide: bool = true) -> void:
+		gable_flag = 16.0
 		w_vert(a, n, ua, col, true)
 		w_vert(b, n, ub, col, true)
 		w_vert(c, n, uc, col, true)
+		gable_flag = 0.0
 		if collide:
 			faces.append(a)
 			faces.append(b)
@@ -665,7 +672,7 @@ class BldAcc:
 			return
 		var seed := roundi(tint.a * 255.0)
 		var kind := int(kind_id)
-		var rynek := kind != 7 and style >= 1.95
+		var rynek := kind != 7 and fposmod(style, 10.0) >= 1.95
 		for cell in range(ceili(minf(u0, u1) - 0.5), ceili(maxf(u0, u1) - 0.5)):
 			if (pool_verts.size() >= WINDOW_POOL_LIMIT * WINDOW_POOL_VERTICES
 					or pool_verts.size() - building_pool_start >= BUILDING_WINDOW_POOL_LIMIT * WINDOW_POOL_VERTICES):
@@ -829,6 +836,13 @@ class BldCtx:
 	var roof_hw := 1.0
 	var eave_ax := Vector2.RIGHT
 	var pipes := 0
+	var fresh := false
+	var vil := false
+	var wt := -1
+	var door_out := Vector2.ZERO
+	var ext_done := false
+	var roof_mat := 0
+	var mixb := false
 
 	func reserve_roof(center: Vector2, half_size: Vector2, clearance: float = 0.12) -> bool:
 		var offset := center - roof_center
@@ -862,13 +876,25 @@ static func _window_random(x: int, y: int, seed: int) -> int:
 	return ((n >> 16) ^ n) % 100
 
 
-static func _building_arrays(blds: Array, origin: Array) -> Array:
+static func _building_arrays(blds: Array, origin: Array, pin_chunk: bool = false) -> Array:
 	var ox: float = origin[0]
 	var oz: float = origin[1]
 	var terrain := Terrain.loaded()
 	var acc := BldAcc.new()
 	acc.origin = Vector2(ox, oz)
+	for b: Dictionary in blds:
+		var rr: Array = b["r"]
+		var lo_p := Vector2(float(rr[0]), float(rr[1]))
+		var hi_p := lo_p
+		for ri in range(0, rr.size() - 1, 2):
+			lo_p = Vector2(minf(lo_p.x, float(rr[ri])), minf(lo_p.y, float(rr[ri + 1])))
+			hi_p = Vector2(maxf(hi_p.x, float(rr[ri])), maxf(hi_p.y, float(rr[ri + 1])))
+		acc.rects.append(Rect2(lo_p, hi_p - lo_p))
+	var bi := -1
 	for b in blds:
+		bi += 1
+		acc.self_index = bi
+		acc.pinned = pin_chunk and b.has("hs")
 		var ring: Array = b["r"]
 		var tris: Array = b["t"]
 		var h: float = b["h"]
@@ -1337,6 +1363,23 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 	if info.has("wt") and kid == 0 and not barn:
 		wall_col = _tier_tint(wall_col, int(info["wt"]))
 		roof_col = _tier_tint(roof_col, int(info["wt"]))
+	var nv := not acc.pinned and not rynek
+	var vil := String(info.get("st", "")) == "vil"
+	var wt := int(info.get("wt", -1))
+	var fin_style := 0.0
+	var wear_bits := 0
+	var roof_mat := 0
+	if nv and (kid == 0 or kid == 1 or kid == 6):
+		var lk := BuildingVariety.look(hs, kid, vil, wt, wall_col)
+		fin_style = 10.0 * float(int(lk[0]) + 10 * int(lk[1]))
+		wear_bits = int(lk[2])
+		var new_col: Color = lk[3]
+		if new_col != wall_col:
+			wall_col = _jit(new_col, hs, 61, 0.04)
+	if nv and (kid == 0 or kid == 6):
+		var rl := BuildingVariety.roof_look(hs, barn, vil, roof_col)
+		roof_mat = int(rl[0])
+		roof_col = rl[1]
 	var q: Array[Vector2] = []
 	var rect := false
 	var ux := Vector2.RIGHT
@@ -1382,6 +1425,16 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 			pitched = 1
 		else:
 			gablet = hw >= 3.0 and hl >= hw + 1.8 and _bh(hs, 42) < 0.2
+		if nv and not rf and rvar == 0 and not gablet:
+			var form := BuildingVariety.house_form(hs, hl, hw, vil)
+			if form == 4:
+				rvar = 4
+				pitched = 2
+			elif form >= 6:
+				rvar = form
+				pitched = 1 if form < 8 else (2 if form == 8 else 0)
+	elif kid == 6 and rect and nv and pitched > 0 and hw >= 2.2 and _bh(hs, 602) < 0.3:
+		rvar = 7
 	var wk := 0.78 if rf else 0.62
 	var wall_top := hi + h
 	var ridge := wall_top
@@ -1401,9 +1454,27 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 			var rise := clampf(hw * 0.32, 0.5, 1.1)
 			wall_top = maxf(hi + h - rise * 0.6, hi + 2.4)
 			ridge = wall_top + rise
+		elif rvar == 6:
+			var rise := clampf(hw * 0.6, 1.6, 2.6)
+			wall_top = maxf(hi + h - rise * 0.8, hi + 2.8)
+			ridge = wall_top + rise
+		elif rvar == 7:
+			wall_top = maxf(lo + 0.5 * h, hi + 2.4)
+			ridge = wall_top + clampf(hw * 0.85, 1.8, 3.2)
+		elif rvar == 8:
+			wall_top = hi + 5.4 + 0.4 * _bh(hs, 605)
+			ridge = wall_top + clampf(hw * 0.3, 0.8, 1.3)
 		else:
 			wall_top = maxf(lo + wk * h, hi + 2.5)
 			ridge = minf(maxf(hi + h, wall_top + 1.3), wall_top + hw * 0.95)
+	if rvar == 9:
+		wall_top = hi + 5.4 + 0.5 * _bh(hs, 605)
+		ridge = wall_top
+		par_h = 0.3
+	elif rvar == 10:
+		wall_top = hi + clampf(h, 3.0, 6.0)
+		ridge = wall_top
+		par_h = 0.45
 	var plan := {}
 	if pitched == 0 and (kid == 7 or ((kid == 0 or kid == 6 or rf) and not rect)):
 		plan = _inset_plan(pts, kid == 7)
@@ -1428,7 +1499,8 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 			floor_h = 4.6
 	var nf := maxi(1, roundi(wallh / floor_h))
 	acc.kind_id = float(kid)
-	acc.style = float(lm_id) + 0.9 * _bh(hs, 1) if kid == 7 else _bh(hs, 1) + (2.0 if rynek else 0.0)
+	acc.style = float(lm_id) + 0.9 * _bh(hs, 1) if kid == 7 else _bh(hs, 1) + (2.0 if rynek else 0.0) + fin_style
+	acc.wear = float(wear_bits)
 	acc.lo = lo
 	acc.fh = wallh / float(nf)
 	var fh := acc.fh
@@ -1462,6 +1534,10 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 	cx.slab_col = wall_col.lerp(CAP_COL, 0.5)
 	cx.n = n
 	cx.budget = 4
+	cx.fresh = nv and kid != 7
+	cx.vil = vil
+	cx.wt = wt
+	cx.roof_mat = roof_mat
 	if rect and pitched > 0:
 		cx.rise = ridge - wall_top
 		cx.roof_hw = hw
@@ -1484,6 +1560,14 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 			if on_wall.distance_squared_to(cx.door_pos) < 0.0001:
 				cx.door_i = i
 				break
+	if kid == 0 and rect:
+		var dwall := cx.door_i if cx.door_i >= 0 else cx.main_i
+		var de := pts[(dwall + 1) % n] - pts[dwall]
+		cx.door_out = Vector2(de.y, -de.x).normalized() * osign
+	if kid == 0 and rect:
+		var dwall := cx.door_i if cx.door_i >= 0 else cx.main_i
+		var de := pts[(dwall + 1) % n] - pts[dwall]
+		cx.door_out = Vector2(de.y, -de.x).normalized() * osign
 	if kid == 1:
 		if _bh(hs, 7) < 0.3 or _bh(hs, 47) < 0.2:
 			var pr := _bh(hs, 46)
@@ -1492,6 +1576,10 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 			var bs := _bh(hs, 48)
 			cx.balc = 0 if bs < 0.35 else (1 if bs < 0.6 else (2 if bs < 0.8 else 3))
 			cx.bstep = 2 if _bh(hs, 49) < 0.65 else 3
+		elif nv and rect and _bh(hs, 690) < 0.25:
+			cx.balc = 1 if _bh(hs, 692) < 0.5 else 2
+			cx.bstep = 3
+		cx.mixb = nv and rect and _bh(hs, 691) < 0.4
 		var pm := _bh(hs, 50)
 		if pm >= 0.5:
 			cx.par_mode = 1 if pm < 0.75 else (2 if pm < 0.9 else 3)
@@ -1568,13 +1656,18 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 	cx.roof_z = wx
 	if pitched > 0:
 		var ov := 0.15 if hall else (0.5 if (barn or rvar == 4) else 0.4)
-		if rvar == 5:
+		if rvar == 6:
+			BuildingVariety.broken_roof(acc, q, wall_top, ridge, 0.3, roof_col, wall_col, seed_a, 0.62, 0.85)
+		elif rvar == 7:
+			BuildingVariety.broken_roof(acc, q, wall_top, ridge, ov, roof_col, wall_col, seed_a, 0.5, 0.72)
+		elif rvar == 5:
 			_roof_shed(acc, q, wall_top, ridge, hs, roof_col, wall_col, seed_a)
 		elif rvar == 3:
 			_roof_halfhip(acc, q, wall_top, ridge, ov, roof_col, wall_col, seed_a)
 		else:
 			_roof_pitched(acc, q, wall_top, ridge, pitched == 2, ov, roof_col, wall_col, seed_a)
 		var roof_end := acc.rv.size()
+		BuildingVariety.tag_roof(acc, roof_start, roof_end, roof_mat)
 		if gablet:
 			_gablet(acc, cx, cen, ux, wx, hl, hw, wall_top, ridge)
 		if kid == 0 and rvar != 5:
@@ -1591,17 +1684,30 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 				if not cx.reserve_roof(c, Vector2(0.28, 0.28)):
 					continue
 				var y_roof := ridge - absf(wo) * slope
-				acc.r_box(c, ux, 0.28, 0.28, y_roof - 0.3, ridge + 0.8, brick, brick * 0.7)
+				if cx.fresh:
+					BuildingVariety.chimney(acc, cx, c, ux, y_roof - 0.3, ridge + 0.8, brick, ci)
+				else:
+					acc.r_box(c, ux, 0.28, 0.28, y_roof - 0.3, ridge + 0.8, brick, brick * 0.7)
+		if rvar == 6 and cx.fresh:
+			BuildingVariety.mansard_dormers(acc, cx, cen, ux, wx, hl, hw, wall_top, ridge, 0.62, 0.85)
 		if kid == 0 and rect and not barn:
 			_house_roof_extras(acc, cx, cen, ux, wx, hl, hw, ridge, rvar, gablet, ov)
+			BuildingVariety.house_roof_extras(acc, cx, cen, ux, wx, hl, hw, ridge, rvar, gablet)
+			BuildingVariety.extension(acc, cx, cen, ux, wx, hl, hw)
+		if kid == 6 and rect:
+			BuildingVariety.barn_extra(acc, cx, cen, ux, wx, hl, hw)
 		if solar:
 			_solar_on_roof(acc, cx, roof_start, roof_end, false)
 		if rf and kid >= 1 and kid <= 3:
 			_add_dormers(acc, cx, cen, ux, wx, hl, hw, wall_top, ridge)
 		return
+	if kid == 0 and (rvar == 9 or rvar == 10):
+		roof_col = _pick(BuildingVariety.ROOF_TAR, hs >> 4)
 	for k in range(0, tris.size(), 2):
 		var pr := Vector3(tris[k], wall_top, tris[k + 1])
 		acc.r_vert(pr, Vector3.UP, Vector2(pr.x, pr.z) * 0.12, roof_col)
+	if nv and kid != 7 and _bh(hs, 640) < 0.6:
+		BuildingVariety.tag_roof(acc, roof_start, acc.rv.size(), 4)
 	if solar:
 		_solar_on_roof(acc, cx, roof_start, acc.rv.size(), true)
 	if rect and kid == 1:
@@ -1623,6 +1729,8 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 		_hall_roof(acc, cx, cen, ux, wx, hl, hw)
 	elif rect and kid == 3:
 		_shop_roof(acc, cx, cen, ux, wx, hl, hw)
+	elif rect and kid == 0:
+		BuildingVariety.extension(acc, cx, cen, ux, wx, hl, hw)
 
 
 static func _jit(c: Color, hs: int, k: int, amt: float) -> Color:
@@ -1719,7 +1827,23 @@ static func _deco_blok(acc: BldAcc, cx: BldCtx) -> void:
 		while bi < cells - 1:
 			var mid := _wp(cx, float(bi) + 0.5)
 			for k in range(1, cx.nf):
-				_balcony(acc, mid, cx.dir, cx.nrm2, lo + float(k) * fh, 0.95, 1.1, cx.balc, slab, front)
+				var bst := cx.balc
+				var bfront := front
+				if cx.mixb:
+					var mr := _bh(hs, 700 + bi * 7 + k)
+					if mr < 0.35:
+						bst = 1
+						bfront = IRON_COL
+					elif mr < 0.55:
+						bst = 2
+						bfront = _shade(_pick(BALC_GLASS, hs >> (4 + k)), cx.shade, 1.0)
+					elif mr < 0.72:
+						bst = 5
+						bfront = _shade(_pick(BALC_GLASS, hs >> (5 + k)), cx.shade, 1.0)
+					elif mr < 0.88:
+						bst = 4
+						bfront = _shade(Color(0.9, 0.9, 0.88), cx.shade, 1.0)
+				_balcony(acc, mid, cx.dir, cx.nrm2, lo + float(k) * fh, 0.95, 1.1, bst, slab, bfront)
 			bi += cx.bstep
 	if cx.i == cx.main_i and cells >= 3 and cx.nf >= 2:
 		if _bh(hs, 75) < 0.45:
@@ -1734,6 +1858,7 @@ static func _deco_blok(acc: BldAcc, cx: BldCtx) -> void:
 				var ci := 1 + int(_bh(hs, 110 + k) * float(cells - 2))
 				var fl := 1 + int(_bh(hs, 114 + k) * float(cx.nf - 1))
 				_dish(acc, _wp(cx, float(ci) + 0.5) + cx.dir * 0.9, cx.nrm2, lo + float(fl) * fh + 1.8, _pick(DISH_COLS, hs >> (2 + k)))
+	BuildingVariety.blok_walls(acc, cx)
 
 
 static func _deco_house(acc: BldAcc, cx: BldCtx) -> void:
@@ -1776,6 +1901,8 @@ static func _deco_house(acc: BldAcc, cx: BldCtx) -> void:
 				pside = -pside
 			if _bh(hs, 45) < 0.55:
 				_porch(acc, cx, mid)
+			elif cx.fresh:
+				BuildingVariety.entrance(acc, cx, mid)
 		if cx.ln >= 7.5 and cx.nf >= 2 and _bh(hs, 68) < 0.3:
 			var mb := cx.p0 + cx.dir * (cx.ln * (1.0 - t_door))
 			var rail: Color = IRON_COL if _bh(hs, 88) < 0.6 else Color(0.36, 0.24, 0.16)
@@ -1783,6 +1910,7 @@ static func _deco_house(acc: BldAcc, cx: BldCtx) -> void:
 	if cx.i == (cx.main_i + 2) % cx.n and cx.ln >= 3.0 and _bh(hs, 67) < 0.2:
 		var dmid := cx.p0 + cx.dir * (cx.ln * (0.3 + 0.4 * _bh(hs, 89)))
 		_dish(acc, dmid, cx.nrm2, cx.wall_top - 0.8, _pick(DISH_COLS, hs >> 5))
+	BuildingVariety.house_walls(acc, cx)
 
 
 static func _deco_kam(acc: BldAcc, cx: BldCtx) -> void:
@@ -1828,6 +1956,7 @@ static func _deco_kam(acc: BldAcc, cx: BldCtx) -> void:
 			cx.pipes += 1
 			var sgn := 1.0 if _bh(hs, 316 + cx.i) < 0.5 else -1.0
 			_downpipe(acc, (cx.p0 + cx.p1) * 0.5 + cx.dir * sgn * (cx.ln * 0.5 - 0.2), cx.nrm2, lo, yo, 0.43, gcol)
+	BuildingVariety.shop_shutter(acc, cx)
 
 
 static func _deco_shop(acc: BldAcc, cx: BldCtx) -> void:
@@ -1869,6 +1998,7 @@ static func _deco_shop(acc: BldAcc, cx: BldCtx) -> void:
 			acc.r_pitch_tri(_v3(a0, yt), _v3(a1, yt), _v3(f1, yb), col, cx.dir, cx.nrm2)
 			acc.r_pitch_tri(_v3(a0, yt), _v3(f1, yb), _v3(f0, yb), col, cx.dir, cx.nrm2)
 			acc.r_side(f0, f1, yb - 0.22, yb, cx.nrm, col)
+	BuildingVariety.shop_shutter(acc, cx)
 
 
 static func _deco_hall(acc: BldAcc, cx: BldCtx) -> void:
@@ -1901,7 +2031,10 @@ static func _deco_barn(acc: BldAcc, cx: BldCtx) -> void:
 	var mid := (cx.p0 + cx.p1) * 0.5
 	var gc := _shade(Color(0.2, 0.14, 0.1) if _bh(cx.hs, 81) < 0.7 else Color(0.34, 0.12, 0.09), cx.shade, 1.0)
 	var off := cx.nrm2 * 0.05
-	acc.w_quad(mid - cx.dir * half + off, mid + cx.dir * half + off, cx.lo, top, cx.nrm, 0.0, 1.0, gc, gc, true, false)
+	if cx.fresh:
+		BuildingVariety.panel(acc, mid - cx.dir * half + off, mid + cx.dir * half + off, cx.lo, top, cx.nrm, gc.lightened(0.15), 4)
+	else:
+		acc.w_quad(mid - cx.dir * half + off, mid + cx.dir * half + off, cx.lo, top, cx.nrm, 0.0, 1.0, gc, gc, true, false)
 
 
 static func _downpipe(acc: BldAcc, wall_pt: Vector2, out: Vector2, y0: float, yo: float, gout: float, col: Color) -> void:
@@ -2002,6 +2135,16 @@ static func _balcony(acc: BldAcc, mid: Vector2, dir: Vector2, out: Vector2, y: f
 			acc.r_side(f2, f3, y + 0.04, y + 0.95, nrm, front)
 			acc.r_side(a0, f2, y + 0.04, y + 0.95, nl, front)
 			acc.r_side(a1, f3, y + 0.04, y + 0.95, nr, front)
+		4:
+			acc.r_side(f2, f3, y + 0.9, y + 0.98, nrm, front)
+			acc.r_side(a0, f2, y + 0.9, y + 0.98, nl, front)
+			acc.r_side(a1, f3, y + 0.9, y + 0.98, nr, front)
+			acc.r_side(f2, f3, y + 0.08, y + 0.14, nrm, front)
+			acc.r_side(f2, f3, y + 0.46, y + 0.5, nrm, front)
+		5:
+			acc.r_side(f2, f3, y + 0.04, y + 1.95, nrm, front)
+			acc.r_side(a0, f2, y + 0.04, y + 1.95, nl, front)
+			acc.r_side(a1, f3, y + 0.04, y + 1.95, nr, front)
 		_:
 			acc.r_side(f2, f3, y + 0.04, y + 0.85, nrm, front)
 
@@ -2093,6 +2236,7 @@ static func _blok_roof(acc: BldAcc, cx: BldCtx, cen: Vector2, ux: Vector2, wx: V
 			if cx.reserve_roof(c, Vector2(0.03 if tall else 0.6, 0.03)):
 				_antenna(acc, c, ux, cx.wall_top, 5.5 if tall else 2.6, IRON_COL if tall else Color(0.62, 0.64, 0.66))
 	_roof_telecom(acc, cx, cen, ux, wx, hl, hw)
+	BuildingVariety.blok_roof(acc, cx, cen, ux, wx, hl, hw)
 
 
 static func _roof_telecom(acc: BldAcc, cx: BldCtx, cen: Vector2, ux: Vector2, wx: Vector2, hl: float, hw: float) -> void:
@@ -2715,7 +2859,7 @@ static func _tree_transforms(trees: Array, origin: Array, hk: Dictionary = {}) -
 			var shade := Color(0.86, 0.94, 0.91).lerp(Color(1.13, 1.06, 0.97), h3)
 			var tsink := GroundFit.sink(width * float(TreeMeshes.TRUNK_RADII[v]), tslope)
 			var xf := _xf(yaw, width, height, Vector3(x, gy - 0.15 - tsink, z), shade, (h2 - 0.5) * 0.16)
-			var batch := TreeMeshes.batch_key(v, x, z, origin)
+			var batch := TreeMeshes.batch_key(v, x, z, origin, not hk.is_empty())
 			var instances: PackedFloat32Array = species.get(batch, PackedFloat32Array())
 			instances.append_array(xf)
 			species[batch] = instances

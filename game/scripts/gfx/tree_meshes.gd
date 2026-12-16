@@ -1,13 +1,15 @@
 class_name TreeMeshes
 extends RefCounted
 
-enum { TRUNK, BLOB, BIRCH, OAK, PINE, SPRUCE, LINDEN, MAPLE, WILLOW, POPLAR, FRUIT, DEAD, SAPLING, CONIFER, COUNT }
+enum { TRUNK, BLOB, BIRCH, OAK, PINE, SPRUCE, LINDEN, MAPLE, WILLOW, POPLAR, FRUIT, DEAD, SAPLING, CONIFER, CHESTNUT, ROWAN, HORNBEAM, ALDER, COUNT }
 
 const AUTUMN := {
 	BIRCH: Color(0.65, 0.48, 0.08), OAK: Color(0.49, 0.26, 0.08),
 	LINDEN: Color(0.61, 0.47, 0.09), MAPLE: Color(0.62, 0.19, 0.06),
 	WILLOW: Color(0.48, 0.42, 0.12), POPLAR: Color(0.69, 0.52, 0.11),
 	FRUIT: Color(0.56, 0.29, 0.07), SAPLING: Color(0.59, 0.39, 0.10),
+	CHESTNUT: Color(0.58, 0.36, 0.07), ROWAN: Color(0.7, 0.22, 0.08),
+	HORNBEAM: Color(0.66, 0.5, 0.1), ALDER: Color(0.4, 0.36, 0.14),
 }
 const CROWNS := {
 	BIRCH: Color(0.28, 0.43, 0.13, 1), OAK: Color(0.17, 0.29, 0.09, 1),
@@ -15,17 +17,26 @@ const CROWNS := {
 	LINDEN: Color(0.20, 0.36, 0.10, 1), MAPLE: Color(0.23, 0.34, 0.10, 1),
 	WILLOW: Color(0.30, 0.38, 0.14, 1), POPLAR: Color(0.22, 0.36, 0.13, 1),
 	FRUIT: Color(0.26, 0.40, 0.10, 1), SAPLING: Color(0.32, 0.45, 0.14, 1),
+	CHESTNUT: Color(0.15, 0.30, 0.09, 1), ROWAN: Color(0.27, 0.42, 0.14, 1),
+	HORNBEAM: Color(0.19, 0.34, 0.11, 1), ALDER: Color(0.14, 0.27, 0.12, 1),
 }
-const VARIANT_COUNT := 3
+const VARIANT_COUNT := 6
+const BASE_VARIANTS := 3
 const BARK := Color(0.31, 0.22, 0.14, 0)
 
 const TRUNK_HEIGHTS := {
 	BIRCH: 3.0, OAK: 2.30, PINE: 3.50, SPRUCE: 1.0, LINDEN: 2.75, MAPLE: 2.65,
 	WILLOW: 2.30, POPLAR: 4.12, FRUIT: 1.53, DEAD: 2.65, SAPLING: 1.36,
+	CHESTNUT: 2.2, ROWAN: 1.7, HORNBEAM: 2.2, ALDER: 2.6,
 }
 const TRUNK_RADII := {
 	BIRCH: 0.065, OAK: 0.18, PINE: 0.09, SPRUCE: 0.085, LINDEN: 0.105, MAPLE: 0.10,
 	WILLOW: 0.12, POPLAR: 0.075, FRUIT: 0.08, DEAD: 0.09, SAPLING: 0.035,
+	CHESTNUT: 0.17, ROWAN: 0.05, HORNBEAM: 0.11, ALDER: 0.065,
+}
+const SUBSTITUTES := {
+	BIRCH: [ALDER, 15], OAK: [HORNBEAM, 14], LINDEN: [CHESTNUT, 20], MAPLE: [HORNBEAM, 18],
+	SAPLING: [ROWAN, 30], WILLOW: [ALDER, 20], FRUIT: [ROWAN, 12],
 }
 
 static var _cluster: Array
@@ -36,12 +47,23 @@ static var _mats: Dictionary = {}
 
 
 static func is_species(kind: int) -> bool:
-	return kind >= BIRCH and kind <= SAPLING
+	return (kind >= BIRCH and kind <= SAPLING) or (kind >= CHESTNUT and kind <= ALDER)
 
 
-static func batch_key(kind: int, x: float, z: float, origin: Array) -> int:
+static func batch_key(kind: int, x: float, z: float, origin: Array, frozen: bool = false) -> int:
 	var position := Vector2i(roundi((x + float(origin[0])) * 16.0), roundi((z + float(origin[1])) * 16.0))
-	return kind + COUNT * (hash(position) % VARIANT_COUNT)
+	var h := hash(position)
+	if frozen:
+		return kind + COUNT * (h % BASE_VARIANTS)
+	var shown := kind
+	if SUBSTITUTES.has(kind):
+		var sub: Array = SUBSTITUTES[kind]
+		if (h / 7) % 100 < int(sub[1]):
+			shown = sub[0]
+	var variant := h % BASE_VARIANTS
+	if (h / BASE_VARIANTS) % 2 == 1:
+		variant += BASE_VARIANTS
+	return shown + COUNT * variant
 
 
 static func mesh(kind: int, variant: int = 0) -> Mesh:
@@ -58,6 +80,8 @@ static func mesh(kind: int, variant: int = 0) -> Mesh:
 			m = _conifer()
 		_:
 			m = _species(kind, variant)
+			if variant >= BASE_VARIANTS:
+				m = _restyle(m, kind, variant)
 	_meshes[key] = m
 	return m
 
@@ -205,6 +229,7 @@ static func _species(kind: int, variant: int) -> ArrayMesh:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 1877 + kind * 83 + variant * 5197
+	variant = variant % BASE_VARIANTS
 	match kind:
 		OAK:
 			_oak(st, rng, variant)
@@ -226,7 +251,116 @@ static func _species(kind: int, variant: int) -> ArrayMesh:
 			_dead(st, rng, variant)
 		SAPLING:
 			_sapling(st, rng, variant)
+		CHESTNUT:
+			_chestnut(st, rng, variant)
+		ROWAN:
+			_rowan(st, rng, variant)
+		HORNBEAM:
+			_hornbeam(st, rng, variant)
+		ALDER:
+			_alder(st, rng, variant)
 	return st.commit()
+
+
+static func _restyle(m: ArrayMesh, kind: int, variant: int) -> ArrayMesh:
+	var a := m.surface_get_arrays(0)
+	var vs: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var ns: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+	var cs: PackedColorArray = a[Mesh.ARRAY_COLOR]
+	var us: PackedVector2Array = a[Mesh.ARRAY_TEX_UV]
+	var mode := variant % BASE_VARIANTS
+	var leafy := false
+	for c in cs:
+		if c.a > 0.5:
+			leafy = true
+			break
+	var drop := 2 + kind % 3
+	var ov := PackedVector3Array()
+	var on := PackedVector3Array()
+	var oc := PackedColorArray()
+	var ou := PackedVector2Array()
+	for t in range(0, vs.size(), 3):
+		if mode == 2 and leafy and cs[t].a > 0.5 and int(us[t].x) == drop:
+			continue
+		for k in 3:
+			var p := vs[t + k]
+			match mode:
+				0:
+					p.x += p.y * p.y * 0.07
+					p.z += p.y * 0.02
+				1:
+					p.x *= 1.3 if p.x > 0.0 else 0.75
+					p.z *= 0.92
+				_:
+					if not leafy:
+						p.x *= 0.8
+						p.z *= 0.8
+						p.y *= 1.12
+			ov.append(p)
+			on.append(ns[t + k])
+			oc.append(cs[t + k])
+			ou.append(us[t + k])
+	a[Mesh.ARRAY_VERTEX] = ov
+	a[Mesh.ARRAY_NORMAL] = on
+	a[Mesh.ARRAY_COLOR] = oc
+	a[Mesh.ARRAY_TEX_UV] = ou
+	a[Mesh.ARRAY_TANGENT] = null
+	a[Mesh.ARRAY_INDEX] = null
+	var out := ArrayMesh.new()
+	out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+	return out
+
+
+static func _chestnut(st: SurfaceTool, rng: RandomNumberGenerator, variant: int) -> void:
+	var height: float = TRUNK_HEIGHTS[CHESTNUT]
+	var fork := Vector3(0.05, height, 0)
+	_branch(st, Vector3.ZERO, fork, TRUNK_RADII[CHESTNUT], 0.1, BARK)
+	var count := 6 + variant
+	for i in count:
+		var angle := TAU * i / count + rng.randf_range(-0.2, 0.2)
+		var crown := _radial(angle, 0.5 + 0.3 * (i % 2), height + 0.45 + 0.35 * (i % 3))
+		if i % 3 == 0:
+			_branch(st, fork, crown, 0.08, 0.03, BARK)
+		_leaf(st, CHESTNUT, rng, crown, Vector3(0.82, 0.6, 0.76), i + 1)
+	_leaf(st, CHESTNUT, rng, Vector3(0, height + 1.2, 0), Vector3(0.8, 0.55, 0.74), count + 1)
+
+
+static func _rowan(st: SurfaceTool, rng: RandomNumberGenerator, variant: int) -> void:
+	var height: float = TRUNK_HEIGHTS[ROWAN]
+	var top := Vector3(0.04 * variant, height, 0)
+	_branch(st, Vector3.ZERO, top, TRUNK_RADII[ROWAN], 0.02, Color(0.4, 0.34, 0.3, 0))
+	var berry := Color(0.82, 0.2, 0.08, 0)
+	for i in 3 + variant:
+		var crown := _radial(i * 2.4 + variant, 0.3 + 0.12 * (i % 2), height - 0.25 + 0.11 * i)
+		_branch(st, top - Vector3.UP * 0.5, crown, 0.025, 0.01, BARK)
+		_leaf(st, ROWAN, rng, crown, Vector3(0.38, 0.28, 0.36), i + 1)
+		_stamp(st, _cluster, crown + _radial(i * 1.7, 0.22, -0.12), Vector3(0.12, 0.09, 0.12), berry, 0.0, i + 9)
+	_leaf(st, ROWAN, rng, top, Vector3(0.34, 0.34, 0.32), 8)
+
+
+static func _hornbeam(st: SurfaceTool, rng: RandomNumberGenerator, variant: int) -> void:
+	var height: float = TRUNK_HEIGHTS[HORNBEAM]
+	_branch(st, Vector3.ZERO, Vector3(0, height, 0), TRUNK_RADII[HORNBEAM], 0.05, Color(0.5, 0.47, 0.42, 0))
+	var count := 5 + variant
+	for i in count:
+		var t := float(i) / float(count)
+		var crown := _radial(i * 2.4, 0.3 * sin(t * PI) + 0.1, height - 0.45 + t * 1.55)
+		var w := 0.5 * sin(t * PI * 0.9 + 0.35) + 0.18
+		_leaf(st, HORNBEAM, rng, crown, Vector3(w, 0.4, w * 0.95), i + 1)
+
+
+static func _alder(st: SurfaceTool, rng: RandomNumberGenerator, variant: int) -> void:
+	var height: float = TRUNK_HEIGHTS[ALDER]
+	var bark := Color(0.2, 0.17, 0.14, 0)
+	var lean := _radial(0.7 + variant, 0.18, 0.0)
+	_branch(st, Vector3.ZERO, lean * 0.4 + Vector3.UP * height * 0.5, TRUNK_RADII[ALDER], 0.045, bark)
+	_branch(st, lean * 0.4 + Vector3.UP * height * 0.5, lean + Vector3.UP * height, 0.045, 0.015, bark)
+	if variant > 0:
+		_branch(st, Vector3.ZERO, -lean * 0.5 + Vector3.UP * (height - 0.3), 0.045, 0.02, bark)
+	for i in 4 + variant:
+		var t := float(i) / float(3 + variant)
+		var crown := lean * (0.5 + t * 0.5) + _radial(i * 2.1, 0.22, 1.35 + t * 1.5)
+		_leaf(st, ALDER, rng, crown, Vector3(0.44 - 0.12 * t, 0.42, 0.42 - 0.1 * t), i + 1)
 
 
 static func _radial(angle: float, reach: float, height: float) -> Vector3:
