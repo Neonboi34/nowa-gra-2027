@@ -3127,6 +3127,7 @@ static func _prop_buffers(props: Array, origin: Array, hk: Dictionary = {}) -> D
 			4:
 				var s := 0.8 + 0.5 * h1
 				var bp := Vector3(x, _ground_max(x, z, 0.8 * s, origin), z)
+				runs.add(4, x, z, yaw, 0.6 * s, 1.2 * s, 0.4)
 				bed.append_array(_xf_n(yaw, s, 1.0, bp, white, gn))
 				heads.append_array(_xf_n(yaw, s, 1.0, bp, FLOWER_COLS[int(h2 * FLOWER_COLS.size()) % FLOWER_COLS.size()], gn))
 			5:
