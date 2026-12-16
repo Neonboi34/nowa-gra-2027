@@ -48,6 +48,8 @@ var _entry_move_armed := false
 var _entry_yaw := 0.0
 
 const ENTRY_MAX_SPEED := 1.8
+const JACK_MAX_SPEED := 5.0
+const JACK_LEASH := 6.0
 const ENTRY_CANCEL_WINDOW := 0.0
 const EXIT_LOCKOUT := 0.35
 var _exit: VehicleExit
@@ -753,8 +755,19 @@ func _leave_vehicle_now() -> void:
 
 func _entry_available(v: Vehicle) -> bool:
 	return is_instance_valid(v) and not v.is_queued_for_deletion() and not v.wrecked and not v.flooded and not v.is_tipped() \
-		and not (v.driver is Player or v.driver is HeavyUnit) and v.linear_velocity.length() <= ENTRY_MAX_SPEED \
+		and not (v.driver is Player or v.driver is HeavyUnit) and (v.linear_velocity.length() <= ENTRY_MAX_SPEED or jackable(v)) \
 		and (not is_instance_valid(v.entry_user) or v.entry_user == self)
+
+
+func entry_target() -> Vehicle:
+	return _entry_car if is_instance_valid(_entry_car) else null
+
+
+func jackable(v: Vehicle) -> bool:
+	if v is Aircraft or not v.driver is TrafficDriver or v.driver is PoliceDriver:
+		return false
+	var d := v.driver as TrafficDriver
+	return d.enabled and d.response.panic <= 0.0 and v.linear_velocity.length() <= JACK_MAX_SPEED
 
 
 func _try_enter() -> void:
@@ -781,6 +794,8 @@ func _try_enter() -> void:
 		_entry_path = path
 	if not is_instance_valid(_entry_car):
 		return
+	if jackable(_entry_car) and not is_instance_valid(_entry_car.jack_claim):
+		_entry_car.jack_claim = self
 	_entry_move_armed = Input.get_vector("move_left", "move_right", "move_up", "move_down").length() < 0.2
 	_entry_timeout = 7.0
 	_entry_time = -1.0
@@ -862,13 +877,16 @@ func _step_entry(delta: float) -> void:
 		_animate_entry(v, delta)
 		return
 	_entry_timeout -= delta
-	if _entry_timeout <= 0.0:
+	if _entry_timeout <= 0.0 or (v.jack_claim == self and _dist_to_vehicle(v) > JACK_LEASH):
 		_cancel_entry()
 		return
 	var target_point := v.to_global(_entry_path[0])
 	var direction := target_point - global_position
 	direction.y = 0.0
 	if direction.length() <= (0.18 if _entry_path.size() > 1 else 0.10):
+		if _entry_path.size() == 1 and v.linear_velocity.length() > ENTRY_MAX_SPEED:
+			velocity = Vector3.ZERO
+			return
 		_entry_path.pop_front()
 		if _entry_path.is_empty():
 			if _entry_door_clear(v):
@@ -990,6 +1008,8 @@ func _cancel_entry(restore_position := true) -> void:
 		body.clear_entry_pose()
 	_entry_time = -1.0
 	_entry_path.clear()
+	if is_instance_valid(_entry_car) and _entry_car.jack_claim == self:
+		_entry_car.jack_claim = null
 	_entry_car = null
 	_refresh_gun()
 	velocity = Vector3.ZERO

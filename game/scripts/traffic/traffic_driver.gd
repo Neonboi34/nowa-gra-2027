@@ -43,6 +43,7 @@ var _last_progress := 0.0
 var _lead_obj: Node3D = null
 var _lead_block_t := 0.0
 var _waiting_for := 0
+var _jack_honked := false
 var _next_honk := 2.0
 var _creep_until := -1.0
 var _ignore: Dictionary = {}
@@ -418,6 +419,10 @@ func _physics_process(delta: float) -> void:
 func _traffic_ai_step(delta: float) -> void:
 	if vehicle == null or not enabled or vehicle.driver != self or path.size() < 2:
 		return
+	if vehicle.jack_active():
+		_hold_for_jack()
+		return
+	_jack_honked = false
 	if response.tick(self, delta):
 		return
 	var fwd := heading()
@@ -1004,6 +1009,17 @@ func _event_dbg() -> String:
 				st = net.signal_state(int(e["sig"]), int(e["lane"]), manager.time)
 			return "d=%.1f sig=%d st=%d res=%s minor=%s wait=%.1f" % [float(e["d"]) - progress, int(e["sig"]), st, str(e["reserved"]), str(e["minor"]), float(e["wait"])]
 	return "-"
+
+
+func _hold_for_jack() -> void:
+	vehicle.set_controls(0.0, 1.0, 0.0, false)
+	_lead_block_t = 0.0
+	_waiting_for = 0
+	_stuck_t = 0.0
+	_no_progress_t = 0.0
+	if not _jack_honked:
+		_jack_honked = true
+		response.honk(self)
 
 
 func _wait_for_person(spd: float, front_off: float, delta: float) -> bool:
