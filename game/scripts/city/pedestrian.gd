@@ -1109,7 +1109,8 @@ func _tick_wait(delta: float) -> void:
 	wait_t += delta
 	var a := path[0]
 	var cross := (path[path.size() - 1] - a).normalized()
-	_move_to(a, 7.0, delta, false)
+	var tgt := a + Vector2(-cross.y, cross.x) * keep * 0.6 - cross * 0.2 + nudge
+	_move_to(tgt, 7.0, delta, false)
 	_face(cross, delta)
 	_look_t -= delta
 	if _look_t <= 0.0:
@@ -1122,7 +1123,7 @@ func _tick_wait(delta: float) -> void:
 		return
 	_check_t = 0.3
 	var go := manager.crossing_go(self)
-	if go > 0.0 and _pos.distance_to(a) <= 0.2:
+	if go > 0.0 and _pos.distance_to(a) <= 1.0:
 		_hurry = go
 		mode = Mode.MOVE
 	elif wait_t > 45.0:

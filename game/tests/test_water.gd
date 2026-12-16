@@ -11,6 +11,11 @@ func _check(ok: bool, what: String) -> void:
 		_fails += 1
 
 
+func _foot(x: float, z: float) -> float:
+	var state := WaterState.char_state(WaterState.depth_at(x, z), WaterState.DRY)
+	return WaterState.foot_y(Vector3(x, 0.0, z), state, WorldChunk.SurfaceCache.new(), 0.0)
+
+
 func _init() -> void:
 	var saved_data := Terrain.data
 	var saved_water := Terrain.water
@@ -25,7 +30,7 @@ func _init() -> void:
 	Terrain.water.resize(36)
 	Terrain.water.fill(Terrain.NO_WATER)
 	_check(WaterState.depth_at(5.0, 5.0) == 0.0, "no water data gives zero depth")
-	_check(WaterState.foot_y(5.0, 5.0) == 0.0, "foot_y dry")
+	_check(_foot(5.0, 5.0) == 0.0, "foot_y dry")
 	for iz in 6:
 		for ix in 6:
 			Terrain.data[iz * 6 + ix] = 10.0 - (1.8 if ix >= 2 and ix <= 4 else 0.0) - (0.6 if ix == 1 or ix == 5 else 0.0)
@@ -36,8 +41,8 @@ func _init() -> void:
 	_check(is_equal_approx(WaterState.depth_at(4.0, 8.0), 0.6), "bank depth 0.6")
 	_check(WaterState.depth_at(0.0, 8.0) == 0.0, "dry bank zero depth")
 	_check(WaterState.depth_at(6.0, 8.0) > 0.6 and WaterState.depth_at(6.0, 8.0) < 1.8, "depth interpolates on slope")
-	_check(is_equal_approx(WaterState.foot_y(12.0, 8.0), 10.0 - WaterState.SWIM_DROP), "foot_y swims at deep point")
-	_check(is_equal_approx(WaterState.foot_y(4.0, 8.0), 9.4), "foot_y follows ground when wading")
+	_check(is_equal_approx(_foot(12.0, 8.0), 10.0 - WaterState.SWIM_DROP), "foot_y swims at deep point")
+	_check(is_equal_approx(_foot(4.0, 8.0), 9.4), "foot_y follows ground when wading")
 
 	var D := WaterState.DRY
 	var W := WaterState.WADE

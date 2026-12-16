@@ -478,7 +478,7 @@ func _try_walker(pp: Vector2) -> void:
 	for a: Animal in _animals:
 		if a.walker:
 			walkers += 1
-	if walkers >= MAX_WALKERS or _animals.size() >= MAX_CATS or Atmosphere.rain > 0.5:
+	if walkers >= MAX_WALKERS or cat_count() >= MAX_CATS or Atmosphere.rain > 0.5:
 		return
 	var net := _net()
 	if net == null:

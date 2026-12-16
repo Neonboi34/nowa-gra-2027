@@ -386,6 +386,7 @@ func _build_task(k: Vector2i, path: String, ctx: Dictionary, with_src: bool, zon
 			data["props"] = _clear_items(data.get("props", []), data["origin"], zones, 0.3, CLEAR_KINDS)
 		built = ChunkBuilder.build(data)
 		built["origin"] = data["origin"]
+		built["yard_anim"] = _yard_anim_points(data)
 		if with_src:
 			built["src"] = {"buildings": src_data.get("buildings", []), "props": src_data.get("props", []), "trees": src_data.get("trees", [])}
 		if DisplayServer.get_name() != "headless":
@@ -500,6 +501,7 @@ func _begin_next() -> bool:
 	_unrevealed.append(chunk)
 	if built.has("src"):
 		_src[k] = built["src"]
+	_yard_anim[k] = built.get("yard_anim", [])
 	_stage_queue.push_front([chunk, built, 1, Time.get_ticks_usec() - ta])
 	return true
 
