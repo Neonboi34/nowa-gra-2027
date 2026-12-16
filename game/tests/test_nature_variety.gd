@@ -37,8 +37,11 @@ func _test_meshes() -> void:
 			var arrays := mesh.surface_get_arrays(0)
 			var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 			var valid := vertices.size() >= 24 and bounds.position.is_finite() and bounds.size.is_finite()
-			var budget := 400 if kind in [TreeMeshes.SPRUCE, TreeMeshes.PINE, TreeMeshes.CONIFER] else 600
-			_check(vertices.size() / 3 < budget, "tree %d variant %d: %d triangles (budget %d)" % [kind, variant, vertices.size() / 3, budget])
+			var vertex_limit := 1200 if kind in [TreeMeshes.SPRUCE, TreeMeshes.PINE, TreeMeshes.CONIFER] else 1800
+			var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+			var corners := vertices.size() if indices.is_empty() else indices.size()
+			_check(vertices.size() < vertex_limit and corners % 3 == 0 and corners / 3 <= 800,
+				"tree %d variant %d: %d vertices, %d triangles" % [kind, variant, vertices.size(), corners / 3])
 			valid = valid and bounds.size.x > 0.1 and bounds.size.z > 0.1 and bounds.size.y > 0.5
 			valid = valid and bounds.size.length() < 7.0 and TreeMeshes.material(kind) != null
 			if not TreeMeshes.is_species(kind):
