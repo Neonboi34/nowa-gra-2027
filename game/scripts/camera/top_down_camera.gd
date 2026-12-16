@@ -17,7 +17,6 @@ signal zoom_changed(z: float)
 @export var iso_fov := 32.0
 @export var iso_dist := 1.1
 @export var iso_time := 0.6
-@export var egg_size := 0.12
 
 const TOP_FOV := 55.0
 const MIN_RAY_Y := -0.14
@@ -29,6 +28,8 @@ const AUTO_GAIN := 0.3
 const AUTO_COOLDOWN := 3.0
 const MANUAL_SUPPRESS := 8.0
 const WORLD_MASK := 1
+const EGG_CHECK := 0.06
+const EGG_CULL_RADIUS := 36.0
 const TILT_SPEED := 0.6
 const TILT_EASE := 3.0
 const AUTO_TILT_MAX := 0.7
@@ -73,6 +74,11 @@ var _best_turn := 0.0
 var _ray := PhysicsRayQueryParameters3D.new()
 var egg_values: Array[Vector4] = [Vector4.ZERO, Vector4.ZERO, Vector4.ZERO, Vector4.ZERO, Vector4.ZERO, Vector4.ZERO]
 var _tilt := 0.0
+var _egg_k := 0.0
+var _egg_t := 0.0
+var _egg_hold := 0.0
+var _egg_blocked := false
+var _egg_extent := 0.0
 var _tilt_dirty := false
 var _density := 0.0
 var _dense := false
@@ -255,33 +261,114 @@ func _process(delta: float) -> void:
 	var t0 := Prof.t()
 	_camera_step(delta)
 	_auto_step(delta)
-	_update_egg()
+	_update_egg(delta)
 	Prof.add(&"camera", t0)
 
 
-func _update_egg() -> void:
-	var en := _e if target != null else 0.0
+func _update_egg(delta: float) -> void:
+	var iso_on := target != null and _e > 0.5
+	var actor := _egg_actor()
+	if not iso_on:
+		_egg_blocked = false
+		_egg_hold = 0.0
+		_egg_t = 0.0
+	else:
+		_egg_hold = maxf(_egg_hold - delta, 0.0)
+		_egg_t -= delta
+		if _egg_t <= 0.0:
+			_egg_t = EGG_CHECK
+			_egg_blocked = _player_hidden(actor)
+			if _egg_blocked:
+				_egg_hold = EggMath.HOLD_TIME
+	_egg_k = EggMath.step_strength(_egg_k, _egg_blocked, _egg_hold, delta)
+	var en := _e * _egg_k if target != null else 0.0
 	var b := global_basis
 	var p := global_position
 	var rel := Vector3.ZERO
 	var foot := 0.0
 	if target != null:
-		var tp := target.global_position
-		rel = tp + Vector3(0.0, 0.9, 0.0) - p
-		foot = tp.y
+		rel = actor["chest"] - p
+		foot = actor["foot"]
 	var right := b.x
 	var up := b.y
 	var fwd := -b.z
 	var yaw := deg_to_rad(lerpf(0.0, _yaw, _e))
 	var fh := Vector3(-sin(yaw), 0.0, -cos(yaw))
 	var steep := EggMath.steepness(rotation_degrees.x)
-	egg_values = [Vector4(p.x, p.y, p.z, en), Vector4(right.x, right.y, right.z, clampf(_dist * egg_size, 3.0, 28.0)),
+	var radius := EggMath.radius_for(_zoom_s, _egg_extent)
+	egg_values = [Vector4(p.x, p.y, p.z, en), Vector4(right.x, right.y, right.z, radius),
 		Vector4(up.x, up.y, up.z, foot), Vector4(fwd.x, fwd.y, fwd.z, steep),
 		Vector4(rel.dot(right), rel.dot(up), maxf(rel.dot(fwd), 1.0), 0.0),
 		Vector4(fh.x, fh.y, fh.z, rel.dot(fh))]
 	var names := [&"egg_cam", &"egg_r", &"egg_u", &"egg_f", &"egg_p", &"egg_h"]
 	for i in 6:
 		RenderingServer.global_shader_parameter_set(names[i], egg_values[i])
+
+
+func _current_vehicle() -> Vehicle:
+	if target is Player and (target as Player).vehicle:
+		return (target as Player).vehicle
+	if target is Player and (target as Player).riding:
+		return (target as Player).riding
+	if target is Vehicle:
+		return target as Vehicle
+	return null
+
+
+func _egg_actor() -> Dictionary:
+	var pts: Array[Vector3] = []
+	var chest := Vector3.ZERO
+	var foot := 0.0
+	_egg_extent = 0.0
+	if target == null:
+		return {"points": pts, "chest": chest, "foot": foot}
+	var hr := Vector3(global_basis.x.x, 0.0, global_basis.x.z).normalized()
+	var v := _current_vehicle()
+	if v:
+		var vp := v.global_position
+		var vb := v.global_basis
+		var hw := v.width * 0.5
+		var hl := v.length * 0.45
+		var top := maxf(v.roof_height * 0.85, 0.8)
+		foot = vp.y
+		chest = vp + Vector3(0.0, top * 0.6, 0.0)
+		pts.append(vp + Vector3(0.0, top, 0.0))
+		for sx in [-1.0, 1.0]:
+			for sz in [-1.0, 1.0]:
+				pts.append(vp + vb.x * (hw * sx) + vb.z * (hl * sz) + Vector3(0.0, top, 0.0))
+		_egg_extent = maxf(v.length, v.width) * 0.5
+	else:
+		var tp := target.global_position
+		foot = tp.y
+		chest = tp + Vector3(0.0, 0.9, 0.0)
+		pts.append(tp + Vector3(0.0, 1.65, 0.0))
+		pts.append(tp + Vector3(0.0, 1.0, 0.0))
+		pts.append(tp + Vector3(0.0, 0.55, 0.0))
+		pts.append(tp + hr * 0.3 + Vector3(0.0, 1.3, 0.0))
+		pts.append(tp - hr * 0.3 + Vector3(0.0, 1.3, 0.0))
+	return {"points": pts, "chest": chest, "foot": foot}
+
+
+func _player_hidden(actor: Dictionary) -> bool:
+	var pts: Array[Vector3] = actor["points"]
+	if pts.is_empty():
+		return false
+	var space := get_world_3d().direct_space_state
+	var cp := global_position
+	var hit := PackedByteArray()
+	hit.resize(pts.size())
+	for i in pts.size():
+		if _ray_blocked(space, pts[i], cp, 0.0):
+			hit[i] = 1
+	var chest: Vector3 = actor["chest"]
+	var reach := minf(Vector2(cp.x - chest.x, cp.z - chest.z).length() + 4.0, EGG_CULL_RADIUS)
+	var crowns := TreeCrowns.collect(Vector2(chest.x, chest.z), reach)
+	var tree_hit := EggMath.blocked_points(pts, cp, crowns)
+	var n := 0
+	for i in pts.size():
+		if hit[i] != 0 or tree_hit[i] != 0:
+			n += 1
+	return n >= EggMath.BLOCK_POINTS
 
 
 func _camera_step(delta: float) -> void:
@@ -474,7 +561,7 @@ func _cam_pos_for(yaw_deg_v: float) -> Vector3:
 
 func _view_score(space: PhysicsDirectSpaceState3D, points: Array[Vector3], yaw_deg_v: float) -> float:
 	var cp := _cam_pos_for(yaw_deg_v)
-	var egg_r := clampf(_dist * egg_size, 3.0, 28.0) * 0.7
+	var egg_r := EggMath.radius_for(_zoom_s, _egg_extent) * 0.7
 	var clear := 0.0
 	var total := 0.0
 	for i in points.size():

@@ -2917,6 +2917,7 @@ static func _tree_transforms(trees: Array, origin: Array, hk: Dictionary = {}) -
 	var blob := PackedFloat32Array()
 	var conifer := PackedFloat32Array()
 	var species := {}
+	var crowns := PackedFloat32Array()
 	for i in mini(trees.size(), MAX_TREES):
 		var t: Array = trees[i]
 		var x: float = t[0]
@@ -2941,6 +2942,10 @@ static func _tree_transforms(trees: Array, origin: Array, hk: Dictionary = {}) -
 			instances.append_array(xf)
 			species[batch] = instances
 			cols.append(Vector3(x, z, width * float(TreeMeshes.TRUNK_RADII[v])))
+			var csize: Vector2 = TreeMeshes.CROWN_SIZES.get(v, Vector2(1.0, 3.0))
+			var cy0 := float(TreeMeshes.TRUNK_HEIGHTS.get(v, 2.0)) * height
+			var cy1 := csize.y * height
+			crowns.append_array([x, z, gy - 0.15 + (cy0 + cy1) * 0.5, csize.x * width, maxf((cy1 - cy0) * 0.5, 0.3)])
 			continue
 		var lean := (h3 - 0.5) * 0.08
 		var rake := Vector3(cos(yaw), 0.0, -sin(yaw)) * lean
@@ -2952,6 +2957,7 @@ static func _tree_transforms(trees: Array, origin: Array, hk: Dictionary = {}) -
 			conifer.append_array(_xf(yaw, r, height - 1.1, Vector3(x, gy + 1.1, z) + rake * 1.3, col, lean))
 			trunk.append_array(_xf(yaw, 0.09 + s * 0.04, 1.6, Vector3(x, gy - 0.2 - GroundFit.sink(0.09 + s * 0.04, tslope), z), Color(0.27, 0.19, 0.13), lean))
 			cols.append(Vector3(x, z, 0.09 + s * 0.04))
+			crowns.append_array([x, z, gy + 1.1 + (height - 1.1) * 0.5, r * 0.7, (height - 1.1) * 0.5])
 		else:
 			var r := s * 0.95
 			var trunk_h := 1.7 + s * 0.55 + h3 * 0.8
@@ -2967,7 +2973,8 @@ static func _tree_transforms(trees: Array, origin: Array, hk: Dictionary = {}) -
 			var bark := Color(0.3, 0.22, 0.15) if h1 > 0.2 else Color(0.7, 0.68, 0.63)
 			trunk.append_array(_xf(yaw, 0.1 + s * 0.05, cy + 0.2, Vector3(x, gy - 0.2 - GroundFit.sink(0.1 + s * 0.05, tslope), z), bark, lean))
 			cols.append(Vector3(x, z, 0.1 + s * 0.05))
-	species.merge({TreeMeshes.TRUNK: trunk, TreeMeshes.BLOB: blob, TreeMeshes.CONIFER: conifer, "cols": cols})
+			crowns.append_array([x, z, gy + cy, r, r * (0.8 + 0.15 * h2)])
+	species.merge({"crowns": crowns, TreeMeshes.TRUNK: trunk, TreeMeshes.BLOB: blob, TreeMeshes.CONIFER: conifer, "cols": cols})
 	return species
 
 

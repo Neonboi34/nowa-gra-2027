@@ -29,7 +29,7 @@ void egg_cut(vec3 wp, vec2 frag) {
 	}
 	float edge = 1.0 - smoothstep(0.62, 1.0, e);
 	float hd = egg_h.w - dot(rel, egg_h.xyz);
-	float margin = mix(-0.25, -3.0, steep);
+	float margin = mix(-0.4, -3.0, steep);
 	float side = smoothstep(margin, margin + 0.55, hd);
 	float cutw = edge * side * hf;
 	float th = fract(52.9829189 * fract(dot(floor(frag), vec2(0.06711056, 0.00583715))));
