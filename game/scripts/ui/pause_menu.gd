@@ -5,7 +5,7 @@ signal pixel_changed(h: int)
 signal outline_changed(on: bool)
 signal iso_changed(on: bool)
 
-const CONTROLS := "WASD / arrows: move, drive (S brakes and reverses)\nShift: run   Space: dodge / handbrake\nF / Enter: enter or exit a vehicle (jump out while moving)\nPlane: W / S throttle (S also brakes on the ground), A / D bank or steer, Space pull up, Shift push down, F exit on the ground\nH: horn   G: board or leave the bus\nMouse: aim   LMB / Ctrl: fire   RMB: aim   R: reload\nQ / E or 1-7: switch weapons\nWheel or +/-: zoom   V: isometric view   Z / C: rotate view   U / J: tilt view toward top-down   N: auto tilt   M: map   P: phone\nF5: quick save   F9: quick load   F6: readable look   F7 / L: outlines   F8 / O: pixel filter   F2 / K: character readability   F10: line of sight\nT: +1 hour   Y: toggle rain   F3: debug\nEsc: this menu"
+const CONTROLS := "WASD / arrows: move, drive (S brakes and reverses)\nShift: run   Space: dodge / handbrake\nF / Enter: enter or exit a vehicle (jump out while moving)\nPlane: W / S throttle (S also brakes on the ground), A / D bank or steer, Space pull up, Shift push down, F exit on the ground\nH: horn   G: board or leave the bus\nMouse: aim   LMB / Ctrl: fire   RMB: aim   R: reload\nQ / E or 1-7: switch weapons\nWheel or +/-: zoom   V: isometric view   Z / C: rotate view   U / J: tilt view toward top-down   N: auto tilt   M: map   P: phone\nF5: quick save   F9: quick load   F6: readable look   F7 / L: outlines   F8 / O: pixel filter   F1 / I: visual style   F2 / K: character readability   F10: line of sight\nT: +1 hour   Y: toggle rain   F3: debug\nEsc: this menu"
 
 var open := false
 var _root: Control

@@ -35,6 +35,7 @@ static func ensure() -> void:
 	_key("quick_save", [KEY_F5])
 	_key("quick_load", [KEY_F9])
 	_key("pixel_filter", [KEY_F8, KEY_O])
+	_key("style_cycle", [KEY_F1, KEY_I])
 	_key("toggle_outline", [KEY_F7, KEY_L])
 	_key("char_readability", [KEY_F2, KEY_K])
 	_key("toggle_look", [KEY_F6])

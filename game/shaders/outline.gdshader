@@ -12,6 +12,22 @@ uniform float tint = 0.45;
 uniform float strength = 0.85;
 uniform float fade_start = 250.0;
 uniform float fade_end = 600.0;
+uniform float dist_weight = 0.0;
+uniform float wobble = 0.0;
+
+float hash21(vec2 p) {
+	p = fract(p * vec2(123.34, 456.21));
+	p += dot(p, p + 45.32);
+	return fract(p.x * p.y);
+}
+
+float vnoise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+			mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0)), f.x), f.y);
+}
 
 void vertex() {
 	POSITION = vec4(VERTEX.xy, 1.0, 1.0);
@@ -36,12 +52,18 @@ float lin_depth_soft(vec2 uv, float fallback, mat4 inv_proj) {
 }
 
 void fragment() {
-	vec2 px = width / VIEWPORT_SIZE;
 	vec2 uv = SCREEN_UV;
+	if (wobble > 0.0) {
+		vec2 sp = uv * VIEWPORT_SIZE;
+		vec2 off = vec2(vnoise(sp / 7.0), vnoise(sp / 7.0 + 31.0)) - 0.5;
+		uv += off * wobble / VIEWPORT_SIZE;
+	}
 	if (is_grass(uv)) {
 		discard;
 	}
 	float dc = lin_depth(uv, INV_PROJECTION_MATRIX);
+	float wmul = dist_weight > 0.0 ? mix(1.0 + dist_weight, 1.0 - dist_weight * 0.45, smoothstep(8.0, 90.0, dc)) : 1.0;
+	vec2 px = width * wmul / VIEWPORT_SIZE;
 	float dl = lin_depth_soft(uv - vec2(px.x, 0.0), dc, INV_PROJECTION_MATRIX);
 	float dr = lin_depth_soft(uv + vec2(px.x, 0.0), dc, INV_PROJECTION_MATRIX);
 	float dd = lin_depth_soft(uv - vec2(0.0, px.y), dc, INV_PROJECTION_MATRIX);

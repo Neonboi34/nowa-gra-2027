@@ -11,6 +11,10 @@ var _anchored := false
 var _phase := Vector2.ZERO
 var _sub: SubViewport
 var _sub_cam: Camera3D
+var style := 0
+var style_params: Dictionary = LookStyle.LEGACY_P
+
+const SHADER_KEYS: Array[String] = ["mode", "hard", "levels", "dither", "vignette", "grain", "hatch", "paper", "sat", "ink_bands"]
 
 
 func _ready() -> void:
@@ -24,12 +28,47 @@ func _ready() -> void:
 	_rect.material = _mat
 	add_child(_rect)
 	get_viewport().size_changed.connect(_resize)
-	set_height(Settings.pixel)
+	target_height = Settings.pixel
+	set_style(Settings.style)
 
 
 func set_height(h: int) -> void:
 	target_height = h
 	_resize()
+
+
+func set_style(id: int) -> void:
+	style = clampi(id, 0, LookStyle.COUNT - 1)
+	style_params = LookStyle.params(style)
+	LookStyle.set_current(style)
+	for k in SHADER_KEYS:
+		_mat.set_shader_parameter(k, style_params[k])
+	CharMesh.set_fill(float(style_params["char_fill"]), float(style_params["char_rim"]))
+	_resize()
+
+
+func cycle_style() -> String:
+	Settings.style = (style + 1) % LookStyle.COUNT
+	Settings.save_all()
+	set_style(Settings.style)
+	return "Style: %s" % LookStyle.NAMES[style]
+
+
+func line_width_mul() -> float:
+	return float(style_params["line_width"])
+
+
+func is_pixelated() -> bool:
+	return _cell_height() > 0
+
+
+func _cell_height() -> int:
+	var h := int(style_params["height"])
+	return target_height if h < 0 else h
+
+
+func _filtered() -> bool:
+	return style != LookStyle.LEGACY or target_height > 0
 
 
 func cycle_char_read() -> String:
@@ -53,7 +92,8 @@ func cycle() -> String:
 
 
 func _resize() -> void:
-	var on := target_height > 0
+	var on := _filtered()
+	var cells := _cell_height()
 	_rect.visible = on
 	_reset_grid()
 	var vp := get_viewport()
@@ -61,11 +101,12 @@ func _resize() -> void:
 	var scale := 1.0
 	if on:
 		var h := float(vp.get_visible_rect().size.y)
-		_block = float(maxi(1, roundi(h / float(target_height))))
+		_block = float(maxi(1, roundi(h / float(cells)))) if cells > 0 else 1.0
 		_mat.set_shader_parameter("block", _block)
-		scale = clampf(2.0 / _block, 0.5, 1.0)
-		msaa = Viewport.MSAA_DISABLED
-	var crisp := on and Settings.char_read == 2
+		if cells > 0:
+			scale = clampf(2.0 / _block, 0.5, 1.0)
+			msaa = Viewport.MSAA_DISABLED
+	var crisp := on and cells > 0 and Settings.char_read == 2 and bool(style_params.get("crisp_chars", true))
 	if crisp:
 		scale = 1.0
 	_set_overlay(crisp, vp.get_visible_rect().size)
@@ -74,7 +115,7 @@ func _resize() -> void:
 	var render_h := float(vp.get_visible_rect().size.y) * scale
 	var ink_px := maxf(1.2, render_h / 720.0)
 	var ring_px := maxf(1.5, render_h / 540.0)
-	if on:
+	if on and cells > 0:
 		ink_px = 0.8 * _block * scale
 		ring_px = maxf(1.5, _block * scale)
 	var hl_px := ink_px + ring_px if Settings.char_read >= 1 else 0.0
@@ -154,6 +195,8 @@ func _process(_delta: float) -> void:
 	_mat.set_shader_parameter("gamma", Atmosphere.grade_gamma)
 	_mat.set_shader_parameter("green_sat", Atmosphere.grade_green)
 	_mat.set_shader_parameter("curve", Atmosphere.grade_curve)
+	if _cell_height() <= 0:
+		return
 	var cp := camera.global_position
 	var axes := camera.global_basis.orthonormalized()
 	var ground := Terrain.height(cp.x, cp.z)

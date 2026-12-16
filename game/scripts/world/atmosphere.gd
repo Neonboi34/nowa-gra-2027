@@ -34,6 +34,9 @@ static var grade_green := 1.0
 static var grade_curve := 0.0
 
 var _shadow_max := 160.0
+var _style_rev := -1
+var _style_sat := 1.0
+var _style_con := 1.0
 
 
 func _ready() -> void:
@@ -130,7 +133,23 @@ func _atmosphere_step(delta: float) -> void:
 	_apply(delta)
 
 
+func _apply_style() -> void:
+	_style_rev = LookStyle.rev
+	var p := LookStyle.params(LookStyle.current)
+	env.ssao_radius = float(p["ssao_radius"])
+	env.ssao_intensity = float(p["ssao_intensity"])
+	env.ssao_power = float(p["ssao_power"])
+	env.ssao_light_affect = float(p["ssao_light_affect"])
+	env.glow_intensity = float(p["glow"])
+	env.tonemap_exposure = EXPOSURE * float(p["exposure"])
+	sun.shadow_blur = float(p["shadow_blur"])
+	_style_sat = float(p["env_sat"])
+	_style_con = float(p["env_con"])
+
+
 func _apply(_delta: float) -> void:
+	if _style_rev != LookStyle.rev:
+		_apply_style()
 	var day_t := (hour - 6.0) / 12.0
 	var elev := sin(day_t * PI)
 	var light := clampf(elev * 2.2 + 0.25, 0.0, 1.0)
@@ -164,8 +183,8 @@ func _apply(_delta: float) -> void:
 	var mist := float(g[AtmosphereGrade.K.HAZE_K])
 	mist = lerpf(mist, 1.0 + (mist - 1.0) * 0.3, minf(overcast * 1.4, 1.0))
 	env.fog_density = FOG_BASE * mist * (1.0 + overcast * 0.9 * day)
-	env.adjustment_saturation = float(g[AtmosphereGrade.K.SAT]) * (1.0 - 0.28 * overcast)
-	env.adjustment_contrast = 1.0 + (float(g[AtmosphereGrade.K.CON]) - 1.0) * (1.0 - 0.5 * overcast)
+	env.adjustment_saturation = float(g[AtmosphereGrade.K.SAT]) * (1.0 - 0.28 * overcast) * _style_sat
+	env.adjustment_contrast = (1.0 + (float(g[AtmosphereGrade.K.CON]) - 1.0) * (1.0 - 0.5 * overcast)) * _style_con
 	grade_lift = g[AtmosphereGrade.K.LIFT]
 	grade_gain = g[AtmosphereGrade.K.GAIN]
 	grade_gamma = float(g[AtmosphereGrade.K.GAMMA]) * (1.0 + 0.04 * overcast)

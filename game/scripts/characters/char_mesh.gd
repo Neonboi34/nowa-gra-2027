@@ -22,7 +22,7 @@ const BLEND := [
 const END := [SPINE, CHEST, NECK, HEAD, -1, UARM_L, LARM_L, HAND_L, -1, UARM_R, LARM_R, HAND_R, -1, LLEG_L, FOOT_L, -1, LLEG_R, FOOT_R, -1]
 
 static var _cache: Dictionary = {}
-static var _mat: StandardMaterial3D
+static var _mat: ShaderMaterial
 static var _outline_mat: ShaderMaterial
 static var _entry_mat: ShaderMaterial
 static var _hl_mat: ShaderMaterial
@@ -31,6 +31,8 @@ static var _ink_chain_mat: ShaderMaterial
 static var _ink_on := false
 static var _ink_px := 2.0
 static var _hl_px := 0.0
+static var _fill := 0.0
+static var _rim := 0.0
 
 var _v := PackedVector3Array()
 var _n := PackedVector3Array()
@@ -43,15 +45,26 @@ var _flex_on := false
 var _hs := 1.0
 
 
-static func material() -> StandardMaterial3D:
+static func material() -> ShaderMaterial:
 	if _mat == null:
-		_mat = StandardMaterial3D.new()
-		_mat.vertex_color_use_as_albedo = true
-		_mat.vertex_color_is_srgb = true
-		_mat.roughness = 0.88
-		_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_mat = ShaderMaterial.new()
+		_mat.shader = preload("res://shaders/char_entry.gdshader")
 		_mat.next_pass = _ink(false) if _ink_on else null
+		_push_fill(_mat)
 	return _mat
+
+
+static func _push_fill(m: ShaderMaterial) -> void:
+	m.set_shader_parameter("fill", _fill)
+	m.set_shader_parameter("rim", _rim)
+
+
+static func set_fill(fill: float, rim: float) -> void:
+	_fill = fill
+	_rim = rim
+	for m in [_mat, _outline_mat, _entry_mat]:
+		if m != null:
+			_push_fill(m)
 
 
 static func outline_material() -> ShaderMaterial:
@@ -59,6 +72,7 @@ static func outline_material() -> ShaderMaterial:
 		_outline_mat = ShaderMaterial.new()
 		_outline_mat.shader = preload("res://shaders/char_entry.gdshader")
 		_outline_mat.next_pass = _tail()
+		_push_fill(_outline_mat)
 	return _outline_mat
 
 
@@ -67,6 +81,7 @@ static func entry_material() -> ShaderMaterial:
 		_entry_mat = ShaderMaterial.new()
 		_entry_mat.shader = preload("res://shaders/char_entry.gdshader")
 		_entry_mat.next_pass = _tail()
+		_push_fill(_entry_mat)
 	return _entry_mat
 
 
