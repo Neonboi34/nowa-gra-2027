@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode unshaded, depth_draw_never, depth_test_disabled, cull_disabled, fog_disabled, shadows_disabled;
 
 #include "res://shaders/sight_inc.gdshaderinc"
+#include "res://shaders/wind.gdshaderinc"
 
 global uniform vec4 los_eye;
 global uniform float night;
@@ -14,7 +15,6 @@ uniform vec3 fog_color : source_color = vec3(0.46, 0.46, 0.47);
 uniform float fog_min = 0.15;
 uniform float fog_max = 0.5;
 uniform float fog_scale = 0.04;
-uniform vec2 fog_wind = vec2(1.1, 0.45);
 uniform vec3 light_color : source_color = vec3(1.0, 0.88, 0.68);
 uniform float light_gain = 0.3;
 uniform float night_glow = 0.035;
@@ -86,8 +86,8 @@ void fragment() {
 	vec3 lit = scene * (vec3(1.0) + glow * light_color) + light_color * (night_glow * night * fall);
 
 	vec3 base = sight_grey(scene, night);
-	vec2 fq = (q + TIME * fog_wind) * fog_scale;
-	float n = fbm(fq) * 0.7 + fbm(fq * 2.7 - TIME * fog_wind.yx * fog_scale * 0.6 + vec2(31.7, 12.3)) * 0.3;
+	vec2 fq = (q - wind_offset * 0.6) * fog_scale;
+	float n = fbm(fq) * 0.7 + fbm(fq * 2.7 - wind_offset * fog_scale * 0.4 + vec2(31.7, 12.3)) * 0.3;
 	vec3 fc = fog_color * (1.0 - 0.8 * night);
 	vec3 fogged = mix(base, fc, mix(fog_min, fog_max, smoothstep(0.25, 0.75, n)));
 

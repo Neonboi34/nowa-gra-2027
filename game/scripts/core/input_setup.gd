@@ -22,6 +22,7 @@ static func ensure() -> void:
 	_key("board_bus", [KEY_G])
 	_key("time_skip", [KEY_T])
 	_key("toggle_rain", [KEY_Y])
+	_key("wind_cycle", [KEY_X, KEY_HOME])
 	_mouse("fire", MOUSE_BUTTON_LEFT)
 	_key("fire", [KEY_CTRL])
 	_mouse("aim", MOUSE_BUTTON_RIGHT)

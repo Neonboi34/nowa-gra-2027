@@ -21,7 +21,6 @@ var _voices: Array[AudioStreamPlayer] = []
 var _gain := {"wind": 0.0, "rain": 0.0, "traffic": 0.0, "crickets": 0.0}
 var _urban := 0.0
 var _urban_timer := 0.0
-var _time := 0.0
 var _chirp_timer := 2.0
 var _hoot_timer := 20.0
 
@@ -47,7 +46,6 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	_time += delta
 	_urban_timer -= delta
 	if _urban_timer <= 0.0 and player != null and traffic != null:
 		_urban_timer = DENSITY_REFRESH
@@ -57,15 +55,17 @@ func _process(delta: float) -> void:
 	var rain := clampf(Atmosphere.rain, 0.0, 1.0)
 	var in_car := player != null and is_instance_valid(player.vehicle)
 	var carry := 0.55 if in_car else 1.0
-	var gust := 0.65 + 0.35 * sin(_time * 0.21) * sin(_time * 0.53 + 1.3)
+	var wn := sqrt(WindField.shader_norm())
+	var gust := 0.7 + 0.5 * WindField.gust()
 	var calm := 1.0 - rain
 	var target := {
-		"wind": (lerpf(0.5, 0.25, night) * gust * (1.0 - 0.6 * _urban) + rain * 0.15) * carry,
+		"wind": ((0.04 + 0.8 * wn * gust) * lerpf(1.0, 0.7, night) * (1.0 - 0.5 * _urban) + rain * 0.1) * carry,
 		"rain": rain * 0.6 * carry,
 		"traffic": _urban * lerpf(0.5, 0.3, night) * carry,
 		"crickets": night * calm * (1.0 - _urban) * (1.0 - _urban) * 0.3 * carry,
 	}
 	var k := 1.0 - exp(-delta * 1.5)
+	_wind.pitch_scale = 0.85 + 0.5 * wn * wn + 0.2 * WindField.gust() * wn
 	_apply("wind", _wind, target, k)
 	_apply("rain", _rain, target, k)
 	_apply("traffic", _traffic, target, k)

@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode cull_back;
 
+#include "res://shaders/wind.gdshaderinc"
+
 uniform int mode = 0;
 uniform float pin_y = 1.9;
 uniform float span = 0.9;
@@ -10,7 +12,7 @@ uniform float roughness_v = 0.7;
 void vertex() {
 	vec3 wp = MODEL_MATRIX[3].xyz;
 	float ph = wp.x * 0.91 + wp.z * 1.37;
-	float gust = 0.65 + 0.35 * sin(TIME * 0.31 + ph * 0.23);
+	float gust = 0.12 + wind_push(wp.xz) * 1.7;
 	if (mode == 0) {
 		float w = clamp((pin_y - VERTEX.y) / span, 0.0, 1.0);
 		w = w * w * (3.0 - 2.0 * w);

@@ -3,6 +3,7 @@ render_mode cull_disabled;
 
 #include "res://shaders/egg_inc.gdshaderinc"
 #include "res://shaders/plant_bend.gdshaderinc"
+#include "res://shaders/wind.gdshaderinc"
 
 uniform sampler2D tex : source_color, filter_linear_mipmap, repeat_enable;
 uniform float tex_scale = 0.45;
@@ -20,6 +21,15 @@ void vertex() {
 		VERTEX *= 1.0 + vec3(0.065, 0.028, 0.065) * sin(seed + UV.x * 2.4);
 	}
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec3 troot = MODEL_MATRIX[3].xyz;
+	float th = max(wpos.y - troot.y, 0.0);
+	float tpush = wind_push(troot.xz);
+	float tosc = 0.7 + 0.3 * sin(TIME * 1.1 + seed * 3.0);
+	float tsw = (0.03 + 0.5 * tpush) * tosc * (th * th) * 0.01;
+	vec3 toff = vec3(wind_dir.x, 0.0, wind_dir.y) * min(tsw, th * 0.35);
+	toff.x += sin(TIME * 2.3 + seed * 5.0 + th * 0.4) * 0.012 * tpush * th;
+	VERTEX += inverse(mat3(MODEL_MATRIX)) * toff;
+	wpos += toff;
 	if (bend_bush) {
 		float height = wpos.y - MODEL_MATRIX[3].y + 0.85 * length(MODEL_MATRIX[1].xyz);
 		vec3 bend = plant_bend(wpos, height, 0.84);

@@ -385,6 +385,7 @@ func _spawn_piece(prop: Prop, incoming: Vector3, index: int) -> void:
 		visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		piece.add_child(visual)
 		add_child(piece)
+		WindField.register(piece, 0.08)
 		_debris.append(piece)
 		_remaining.append(0.0)
 	var piece := _debris[slot]

@@ -30,12 +30,8 @@ var enabled := true
 var _items: Array[Item] = []
 var _rng := RandomNumberGenerator.new()
 var _mm: MultiMesh
-var _wind_dir := Vector2.RIGHT
-var _gust_wait := 8.0
-var _gust_t := 0.0
-var _gust_len := 1.0
-var _gust_peak := 0.0
 var _spawn_t := 0.0
+var _last_gust := 0.0
 var _kick_t := 0.0
 var _whoosh: AudioStreamPlayer
 var _whoosh_stream: AudioStreamWAV
@@ -46,8 +42,6 @@ func setup(p: Node3D, s: WorldStreamer, peds: PedestrianManager) -> void:
 	streamer = s
 	pedestrians = peds
 	_rng.randomize()
-	_wind_dir = Vector2.from_angle(_rng.randf() * TAU)
-	_gust_wait = _rng.randf_range(6.0, 20.0)
 	_build_mesh()
 	_build_audio()
 
@@ -57,9 +51,8 @@ func item_count() -> int:
 
 
 func gust_strength() -> float:
-	if _gust_t <= 0.0:
-		return 0.0
-	return sin(clampf(1.0 - _gust_t / _gust_len, 0.0, 1.0) * PI) * _gust_peak
+	var base := clampf((WindField.speed() - 2.0) / 8.0, 0.0, 1.0)
+	return base * (0.4 + 0.6 * WindField.gust()) * clampf(_rain_factor(), 0.0, 1.0)
 
 
 func _build_mesh() -> void:
@@ -123,11 +116,10 @@ func _process(delta: float) -> void:
 		return
 	var pp := Vector2(player.global_position.x, player.global_position.z)
 	_update_gust(delta, pp)
-	var wind := _wind_dir * (gust_strength() * 7.0)
 	var i := _items.size() - 1
 	while i >= 0:
 		var it := _items[i]
-		_step(it, delta, wind)
+		_step(it, delta, WindField.surface_wind(it.pos.x, it.pos.z))
 		if _gone(it, pp):
 			_items.remove_at(i)
 		i -= 1
@@ -145,27 +137,24 @@ func _rain_factor() -> float:
 
 
 func _update_gust(delta: float, pp: Vector2) -> void:
-	_wind_dir = _wind_dir.rotated(delta * 0.05 * sin(Time.get_ticks_msec() * 0.0002)).normalized()
-	if _gust_t > 0.0:
-		_gust_t -= delta
-		_spawn_t -= delta
-		if _spawn_t <= 0.0:
-			_spawn_t = 0.22
-			var burst := _rng.randi_range(1, 3)
-			for k in burst:
-				_try_spawn(pp)
+	var gs := gust_strength()
+	var front := WindField.gust()
+	if front > 0.7 and _last_gust <= 0.7 and WindField.speed() > 4.0 and _whoosh != null and not _whoosh.playing:
+		var k := clampf(WindField.speed() / 18.0, 0.05, 1.0)
+		_whoosh.volume_db = linear_to_db(clampf(k * 0.45, 0.02, 0.5))
+		_whoosh.pitch_scale = _rng.randf_range(0.85, 1.15) * 0.6 + 0.4
+		_whoosh.play()
+	_last_gust = front
+	_spawn_t -= delta
+	if _spawn_t > 0.0:
 		return
-	_gust_wait -= delta
-	if _gust_wait <= 0.0:
-		_gust_wait = _rng.randf_range(15.0, 60.0)
-		_gust_len = _rng.randf_range(3.5, 8.0)
-		_gust_t = _gust_len
-		_gust_peak = _rng.randf_range(0.6, 1.0) * clampf(_rain_factor(), 0.0, 1.0)
-		_wind_dir = _wind_dir.rotated(_rng.randf_range(-0.7, 0.7))
-		if _gust_peak > 0.15 and _whoosh != null and not _whoosh.playing:
-			_whoosh.volume_db = linear_to_db(clampf(_gust_peak * 0.35, 0.02, 0.4))
-			_whoosh.pitch_scale = _rng.randf_range(0.85, 1.15) * (3.2 / _gust_len) * 0.6 + 0.4
-			_whoosh.play()
+	if gs < 0.1:
+		_spawn_t = 0.5
+		return
+	_spawn_t = lerpf(1.2, 0.2, gs)
+	var burst := _rng.randi_range(1, 3)
+	for k in burst:
+		_try_spawn(pp)
 
 
 func _near_street(p: Vector2) -> bool:
@@ -179,8 +168,9 @@ func _try_spawn(pp: Vector2) -> void:
 		return
 	if _rng.randf() > _rain_factor():
 		return
-	var side := Vector2(-_wind_dir.y, _wind_dir.x)
-	var p := pp - _wind_dir * _rng.randf_range(SPAWN_MIN, SPAWN_MAX) + side * _rng.randf_range(-24.0, 24.0)
+	var wd := WindField.dir()
+	var side := Vector2(-wd.y, wd.x)
+	var p := pp - wd * _rng.randf_range(SPAWN_MIN, SPAWN_MAX) + side * _rng.randf_range(-24.0, 24.0)
 	if streamer == null or streamer.chunk_at(Vector3(p.x, 0.0, p.y)) == null:
 		return
 	var street := _near_street(p)
@@ -208,7 +198,7 @@ func _try_spawn(pp: Vector2) -> void:
 	else:
 		return
 	it.pos = Vector3(p.x, WorldChunk.ground_height(p.x, p.y) + _rng.randf_range(0.05, 0.5), p.y)
-	it.vel = Vector3(_wind_dir.x, 0.0, _wind_dir.y) * _rng.randf_range(1.0, 3.0)
+	it.vel = Vector3(wd.x, 0.0, wd.y) * _rng.randf_range(1.0, 3.0)
 	it.axis = Vector3(_rng.randf_range(-1, 1), _rng.randf_range(0.3, 1.0), _rng.randf_range(-1, 1)).normalized()
 	it.angle = _rng.randf() * TAU
 	it.spin = _rng.randf_range(-6.0, 6.0)
@@ -224,7 +214,7 @@ func _step(it: Item, delta: float, wind: Vector2) -> void:
 	var grav := 3.5 if lift else 6.0
 	var wv := Vector3(wind.x, 0.0, wind.y)
 	var horiz := Vector3(it.vel.x, 0.0, it.vel.z)
-	var strong := wind.length() > 1.5
+	var strong := wind.length() > 2.0
 	if strong:
 		it.vel += (wv - horiz) * minf(1.0, delta * (1.6 if it.grounded else 1.0))
 		if it.grounded and _rng.randf() < delta * (1.2 if lift else 0.7):
