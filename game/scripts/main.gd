@@ -316,6 +316,11 @@ func _ready() -> void:
 		b.name = "Bench"
 		add_child(b)
 		b.setup(player, streamer)
+	if ShotTour.wanted():
+		var st := ShotTour.new()
+		st.name = "ShotTour"
+		add_child(st)
+		st.setup(self, player, streamer, cam, atmosphere, hud)
 
 
 func _pick_world() -> String:
