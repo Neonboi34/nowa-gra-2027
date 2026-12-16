@@ -44,11 +44,11 @@ func _run() -> void:
 
 
 func _test_meshes() -> void:
-	_check(PropMeshes.BIN_SLATTED == 99 and PropMeshes.COUNT == 117, "mesh ids append after the legacy range")
+	_check(PropMeshes.BIN_SLATTED == 99 and PropMeshes.MAST_GREY == 117, "mesh ids append after the legacy range")
 	var names := ["slatted bin", "hooded bin", "120 l wheelie", "240 l wheelie", "1100 l container", "billboard", "citylight",
 		"fence banner", "poster column", "notice board", "direction sign", "B-5", "B-2", "B-18", "B-1", "yellow railing",
 		"signal direction plate", "billboard lamp lenses"]
-	for kind in range(PropMeshes.BIN_SLATTED, PropMeshes.COUNT):
+	for kind in range(PropMeshes.BIN_SLATTED, PropMeshes.MAST_GREY):
 		var mesh := PropMeshes.mesh(kind)
 		var bounds := mesh.get_aabb()
 		var valid := mesh.get_surface_count() == 1 and mesh.get_faces().size() >= 18
@@ -120,14 +120,14 @@ func _test_showcase() -> void:
 		streamer.free()
 		return
 	var placed := {}
-	for key: Vector2i in [Vector2i(0, 1), Vector2i(1, 1)]:
+	for key: Vector2i in [Vector2i(0, 1), Vector2i(1, 1), Vector2i(0, 2)]:
 		var packed := FileAccess.get_file_as_bytes(streamer.chunk_path(key))
 		var data: Variant = JSON.parse_string(packed.decompress_dynamic(-1, FileAccess.COMPRESSION_GZIP).get_string_from_utf8())
 		if not data is Dictionary:
 			_check(false, "read showcase chunk %s" % key)
 			continue
 		for row: Array in data["props"]:
-			if int(row[3]) >= FIRST_KIND:
+			if int(row[3]) >= FIRST_KIND and int(row[3]) <= LAST_KIND:
 				placed[int(row[3])] = true
 		var built := ChunkBuilder.build(data)
 		WorldChunk.prepare(built)
@@ -144,7 +144,7 @@ func _test_showcase() -> void:
 					var prop := Breakables.lookup(child, child.shape_owner_get_shape_index(owner, 0))
 					if prop != null and prop.kind is int and int(prop.kind) >= FIRST_KIND:
 						collider_count += 1
-		_check(chunk.applied and collider_count > 0, "showcase chunk %s applies with street colliders" % key)
+		_check(chunk.applied and (collider_count > 0 or key == Vector2i(0, 2)), "showcase chunk %s applies with street colliders" % key)
 		chunk.free()
 	_check(placed.size() == LAST_KIND - FIRST_KIND + 1, "showcase includes all 16 chunk kinds")
 	var traffic := TrafficManager.new()

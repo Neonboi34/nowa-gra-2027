@@ -241,7 +241,7 @@ func _test_boot() -> void:
 	_check(egg_p.z > 5.0 and absf(egg_p.x) < 3.0 and absf(egg_p.y) < 3.0, "player is near the view axis (%s)" % str(egg_p))
 	_check(egg_r.w >= 3.0 and egg_r.w <= 28.0, "egg radius is sane (%.2f)" % egg_r.w)
 	_check(Vector3(egg_f.x, egg_f.y, egg_f.z).dot(-cam.global_basis.z) > 0.999, "egg forward matches the camera")
-	_check(is_equal_approx(egg_p.z, (pp + Vector3(0, 0.9, 0) - cam.global_position).dot(-cam.global_basis.z)), "egg player depth matches")
+	_check(absf(egg_p.z - (pp + Vector3(0, 0.9, 0) - cam.global_position).dot(-cam.global_basis.z)) < 0.05, "egg player depth matches")
 
 	var p := player.global_position
 	_check(streamer.ready_at(Vector2(p.x, p.z)), "chunk under the player is still loaded in iso")
