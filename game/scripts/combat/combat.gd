@@ -28,14 +28,80 @@ var _grenades: Array = []
 var _decals: Array[Node3D] = []
 var _hit_cool: Dictionary = {}
 var _time := 0.0
+var _light_check := -1.0
+var _lit := false
+var _horn_on := false
 var _rng := RandomNumberGenerator.new()
+
+
+class Observation:
+	var suspicion := 0.0
+	var wait := 0.0
+	var accumulated := 0.0
+	var seen := false
+	var alerted := false
+	var close := false
+
+	func sample(c: Combat, observer: Node3D, target: Vector3, reach: float, delta: float, interval: float) -> bool:
+		wait -= delta
+		accumulated += delta
+		var offset := target - observer.global_position
+		offset.y = 0.0
+		var distance := offset.length()
+		var entered := not close and distance <= 6.0
+		close = distance <= 6.0
+		if wait > 0.0 and not alerted and not entered:
+			return seen
+		var elapsed := accumulated
+		accumulated = 0.0
+		wait = interval
+		var instant := distance <= 6.0 or alerted
+		alerted = false
+		var eligible := instant or (distance <= reach and -observer.global_basis.z.dot(offset.normalized()) >= 0.573576 and distance <= reach * c.visibility_scale(target))
+		if not eligible or not c.line_of_sight(observer.global_position, target, observer):
+			suspicion = 0.0
+			seen = false
+			return false
+		var delay := 0.3 + 1.2 * clampf((distance - 6.0) / (reach - 6.0), 0.0, 1.0)
+		suspicion = 1.0 if instant else minf(1.0, suspicion + elapsed / delay)
+		seen = suspicion >= 1.0
+		return seen
+
+
+func visibility_scale(target: Vector3) -> float:
+	if Atmosphere.night < 0.5:
+		return 1.0
+	if _time >= _light_check:
+		_light_check = _time + 0.3
+		_lit = false
+		for node in get_tree().get_nodes_in_group("light_pools"):
+			var pools := node as MultiMeshInstance3D
+			var local := pools.to_local(target)
+			if not pools.get_aabb().grow(7.0).has_point(local):
+				continue
+			for i in pools.multimesh.instance_count:
+				if pools.multimesh.get_instance_transform(i).origin.distance_squared_to(local) < 49.0:
+					_lit = true
+					return 1.0
+	return 1.0 if _lit else 0.6
 
 
 func _enter_tree() -> void:
 	inst = self
+	get_tree().node_added.connect(_watch_vehicle)
+	for v in Vehicle.all:
+		_watch_vehicle(v)
+
+
+func _watch_vehicle(node: Node) -> void:
+	if node is Vehicle:
+		var callback := _crash_noise.bind(node)
+		if not node.impact.is_connected(callback):
+			node.impact.connect(callback)
 
 
 func _exit_tree() -> void:
+	get_tree().node_added.disconnect(_watch_vehicle)
 	if inst == self:
 		inst = null
 
@@ -179,10 +245,12 @@ func fire(shooter: Node3D, origin: Vector3, dir2: Vector2, w: int, accuracy: flo
 				Sfx.play_at("ricochet", hit_pos, -8.0)
 		elif Terrain.has_water() and Terrain.water_depth(hit_pos.x, hit_pos.z) > 0.15:
 			Splash.burst(hit_pos.x, hit_pos.z, Splash.Kind.SPLASH, 0.5)
+		if by_player and i == 0:
+			_alert_targets(origin, hit_pos)
 		_tracer(vis, hit_pos)
 	_flash(vis)
 	Sfx.play_at(String(def["sound"]), origin, 0.0 if by_player else -3.0)
-	noise(origin, float(def["noise"]))
+	noise(origin, float(def["noise"]), shooter)
 	if by_player:
 		Wanted.crime_at(0.25, origin)
 
@@ -302,7 +370,40 @@ func melee(attacker: Node3D, w: int, team: String, move: Close) -> bool:
 	return hit_any
 
 
-func noise(pos: Vector3, radius: float) -> void:
+func _alert_targets(origin: Vector3, end: Vector3) -> void:
+	for node in get_tree().get_nodes_in_group("fighters"):
+		var f := node as Fighter
+		if not f.alive or f._los or (f.team != "police" and not f.hostile()):
+			continue
+		var chest := f.global_position + Vector3.UP * 1.2
+		if Geometry3D.get_closest_point_to_segment(chest, origin, end).distance_squared_to(chest) < 1.44:
+			f.vision.alerted = true
+			f._los = f.vision.sample(self, f, player.target_position(), 32.0, 0.0, 0.15)
+	for node in get_tree().get_nodes_in_group("police_cars"):
+		var v := node as Vehicle
+		var driver := v.driver as PoliceDriver
+		if driver and not driver.vision.seen and Geometry3D.get_closest_point_to_segment(v.global_position, origin, end).distance_to(v.global_position) < v.length * 0.6:
+			driver.vision.alerted = true
+			driver.vision.sample(self, v, player.target_position(), 40.0, 0.0, 0.3)
+
+
+func investigate_noise(pos: Vector3, radius: float, source: Node = null) -> void:
+	for node in get_tree().get_nodes_in_group("fighters"):
+		var f := node as Fighter
+		if f != source and f.global_position.distance_squared_to(pos) <= radius * radius:
+			f.hear(pos)
+	for node in get_tree().get_nodes_in_group("police_cars"):
+		var car := node as Vehicle
+		if car.driver is PoliceDriver and car.global_position.distance_squared_to(pos) <= radius * radius:
+			(car.driver as PoliceDriver).hear(pos)
+
+
+func noise(pos: Vector3, radius: float, source: Node = null) -> void:
+	investigate_noise(pos, radius, source)
+	for v in Vehicle.all:
+		var driver := v.driver as TrafficDriver
+		if driver and not driver is PoliceDriver and not v.police and not v.wrecked and v.global_position.distance_squared_to(pos) <= 900.0:
+			driver.response.gunfire(driver, pos)
 	CharEvents.emit(pos, radius * 1.3, CharEvents.Kind.EXPLOSION if radius >= 60.0 else CharEvents.Kind.GUNSHOT)
 	if pedestrians and radius > 6.0:
 		pedestrians.panic_around(Vector2(pos.x, pos.z), radius, 7.0)
@@ -383,6 +484,10 @@ func _physics_process(delta: float) -> void:
 
 func _combat_step(delta: float) -> void:
 	_time += delta
+	var honking := player != null and player.vehicle != null and player.vehicle.horn
+	if honking and not _horn_on:
+		investigate_noise(player.vehicle.global_position, 20.0)
+	_horn_on = honking
 	_tick_grenades(delta)
 	_run_over_checks()
 
@@ -497,6 +602,13 @@ func eject_driver(v: Vehicle, by: Player, side: float) -> void:
 			var fighter := spawn_fighter("rage", spot, WeaponDefs.FISTS, 60.0, 0.0)
 			fighter.body.pose_dragged_from_seat(push, spot)
 			fighter.body.ragdoll(push, 0.8, 0.65, false, 1.25, v)
+
+
+func _crash_noise(dv: float, v: Vehicle) -> void:
+	if dv >= IMPACT_MIN_SPEED and is_inside_tree():
+		var radius := clampf(dv * 3.0, 12.0, 45.0)
+		CharEvents.emit(v.global_position, radius, CharEvents.Kind.CRASH)
+		investigate_noise(v.global_position, radius)
 
 
 func on_vehicle_hit(v: Vehicle, other: Vehicle, dv: float) -> void:

@@ -13,6 +13,8 @@ var remaining := 0.0
 var elapsed := 0.0
 var cooldown := 0.0
 var panic := 0.0
+var danger := Vector3.INF
+var honk_time := 0.0
 var strength := 0.0
 var horn: AudioStreamPlayer3D
 var blame_player := false
@@ -45,9 +47,41 @@ static func choose(driver_seed: int, dv: float, involved: bool, armed: bool, sta
 	return Action.INSPECT if dv >= HEAVY or roll < 58 else Action.STOP
 
 
+func gunfire(driver: TrafficDriver, pos: Vector3) -> void:
+	if panic > 0.0 or remaining > 0.0 or not driver.enabled:
+		return
+	temper = personality(driver.rng.seed)
+	var to_shot := pos - driver.vehicle.global_position
+	if temper in [Temper.CALM, Temper.AGGRESSIVE] and driver.vehicle.forward().dot(to_shot.normalized()) < 0.55:
+		panic = 6.0
+		return
+	danger = pos
+	blame_player = false
+	action = Action.RUN
+	strength = HEAVY
+	elapsed = 0.0
+	remaining = 0.2
+	cooldown = MAX_WAIT
+	if driver.manager:
+		driver.manager.release_all(driver)
+	driver.vehicle.set_controls(0, 1, 0, false)
+
+
+func honk(driver: TrafficDriver) -> void:
+	CharEvents.emit(driver.vehicle.global_position, 20.0, CharEvents.Kind.HORN, 0.8)
+	honk_time = 0.65
+	if not is_instance_valid(horn) and Sfx.inst:
+		horn = AudioStreamPlayer3D.new()
+		driver.add_child(horn)
+		horn.global_position = driver.vehicle.global_position
+		horn.stream = Sfx.stream("horn")
+		horn.play()
+
+
 func impact(driver: TrafficDriver, dv: float, involved: bool, player: Player) -> void:
 	if cooldown > 0.0 and (dv < HEAVY or strength >= HEAVY) and not (involved and not blame_player and dv >= TAP):
 		return
+	danger = Vector3.INF
 	var v := driver.vehicle
 	var law := Wanted.inst
 	var stars := law.stars() if law else 0
@@ -77,6 +111,11 @@ func cancel() -> void:
 
 
 func tick(driver: TrafficDriver, delta: float) -> bool:
+	if honk_time > 0.0:
+		honk_time -= delta
+		if honk_time <= 0.0 and is_instance_valid(horn):
+			horn.queue_free()
+			horn = null
 	cooldown -= delta
 	panic = maxf(0.0, panic - delta)
 	if remaining <= 0.0:
@@ -107,6 +146,8 @@ func tick(driver: TrafficDriver, delta: float) -> bool:
 	if stopped and action in [Action.RUN, Action.INSPECT, Action.FIGHT] and not is_instance_valid(v.entry_user):
 		if _npc_exit_vehicle(driver, v, action == Action.RUN):
 			return true
+		if danger.is_finite():
+			panic = 6.0
 	v.set_indicator(0)
 	v.clear_controls()
 	return false
@@ -132,6 +173,7 @@ func _npc_exit_vehicle(driver: TrafficDriver, vehicle: Vehicle, urgent: bool) ->
 	var fight := not urgent and action == Action.FIGHT and spot.distance_to(combat.player.target_position()) < 11.0
 	if urgent:
 		f.escape_time = 6.0
+		f.escape_from = danger
 	elif fight:
 		f.give_up = 18.0
 		f.inspect_time = 1.3

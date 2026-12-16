@@ -76,7 +76,7 @@ func crime(sev: float, pos: Vector3) -> void:
 		level = clampf(maxf(level + sev * 0.7, 1.0 if sev >= 0.3 else level), 0.0, 5.0)
 		seen = true
 		unseen = 0.0
-		search_c = player.global_position
+		search_c = player.target_position()
 		return
 	if sev >= 0.3 and pedestrians:
 		pedestrians.call_witnesses(Vector2(pos.x, pos.z), 18.0, maxf(sev, 0.4))
@@ -87,7 +87,7 @@ func report(sev: float, pos: Vector3) -> void:
 		return
 	var before := stars()
 	level = clampf(maxf(level, 1.0) + sev * 0.3, 0.0, 5.0)
-	if unseen > 5.0:
+	if before == 0 or unseen > 5.0:
 		search_c = pos
 		unseen = 5.0
 	if stars() > before and Hud.inst:
@@ -99,19 +99,18 @@ func cop_sees_player() -> bool:
 		return false
 	if stars() == 5 and is_instance_valid(helicopter) and helicopter.visible_target:
 		return true
-	var pp := player.target_position()
 	for n in get_tree().get_nodes_in_group("fighters"):
 		var f := n as Fighter
-		if f.alive and f.team == "police" and f.global_position.distance_to(pp) < 32.0 and combat.line_of_sight(f.global_position, pp, f):
+		if f.alive and f.team == "police" and not f.body.is_down() and f._los:
 			return true
 	for n in get_tree().get_nodes_in_group("police_cars"):
 		var v := n as Vehicle
 		if v.wrecked or v == player.vehicle:
 			continue
 		var drv := v.driver as PoliceDriver
-		if drv == null and not v.siren:
+		if drv == null:
 			continue
-		if v.global_position.distance_to(pp) < 40.0 and combat.line_of_sight(v.global_position, pp, v):
+		if drv.vision.seen:
 			return true
 	return false
 
@@ -265,7 +264,7 @@ func _cleanup_fighters() -> void:
 		var d := f.global_position.distance_to(pp)
 		var gone := d > 150.0
 		if not gone and d > vh:
-			gone = (not f.alive and f.down_t > 40.0) or (f.alive and (not f.hostile() or f.abandoned))
+			gone = (not f.alive and f.down_t > 40.0) or (f.alive and (not f.hostile() or f.abandoned) and not f._investigation.is_finite())
 		if gone:
 			f.queue_free()
 	var homes := _crewed_cars()
