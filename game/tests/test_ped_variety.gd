@@ -263,7 +263,69 @@ func _recover(manager: PedestrianManager) -> void:
 		manager.peds.erase(ped)
 
 
+func _looks() -> void:
+	var a := RandomNumberGenerator.new()
+	var b := RandomNumberGenerator.new()
+	a.seed = 827
+	b.seed = a.seed
+	var seen: Dictionary = {}
+	var consistent := true
+	var valid := true
+	for i in 2000:
+		var winter := i % 2 == 0
+		var l := CharLook.random(a, winter)
+		var other := CharLook.random(b, winter)
+		valid = valid and (winter or l.hair_style != CharLook.Hair.USHANKA)
+		consistent = consistent and l.key() == other.key() and l.pace == other.pace
+		var build := false
+		for option: int in [l.hair_style, 100 + l.outfit, 200 + l.carry, 300 + l.foot, 400 + l.beard, 500 + l.specs]:
+			if not seen.has(option):
+				seen[option] = true
+				build = true
+		if build:
+			var mesh := CharMesh.build_mesh(l)
+			valid = valid and mesh.get_surface_count() == 1 and mesh.get_aabb().is_finite()
+	_check(consistent, "seeded looks and pace repeat")
+	_check(valid and seen.size() == CharLook.Hair.size() + CharLook.Outfit.size() + CharLook.Carry.size() + CharLook.Foot.size() + CharLook.Beard.size() + CharLook.Specs.size(), "all appearance options generate finite single-surface meshes")
+
+
+func _accessories() -> void:
+	var l := CharLook.new()
+	l.carry = CharLook.Carry.UMBRELLA
+	l.bag = true
+	var body := CharBody.new()
+	body.setup(l)
+	var rain := Atmosphere.rain
+	Atmosphere.rain = 0.8
+	body._update_umbrella()
+	var open := body._canopy.scale.x
+	Atmosphere.rain = 0.0
+	body._update_umbrella()
+	_check(open > body._canopy.scale.x * 5.0, "umbrella has distinct wet and dry silhouettes")
+	Atmosphere.rain = rain
+	body.free()
+	var yard := YardAnimalManager.new()
+	yard._build_multimeshes()
+	for i in 4:
+		var animal := YardAnimalManager.Animal.new()
+		animal.cat = i >= 2
+		animal.marking = i
+		yard._animals.append(animal)
+	yard._flush()
+	var ok := true
+	for i in 4:
+		ok = ok and yard._mm[6 + i].visible_instance_count == 1
+	yard._animals.clear()
+	yard._flush()
+	for i in 4:
+		ok = ok and yard._mm[6 + i].visible_instance_count == 0
+	_check(ok, "dog spots, saddles, tabby and calico batches follow animal visibility")
+	yard.free()
+
+
 func _run() -> void:
+	_looks()
+	_accessories()
 	var scene := (load("res://scenes/testmap.tscn") as PackedScene).instantiate()
 	root.add_child(scene)
 	var manager: PedestrianManager = scene.get("pedestrians")

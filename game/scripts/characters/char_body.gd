@@ -56,6 +56,8 @@ static var _anim_last := 0
 
 var look: CharLook
 var skel: Skeleton3D
+var _umbrella: Node3D
+var _canopy: MeshInstance3D
 var rig_owner: Node3D
 var auto_attention := true
 var auto_idle := true
@@ -186,6 +188,13 @@ func setup(l: CharLook) -> void:
 		_tq[i] = Quaternion.IDENTITY
 	skel = CharMesh.build_rig(l)
 	add_child(skel)
+	if l.carry == CharLook.Carry.UMBRELLA:
+		_umbrella = Node3D.new()
+		hand_l().add_child(_umbrella)
+		_umbrella.position.y = -0.07 * _s
+		_umbrella_part(0.012, 0.012, 0.74, 0.33, Color("514743"))
+		_canopy = _umbrella_part(0.044, 0.37, 0.16, 0.59, l.hat)
+		_update_umbrella()
 	_rng.randomize()
 	_phase = _rng.randf() * TAU
 	_time = _rng.randf() * 10.0
@@ -198,6 +207,31 @@ func setup(l: CharLook) -> void:
 	_style_w = 1.0
 	_think_t = _rng.randf() * 0.3
 	_gl_timer = _rng.randf_range(2.0, 8.0)
+
+
+func _umbrella_part(top: float, bottom: float, length: float, y: float, tint: Color) -> MeshInstance3D:
+	var part := MeshInstance3D.new()
+	var shape := CylinderMesh.new()
+	shape.radial_segments = 8
+	shape.rings = 0
+	shape.top_radius = top * _s
+	shape.bottom_radius = bottom * _s
+	shape.height = length * _s
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = tint
+	shape.material = mat
+	part.mesh = shape
+	part.position.y = y * _s
+	part.layers = 1 | CharMesh.CHAR_LAYER
+	_umbrella.add_child(part)
+	return part
+
+
+func _update_umbrella() -> void:
+	var folded := Atmosphere.rain <= 0.1
+	_canopy.scale = Vector3(0.13, 3.2, 0.13) if folded else Vector3.ONE
+	_canopy.position.y = (0.41 if folded else 0.59) * _s
+	_umbrella.basis = skel.get_bone_global_pose(CharMesh.HAND_L).basis.inverse() * Basis(Vector3.RIGHT, PI if folded else -0.18)
 
 
 func _enter_tree() -> void:
@@ -609,6 +643,10 @@ func _process(delta: float) -> void:
 		return
 	var t0 := Prof.t()
 	_body_step(delta)
+	if _umbrella != null:
+		_umbrella.visible = not (_ride or _down or _rag != null or _aim)
+		if _umbrella.visible:
+			_update_umbrella()
 	Prof.add(&"char_anim", t0)
 
 
@@ -1064,6 +1102,10 @@ func _animate(dt: float) -> void:
 			_arms2(P_BEHIND, sw)
 	if look.bag and not _aim:
 		_arm(true, P_BAG, 1.0 - _g_w_of(true), Vector3(a_l * 0.35, 0, 0))
+		if look.carry == CharLook.Carry.TWO:
+			_arm(false, P_BAG, 1.0 - _g_w_of(false), Vector3(a_r * 0.35, 0, 0))
+		elif _umbrella != null and Atmosphere.rain > 0.1:
+			_arm(true, P_BAG, 1.0, Vector3(0.21, 0, -0.22), Vector3(1.48, 0, 0))
 	_gestures(dt)
 	_aim_w = move_toward(_aim_w, 1.0 if _aim else 0.0, dt * 7.0)
 	if _aim_w > 0.0:

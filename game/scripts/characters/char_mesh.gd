@@ -232,6 +232,7 @@ func _build(l: CharLook) -> ArrayMesh:
 		[1.235, 0.143 * sh + b * 0.035, 0.104 + b * 0.055, -b * 0.025]], 8, top_col, s)
 	_tube(CHEST, 0.0, [[1.22, 0.146 * sh + b * 0.025, 0.104 + b * 0.045, -0.005 - b * 0.02], [1.31, 0.158 * sh, 0.114 + f * 0.012, -0.012 - f * 0.012],
 		[1.4, 0.152 * sh, 0.104, 0.0], [1.47, 0.085, 0.065, 0.012]], 8, top_col, s)
+	_clothing(l, s)
 	if l.backpack:
 		_box(CHEST, Vector3(0, 1.28, 0.15 + b * 0.05) * s, Vector3(0.27, 0.34, 0.12) * s, l.pack_color)
 	for side in [-1.0, 1.0]:
@@ -261,6 +262,7 @@ func _build(l: CharLook) -> ArrayMesh:
 		CharLook.Hair.HAT:
 			_tube(HEAD, 0.0, [[_hy(1.69), 0.16 * hs, 0.17 * hs, 0.0], [_hy(1.705), 0.16 * hs, 0.17 * hs, 0.0]], 10, l.hat.darkened(0.15), s)
 			_tube(HEAD, 0.0, [[_hy(1.7), 0.085 * hs, 0.1 * hs, 0.0], [top + 0.06, 0.078 * hs, 0.09 * hs, 0.0]], 8, l.hat, s)
+	_head_details(l, s * hs)
 	var jp := joints(l)
 	for side in [-1.0, 1.0]:
 		var cl := CLAV_L if side < 0.0 else CLAV_R
@@ -268,7 +270,9 @@ func _build(l: CharLook) -> ArrayMesh:
 		var x: float = jp[ua].x / s
 		_flex_on = true
 		_tube(ua, x, [[1.1, 0.034 * lt, 0.037 * lt, 0.0], [1.125, 0.046 * lt, 0.05 * lt, 0.0], [1.27, 0.053 * lt * (1.0 - f * 0.1), 0.057 * lt, 0.0],
-			[1.39, 0.062 * lt * sh, 0.064 * lt, 0.0], [1.45, 0.05 * lt, 0.055 * lt, 0.0], [1.475, 0.03 * lt, 0.033 * lt, 0.0]], 8, top_col, s)
+			[1.39, 0.062 * lt * sh, 0.064 * lt, 0.0], [1.45, 0.05 * lt, 0.055 * lt, 0.0], [1.475, 0.03 * lt, 0.033 * lt, 0.0]], 8, l.skin if l.outfit == CharLook.Outfit.TANK else top_col, s)
+		if l.outfit == CharLook.Outfit.TRACK:
+			_box(ua, Vector3(x + side * 0.051 * lt, 1.28, 0) * s, Vector3(0.019, 0.313, 0.036) * s, _trim(l))
 		var x2: float = jp[ua + 1].x / s
 		_tube(ua + 1, x2, [[0.85, 0.026 * lt, 0.031 * lt, 0.0], [0.87, 0.032 * lt, 0.038 * lt, 0.0], [1.0, 0.042 * lt, 0.048 * lt, 0.0],
 			[1.125, 0.044 * lt, 0.048 * lt, 0.0], [1.15, 0.031 * lt, 0.034 * lt, 0.0]], 8, arm_col, s)
@@ -276,22 +280,37 @@ func _build(l: CharLook) -> ArrayMesh:
 		_box(ua + 2, Vector3(x3, 0.79, -0.005) * s, Vector3(0.038, 0.15, 0.076) * s, l.skin)
 		_flex_on = false
 		_box(ua + 2, Vector3(x3 - side * 0.014, 0.825, -0.044) * s, Vector3(0.026, 0.06, 0.028) * s, l.skin.darkened(0.05))
-		if l.bag and side < 0.0:
-			_box(ua + 2, Vector3(x3, 0.735, 0.0) * s, Vector3(0.006, 0.07, 0.12) * s, l.bag_color.darkened(0.3))
-			_box(ua + 2, Vector3(x3, 0.58, 0.0) * s, Vector3(0.08, 0.24, 0.28) * s, l.bag_color)
+		if l.carry != CharLook.Carry.NONE and (side < 0 or l.carry == CharLook.Carry.TWO):
+			_item(l, ua + 2, x3, s)
 		var ul := ULEG_L if side < 0.0 else ULEG_R
 		var lx: float = jp[ul].x / s
 		_flex_on = true
-		var leg_col := l.skin if l.lower == CharLook.Lower.SKIRT else l.trousers
+		var leg_col := l.skin if l.lower == CharLook.Lower.SKIRT or l.shorts else l.trousers
+		if l.shorts:
+			_tube(ul, lx, [[0.59, 0.072 * lt, 0.073 * lt, -0.01], [0.72, 0.082 * lt, 0.083 * lt, -0.006], [0.96, 0.086 * lt * hp, 0.091 * lt, 0]], 8, l.trousers, s)
+		if l.outfit == CharLook.Outfit.TRACK:
+			_box(ul, Vector3(lx + side * 0.066 * lt, 0.721, 0) * s, Vector3(0.025, 0.355, 0.041) * s, _trim(l))
+			_box(ul + 1, Vector3(lx + side * 0.046 * lt, 0.315, 0) * s, Vector3(0.018, 0.35, 0.034) * s, _trim(l))
 		_tube(ul, lx, [[0.083, 0.036 * lt, 0.041 * lt, 0.0], [0.16, 0.039 * lt, 0.044 * lt, 0.007],
 			[0.31, 0.054 * lt, 0.061 * lt, 0.014], [0.43, 0.051 * lt, 0.052 * lt, -0.003],
 			[0.50, 0.053 * lt, 0.055 * lt, -0.014], [0.56, 0.058 * lt, 0.059 * lt, -0.012],
 			[0.71, 0.072 * lt * (1.0 + f * 0.08), 0.077 * lt, -0.006],
 			[0.88, 0.08 * lt * hp, 0.084 * lt, 0.0], [0.97, 0.072 * lt, 0.079 * lt, 0.0]], 8, leg_col, s)
 		_flex_on = false
+		var sock := Color("ddd9cc")
+		if l.foot == CharLook.Foot.BOOTS:
+			_tube(ul, lx, [[0.067, 0.047 * lt, 0.059 * lt, 0], [0.33, 0.064 * lt, 0.072 * lt, 0.013]], 8, l.shoes, s)
+		elif l.foot == CharLook.Foot.SANDALS:
+			_tube(ul, lx, [[0.065, 0.043 * lt, 0.05 * lt, 0], [0.206, 0.049 * lt, 0.057 * lt, 0.01]], 8, sock, s)
+			for z: float in [-0.125, -0.052]:
+				_box(ul + 2, Vector3(lx, 0.043, z) * s, Vector3(0.104, 0.06, 0.034) * s, Color("65442f"))
+		elif l.foot == CharLook.Foot.HEELS:
+			_box(ul + 2, Vector3(lx, 0.048, 0.048) * s, Vector3(0.034, 0.096, 0.036) * s, l.shoes)
+			_tube(ul + 2, lx, [[0, 0.044, 0.068, -0.119], [0.048, 0.05, 0.125, -0.062], [0.109, 0.041, 0.06, 0]], 8, l.shoes, s)
+			continue
 		_tube(ul + 2, lx, [[SHOE_SOLE.x, SHOE_SOLE.y, SHOE_SOLE.z, SHOE_SOLE.w], [0.019, 0.052, 0.144, -0.055],
 			[0.041, 0.05, 0.14, -0.054], [0.066, 0.045, 0.098, -0.032],
-			[0.103, 0.038, 0.047, 0.002]], SHOE_SIDES, l.shoes, s)
+			[0.103, 0.038, 0.047, 0.002]], SHOE_SIDES, sock if l.foot == CharLook.Foot.SANDALS else l.shoes, s)
 	_skin(jp, s, l)
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
@@ -304,6 +323,151 @@ func _build(l: CharLook) -> ArrayMesh:
 	var m := ArrayMesh.new()
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	return m
+
+
+func _item(l: CharLook, bone: int, x: float, s: float) -> void:
+	var c := l.bag_color
+	match l.carry:
+		CharLook.Carry.CANE:
+			_box(bone, Vector3(x, 0.396, -0.02) * s, Vector3(0.029, 0.78, 0.029) * s, Color("75452c"))
+			_box(bone, Vector3(x, 0.79, 0) * s, Vector3(0.036, 0.036, 0.135) * s, Color("392922"))
+		CharLook.Carry.PHONE:
+			_box(bone, Vector3(x, 0.743, -0.047) * s, Vector3(0.084, 0.152, 0.022) * s, Color("242433"))
+			_box(bone, Vector3(x, 0.743, -0.034) * s, Vector3(0.067, 0.13, 0.007) * s, Color("87b7c8"))
+		CharLook.Carry.CAN:
+			_tube(bone, x, [[0.716, 0.039, 0.039, -0.035], [0.85, 0.039, 0.039, -0.035], [0.867, 0.033, 0.033, -0.035]], 8, Color("b18b36"), s)
+			_box(bone, Vector3(x, 0.867, -0.035) * s, Vector3(0.052, 0.009, 0.052) * s, Color.SILVER)
+		CharLook.Carry.FLOWERS:
+			for i in 3:
+				var z := (i - 1) * 0.073
+				_tube(bone, x, [[0.68, 0.009, 0.009, 0], [1.01, 0.012, 0.012, z]], 5, Color("537334"), s)
+				_box(bone, Vector3(x, 1.01, z) * s, Vector3.ONE * 0.079 * s, Color("b93d54") if i != 1 else Color("efc36a"))
+		CharLook.Carry.BAG, CharLook.Carry.TWO, CharLook.Carry.NET, CharLook.Carry.CASE:
+			var brief := l.carry == CharLook.Carry.CASE
+			if brief:
+				c = Color("583f33")
+			for z: float in [-0.048, 0.048]:
+				_box(bone, Vector3(x, 0.734, z) * s, Vector3(0.021, 0.106, 0.019) * s, c.darkened(0.28))
+			if brief:
+				_box(bone, Vector3(x, 0.57, 0) * s, Vector3(0.093, 0.243, 0.366) * s, c)
+				_box(bone, Vector3(x, 0.625, 0) * s, Vector3(0.099, 0.024, 0.37) * s, c.lightened(0.31))
+			else:
+				_tube(bone, x, [[0.45, 0.054, 0.107, 0], [0.555, 0.077, 0.15, 0], [0.69, 0.047, 0.098, 0]], 8, c, s)
+				if l.carry == CharLook.Carry.NET:
+					for i in 3:
+						_box(bone, Vector3(x, 0.55, (i - 1) * 0.073) * s, Vector3(0.149, 0.185, 0.012) * s, c.darkened(0.43))
+						_box(bone, Vector3(x, 0.49 + i * 0.066, 0) * s, Vector3(0.15, 0.012, 0.232) * s, c.darkened(0.43))
+
+
+func _trim(l: CharLook) -> Color:
+	return Color("e2dcc7") if l.jacket.get_luminance() < 0.52 else Color("313442")
+
+
+func _clothing(l: CharLook, s: float) -> void:
+	var c := _trim(l)
+	var w := l.shoulders
+	var b := l.belly
+	match l.outfit:
+		CharLook.Outfit.HOODIE, CharLook.Outfit.FUR, CharLook.Outfit.LEATHER:
+			var fur := l.outfit == CharLook.Outfit.FUR
+			var hood := l.outfit == CharLook.Outfit.HOODIE
+			var z := 0.079 if hood else 0.0
+			_tube(CHEST, 0, [[1.38, 0.148 * w, 0.111, z], [1.476, 0.12 * w, 0.096, z]], 8, Color("d5bd98") if fur else l.jacket.lightened(0.17), s)
+			if not hood:
+				_box(CHEST, Vector3(0, 1.327, -0.121) * s, Vector3(0.019, 0.184, 0.05) * s, c)
+		CharLook.Outfit.PUFFER, CharLook.Outfit.KNIT, CharLook.Outfit.WORK:
+			var puff := l.outfit == CharLook.Outfit.PUFFER
+			for i in 3:
+				var y := 1.142 + i * 0.106
+				var d := 0.132 + (2 - i) * b * 0.045
+				var r := (0.157 * w + (2 - i) * b * 0.022) if i > 0 else 0.147 + b * 0.052
+				var t := 0.044 if puff else 0.018
+				_tube(SPINE if i == 0 else CHEST, 0, [[y - t, r, d, -0.016], [y + t, r, d, -0.016]], 8, l.jacket.lightened(0.1) if puff else (Color("e2e2cd") if l.outfit == CharLook.Outfit.WORK else c), s)
+		CharLook.Outfit.APRON:
+			_box(CHEST, Vector3(0, 1.29, -0.126) * s, Vector3(0.182, 0.223, 0.048) * s, c)
+			_box(HIPS, Vector3(0, 0.962, -0.138 - b * 0.074) * s, Vector3(0.255, 0.46, 0.056) * s, c)
+		CharLook.Outfit.CARDIGAN, CharLook.Outfit.SUIT:
+			_box(CHEST, Vector3(0, 1.329, -0.114) * s, Vector3(0.11, 0.19, 0.061) * s, c)
+			if l.outfit == CharLook.Outfit.SUIT:
+				_box(CHEST, Vector3(0, 1.318, -0.151) * s, Vector3(0.042, 0.207, 0.019) * s, Color("8c343d"))
+			else:
+				for i in 3:
+					_box(CHEST, Vector3(0.057, 1.264 + i * 0.06, -0.139) * s, Vector3.ONE * 0.024 * s, l.jacket.darkened(0.4))
+
+
+func _head_details(l: CharLook, s: float) -> void:
+	var h := l.hair_style
+	var y := _hy(1.64) / l.head_size
+	var ink := Color("29252a")
+	var c := l.hat if h >= CharLook.Hair.BEANIE else l.hair
+	if h >= CharLook.Hair.MOHAWK:
+		var high := 0.145
+		var width := 0.092
+		var front := 0.01
+		match h:
+			CharLook.Hair.MOHAWK:
+				width = 0.027
+				high = 0.19
+			CharLook.Hair.CURLS:
+				width = 0.124
+				high = 0.174
+			CharLook.Hair.BUZZ:
+				width = 0.079
+				high = 0.114
+				c = c.lerp(l.skin, 0.35)
+			CharLook.Hair.COMB:
+				front = 0.068
+			CharLook.Hair.FLAT:
+				high = 0.121
+				front = -0.024
+				width = 0.104
+			CharLook.Hair.BEANIE, CharLook.Hair.USHANKA:
+				high = 0.17
+				width = 0.101
+		_tube(HEAD, 0, [[y + 0.008, width, 0.108, front], [y + 0.073, width, 0.105, front], [y + high, width * 0.69, 0.078, front]], 8, c, s)
+		match h:
+			CharLook.Hair.PONY:
+				_tube(HEAD, 0, [[y - 0.155, 0.035, 0.033, 0.164], [y + 0.036, 0.047, 0.052, 0.128], [y + 0.085, 0.023, 0.03, 0.089]], 6, c, s)
+			CharLook.Hair.BRAID, CharLook.Hair.CURLS, CharLook.Hair.LOCKS:
+				for i in 6:
+					var a := float(i) * TAU / 6.0
+					var p := Vector3(cos(a) * 0.087, y + 0.08, sin(a) * 0.088)
+					var size := Vector3(0.074, 0.119, 0.073)
+					if h == CharLook.Hair.BRAID:
+						p = Vector3(0.012 * cos(i * PI), y + 0.033 - i * 0.048, 0.116)
+						size = Vector3(0.048, 0.056, 0.049)
+					elif h == CharLook.Hair.LOCKS:
+						p = Vector3((i - 2.5) * 0.032, y - 0.06, 0.109 - absf(i - 2.5) * 0.014)
+						size = Vector3(0.027, 0.26 + 0.04 * cos(i * PI), 0.042)
+					_box(HEAD, p * s, size * s, c.lightened(0.07 * (i % 2)))
+			CharLook.Hair.MULLET, CharLook.Hair.STRAIGHT, CharLook.Hair.HOOD, CharLook.Hair.SCARF:
+				var length := 0.335 if h == CharLook.Hair.STRAIGHT else 0.245
+				var w := 0.112 if h == CharLook.Hair.MULLET else 0.181
+				_box(HEAD, Vector3(0, y + 0.065 - length * 0.5, 0.09) * s, Vector3(w, length, 0.061) * s, c)
+				if h == CharLook.Hair.SCARF:
+					_box(HEAD, Vector3(0, y - 0.123, -0.069) * s, Vector3(0.071, 0.063, 0.052) * s, c.lightened(0.25))
+			CharLook.Hair.BACKWARD, CharLook.Hair.FLAT:
+				var z := 0.134 if h == CharLook.Hair.BACKWARD else -0.106
+				_box(HEAD, Vector3(0, y + 0.026, z) * s, Vector3(0.143, 0.018, 0.1) * s, c.darkened(0.18))
+			CharLook.Hair.BEANIE, CharLook.Hair.HARD, CharLook.Hair.BUCKET, CharLook.Hair.USHANKA:
+				var r := 0.145 if h == CharLook.Hair.BUCKET else (0.12 if h == CharLook.Hair.HARD else 0.106)
+				_tube(HEAD, 0, [[y + 0.009, r, r + 0.014, 0], [y + 0.049, 0.104, 0.118, 0]], 10, c.darkened(0.22), s)
+				if h == CharLook.Hair.HARD:
+					_box(HEAD, Vector3(0, y + 0.135, 0) * s, Vector3(0.036, 0.048, 0.166) * s, c.lightened(0.23))
+	for side: float in [-1.0, 1.0]:
+		if h in [CharLook.Hair.SCARF, CharLook.Hair.HOOD, CharLook.Hair.USHANKA]:
+			_box(HEAD, Vector3(side * 0.078, y - 0.039, 0.0) * s, Vector3(0.045, 0.17, 0.14) * s, c)
+			if h == CharLook.Hair.SCARF:
+				_box(HEAD, Vector3(side * 0.048, y - 0.101, -0.046) * s, Vector3(0.055, 0.048, 0.066) * s, c)
+		if l.specs != CharLook.Specs.NONE:
+			_box(HEAD, Vector3(side * 0.037, y, -0.095) * s, Vector3(0.067, 0.043, 0.024) * s, ink)
+			if l.specs == CharLook.Specs.CLEAR:
+				_box(HEAD, Vector3(side * 0.037, y, -0.108) * s, Vector3(0.046, 0.026, 0.006) * s, Color("afc5ce"))
+	if l.beard == CharLook.Beard.MOUSTACHE:
+		_box(HEAD, Vector3(0, y - 0.056, -0.097) * s, Vector3(0.096, 0.026, 0.026) * s, l.hair)
+	elif l.beard != CharLook.Beard.NONE:
+		var full := l.beard == CharLook.Beard.FULL
+		_tube(HEAD, 0, [[y - (0.166 if full else 0.123), 0.052, 0.071, -0.026], [y - 0.053, 0.078, 0.103, -0.006]], 8, l.hair if full else l.skin.lerp(l.hair, 0.43), s)
 
 
 func _smooth_dirs() -> PackedFloat32Array:

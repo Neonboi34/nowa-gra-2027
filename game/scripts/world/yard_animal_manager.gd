@@ -15,7 +15,9 @@ const RATE := 22050
 const DOG_COATS := [
 	Color(0.5, 0.33, 0.2), Color(0.1, 0.09, 0.09), Color(0.75, 0.6, 0.38),
 	Color(0.82, 0.8, 0.74), Color(0.3, 0.2, 0.12), Color(0.58, 0.58, 0.55),
+	Color("ad6135"), Color("d3bd8f"), Color("4a505b"), Color("f0e9d8"),
 ]
+const DOG_SHAPES := [Vector3.ONE, Vector3(0.86, 0.65, 1.23), Vector3(1.29, 0.91, 0.96), Vector3(0.79, 1.17, 1.1)]
 const CAT_COATS := [
 	Color(0.08, 0.08, 0.09), Color(0.85, 0.5, 0.2), Color(0.55, 0.55, 0.58),
 	Color(0.88, 0.86, 0.8), Color(0.45, 0.33, 0.22),
@@ -31,6 +33,9 @@ class Animal:
 	var pos := Vector3.ZERO
 	var yaw := 0.0
 	var sc := 1.0
+	var shape := Vector3.ONE
+	var marking := -1
+	var patch := Color.WHITE
 	var coat := Color.WHITE
 	var home := Vector2.ZERO
 	var rest := Vector2.ZERO
@@ -71,6 +76,7 @@ var _rng := RandomNumberGenerator.new()
 var _animals: Array = []
 var _known: Dictionary = {}
 var _gone: Dictionary = {}
+var _marked := PackedInt32Array([0, 0, 0, 0])
 var _mm: Array[MultiMesh] = []
 var _chain_mesh := ImmediateMesh.new()
 var _scan_t := 0.0
@@ -212,6 +218,23 @@ func _build_multimeshes() -> void:
 	_add_mm(_mesh_from(cb), MAX_CATS)
 	_add_mm(_mesh_from(cl), MAX_CATS * 4)
 	_add_mm(_mesh_from(ct), MAX_CATS)
+
+
+	var spots := _acc()
+	for i in 3:
+		_box_into(spots, Vector3(0.108, 0.053, 0.103), Vector3(0.061 * cos(PI * i), 0.53, (i - 1) * 0.19), white)
+	_add_mm(_mesh_from(spots), MAX_DOGS)
+	var saddle := _acc()
+	_box_into(saddle, Vector3(0.268, 0.174, 0.36), Vector3(0, 0.47, 0.06), white)
+	_add_mm(_mesh_from(saddle), MAX_DOGS)
+	var stripes := _acc()
+	for i in 4:
+		_box_into(stripes, Vector3(0.134, 0.093, 0.029), Vector3(0, 0.243, -0.116 + i * 0.078), white)
+	_add_mm(_mesh_from(stripes), MAX_CATS)
+	var calico := _acc()
+	_box_into(calico, Vector3(0.091, 0.1, 0.138), Vector3(0.023, 0.24, 0.083), Color("302929"))
+	_box_into(calico, Vector3(0.09, 0.105, 0.132), Vector3(-0.024, 0.24, -0.07), Color("c87438"))
+	_add_mm(_mesh_from(calico), MAX_CATS)
 
 
 func _make_bark(variant: int) -> AudioStreamWAV:
@@ -391,9 +414,12 @@ func _spawn_dog(key: Vector2i, hp: Vector2, yaw: float, house: bool) -> void:
 	var h1 := _hash(hp.x, hp.y, 5.0)
 	var h2 := _hash(hp.x, hp.y, 6.0)
 	var h3 := _hash(hp.x, hp.y, 7.0)
-	a.sc = lerpf(0.68, 1.25, h1) * DOG_SCALE
+	a.sc = lerpf(0.55, 1.32, h1) * DOG_SCALE
+	a.shape = DOG_SHAPES[int(_hash(hp.x, hp.y, 8.0) * DOG_SHAPES.size())]
+	a.marking = int(_hash(hp.x, hp.y, 9.0) * 3.0) - 1
 	a.pitch = lerpf(1.45, 0.62, h1)
 	a.coat = DOG_COATS[int(h2 * DOG_COATS.size()) % DOG_COATS.size()].lightened(h3 * 0.12)
+	a.patch = Color("352d2a") if a.coat.get_luminance() > 0.48 else Color("dfcda8")
 	a.chain = house and h3 < 0.45
 	var clear := _road_clear(hp)
 	a.radius = clampf(clear - 0.8, 1.6, 2.8 if a.chain else 6.0)
@@ -428,7 +454,13 @@ func _new_cat(key: Vector2i, p: Vector2) -> Animal:
 	var h1 := _hash(p.x, p.y, 11.0)
 	var h2 := _hash(p.x, p.y, 12.0)
 	a.sc = lerpf(0.85, 1.1, h1) * CAT_SCALE
-	a.coat = CAT_COATS[int(h2 * CAT_COATS.size()) % CAT_COATS.size()]
+	var kind := int(h2 * CAT_COATS.size())
+	a.coat = CAT_COATS[kind]
+	if kind == 2 or kind == 4:
+		a.marking = 2
+		a.patch = a.coat.darkened(0.54)
+	elif kind == 3:
+		a.marking = 3
 	a.phase = h1 * TAU
 	a.timer = _rng.randf_range(2.0, 6.0)
 	a.yaw = h2 * TAU
@@ -712,6 +744,7 @@ func _update_cat(a: Animal, delta: float, pp: Vector2) -> void:
 func _flush() -> void:
 	if _mm.is_empty():
 		return
+	_marked.fill(0)
 	var counts := [0, 0]
 	var chains: Array = []
 	for a: Animal in _animals:
@@ -723,9 +756,16 @@ func _flush() -> void:
 		var yb := Basis(Vector3.UP, a.yaw)
 		var s := a.sc
 		var lie := a.lie
-		var drop := (0.17 if not a.cat else 0.11) * lie * s
+		var size := a.shape * s
+		var drop := (0.17 if not a.cat else 0.11) * lie * size.y
 		var body_org := Vector3(a.pos.x, a.pos.y - drop, a.pos.z)
-		var sb := yb * Basis.from_scale(Vector3.ONE * s)
+		var sb := yb * Basis.from_scale(size)
+		if a.marking >= 0:
+			var mm := _mm[6 + a.marking]
+			var slot := _marked[a.marking]
+			mm.set_instance_transform(slot, Transform3D(sb, body_org))
+			mm.set_instance_color(slot, a.patch)
+			_marked[a.marking] += 1
 		var m0 := k * 3
 		_mm[m0].set_instance_transform(idx, Transform3D(sb, body_org))
 		_mm[m0].set_instance_color(idx, a.coat)
@@ -734,9 +774,9 @@ func _flush() -> void:
 		for li in 4:
 			var lp: Vector3 = legs[li]
 			var sw := sin(a.phase + (0.0 if (li == 0 or li == 3) else PI)) * 0.75 * a.gait
-			var lb := yb * Basis(Vector3.RIGHT, sw) * Basis.from_scale(Vector3(s, s * leg_s, s))
-			var lxz := yb * Vector3(lp.x * s, 0.0, lp.z * s)
-			var lorg := Vector3(a.pos.x + lxz.x, a.pos.y + lp.y * s * leg_s, a.pos.z + lxz.z)
+			var lb := yb * Basis(Vector3.RIGHT, sw) * Basis.from_scale(Vector3(size.x, size.y * leg_s, size.x))
+			var lxz := yb * Vector3(lp.x * size.x, 0.0, lp.z * size.z)
+			var lorg := Vector3(a.pos.x + lxz.x, a.pos.y + lp.y * size.y * leg_s, a.pos.z + lxz.z)
 			_mm[m0 + 1].set_instance_transform(idx * 4 + li, Transform3D(lb, lorg))
 			_mm[m0 + 1].set_instance_color(idx * 4 + li, a.coat)
 		var tp: Vector3 = DOG_TAIL if not a.cat else CAT_TAIL
@@ -746,11 +786,13 @@ func _flush() -> void:
 		if a.cat:
 			raise = -0.5 - 0.5 * (1.0 - lie)
 		var tb := yb * Basis(Vector3.UP, wag_ang) * Basis(Vector3.RIGHT, raise) * Basis.from_scale(Vector3.ONE * s)
-		var torg := body_org + yb * Vector3(tp.x * s, tp.y * s, tp.z * s)
+		var torg := body_org + yb * (tp * size)
 		_mm[m0 + 2].set_instance_transform(idx, Transform3D(tb, torg))
 		_mm[m0 + 2].set_instance_color(idx, a.coat)
 		if a.chain and not a.cat:
-			chains.append([Vector3(a.home.x, _ground(a.home) + 0.5, a.home.y), body_org + yb * Vector3(0, 0.5 * s, -0.3 * s)])
+			chains.append([Vector3(a.home.x, _ground(a.home) + 0.5, a.home.y), body_org + yb * Vector3(0, 0.5 * size.y, -0.3 * size.z)])
+	for i in 4:
+		_mm[6 + i].visible_instance_count = _marked[i]
 	_mm[0].visible_instance_count = counts[0]
 	_mm[1].visible_instance_count = counts[0] * 4
 	_mm[2].visible_instance_count = counts[0]
