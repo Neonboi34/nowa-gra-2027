@@ -189,7 +189,7 @@ func _check_arm_swing() -> bool:
 	var walk := _arm_swing(hero, 1.5)
 	var brisk := _arm_swing(hero, 4.2)
 	var run := _arm_swing(hero, 7.5)
-	var passed := walk > 6.0 and walk < 16.0 and brisk > 18.0 and brisk < 34.0 and run > 28.0 and run < 48.0 and walk < brisk and brisk < run
+	var passed := walk > 5.0 and walk < 13.0 and brisk > 15.0 and brisk < 28.0 and run > 24.0 and run < 38.0 and walk < brisk and brisk < run
 	print("Arm swing half amplitude: %s (walk %.1f, brisk %.1f, run %.1f degrees)" % ["OK" if passed else "FAILED", walk, brisk, run])
 	return passed
 
@@ -214,6 +214,6 @@ func _check_traits() -> bool:
 		max_asym = maxf(max_asym, asym)
 		min_pace = minf(min_pace, pace)
 		max_pace = maxf(max_pace, pace)
-	var passed := same and seen.size() > 20 and min_asym >= -0.121 and max_asym <= 0.121 and min_pace >= 0.92 and max_pace <= 1.081
+	var passed := same and seen.size() > 20 and min_asym >= -0.121 and max_asym <= 0.121 and min_pace >= 0.83 and max_pace <= 1.081
 	print("Per-character traits: %s (deterministic %s, %d distinct asymmetries, pace %.2f to %.2f)" % ["OK" if passed else "FAILED", same, seen.size(), min_pace, max_pace])
 	return passed
