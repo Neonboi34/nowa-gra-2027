@@ -31,9 +31,9 @@ void fragment() {
 	if (r >= 1.0 || height <= 0.0) {
 		discard;
 	}
-	float fall = pow(1.0 - r, 1.6);
+	float fall = pow(1.0 - r, 2.1);
 	float vis = sight_vis(pool_world(receiver.xyz, VIEW_MATRIX).xz);
-	vec3 pool_col = mix(vec3(0.95, 0.38, 0.34), vec3(1.0, 0.74, 0.42), warm);
-	ALBEDO = pool_col * fall * height * on * (0.3 + 0.2 * wetness) * mix(0.15, 1.0, vis);
+	vec3 pool_col = mix(vec3(0.95, 0.38, 0.34), vec3(1.0, 0.62, 0.28), warm);
+	ALBEDO = pool_col * fall * height * on * (0.34 + 0.2 * wetness) * mix(0.15, 1.0, vis);
 	ALPHA = 1.0;
 }

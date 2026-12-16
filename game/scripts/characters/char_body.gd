@@ -245,6 +245,9 @@ func setup(l: CharLook) -> void:
 		_tq[i] = Quaternion.IDENTITY
 	skel = CharMesh.build_rig(l)
 	add_child(skel)
+	var shade := ContactShade.make_blob(0.55, 0.55, 0.62)
+	shade.position.y = 0.04
+	add_child(shade)
 	if l.carry == CharLook.Carry.UMBRELLA:
 		_umbrella = Node3D.new()
 		hand_l().add_child(_umbrella)

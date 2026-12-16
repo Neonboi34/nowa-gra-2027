@@ -219,6 +219,12 @@ func _apply_visuals(built: Dictionary) -> void:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
 	RoadDetail.apply(self, built.get("road_detail", {}))
+	if built.has("contact_shade"):
+		var csm := MeshInstance3D.new()
+		csm.mesh = built["contact_shade"]
+		csm.material_override = ContactShade.material()
+		csm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(csm)
 	for em: Dictionary in built.get("extra", []):
 		var xmi := MeshInstance3D.new()
 		xmi.mesh = em["mesh"]
