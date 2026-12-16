@@ -1067,6 +1067,78 @@
    "weather": "rain",
    "zoom": 0.9,
    "yaw": 45
+  },
+  {
+   "player": true,
+   "tilt": 0.0,
+   "name": "l_town_overcast",
+   "x": 320,
+   "z": 340,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "overcast",
+   "zoom": 0.9,
+   "yaw": 45
+  },
+  {
+   "player": true,
+   "tilt": 0.0,
+   "name": "l_houses_overcast",
+   "x": 240,
+   "z": 195,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "overcast",
+   "zoom": 1.0,
+   "yaw": 45
+  },
+  {
+   "player": true,
+   "tilt": 0.0,
+   "name": "l_field_overcast",
+   "x": 900,
+   "z": 400,
+   "mode": "top",
+   "hour": 12,
+   "weather": "overcast",
+   "zoom": 1.0,
+   "yaw": 45
+  },
+  {
+   "player": true,
+   "tilt": 0.0,
+   "name": "l_flats_overcast",
+   "x": 240,
+   "z": 440,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "overcast",
+   "zoom": 1.5,
+   "yaw": 45
+  },
+  {
+   "player": true,
+   "tilt": 0.0,
+   "name": "l_props_eve",
+   "x": 240,
+   "z": 195,
+   "mode": "iso",
+   "hour": 17.5,
+   "weather": "clear",
+   "zoom": 0.6,
+   "yaw": 45
+  },
+  {
+   "player": true,
+   "tilt": 0.0,
+   "name": "l_props_noon",
+   "x": 320,
+   "z": 340,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "zoom": 0.6,
+   "yaw": 45
   }
  ]
 }
