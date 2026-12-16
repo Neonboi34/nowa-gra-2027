@@ -3,6 +3,8 @@ render_mode cull_disabled;
 
 #include "res://shaders/egg_inc.gdshaderinc"
 
+#include "res://shaders/wind.gdshaderinc"
+
 global uniform int nature_season;
 global uniform float night;
 uniform vec3 autumn_color : source_color;
@@ -19,8 +21,8 @@ void vertex() {
 	if (UV.x > 0.5) {
 		float seed = dot(MODEL_MATRIX[3].xz, vec2(0.137, 0.091)) + UV.x * 2.4;
 		float up = smoothstep(-0.8, 0.85, NORMAL.y);
-		crown_light = mix(0.96, 1.02, up) * (1.0 + 0.045 * sin(seed));
-		crown_fill = mix(0.14, 0.025, up) * (1.0 - night);
+		crown_light = mix(0.59, 0.94, up) * (1.0 + 0.045 * sin(seed));
+		crown_fill = mix(0.045, 0.11, up) * (1.0 - night);
 	}
 	if (COLOR.a > 0.5) {
 		if (nature_season == 3) {
@@ -31,6 +33,8 @@ void vertex() {
 			tree_color *= vec3(1.02, 1.12, 0.97);
 		}
 	}
+	float sway = wind_push(MODEL_MATRIX[3].xz) * VERTEX.y * VERTEX.y * 0.006;
+	VERTEX.xz += (inverse(mat3(MODEL_MATRIX)) * vec3(wind_dir.x, 0.0, wind_dir.y)).xz * sway;
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
