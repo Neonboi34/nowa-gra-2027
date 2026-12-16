@@ -9,6 +9,7 @@ const PIXEL_PRESETS: Array[int] = [0, 480, 360, 270]
 enum Difficulty { EASY, NORMAL, HARD }
 
 static var pixel := 360
+static var style := 1
 static var volume := 0.8
 static var radio_volume := 0.4
 static var ambient_volume := 0.6
@@ -34,6 +35,7 @@ static func load_all() -> void:
 		pixel = int(cf.get_value("video", "pixel", pixel))
 		fullscreen = bool(cf.get_value("video", "fullscreen", fullscreen))
 		vsync = bool(cf.get_value("video", "vsync", vsync))
+		style = clampi(int(cf.get_value("video", "style", style)), 0, LookStyle.COUNT - 1)
 		outline = bool(cf.get_value("video", "outline", outline))
 		char_read = clampi(int(cf.get_value("video", "char_read", char_read)), 0, 2)
 		look = bool(cf.get_value("video", "look", look))
@@ -60,6 +62,7 @@ static func save_all() -> void:
 	cf.set_value("video", "pixel", pixel)
 	cf.set_value("video", "fullscreen", fullscreen)
 	cf.set_value("video", "vsync", vsync)
+	cf.set_value("video", "style", style)
 	cf.set_value("video", "outline", outline)
 	cf.set_value("video", "char_read", char_read)
 	cf.set_value("video", "look", look)

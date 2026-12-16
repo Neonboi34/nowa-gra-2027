@@ -16,6 +16,7 @@ var hud: Hud
 var out_dir := ""
 var spots_path := ""
 var only: PackedStringArray = PackedStringArray()
+var style_arg := ""
 var _dummy: Node3D
 var _dts: Array[float] = []
 var _saved := {}
@@ -41,6 +42,10 @@ func setup(m: Node, p: Player, s: WorldStreamer, c: TopDownCamera, a: Atmosphere
 			out_dir = arg.trim_prefix("--shots=")
 		elif arg.begins_with("--spots="):
 			spots_path = arg.trim_prefix("--spots=")
+		elif arg == "--novsync":
+			DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+		elif arg.begins_with("--style="):
+			style_arg = arg.trim_prefix("--style=").to_lower()
 		elif arg.begins_with("--only="):
 			only = arg.trim_prefix("--only=").split(",", false)
 	if spots_path.begins_with("res://"):
@@ -75,6 +80,7 @@ func _run() -> void:
 		_fail("no output dir")
 		return
 	DirAccess.make_dir_recursive_absolute(out_dir)
+	_apply_style_arg()
 	var f := FileAccess.open(spots_path, FileAccess.READ)
 	if f == null:
 		_fail("cannot read " + spots_path)
@@ -122,6 +128,21 @@ func _run() -> void:
 	Settings.iso_view = _saved["iso_view"]
 	print("SHOTS done ", lines.size() - 1, " failed ", failed, " -> ", out_dir)
 	get_tree().quit(1 if failed > 0 else 0)
+
+
+func _apply_style_arg() -> void:
+	if style_arg.is_empty():
+		return
+	var id := LookStyle.IDS.find(style_arg)
+	if id < 0 and style_arg.is_valid_int():
+		id = clampi(int(style_arg), 0, LookStyle.COUNT - 1)
+	var pf: Variant = main.get("pixel")
+	if id < 0 or not (pf is PixelFilter):
+		push_error("SHOTS bad style " + style_arg)
+		return
+	Settings.style = id
+	(pf as PixelFilter).set_style(id)
+	print("SHOTS style ", LookStyle.NAMES[id])
 
 
 func _shoot(nm: String, spot: Dictionary) -> String:

@@ -1,10 +1,16 @@
 shader_type spatial;
 render_mode cull_disabled;
 
+global uniform float night;
+
 instance uniform vec4 entry_plane : instance_index(1) = vec4(0.0, 0.0, 0.0, 1.0);
 instance uniform float tint_a : instance_index(2) = 0.0;
 uniform float glow_mix = 0.45;
 uniform float glow_emit = 0.35;
+uniform float fill = 0.0;
+uniform float rim = 0.0;
+uniform vec3 sky_fill : source_color = vec3(0.62, 0.7, 0.9);
+uniform vec3 ground_fill : source_color = vec3(0.55, 0.42, 0.32);
 varying float entry_distance;
 
 void vertex() {
@@ -20,5 +26,10 @@ void fragment() {
 	ALBEDO = OUTPUT_IS_SRGB ? COLOR.rgb : mix(low, high, step(vec3(0.04045), COLOR.rgb));
 	ALBEDO = mix(ALBEDO, vec3(1.0), glow_mix * tint_a);
 	EMISSION = vec3(glow_emit * tint_a);
+	vec3 wn = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	float day = 1.0 - 0.75 * clamp(night, 0.0, 1.0);
+	EMISSION += mix(ground_fill, sky_fill, wn.y * 0.5 + 0.5) * fill * day * (0.35 + ALBEDO * 4.0);
+	float fres = pow(1.0 - clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0), 3.5);
+	EMISSION += mix(sky_fill, vec3(1.0), 0.5) * rim * fres * 0.5 * day;
 	ROUGHNESS = 0.88;
 }

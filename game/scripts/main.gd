@@ -466,6 +466,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		var msg := pixel.cycle()
 		if hud:
 			hud.toast(msg)
+	elif event.is_action_pressed("style_cycle") and pixel:
+		var smsg := pixel.cycle_style()
+		if hud:
+			hud.toast(smsg)
 	elif event.is_action_pressed("toggle_outline") and outline:
 		var omsg := outline.toggle()
 		if hud:
