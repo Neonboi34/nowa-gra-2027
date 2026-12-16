@@ -7,12 +7,16 @@ const GRID := 256.0
 
 const TABLES := {
 	CITY: {
+		"fastback90": 2.0, "hatch90": 2.0, "state_limo": 0.6, "cross": 6.0, "targa": 1.0, "panel": 1.0,
+		"city_pod": 5.0, "camper": 0.5, "high_van": 2.0, "shuttle": 1.8, "flatbed": 1.0, "tanker": 0.4, "recovery": 0.5,
 		"hatch": 18.0, "sedan": 14.0, "wagon": 14.0, "suv": 10.0, "mpv": 6.0, "coupe": 2.0, "luxury": 3.0,
 		"old_sedan": 3.0, "micro": 1.0, "pickup": 1.0, "van_small": 7.0, "van": 5.0, "minibus": 1.0,
 		"box_truck": 2.5, "garbage": 0.6, "moto_sport": 1.5, "scooter": 2.5, "bicycle": 3.0, "@taxi": 7.0,
 		"@police": 2.5, "@ambulance": 0.8, "fire_truck": 0.3, "@school": 2.0,
 	},
 	TOWN: {
+		"fastback90": 3.0, "hatch90": 4.0, "state_limo": 0.4, "scout": 1.0, "cross": 4.0, "targa": 0.4,
+		"panel": 2.0, "city_pod": 2.0, "camper": 1.0, "high_van": 2.0, "shuttle": 0.6, "flatbed": 1.5, "tanker": 0.6, "recovery": 0.5, "orchard": 0.5,
 		"hatch": 14.0, "sedan": 12.0, "wagon": 16.0, "suv": 7.0, "mpv": 5.0, "old_sedan": 7.0, "old_wagon": 2.0,
 		"micro": 2.0, "pickup": 3.0, "luxury": 1.0, "coupe": 1.0, "van_small": 7.0, "van": 4.0, "minibus": 2.0,
 		"box_truck": 2.5, "tipper": 1.0, "timber": 1.0, "garbage": 0.4, "moto_old": 1.5, "moto_sport": 1.0,
@@ -20,11 +24,15 @@ const TABLES := {
 		"@ambulance": 0.6, "fire_truck": 0.2, "@school": 1.0,
 	},
 	VILLAGE: {
+		"fastback90": 3.0, "hatch90": 6.0, "scout": 4.0, "cross": 2.0, "panel": 4.0, "city_pod": 0.5,
+		"camper": 1.0, "high_van": 1.0, "flatbed": 2.0, "tanker": 0.6, "recovery": 0.3, "orchard": 4.0,
 		"wagon": 14.0, "sedan": 9.0, "hatch": 8.0, "old_sedan": 12.0, "old_wagon": 5.0, "micro": 4.0, "suv": 5.0,
 		"pickup": 7.0, "van_small": 7.0, "van": 2.0, "minibus": 1.5, "tipper": 1.5, "timber": 1.5, "moto_old": 3.0,
 		"scooter": 1.0, "bicycle": 7.0, "tractor_old": 8.0, "tractor_big": 4.0, "@police": 1.0, "@ambulance": 0.3,
 	},
 	RURAL: {
+		"fastback90": 2.0, "hatch90": 3.0, "state_limo": 0.3, "scout": 2.0, "cross": 4.0, "targa": 1.0,
+		"panel": 2.0, "city_pod": 0.4, "camper": 2.0, "high_van": 3.0, "flatbed": 2.0, "tanker": 1.6, "recovery": 0.6, "orchard": 3.0,
 		"sedan": 12.0, "wagon": 16.0, "hatch": 9.0, "suv": 8.0, "old_sedan": 7.0, "old_wagon": 2.0, "pickup": 5.0,
 		"coupe": 1.5, "luxury": 1.5, "van_small": 6.0, "van": 6.0, "minibus": 2.0, "box_truck": 3.0, "curtain": 4.0,
 		"tipper": 2.5, "timber": 3.0, "moto_sport": 2.0, "moto_old": 1.5, "bicycle": 2.0, "tractor_old": 3.0,
@@ -34,19 +42,27 @@ const TABLES := {
 
 const PARKED := {
 	CITY: {
+		"fastback90": 1.0, "hatch90": 2.0, "state_limo": 0.5, "cross": 7.0, "targa": 1.0, "panel": 1.0,
+		"city_pod": 6.0, "camper": 0.5, "high_van": 1.0,
 		"hatch": 20.0, "sedan": 16.0, "wagon": 16.0, "suv": 12.0, "mpv": 7.0, "coupe": 2.0, "luxury": 3.0,
 		"old_sedan": 3.0, "micro": 1.5, "van_small": 7.0, "van": 3.0, "pickup": 1.0, "@taxi": 2.5, "@police": 1.0,
 		"@school": 1.0,
 	},
 	TOWN: {
+		"fastback90": 3.0, "hatch90": 4.0, "state_limo": 0.5, "scout": 1.0, "cross": 4.0, "targa": 0.4,
+		"panel": 2.0, "city_pod": 2.0, "camper": 1.0, "high_van": 2.0,
 		"hatch": 15.0, "sedan": 14.0, "wagon": 18.0, "suv": 8.0, "mpv": 5.0, "old_sedan": 7.0, "old_wagon": 3.0,
 		"micro": 2.0, "pickup": 4.0, "van_small": 8.0, "van": 3.0, "luxury": 1.0, "@taxi": 1.5, "@police": 0.8,
 	},
 	VILLAGE: {
+		"fastback90": 4.0, "hatch90": 6.0, "scout": 4.0, "cross": 2.0, "panel": 4.0, "city_pod": 0.5,
+		"camper": 1.0, "high_van": 1.0, "orchard": 3.0,
 		"wagon": 16.0, "sedan": 10.0, "hatch": 8.0, "old_sedan": 12.0, "old_wagon": 6.0, "micro": 4.0, "suv": 6.0,
 		"pickup": 9.0, "van_small": 8.0, "van": 2.0, "tractor_old": 6.0, "tractor_big": 2.0,
 	},
 	RURAL: {
+		"fastback90": 3.0, "hatch90": 4.0, "scout": 3.0, "cross": 2.0, "panel": 3.0, "city_pod": 0.5,
+		"camper": 2.0, "high_van": 1.0, "orchard": 3.0,
 		"wagon": 16.0, "sedan": 10.0, "hatch": 8.0, "old_sedan": 12.0, "old_wagon": 6.0, "micro": 4.0, "suv": 6.0,
 		"pickup": 9.0, "van_small": 8.0, "van": 2.0, "tractor_old": 6.0, "tractor_big": 2.0,
 	},
@@ -54,7 +70,7 @@ const PARKED := {
 
 const TAXI_MODELS := [["sedan", 45.0], ["wagon", 30.0], ["hatch", 20.0], ["old_sedan", 5.0]]
 const TAXI_SCHEMES := ["taxi_w", "taxi_y", "taxi_k"]
-const POLICE_MODELS := ["sedan", "wagon", "suv", "van_small"]
+const POLICE_MODELS := ["sedan", "wagon", "suv", "van_small", "cross"]
 
 var r_village := 80.0
 
@@ -168,6 +184,10 @@ func _weight(key: String, w: float, area: int, cls: String, lane_w: float, night
 	if sp["two_wheel"] and not riders_ok:
 		return 0.0
 	var fast := cls == "motorway" or cls == "trunk" or cls == "trunk_link"
+	if key == "shuttle" and (fast or cls == "residential" or lane_w < 3.0):
+		return 0.0
+	if (cat == "truck" or key == "high_van") and cls in ["primary", "secondary", "trunk", "motorway"]:
+		w *= 1.4
 	if fast and (key == "bicycle" or key == "scooter" or cat == "tractor"):
 		return 0.0
 	var small := cls == "residential" or cls == "unclassified"
@@ -228,9 +248,16 @@ func _resolve(key: String, area: int, rng: RandomNumberGenerator, town: String) 
 			return {"model": key, "livery": "municipal", "role": "traffic"}
 		"fire_truck":
 			return {"model": key, "livery": "fire", "role": "traffic"}
-		"van_small", "van":
+		"van_small", "van", "high_van":
 			var lv := ""
-			if (area == CITY or area == TOWN) and rng.randf() < 0.35 and VehicleModels.spec(key)["liv"].has("delivery"):
+			var roll := rng.randf()
+			if roll < 0.04:
+				lv = "gas"
+			elif roll < 0.12:
+				lv = "works"
+			elif roll < 0.32:
+				lv = "courier"
+			elif roll < 0.57 and area in [CITY, TOWN] and key != "high_van":
 				lv = "delivery"
 			return {"model": key, "livery": lv, "role": "traffic"}
 	return {"model": key, "livery": "", "role": "traffic"}
@@ -246,6 +273,8 @@ func _taxi_model(h: float) -> String:
 
 
 func _taxi_livery(model: String, town: String, h: float) -> String:
+	if h >= 0.92:
+		return "taxi_mint"
 	var dom := 0
 	if town != "":
 		dom = absi(town.hash()) % 3
@@ -285,5 +314,6 @@ func parked_pick(area: int, h: float, h2: float) -> Dictionary:
 		"@school":
 			return {"model": "hatch" if h2 < 0.7 else "sedan", "livery": "school"}
 		"@police":
-			return {"model": POLICE_MODELS[mini(int(h2 * POLICE_MODELS.size()), POLICE_MODELS.size() - 1)], "livery": "police"}
+			var id: String = POLICE_MODELS[mini(int(h2 * POLICE_MODELS.size()), POLICE_MODELS.size() - 1)]
+			return {"model": id, "livery": "patrol" if id == "cross" else "police"}
 	return {"model": key, "livery": ""}

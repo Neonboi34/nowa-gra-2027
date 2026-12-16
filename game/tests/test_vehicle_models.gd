@@ -54,7 +54,8 @@ func _combos(sp: Dictionary) -> Array:
 	livs.append_array(sp["liv"])
 	for lv in livs:
 		for o in sp["opts"].size() + 1:
-			out.append([lv, o])
+			if VehicleModels.compatible_variant(sp, lv, o) == o:
+				out.append([lv, o])
 	return out
 
 
@@ -62,8 +63,29 @@ func _static_checks() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
 	var count := 0
+	var liveries := {}
+	if ids.size() < 43:
+		_fail("missing vehicle models")
 	for id in ids:
 		var sp := VehicleModels.spec(id)
+		var first := RandomNumberGenerator.new()
+		var second := RandomNumberGenerator.new()
+		first.seed = 134
+		second.seed = first.seed
+		var a := VehicleFactory.make(id, first)
+		var b := VehicleFactory.make(id, second)
+		if a.variant != b.variant or a.body_color != b.body_color or a.paint2 != b.paint2 or a.wear != b.wear:
+			_fail("unstable seeded appearance " + id)
+		a.free()
+		b.free()
+		if sp["id"] != id or sp["W"] < 0.5 or sp["W"] > 3.1 or sp["L"] <= sp["W"] or sp["L"] > 13.0:
+			_fail("invalid dimensions or fallback " + id)
+		if sp["phys"]["vehicle_mass"] <= 0.0 or sp["phys"]["tire_mu"] <= 0.0 or sp["phys"]["peak_torque"] <= 0.0:
+			_fail("invalid physics " + id)
+		for lv: String in sp["liv"]:
+			liveries[lv] = true
+			if not VehicleModels.LIVERIES.has(lv):
+				_fail("unknown livery " + lv)
 		var exp_wheels := 0
 		for ax in sp["axles"]:
 			exp_wheels += 1 if float(ax["x"]) == 0.0 else 2
@@ -85,6 +107,9 @@ func _static_checks() -> void:
 				_fail("%s tails" % tag)
 			v.free()
 			count += 1
+	for lv: String in VehicleModels.LIVERIES:
+		if not liveries.has(lv):
+			_fail("unused livery " + lv)
 	print("static checks: %d samples, %d failures" % [count, fails.size()])
 
 
