@@ -15,6 +15,9 @@ from shapely.geometry import LinearRing, LineString, MultiPolygon, Point, Polygo
 from shapely.ops import substring, unary_union
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "osm"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import numpy as np
+import water_zone
 from build_region import GARDEN_KINDS, GATE_POST, TOWN_FENCE_INSET, remote_bias, sections_flush, yard_items
 from street_clearance import EntranceGuard, clear_street_trees, prop_footprint, relocate
 from shapely.ops import nearest_points
@@ -772,7 +775,7 @@ def terrain_height(x, z):
 
 
 def line_props(p0, p1, kind):
-    step = 2.5 if kind in (12, 13) else 2.0
+    step = 2.5 if kind in (12, 13, 36) else 2.0
     length = dist(p0, p1)
     n = int(length // step)
     ux, uz = (p1[0] - p0[0]) / length, (p1[1] - p0[1]) / length
@@ -815,9 +818,9 @@ def check_flat_elsewhere(road_zone, lane_zone):
         raise SystemExit("slope hills leak into existing zones: %.3f" % worst)
 
 
-def make_meadow(rng):
+def make_meadow(rng, wz, water_poly):
     cx, cz, _, _ = HILL
-    px, pz, pr = POND
+    pc = wz.pond.centroid
     trees = []
     bushes = []
     for i in range(14):
@@ -829,18 +832,51 @@ def make_meadow(rng):
         a = rng.uniform(0, math.tau)
         d = rng.uniform(5, 55)
         bushes.append([cx + math.cos(a) * d, cz + math.sin(a) * d, rng.uniform(0, math.tau), 13])
-    for i in range(7):
+    keep = water_poly.buffer(3.2)
+    placed = 0
+    while placed < 7:
         a = rng.uniform(math.pi * 0.15, math.pi * 1.6)
-        d = pr + rng.uniform(5, 12)
-        trees.append([px + math.cos(a) * d, pz + math.sin(a) * d, rng.uniform(2.2, 3.0), 8 if i % 2 == 0 else 2])
-    for i in range(10):
+        d = rng.uniform(24, 40)
+        x, z = pc.x + math.cos(a) * d * 1.1, pc.y + math.sin(a) * d * 0.9
+        if keep.contains(Point(x, z)):
+            continue
+        trees.append([x, z, rng.uniform(2.2, 3.0), 8 if placed % 2 == 0 else 2])
+        placed += 1
+    placed = 0
+    while placed < 10:
         a = rng.uniform(0, math.tau)
-        d = pr + rng.uniform(3, 9)
-        bushes.append([px + math.cos(a) * d, pz + math.sin(a) * d, rng.uniform(0, math.tau), 13])
-    pond = Point(px, pz).buffer(pr, 24)
-    shore = pond.buffer(1.4).difference(pond.buffer(-0.6))
-    marsh = pond.buffer(8.0, 16).difference(pond).difference(box(px - 12, pz + pr - 4, px + 12, pz + pr + 12))
-    return trees, bushes, {"water": pond, "shore": shore, "marsh": marsh}
+        d = rng.uniform(22, 36)
+        x, z = pc.x + math.cos(a) * d * 1.1, pc.y + math.sin(a) * d * 0.9
+        if keep.contains(Point(x, z)):
+            continue
+        bushes.append([x, z, rng.uniform(0, math.tau), 13])
+        placed += 1
+    marsh = Point(1142.0, 757.0).buffer(9.0, 8).union(Point(1156.0, 768.0).buffer(6.0, 8)).difference(water_poly.buffer(0.4))
+    return trees, bushes, {"marsh": marsh}
+
+
+def make_terrain(wz):
+    tw = int(math.ceil((SIZE - TERRAIN_ORIGIN[0] + 72.0) / TERRAIN_CELL)) + 1
+    th = tw
+    xs = TERRAIN_ORIGIN[0] + np.arange(tw) * TERRAIN_CELL
+    zs = TERRAIN_ORIGIN[1] + np.arange(th) * TERRAIN_CELL
+    grid = np.array([[terrain_height(x, z) for x in xs] for z in zs], dtype=np.float64)
+    gx, gz = np.meshgrid(xs, zs)
+    fx, fz = gx.ravel(), gz.ravel()
+    zone = unary_union([wz.analytic.buffer(14.0), wz.corridor])
+    sel = np.nonzero(water_zone.shapely.contains_xy(zone, fx, fz))[0]
+    carve = wz.carve(fx[sel], fz[sel])
+    flat = grid.ravel()
+    flat[sel] += carve
+    grid = flat.reshape(th, tw)
+    poly = wz.make_polygon(grid, TERRAIN_ORIGIN[0], TERRAIN_ORIGIN[1], TERRAIN_CELL)
+    for _ in range(2):
+        render = wz.apply_cut(grid, poly, fx, fz)
+        poly = wz.make_polygon(render, TERRAIN_ORIGIN[0], TERRAIN_ORIGIN[1], TERRAIN_CELL)
+    valid = np.nonzero(water_zone.shapely.contains_xy(poly.buffer(4.6), fx, fz))[0]
+    levels = np.full(tw * th, water_zone.NO_WATER, dtype=np.float64)
+    levels[valid] = wz.level_raster_values(fx[valid], fz[valid])
+    return grid, levels.reshape(th, tw), poly
 
 
 def make_arboretum():
@@ -896,7 +932,7 @@ def write_gz(path, obj):
         f.write(gzip.compress(raw, 9, mtime=0))
 
 
-def minimap(path, road_zone, sidewalk_zone, buildings, pad, runway=None):
+def minimap(path, road_zone, sidewalk_zone, buildings, pad, runway=None, water=None):
     mpp = MINIMAP_MPP
     w = int(SIZE / mpp) + 1
     img = Image.new("RGB", (w, w), (88, 112, 66))
@@ -913,6 +949,8 @@ def minimap(path, road_zone, sidewalk_zone, buildings, pad, runway=None):
 
     if runway is not None:
         fill(runway, (122, 150, 92))
+    if water is not None:
+        fill(water, (86, 128, 156))
     fill(pad, (120, 122, 112))
     fill(sidewalk_zone, (150, 148, 138))
     for b in buildings:
@@ -1005,11 +1043,25 @@ def main():
     props = town_props + street_props + showcase + [list(m) for m in TELECOM_MASTS]
     arboretum_trees, arboretum_paving, arboretum_splat = make_arboretum()
     props += yard_props
-    meadow_trees, meadow_bushes, meadow_layers = make_meadow(random.Random(77))
+    wz = water_zone.Water()
+    terrain_grid, level_grid, water_poly = make_terrain(wz)
+    promenade = wz.promenade().difference(road_zone.buffer(0.6))
+    wet_zone = unary_union([water_poly.buffer(3.0), wz.promenade(), wz.foot_path().buffer(1.0)])
+    for b in buildings:
+        if box(*b["box"]).intersects(wet_zone.buffer(8.0)):
+            raise SystemExit("building near the water")
+    meadow_trees, meadow_bushes, meadow_layers = make_meadow(random.Random(77), wz, water_poly)
     props += meadow_bushes
+    props = [p for p in props if not wet_zone.contains(Point(p[:2]))]
+    for p0, p1 in wz.rail_lines():
+        props += line_props(p0, p1, 36)
+    props += wz.headwalls()
+    props += [[240.0, 709.0, 0.0, 0], [360.0, 709.0, 0.0, 0], [620.0, 731.0, math.pi, 0], [400.0, 731.0, math.pi, 0]]
+    wprops = wz.wprops(water_poly, random.Random(909))
     props += slope_props
     trees = clear_street_trees([t for t in town_trees + street_trees if not plot_zone.covers(Point(t[:2]))]
                                + arboretum_trees, props, blockers=[paths, drives]) + meadow_trees + slope_trees
+    trees = [t for t in trees if not wet_zone.contains(Point(t[:2]))]
     for p in props:
         if not (0 < p[0] < SIZE and 0 < p[1] < SIZE):
             raise SystemExit("prop out of bounds %s" % p)
@@ -1027,10 +1079,13 @@ def main():
     geoms = {
         "road": road_zone, "sidewalk": sidewalk_zone, "curb": curb_zone, "marks": marks, "parking_asphalt": pad_poly,
         "gravel": paths, "parking_concrete": drives,
+        "plaza": promenade, "water": water_poly,
     }
     geoms.update(meadow_layers)
-    layer_names = ["water", "rail", "road", "sidewalk", "curb", "marks", "gravel", "flower", "plaza", "shore", "marsh",
+    layer_names = ["water", "rail", "road", "sidewalk", "curb", "marks", "gravel", "flower", "plaza", "marsh",
                    "parking_asphalt", "parking_concrete"]
+    bridge_all = wz.bridge_records(None)
+    foot_gravel = wz.foot_path().difference(road_zone)
     splat = splat_b64()
 
     chunks = []
@@ -1046,6 +1101,8 @@ def main():
             for name, patch in arboretum_paving.items():
                 if cb.intersects(patch):
                     layers[name] = layers.get(name, []) + triangulate(patch.intersection(cb), ox, oz)
+            if cb.intersects(foot_gravel):
+                layers["gravel"] = layers.get("gravel", []) + triangulate(foot_gravel.intersection(cb), ox, oz)
             patches = [(rect, color) for rect, color in arboretum_splat if cb.intersects(box(*rect))]
             chunk_splat = splat_b64(patches, ox, oz) if patches else splat
             blds = []
@@ -1068,16 +1125,30 @@ def main():
                            if int(s[0] // CHUNK) == cx and int(s[1] // CHUNK) == cz]
             if chunk_sites:
                 data["sites"] = chunk_sites
+            wflat = layers["water"]
+            if wflat:
+                wflow = []
+                for i in range(0, len(wflat), 2):
+                    fx, fz = wz.flow(wflat[i] + ox, wflat[i + 1] + oz)
+                    wflow += [r2(fx), r2(fz)]
+                data["wflow"] = wflow
+            chunk_bridges = [[r2(b[0] - ox), r2(b[1] - oz), r2(b[2] - ox), r2(b[3] - oz), b[4], b[5], b[6]] for b in bridge_all
+                             if int(((b[0] + b[2]) / 2) // CHUNK) == cx and int(((b[1] + b[3]) / 2) // CHUNK) == cz]
+            if chunk_bridges:
+                data["bridges"] = chunk_bridges
+            chunk_wprops = [[r2(w[0] - ox), r2(w[1] - oz), w[2], w[3], r2(w[4])] for w in wprops
+                            if int(w[0] // CHUNK) == cx and int(w[1] // CHUNK) == cz]
+            if chunk_wprops:
+                data["wprops"] = chunk_wprops
             add_farmland(data, cb, patches)
             write_gz(region_dir / "chunks" / ("c_%d_%d.json.gz" % (cx, cz)), data)
             chunks.append([cx, cz])
 
-    tw = int(math.ceil((SIZE - TERRAIN_ORIGIN[0] + 72.0) / TERRAIN_CELL)) + 1
-    th = tw
-    heights = [terrain_height(TERRAIN_ORIGIN[0] + ix * TERRAIN_CELL, TERRAIN_ORIGIN[1] + iz * TERRAIN_CELL)
-               for iz in range(th) for ix in range(tw)]
+    th, tw = terrain_grid.shape
+    heights = terrain_grid.ravel().tolist()
     (region_dir / "height.bin").write_bytes(struct.pack("<%df" % (tw * th), *heights))
-    mm = minimap(region_dir / "minimap.png", road_zone, sidewalk_zone, buildings, pad_poly, runway_poly)
+    (region_dir / "water_level.bin").write_bytes(struct.pack("<%df" % (tw * th), *level_grid.ravel().tolist()))
+    mm = minimap(region_dir / "minimap.png", road_zone, sidewalk_zone, buildings, pad_poly, runway_poly, water_poly)
 
     write_gz(region_dir / "walks.json.gz", walks)
     roads_out = {
@@ -1096,7 +1167,8 @@ def main():
         "bus_stops": [], "stations": [], "bus_routes": [], "landmarks": [], "plazas": [], "pins": [],
         "minimap": mm, "attribution": "", "sandbox": True, "surfaces": SURFACES, "airstrips": airstrip_region(),
         "terrain": {"file": "height.bin", "origin": list(TERRAIN_ORIGIN), "cell": TERRAIN_CELL, "w": tw, "h": th,
-                    "min": 0.0, "max": round(max(heights), 3), "source": "flat test terrain with hills and a slope zone"},
+                    "min": round(min(heights), 3), "max": round(max(heights), 3), "source": "flat test terrain with hills, a slope zone and carved water",
+                    "water": {"file": "water_level.bin"}},
     }
     (region_dir / "region.json").write_text(json.dumps(region, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
     manifest = {"pieces": [{"region": REGION, "own": [0.0, 0.0, SIZE, SIZE]}], "spawn_region": REGION}
