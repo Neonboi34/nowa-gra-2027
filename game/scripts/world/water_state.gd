@@ -19,6 +19,10 @@ const CAR_EJECT_DELAY := 1.5
 const CAR_FLOOD_DELAY := 3.0
 const CAR_FLOOD_RATE_MAX := 2.0
 const CAR_DRY_RATE := 0.5
+const SKIP_SPEED := 20.0
+const SKIP_DEPTH := 0.6
+const SKIP_KEEP := 0.76
+const SKIP_GRAVITY := 12.0
 
 
 static func depth_at(x: float, z: float) -> float:
@@ -73,6 +77,14 @@ static func vehicle_drag(depth: float, body_height: float) -> float:
 		return 0.0
 	var span := maxf(flood_depth(body_height) - CAR_WET, 0.05)
 	return lerpf(0.3, 1.1, clampf((depth - CAR_WET) / span, 0.0, 1.0))
+
+
+static func skip_speed(mass: float) -> float:
+	return SKIP_SPEED * maxf(1.0, sqrt(mass / 1350.0))
+
+
+static func skip_lift(speed: float) -> float:
+	return clampf(speed * 0.26, 3.0, 8.0)
 
 
 static func soak_step(soak: float, depth: float, body_height: float, delta: float) -> float:
