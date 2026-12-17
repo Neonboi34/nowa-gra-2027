@@ -855,6 +855,7 @@ static func _build_extra(st: SurfaceTool, kind: int) -> void:
 			var tc := Color(0.95, 0.95, 0.93)
 			_cyl(st, Vector3.ZERO, 0.05, 0.05, 0.7, tc * 0.9, 6)
 			_cyl(st, Vector3(0, 0.7, 0), 0.52, 0.52, 0.04, tc, 10)
+			_annulus(st, 0.74, 0.0, 0.52, tc, 10)
 			_box(st, Vector3(0, 0.02, 0), Vector3(0.7, 0.03, 0.06), tc * 0.85)
 			_box(st, Vector3(0, 0.02, 0), Vector3(0.06, 0.03, 0.7), tc * 0.85)
 		GARDEN_CHAIR:
@@ -881,6 +882,7 @@ static func _build_extra(st: SurfaceTool, kind: int) -> void:
 			for hy in [0.18, 0.74]:
 				_cyl(st, Vector3(0, hy, 0), 0.41, 0.405, 0.05, Color(0.45, 0.46, 0.48), 10)
 			_cyl(st, Vector3(0, 0.95, 0), 0.38, 0.37, 0.03, bw * 0.8, 10)
+			_annulus(st, 0.98, 0.0, 0.37, bw * 0.8, 10)
 			_box(st, Vector3(0, 0.22, 0.43), Vector3(0.07, 0.07, 0.1), Color(0.5, 0.5, 0.52))
 		COMPOST:
 			var cw := Color(0.72, 0.58, 0.4)

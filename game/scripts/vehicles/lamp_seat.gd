@@ -5,9 +5,11 @@ const LIFT := 0.012
 const REACH := 0.3
 const STEP := 0.02
 const MAX_SHIFT := 0.5
+const CELL := 0.2
 
 static var _cache: Dictionary = {}
 static var _res: Dictionary = {}
+static var _grids: Dictionary = {}
 
 
 static func _tops(mesh: Mesh) -> PackedVector3Array:
@@ -26,13 +28,38 @@ static func _tops(mesh: Mesh) -> PackedVector3Array:
 				out.append(verts[t + 1])
 				out.append(verts[t + 2])
 	_cache[key] = out
+	_grids[key] = _grid(out)
 	return out
 
 
-static func top_at(tops: PackedVector3Array, x: float, z: float, y_ref: float) -> float:
+static func _cell(ix: int, iz: int) -> int:
+	return (ix + 4096) * 8192 + (iz + 4096)
+
+
+static func _grid(tops: PackedVector3Array) -> Dictionary:
+	var grid := {}
+	for t in range(0, tops.size() - 2, 3):
+		var a := tops[t]
+		var b := tops[t + 1]
+		var c := tops[t + 2]
+		var x0 := floori((minf(a.x, minf(b.x, c.x)) - 0.01) / CELL)
+		var x1 := floori((maxf(a.x, maxf(b.x, c.x)) + 0.01) / CELL)
+		var z0 := floori((minf(a.z, minf(b.z, c.z)) - 0.01) / CELL)
+		var z1 := floori((maxf(a.z, maxf(b.z, c.z)) + 0.01) / CELL)
+		for ix in range(x0, x1 + 1):
+			for iz in range(z0, z1 + 1):
+				var k := _cell(ix, iz)
+				var list: PackedInt32Array = grid.get(k, PackedInt32Array())
+				list.append(t)
+				grid[k] = list
+	return grid
+
+
+static func top_at(tops: PackedVector3Array, grid: Dictionary, x: float, z: float, y_ref: float) -> float:
 	var best := -INF
 	var gap := INF
-	for t in range(0, tops.size() - 2, 3):
+	var cell: PackedInt32Array = grid.get(_cell(floori(x / CELL), floori(z / CELL)), PackedInt32Array())
+	for t in cell:
 		var a := tops[t]
 		var b := tops[t + 1]
 		var c := tops[t + 2]
@@ -65,6 +92,7 @@ static func _seat(mesh: Mesh, pos: Vector3, half: Vector2) -> Vector3:
 	var tops := _tops(mesh)
 	if tops.is_empty():
 		return pos
+	var grid: Dictionary = _grids[mesh.get_instance_id()]
 	var toward := -signf(pos.z) if absf(pos.z) > 0.01 else 0.0
 	var shift := 0.0
 	while shift <= MAX_SHIFT:
@@ -73,7 +101,7 @@ static func _seat(mesh: Mesh, pos: Vector3, half: Vector2) -> Vector3:
 		var ok := true
 		for dx in [-1.0, 0.0, 1.0]:
 			for dz in [-1.0, 0.0, 1.0]:
-				var y := top_at(tops, pos.x + dx * half.x, z + dz * half.y, pos.y - LIFT)
+				var y := top_at(tops, grid, pos.x + dx * half.x, z + dz * half.y, pos.y - LIFT)
 				if y == -INF:
 					ok = false
 				else:

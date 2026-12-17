@@ -143,5 +143,13 @@ func _init() -> void:
 			if face.dot((a + b + c) / 3.0 - centre) > 0.0 and face.dot(norms[t * 3]) > 0.0:
 				outward += 1
 		_check(float(outward) / float(tris) > 0.55, "mesh %d faces front-facing outward (%d of %d)" % [id, outward, tris])
+	for id: int in [PropMeshes.GARDEN_TABLE, PropMeshes.BARREL]:
+		var up_area := 0.0
+		var verts2: PackedVector3Array = (PropMeshes.mesh(id) as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		for t in verts2.size() / 3:
+			var face2 := (verts2[t * 3 + 2] - verts2[t * 3]).cross(verts2[t * 3 + 1] - verts2[t * 3])
+			if face2.y > 0.0 and absf(verts2[t * 3].y - verts2[t * 3 + 1].y) < 0.001 and absf(verts2[t * 3].y - verts2[t * 3 + 2].y) < 0.001 and verts2[t * 3].y > 0.6:
+				up_area += face2.y * 0.5
+		_check(up_area > 0.4, "mesh %d has a solid top (%.2f m2)" % [id, up_area])
 	print("ALL OK" if _fails == 0 else "FAILED: %d" % _fails)
 	quit(1 if _fails > 0 else 0)

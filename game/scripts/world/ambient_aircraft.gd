@@ -7,6 +7,7 @@ const RATE := 22050.0
 const SOUND_C := 340.0
 const HIDE_MARGIN := 8.0
 const SQRT2 := 1.4142
+const ROOF_MARGIN := 9.0
 
 var kind := Kind.PLANE
 var heading := 0.0
@@ -44,6 +45,9 @@ var _cur_agl := 0.0
 var _ph_blade := 0.0
 var _orbiting := false
 var _orbit_end := 0.0
+var _roof_y := -INF
+var _roof_cd := 0.0
+var _ray := PhysicsRayQueryParameters3D.new()
 
 
 func start(k: Kind, at: Vector3, head: float, speed: float, height: float, cam: Camera3D, lis: Node3D) -> void:
@@ -95,7 +99,7 @@ func _build() -> void:
 		tm.mesh = parts["tail"]
 		tm.material_override = mat
 		_tail.add_child(tm)
-		_shadow.mesh = AircraftMesh.heli_shadow()
+		_shadow.visible = false
 	else:
 		var duster := kind == Kind.DUSTER
 		var style := {"body": Color(0.93, 0.8, 0.2), "accent": Color(0.15, 0.4, 0.2), "duster": true} if duster else {
@@ -170,7 +174,15 @@ func step(delta: float) -> void:
 	_cur_agl = lerpf(_cur_agl, want, 1.0 - exp(-1.2 * delta))
 	var gy := Terrain.height(position.x, position.z)
 	var floor_y := gy + _cur_agl
+	if kind != Kind.PLANE:
+		_roof_cd -= delta
+		if _roof_cd <= 0.0:
+			_roof_cd = 0.12
+			_roof_y = _roof_ahead()
+		floor_y = maxf(floor_y, _roof_y + ROOF_MARGIN)
 	position.y = lerpf(position.y, floor_y, 1.0 - exp(-2.5 * delta)) if age > 0.5 else floor_y
+	if kind != Kind.PLANE:
+		position.y = maxf(position.y, _roof_y + ROOF_MARGIN * 0.5)
 	var bank_goal := clampf(_turn * air_speed / 9.81, -0.6, 0.6)
 	bank = lerpf(bank, bank_goal, 1.0 - exp(-2.0 * delta))
 	var pitch := 0.05 if kind == Kind.HELI else 0.0
@@ -187,6 +199,23 @@ func step(delta: float) -> void:
 	if camera != null and is_instance_valid(camera):
 		_root.visible = camera.global_position.y > position.y + (-3.0 if kind == Kind.HELI else HIDE_MARGIN)
 	_sound(delta)
+
+
+func _roof_ahead() -> float:
+	if not is_inside_tree():
+		return -INF
+	var space := get_world_3d().direct_space_state
+	var best := -INF
+	var flat := Vector3(ground_vel.x, 0.0, ground_vel.z)
+	_ray.collision_mask = 1
+	for t in [0.0, 1.2, 2.4, 3.6]:
+		var p := position + flat * float(t)
+		_ray.from = Vector3(p.x, position.y + 80.0, p.z)
+		_ray.to = Vector3(p.x, Terrain.height(p.x, p.z) - 0.1, p.z)
+		var hit := space.intersect_ray(_ray)
+		if not hit.is_empty():
+			best = maxf(best, (hit["position"] as Vector3).y)
+	return best
 
 
 func _orbit_turn(default_turn: float, delta: float) -> float:
