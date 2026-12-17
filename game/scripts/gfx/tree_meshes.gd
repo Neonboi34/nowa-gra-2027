@@ -287,7 +287,8 @@ static func _branch(st: TreeSurface, start: Vector3, end: Vector3, base: float, 
 		var light := bark.darkened(0.06 * ((i * 3) % 5))
 		var dark := light.darkened(0.22)
 		_face(st, lo, lo_next, hi_next, dark, dark, light)
-		_face(st, lo, hi_next, hi, dark, light, light)
+		if tip > 0.0:
+			_face(st, lo, hi_next, hi, dark, light, light)
 		if capped:
 			_face(st, end, hi, hi_next, bark, light, light)
 		if marked:
@@ -313,23 +314,13 @@ static func _tone(color: Color, light: float, warmth: float = 0.0) -> Color:
 		color.b * light * (1.0 - warmth), color.a).clamp()
 
 
-static func _clump(st: TreeSurface, center: Vector3, size: Vector3, detail: int, tag: int,
-		sweep: Vector3 = Vector3.ZERO) -> void:
-	if st.variant == VARIANT_COUNT - 1 and AUTUMN.has(st.kind) and tag == 2 + st.kind % 3:
-		return
+static func _pad(st: TreeSurface, center: Vector3, size: Vector3, detail: int, tag: int) -> void:
 	var rounded := st.kind != PINE
-	if detail != SMALL and st.kind != WILLOW:
+	if detail != SMALL:
 		var azimuth := st.rng.randf_range(0.0, TAU)
 		var offset := _radial(azimuth, 0.79, st.rng.randf_range(-0.49, 0.58))
-		_clump(st, center + size * offset, size * 0.54, SMALL, tag + 40, sweep * 0.5)
-		if rounded:
-			var state := st.rng.state
-			var fringe := _radial(azimuth + 2.35, 0.76, 0.28 - offset.y * 0.65)
-			_clump(st, center + size * fringe, size * 0.43, SMALL, tag + 80, sweep * 0.4)
-			st.rng.state = state
-			size *= 0.77
-		else:
-			size *= 0.89
+		_pad(st, center + size * offset, size * 0.54, SMALL, tag + 40)
+		size *= 0.89
 	st.tag = tag
 	var sides := 6 if detail == LARGE else (5 if detail == MEDIUM else 4)
 	var rings := 1 if rounded and detail == SMALL else 2
@@ -339,7 +330,6 @@ static func _clump(st: TreeSurface, center: Vector3, size: Vector3, detail: int,
 		st.rng.randf_range(0.90, 1.08))
 	var outward := (center - st.center).normalized()
 	var color := _tone(CROWNS[st.kind], st.rng.randf_range(0.94, 1.05), 0.065 * sin(tag * 2.4 + st.bearing))
-	var amplitude := 0.22 if st.kind == MAPLE else 0.16
 	var start := st.vertices.size()
 	for ring in rings:
 		var y := 0.0 if rings == 1 else ring * 2.0 - 1.0
@@ -347,11 +337,11 @@ static func _clump(st: TreeSurface, center: Vector3, size: Vector3, detail: int,
 		var radius := 1.0 if rings == 1 else 0.87
 		for i in sides:
 			var a := yaw + TAU * i / sides + 0.37 * y
-			var wave := amplitude * sin(3.0 * a + phase) + 0.066 * cos(2.0 * a - yaw)
+			var wave := 0.16 * sin(3.0 * a + phase) + 0.066 * cos(2.0 * a - yaw)
 			var direction := _radial(a, 1.0)
 			var rise := h + 0.085 * sin(2.0 * a + phase) + 0.068 * cos(a - yaw)
 			var local := direction * radius * (1.0 + wave) + Vector3.UP * rise
-			var p := center + radii * local - sweep * (0.72 * h + 0.28 * h * h)
+			var p := center + radii * local
 			var normal := (local / radii).normalized()
 			if rounded:
 				normal = (p - center).normalized()
@@ -362,10 +352,10 @@ static func _clump(st: TreeSurface, center: Vector3, size: Vector3, detail: int,
 		if ring > 0:
 			st.connect_rings(start + (ring - 1) * sides, sides)
 	var cap := radii.y * 0.95
-	var bottom := st.point(center - Vector3.UP * cap + sweep * 0.44,
-		(Vector3.DOWN * cap + sweep * 0.44).normalized() if rounded else (Vector3.DOWN + outward * 0.2).normalized(), _tone(color, 0.48))
-	var top := st.point(center + Vector3.UP * cap - sweep,
-		(Vector3.UP * cap - sweep).normalized() if rounded else (Vector3.UP + outward * 0.2).normalized(), _tone(color, 1.09, -0.06))
+	var bottom := st.point(center - Vector3.UP * cap,
+		Vector3.DOWN if rounded else (Vector3.DOWN + outward * 0.2).normalized(), _tone(color, 0.48))
+	var top := st.point(center + Vector3.UP * cap,
+		Vector3.UP if rounded else (Vector3.UP + outward * 0.2).normalized(), _tone(color, 1.09, -0.06))
 	var last := start + (rings - 1) * sides
 	for i in sides:
 		var j := (i + 1) % sides
@@ -373,9 +363,92 @@ static func _clump(st: TreeSurface, center: Vector3, size: Vector3, detail: int,
 		st.triangle(top, last + i, last + j)
 
 
+static func _leaf_point(st: TreeSurface, center: Vector3, offset: Vector3, extent: Vector3, color: Color) -> int:
+	var p := center + offset
+	var normal := offset.normalized()
+	var local := (p - st.center) / extent
+	var exposure := smoothstep(0.08, 1.0, local.length())
+	var height := clampf(local.y, -1.0, 1.0)
+	var light := 0.69 + 0.25 * exposure + 0.10 * height + 0.22 * normal.y
+	return st.point(p, normal, _tone(color, light, 0.045 * normal.y))
+
+
+static func _lobe(st: TreeSurface, center: Vector3, shape: Basis, axis: Vector3, extent: Vector3, color: Color) -> void:
+	var across := axis.cross(Vector3.UP).normalized().rotated(axis, st.rng.randf_range(0.0, TAU))
+	var along := across.cross(axis)
+	var reach := st.rng.randf_range(0.70, 0.81)
+	var origin := center + shape * (axis * reach)
+	var rim := st.vertices.size()
+	for i in 6:
+		var a := i * TAU / 6.0
+		var edge := across * cos(a) + along * sin(a)
+		_leaf_point(st, origin, shape * (edge * 0.51 + axis * (0.46 - reach)), extent, color)
+	var cap := st.vertices.size()
+	for i in 3:
+		var a := (2 * i + 1) * TAU / 6.0
+		var edge := across * cos(a) + along * sin(a)
+		var tip := edge * 0.31 + axis * (0.46 if i == 0 else 0.37)
+		_leaf_point(st, origin, shape * tip, extent, color)
+	for i in 3:
+		var a := rim + 2 * i
+		var b := rim + (2 * i + 2) % 6
+		st.triangle(a, a + 1, cap + i)
+		st.triangle(a + 1, b, cap + i)
+		st.triangle(cap + i, b, cap + (i + 1) % 3)
+	st.triangle(cap, cap + 1, cap + 2)
+
+
+static func _clump(st: TreeSurface, center: Vector3, size: Vector3, detail: int, tag: int,
+		sweep: Vector3 = Vector3.ZERO) -> void:
+	if st.variant == VARIANT_COUNT - 1 and AUTUMN.has(st.kind) and tag == 2 + st.kind % 3:
+		return
+	if st.kind == PINE or st.kind == WILLOW:
+		_pad(st, center, size, detail, tag)
+		return
+	var crown: Vector2 = CROWN_SIZES.get(st.kind, Vector2.ONE)
+	var extent := Vector3(crown.x, maxf(0.3, crown.y - st.center.y), crown.x)
+	var radii := size * Vector3(st.rng.randf_range(0.94, 1.06), st.rng.randf_range(0.95, 1.06),
+		st.rng.randf_range(0.94, 1.06))
+	var shape := Basis.from_scale(radii)
+	shape.y -= sweep
+	var color := _tone(CROWNS[st.kind], st.rng.randf_range(0.94, 1.04), 0.055 * sin(tag * 2.4 + st.bearing))
+	var yaw := st.rng.randf_range(0.0, TAU)
+	var sides := 6 if detail == LARGE else 5
+	var rings := 3 if detail == LARGE else 2
+	st.tag = tag
+	var first := st.vertices.size()
+	for ring in rings:
+		var h := sin(PI * (float(ring + 1) / (rings + 1) - 0.47))
+		for i in sides:
+			var a := yaw + TAU * (i + 0.5 * ring) / sides
+			var y := h + 0.045 * sin(2.0 * a + tag)
+			var d := _radial(a, sqrt(1.0 - y * y), y)
+			_leaf_point(st, center, shape * d, extent, color)
+		if ring > 0:
+			st.connect_rings(first + (ring - 1) * sides, sides)
+	var last := first + (rings - 1) * sides
+	var bottom := _leaf_point(st, center, -shape.y, extent, color)
+	var top := _leaf_point(st, center, shape.y, extent, color)
+	for i in sides:
+		var j := (i + 1) % sides
+		st.triangle(bottom, first + j, first + i)
+		st.triangle(top, last + i, last + j)
+	if detail == SMALL:
+		return
+	var outward := center - st.center
+	var heading := atan2(outward.z, outward.x) + st.rng.randf_range(-0.42, 0.42)
+	var sign_side := 1.0 if tag % 2 == 0 else -1.0
+	for i in 2:
+		var angle := heading + sign_side * (1.91 * i - 0.75)
+		var lift := st.rng.randf_range(-0.38, 0.21) if i == 0 else st.rng.randf_range(0.45, 1.35)
+		var axis := _radial(angle, 1.0, lift).normalized()
+		st.tag = tag + 40 * (i + 1)
+		_lobe(st, center, shape, axis, extent, color)
+
+
 static func _tuft(st: TreeSurface, root: Vector3, end: Vector3, size: Vector3, detail: int,
 		tag: int, sweep: Vector3 = Vector3.ZERO, bark: Color = BARK) -> void:
-	_branch(st, root, end, 0.015 if detail == SMALL else 0.027, 0.006, bark, 3)
+	_branch(st, root, end, 0.015 if detail == SMALL else 0.027, 0.006 if st.kind == PINE else 0.0, bark, 3)
 	_clump(st, end, size, detail, tag, sweep)
 
 
@@ -389,16 +462,19 @@ static func _lobed_blob() -> ArrayMesh:
 	var bark := Color(0.90, 0.41, 0.36, 0)
 	st.center = _radial(st.bearing + PI, 0.10, 0.04)
 	for i in 5:
-		var angle := _heading(st, i, 5, 0.45)
+		var angle := _heading(st, i, 5, 0.67)
 		var fork := _radial(angle, 0.34, -0.13)
 		_branch(st, Vector3.DOWN * 0.39, fork, 0.052, 0.028, bark)
 		var side := _radial(angle + PI * 0.5, 0.22)
 		var outer := _radial(angle, st.rng.randf_range(0.57, 0.69), st.rng.randf_range(-0.35, -0.12))
-		_tuft(st, fork, outer, Vector3(0.42, 0.41, 0.40), MEDIUM, i + 6, Vector3.ZERO, bark)
-		_tuft(st, fork, outer + side * 1.35 + Vector3.UP * 0.14, Vector3(0.28, 0.26, 0.29), SMALL, i + 1, Vector3.ZERO, bark)
-		var upper := st.center + _radial(angle - 0.25, 0.41, st.rng.randf_range(0.12, 0.36))
-		_tuft(st, fork, upper, Vector3(0.49, 0.44, 0.47), LARGE, i + 11, Vector3.ZERO, bark)
-	_tuft(st, Vector3.DOWN * 0.39, st.center + Vector3.UP * 0.44, Vector3(0.44, 0.38, 0.41), MEDIUM, 16, Vector3.ZERO, bark)
+		_tuft(st, fork, outer, Vector3(0.36, 0.36, 0.34), MEDIUM, i + 6, Vector3.ZERO, bark)
+		var tip := outer + side * 1.42 + _radial(angle, 0.09, st.rng.randf_range(-0.09, 0.19))
+		_tuft(st, fork, tip, Vector3(0.23, 0.22, 0.23), SMALL, i + 1, Vector3.ZERO, bark)
+		var upper := st.center + _radial(angle - 0.25, 0.44, st.rng.randf_range(0.10, 0.34))
+		_tuft(st, fork, upper, Vector3(0.41, 0.39, 0.40), LARGE, i + 11, Vector3.ZERO, bark)
+	for i in 3:
+		var peak := st.center + _radial(st.bearing + TAU * i / 3.0, 0.23, 0.48 - 0.08 * i)
+		_tuft(st, Vector3.DOWN * 0.39, peak, Vector3(0.31, 0.30, 0.31), MEDIUM, 16 + i, Vector3.ZERO, bark)
 	return st.commit()
 
 
@@ -451,17 +527,20 @@ static func _birch(st: TreeSurface, variant: int) -> void:
 		var angle := _heading(st, sector, count, 0.90)
 		var root := collar.lerp(top, 0.41 + 0.41 * t)
 		var elbow := root + _radial(angle, 0.32 - 0.14 * t, 0.37)
-		var tip := elbow + _radial(angle + 0.23, 0.48 - 0.17 * t, 0.04)
-		_branch(st, root, elbow, 0.032 - 0.012 * t, 0.015, bark)
-		_tuft(st, elbow, tip, Vector3(0.31, 0.33, 0.29), MEDIUM, i + 10, _radial(angle, 0.10), bark)
-		var fringe := tip + _radial(angle + 0.75, 0.17, -0.21)
-		_tuft(st, tip, fringe, Vector3(0.20, 0.33, 0.17), SMALL, i + 1, _radial(angle, 0.12))
-		if i == 1 or i == count - 2:
+		var tip := elbow + _radial(angle + 0.23, st.rng.randf_range(0.39, 0.53) - 0.17 * t, 0.04)
+		_branch(st, root, elbow, 0.032 - 0.012 * t, 0.015, bark, 3)
+		_tuft(st, elbow, tip, Vector3(0.27, 0.30, 0.26), MEDIUM, i + 10, _radial(angle, 0.07), bark)
+		var fringe := tip + _radial(angle + 0.75, 0.16, st.rng.randf_range(-0.32, -0.20))
+		_tuft(st, tip, fringe, Vector3(0.17, 0.24, 0.16), SMALL, i + 1, _radial(angle, 0.08))
+		if i == 1 or i == count - 2 or (count < 7 and i == 2):
 			var plume := elbow + _radial(angle - 0.95, 0.23, 0.18)
-			_tuft(st, elbow, plume, Vector3(0.33, 0.31, 0.34), LARGE, 20 + i, Vector3.ZERO, bark)
+			_tuft(st, elbow, plume, Vector3(0.29, 0.28, 0.29), LARGE, 20 + i, Vector3.ZERO, bark)
+		if i == 0 or i == count - 3:
+			var drop := fringe + _radial(angle - 0.74, 0.09, -0.22)
+			_tuft(st, fringe, drop, Vector3(0.13, 0.17, 0.12), SMALL, 35 + i, _radial(angle, 0.05))
 	for i in 2:
 		var tuft := top + _radial(st.bearing + i * PI, 0.17, i * 0.20 - 0.10)
-		_tuft(st, top, tuft, Vector3(0.27, 0.34, 0.25), MEDIUM, i + 30, Vector3.ZERO, bark)
+		_tuft(st, top, tuft, Vector3(0.24, 0.29, 0.23), MEDIUM, i + 30, Vector3.ZERO, bark)
 
 
 static func _oak(st: TreeSurface, variant: int) -> void:
@@ -472,21 +551,24 @@ static func _oak(st: TreeSurface, variant: int) -> void:
 	var crest := st.center + Vector3.UP * 0.62
 	_branch(st, fork, leader, 0.115, 0.082)
 	_branch(st, leader, crest, 0.084, 0.026)
-	_clump(st, crest, Vector3(0.58, 0.46, 0.55), MEDIUM, 19)
+	_clump(st, crest, Vector3(0.48, 0.43, 0.47), MEDIUM, 19)
+	for i in 2:
+		var bud := crest + _radial(st.bearing + 0.87 + PI * i, 0.47, 0.09 - 0.17 * i)
+		_tuft(st, crest, bud, Vector3(0.32, 0.28, 0.31), SMALL, 20 + i)
 	for i in 5:
 		var angle := _heading(st, i, 5, 0.55 + 0.16 * variant)
 		var knee := _radial(angle - 0.39, 0.51, st.rng.randf_range(1.38, 1.68))
 		var knuckle := _radial(angle + 0.10, 0.86, knee.y + 0.36)
 		_branch(st, fork, knee, 0.108, 0.082)
-		_branch(st, knee, knuckle, 0.087, 0.067)
-		var extent := st.rng.randf_range(1.04, 1.49)
+		_branch(st, knee, knuckle, 0.087, 0.067, BARK, 3)
+		var extent := st.rng.randf_range(1.01, 1.32) + (0.16 if i == 1 + variant else 0.0)
 		var outer := _radial(angle - 0.11, extent, knuckle.y + 0.31)
-		var high := st.center + _radial(angle + 0.16, 0.72, st.rng.randf_range(0.14, 0.51))
-		var spur := _radial(angle + 0.32, extent + 0.03, knuckle.y + 0.17)
-		_branch(st, knuckle, high, 0.058, 0.017)
-		_clump(st, high, Vector3(0.69, 0.53, 0.65), LARGE, i + 11)
-		_tuft(st, knuckle, outer, Vector3(0.53, 0.39, 0.53), MEDIUM, i + 6)
-		_tuft(st, knuckle, spur, Vector3(0.36, 0.30, 0.34), SMALL, i + 1)
+		var high := st.center + _radial(angle + 0.16, st.rng.randf_range(0.63, 0.82), st.rng.randf_range(0.12, 0.49))
+		var spur := _radial(angle + 0.30, extent + 0.10, knuckle.y + 0.17)
+		_branch(st, knuckle, high, 0.058, 0.0, BARK, 3)
+		_clump(st, high, Vector3(0.59, 0.49, 0.56), LARGE if i % 2 == 0 else MEDIUM, i + 11)
+		_tuft(st, knuckle, outer, Vector3(0.46, 0.39, 0.45), MEDIUM, i + 6)
+		_tuft(st, knuckle, spur, Vector3(0.30, 0.28, 0.30), SMALL, i + 1)
 
 
 static func _round_crown(st: TreeSurface, variant: int) -> void:
@@ -506,25 +588,29 @@ static func _round_crown(st: TreeSurface, variant: int) -> void:
 	st.center = _radial(st.bearing + PI, 0.13, height + rise * 0.18)
 	var count := 6 if variant == 1 else 5
 	for i in count:
-		var angle := _heading(st, i, count, 0.71 if maple else 0.19)
+		var angle := _heading(st, i, count, 0.84 if maple else 0.38)
 		var root := collar.lerp(top, 0.38 + 0.06 * (i % 3))
 		var elbow := _radial(angle - 0.24, spread * 0.58, root.y + 0.44)
-		_branch(st, root, elbow, radius * 0.61, radius * 0.39)
+		_branch(st, root, elbow, radius * 0.61, radius * 0.39, BARK, 3)
 		var y := height + st.rng.randf_range(-0.26, 0.02) + (0.29 if chestnut else 0.0)
 		var end := _radial(angle, spread * st.rng.randf_range(0.84, 1.07), y)
-		var lobe := end + _radial(angle + 1.04, spread * 0.39, 0.19 if maple else -0.23)
-		_tuft(st, elbow, end, size * 0.96, MEDIUM, i + 10)
-		_tuft(st, end, lobe, size * 0.68, SMALL, i + 1)
+		var lobe := end + _radial(angle + 1.04, size.x * st.rng.randf_range(0.68, 0.91), 0.17 if maple else -0.21)
+		_tuft(st, elbow, end, size * 0.84, MEDIUM, i + 10)
+		_tuft(st, end, lobe, size * 0.57, SMALL, i + 1)
+		if i == 1 + variant:
+			var spur := end + _radial(angle - 0.49, size.x * 0.85, 0.07)
+			_tuft(st, end, spur, size * 0.48, SMALL, 33)
 		if count == 5 or i % 3 != 1:
 			var reach := spread * (0.76 if maple else 0.60)
 			var lift := rise * st.rng.randf_range(0.31, 0.55)
 			if maple:
 				lift += 0.20 if i % 2 == 0 else -0.16
 			var upper := st.center + _radial(angle - 0.28, reach, lift)
-			_tuft(st, elbow, upper, size * 1.13, LARGE, i + 20)
+			var detail := MEDIUM if count == 6 and i == 3 else LARGE
+			_tuft(st, elbow, upper, size * 0.98, detail, i + 20)
 	for i in 2:
 		var peak := top + _radial(st.bearing + PI * i, 0.37 if maple else 0.23, 0.13 - i * 0.16)
-		_tuft(st, top, peak, size * 1.02, MEDIUM, i + 30)
+		_tuft(st, top, peak, size * 0.88, MEDIUM, i + 30)
 
 
 static func _willow(st: TreeSurface, variant: int) -> void:
@@ -667,18 +753,24 @@ static func _orchard(st: TreeSurface, variant: int) -> void:
 		if fruit:
 			knee = _radial(angle - 0.49, 0.45, st.rng.randf_range(0.82, 1.06))
 			end = _radial(angle, st.rng.randf_range(0.76, 0.96), st.rng.randf_range(1.23, 1.48))
-		_branch(st, root, knee, 0.055 if fruit else 0.029, 0.033 if fruit else 0.018, bark)
-		var size := Vector3(0.43, 0.34, 0.44) if fruit else Vector3(0.31, 0.23, 0.28)
+		_branch(st, root, knee, 0.055 if fruit else 0.029, 0.033 if fruit else 0.018, bark, 3)
+		var size := Vector3(0.37, 0.32, 0.38) if fruit else Vector3(0.27, 0.23, 0.25)
 		_tuft(st, knee, end, size, MEDIUM, i + 10)
-		var tuft := end + _radial(angle + 1.3, size.x * 0.84, 0.09)
-		_tuft(st, end, tuft, size * 0.68, SMALL, i + 1)
+		var tuft := end + _radial(angle + 1.23, size.x * 0.97, st.rng.randf_range(-0.14, 0.16))
+		_tuft(st, end, tuft, size * 0.67, SMALL, i + 1)
+		if i == 1 or (i == 3 and count < 6):
+			var spur := end + _radial(angle - 0.85, size.x, 0.06)
+			_tuft(st, end, spur, size * 0.57, SMALL, 35 + i)
 		if fruit and (i < 4 if count < 6 else i % 2 == 0):
 			var spur := _radial(angle - 0.65, 0.53, end.y + 0.19)
 			_tuft(st, knee, spur, size * 1.10, LARGE, i + 20)
+		elif not fruit and i in [1, 3]:
+			var plume := knee + _radial(angle - 1.08, 0.19, 0.29)
+			_tuft(st, knee, plume, size, MEDIUM, i + 20, Vector3.ZERO, bark)
 		_berries(st, end + _radial(angle, size.x * 0.84, -0.10), 0.072 if fruit else 0.093, i + 10)
 	for i in 2:
-		var cap := st.center + _radial(st.bearing + i * PI, 0.23, 0.14)
-		var size := Vector3(0.39, 0.32, 0.36) if fruit else Vector3(0.29, 0.29, 0.28)
+		var cap := st.center + _radial(st.bearing + i * PI, 0.21, 0.23 - 0.15 * i)
+		var size := Vector3(0.34, 0.31, 0.33) if fruit else Vector3(0.25, 0.25, 0.24)
 		_tuft(st, fork, cap, size, MEDIUM, 30 + i)
 
 
@@ -714,32 +806,35 @@ static func _upright(st: TreeSurface, variant: int) -> void:
 	st.center = collar.lerp(tip, 0.66) + _radial(st.bearing + PI, 0.08)
 	var count := 5 + variant
 	for i in count:
-		var angle := i * 2.4 + st.bearing
+		var angle := i * 2.4 + st.bearing + st.rng.randf_range(-0.18, 0.18)
 		var t := float(i) / count
 		var y := lerpf(base_y, tip.y, t)
 		var stem := second if alder and i % 2 == 0 else tip
 		var root := collar.lerp(stem, (y - 0.62 - collar.y) / (stem.y - collar.y))
 		var reach := 0.26 - 0.12 * t
-		var size := Vector3(0.33 - 0.08 * t, 0.63, 0.31 - 0.08 * t)
+		var size := Vector3(0.29 - 0.06 * t, 0.43, 0.28 - 0.06 * t)
 		if st.kind == HORNBEAM:
 			reach = 0.24 + 0.23 * sin(t * PI)
-			size = Vector3(0.48, 0.51, 0.46)
+			size = Vector3(0.41, 0.44, 0.40)
 		elif alder:
 			reach = st.rng.randf_range(0.31, 0.47)
-			size = Vector3(0.34, 0.33, 0.32)
+			size = Vector3(0.30, 0.30, 0.29)
 		var knee := root + _radial(angle, reach * 0.78, 0.39)
 		var end := root + _radial(angle, reach, 0.62)
-		_branch(st, root, knee, 0.038 - t * 0.016, 0.021, bark)
+		_branch(st, root, knee, 0.038 - t * 0.016, 0.021, bark, 3)
 		var large := i % 2 == 0 and (count < 7 or i in [2, 4])
 		_tuft(st, knee, end, size, LARGE if large else MEDIUM, i + 11, Vector3.ZERO, bark)
-		var tuft := knee + _radial(angle + 1.1, size.x * 0.87, 0.09)
-		_tuft(st, knee, tuft, size * 0.72, SMALL, i + 1, Vector3.ZERO, bark)
-		if not alder and i % 2 == 1:
-			var inner := end + _radial(angle - 1.87, size.x * 0.94, 0.34 if poplar else 0.24)
-			_tuft(st, knee, inner, size * 0.87, MEDIUM, i + 21, Vector3.ZERO, bark)
+		var tuft := knee + _radial(angle + 1.1, size.x * 0.93, st.rng.randf_range(-0.05, 0.13))
+		_tuft(st, knee, tuft, size * 0.70, SMALL, i + 1, Vector3.ZERO, bark)
+		if i == 1 + variant:
+			var spur := end + _radial(angle - 0.94, size.x, 0.13)
+			_tuft(st, end, spur, size * 0.60, SMALL, 35, Vector3.ZERO, bark)
+		if i % 2 == 1:
+			var inner := end + _radial(angle - 1.87, size.x * 0.94, 0.30 if poplar else 0.20)
+			_tuft(st, knee, inner, size * 0.87, SMALL if alder else MEDIUM, i + 21, Vector3.ZERO, bark)
 	for i in 2:
 		var top := tip + _radial(st.bearing + i * PI, 0.12, 0.12 * i)
-		var size := Vector3(0.25, 0.54, 0.24) if poplar else Vector3(0.35, 0.41, 0.35)
+		var size := Vector3(0.23, 0.42, 0.22) if poplar else Vector3(0.31, 0.35, 0.31)
 		_tuft(st, tip, top, size, MEDIUM, 31 + i, Vector3.ZERO, bark)
 
 
