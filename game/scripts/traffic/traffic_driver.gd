@@ -416,7 +416,7 @@ func _physics_process(delta: float) -> void:
 		_think_i = int(get_instance_id() % THINK_EVERY)
 	_think_acc += delta
 	_think_i += 1
-	var every := THINK_EVERY if vehicle == null or vehicle.lod() == 1 else THINK_EVERY * 2
+	var every := THINK_EVERY if vehicle == null else THINK_EVERY * mini(vehicle.lod(), 3)
 	if _think_i % every != 0 and _recover_t <= 0.0:
 		return
 	var t0 := Prof.t()

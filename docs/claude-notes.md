@@ -576,3 +576,10 @@ The breakable chunk hooks cover streamed props and tree trunks, including kind 2
 - Lone "random chairs" on sidewalks were WindProps (wind level >= 2 spawns loose roadside props); the chair kind was removed.
 - Grass reach grows with camera zoom (GrassBuilder.reach_scale_for, max 1.5x, smoothed in GrassField); greenery tiles fade out at VIS_END instead of popping. Max zoom-out costs about +1 ms for the grass.
 - Open: building wall flicker near the fog-of-war edge is probably the sight.gdshader sampling the mask exactly on the wall footprint (depth reconstruction puts wall fragments on the polygon boundary); a wall-normal push was tried but changed the look, so it was reverted.
+
+## Vehicle perf, wheel suspension, ambient helicopters (veh-perf)
+- Bench: `tests/bench_vehicles.gd` (testmap, traffic 15/0/15/30/60, `--fixed-fps 60`, median frame ms + Prof sections). Headless frame cost is script time, not Jolt: about 75 us per vehicle per frame before LOD, about 45 us after.
+- Vehicle LOD is `_lod_k` (1 under 45 m, 2 under 100 m, 3 under 150 m, 4 beyond, 3 when `sight_hidden`): `_vehicle_step` and `_vehicle_visuals` run every k-th frame with accumulated delta, `_integrate_forces` returns early on skipped ticks at k>=3 when there are no contacts, TrafficDriver thinks every 3*min(k,3) ticks, mirrors and bumpers are hidden at k>=3.
+- Anything that tests a Vehicle without a Player in the scene sees it as lod 3/4 and `sight_hidden` (SightSystem). Keep a Player near it (see `test_wheel_ground.gd`) or the suspension and visuals are skipped.
+- Suspension is visual only: `CarParts.suspend` sets each wheel node y from the terrain height under that wheel (travel clamp +0.10 / -0.14 m, spring 260, damper 19), run from `Vehicle._update_tilt` for lod 1-2 cars. Terrain has no kerb geometry, so kerbs are not followed.
+- Ambient helicopters fly 20-32 m AGL, aim within 25 m of the player and orbit the player at 38-62 m for 35-70 s (`orbit_r` on `AmbientAircraft`); audio is panned by the camera right vector. Police helicopter unchanged (12 m, orbit 16 m).

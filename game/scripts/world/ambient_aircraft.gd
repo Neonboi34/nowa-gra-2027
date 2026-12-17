@@ -6,6 +6,7 @@ enum Kind { PLANE, DUSTER, HELI }
 const RATE := 22050.0
 const SOUND_C := 340.0
 const HIDE_MARGIN := 8.0
+const SQRT2 := 1.4142
 
 var kind := Kind.PLANE
 var heading := 0.0
@@ -20,6 +21,9 @@ var bank := 0.0
 var phase := 0.0
 var turn_amp := 0.07
 var silent := false
+var orbit_r := 0.0
+var orbit_dir := 1.0
+var orbit_time := 0.0
 
 var _root: Node3D
 var _rotor: Node3D
@@ -38,6 +42,8 @@ var _turn := 0.0
 var _ready_done := false
 var _cur_agl := 0.0
 var _ph_blade := 0.0
+var _orbiting := false
+var _orbit_end := 0.0
 
 
 func start(k: Kind, at: Vector3, head: float, speed: float, height: float, cam: Camera3D, lis: Node3D) -> void:
@@ -151,6 +157,8 @@ func step(delta: float) -> void:
 	age += delta
 	var spd_turn := 0.5 if kind == Kind.HELI else 1.0
 	var target_turn := sin(age * 0.19 + phase) * turn_amp * spd_turn
+	if kind == Kind.HELI and orbit_r > 0.0 and listener != null and is_instance_valid(listener):
+		target_turn = _orbit_turn(target_turn, delta)
 	_turn = lerpf(_turn, target_turn, 1.0 - exp(-1.5 * delta))
 	heading += _turn * delta
 	var fwd := forward_dir()
@@ -177,8 +185,29 @@ func step(delta: float) -> void:
 	if _prop:
 		_prop.rotation.z += 70.0 * delta
 	if camera != null and is_instance_valid(camera):
-		_root.visible = camera.global_position.y > position.y + HIDE_MARGIN
+		_root.visible = camera.global_position.y > position.y + (-3.0 if kind == Kind.HELI else HIDE_MARGIN)
 	_sound(delta)
+
+
+func _orbit_turn(default_turn: float, delta: float) -> float:
+	var c := Vector2(listener.global_position.x, listener.global_position.z)
+	var off := Vector2(position.x, position.z) - c
+	var d := off.length()
+	if not _orbiting:
+		if d > orbit_r * 2.2 or age < 4.0:
+			return default_turn
+		_orbiting = true
+		_orbit_end = age + orbit_time
+	if age > _orbit_end:
+		orbit_r = 0.0
+		return default_turn
+	air_speed = move_toward(air_speed, 19.0, 4.0 * delta)
+	var radial := off / maxf(d, 0.1)
+	var tangent := Vector2(-radial.y, radial.x) * orbit_dir
+	var want_dir := (tangent - radial * clampf((d - orbit_r) / orbit_r, -1.0, 1.0) * 0.9).normalized()
+	var want := atan2(-want_dir.x, -want_dir.y)
+	var cap := air_speed / maxf(orbit_r, 10.0) * 1.4
+	return clampf(wrapf(want - heading, -PI, PI) * 2.0, -cap, cap)
 
 
 func distance_to_listener() -> float:
@@ -201,6 +230,16 @@ func _sound(delta: float) -> void:
 	_audio.volume_db = linear_to_db(maxf(_gain, 0.0001))
 	var cutoff := lerpf(0.5, 0.06, clampf(d / reach, 0.0, 1.0))
 	var frames := _pb.get_frames_available()
+	var pan_l := 1.0
+	var pan_r := 1.0
+	var flat := Vector2(-to_l.x, -to_l.z)
+	var ref: Node3D = camera if camera != null and is_instance_valid(camera) else listener
+	var right := Vector2(ref.global_basis.x.x, ref.global_basis.x.z)
+	if flat.length() > 1.0 and right.length() > 0.01:
+		var pan := clampf(flat.normalized().dot(right.normalized()), -1.0, 1.0) * 0.85
+		var ang := (pan + 1.0) * PI * 0.25
+		pan_l = cos(ang) * SQRT2
+		pan_r = sin(ang) * SQRT2
 	var heli := kind == Kind.HELI
 	var f0 := 21.0 if heli else (92.0 if kind == Kind.PLANE else 74.0)
 	f0 *= dopp
@@ -219,7 +258,7 @@ func _sound(delta: float) -> void:
 		_lp += (raw - _lp) * cutoff
 		_lp2 += (_lp - _lp2) * cutoff
 		var s := clampf(_lp2 * 1.4, -1.0, 1.0)
-		_pb.push_frame(Vector2(s, s))
+		_pb.push_frame(Vector2(s * pan_l, s * pan_r))
 
 
 func end() -> void:

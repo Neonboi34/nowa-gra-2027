@@ -327,6 +327,20 @@ func _test_ambient() -> void:
 	cam.global_position = Vector3(0.0, low_y - 50.0, 0.0)
 	plane.step(0.1)
 	_check(not plane._root.visible and plane._shadow != null, "mesh hidden above the camera, shadow stays")
+	_check(heli.agl <= 40.0, "ambient helicopter flies low enough to be seen (%.0f m)" % heli.agl)
+	var near := 0
+	var worst := INF
+	for i in 3000:
+		heli.step(0.1)
+		var hd := Vector2(heli.position.x, heli.position.z).distance_to(Vector2(focus.global_position.x, focus.global_position.z))
+		if heli.age > 30.0 and heli.age < heli._orbit_end - 2.0 and heli._orbiting:
+			near += 1
+			worst = minf(worst, hd)
+			if hd > heli.orbit_r * 2.2:
+				near -= 1000
+		if heli.age > 120.0:
+			break
+	_check(near > 100, "helicopter circles the player (%d samples near, closest %.0f m, radius %.0f m)" % [near, worst, heli.orbit_r])
 	for i in 200:
 		mgr._timer = 100000.0
 		for a in mgr.active:
