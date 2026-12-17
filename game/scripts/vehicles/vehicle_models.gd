@@ -345,7 +345,337 @@ static func assemble(id: String, liv: String, variant: int) -> Dictionary:
 		var lp := _livery_parts(liv, sp["anchors"])
 		blocks.append_array(lp["blocks"])
 		decals.append_array(lp["decals"])
+	if not sp["two_wheel"]:
+		var opt: String = opts[variant - 1]["name"] if variant > 0 and variant <= opts.size() else ""
+		_coachwork(sp, blocks, decals, liv, opt)
 	return {"blocks": blocks, "decals": decals}
+
+
+static func _coachwork(sp: Dictionary, b: Array, d: Array, liv: String, opt: String) -> void:
+	var id: String = sp["id"]
+	var roof: Array = sp["anchors"]["roof"]
+	var y: float = roof[4]
+	var x: float = roof[2]
+	var f: float = roof[1]
+	var r: float = roof[3]
+	var trim := {"side": "trim", "top": "trim"}
+	var metal := {"side": "trim", "top": "chrome"}
+	match sp["cat"]:
+		"tractor":
+			_farm_parts(sp, b, d)
+			return
+		"truck":
+			_truck_parts(sp, b, d)
+			return
+		"van", "bus":
+			_transit_parts(sp, b, d, liv, opt)
+			return
+	var hood: Array = sp["anchors"]["hood"]
+	var h: float = hood[4]
+	var nose: float = b[1]["z"][0]
+	var belt: float = sp["belt"]
+	var classic := id in ["old_sedan", "old_wagon", "ute68", "luxury", "state_limo"]
+	var sport := id in ["coupe", "fastback90", "targa", "hatch90"]
+	var wide := id in ["suv", "pickup", "scout"]
+	var w := float(sp["W"]) * 0.5
+	if id in ["micro", "old_sedan", "old_wagon", "hatch90", "scout"]:
+		for side: float in [-1.0, 1.0]:
+			var lens := side * (w - 0.34)
+			d.append({"circle": [lens, nose + 0.131, 0.124], "y": belt, "role": "trim"})
+			d.append({"circle": [lens, nose + 0.131, 0.094], "y": belt, "role": "light"})
+	elif sport or id in ["hatch", "cross"]:
+		d.append(_dr(-w + 0.39, -nose - 0.13, w - 0.39, -nose - 0.059, belt, "#862b25"))
+	var grille := 0.31 if id in ["city_pod", "micro"] else (0.46 if wide else 0.38)
+	var depth := 0.29 if classic or wide else 0.17
+	b.append(_b(grille, nose - 0.032, nose + 0.012, belt - depth, belt - 0.018, metal if classic else trim))
+	if classic or wide:
+		var n := 9 if id == "state_limo" else 5
+		for i in n:
+			var u := lerpf(-grille + 0.06, grille - 0.06, float(i) / (n - 1))
+			d.append(_pd("z", nose - 0.036, _prect(u - 0.022, belt - depth + 0.025, u + 0.022, belt - 0.04), "chrome" if classic else "dark", false))
+	else:
+		d.append(_pd("z", nose - 0.036, _prect(-grille + 0.04, belt - 0.1, grille - 0.04, belt - 0.07), "red" if sport else "chrome", false))
+	var sill: float = b[1]["y"][0] if id == "pickup" else b[0]["y"][0]
+	var front: Dictionary = sp["axles"][0]
+	var rear: Dictionary = sp["axles"][1]
+	var z0 := float(front["z"]) + float(front["r"]) + 0.09
+	var z1 := float(rear["z"]) - float(rear["r"]) - 0.09
+	for side: float in [-1.0, 1.0]:
+		var sx := side * (w - 0.014)
+		b.append(_bx(sx - 0.055, sx + 0.055, z0, z1, sill, sill + (0.15 if wide else 0.085), metal if classic or wide else trim))
+		if classic:
+			var edge := side * (x - 0.045)
+			d.append(_dr(edge - 0.022, f + 0.09, edge + 0.022, r - 0.09, y, "chrome"))
+		if liv.begins_with("taxi"):
+			for i in 6:
+				var u := side * 0.33 + (i % 2) * 0.085
+				var z := float(hood[1]) + 0.16 + i * 0.085
+				d.append(_dr(u - 0.043, z, u + 0.043, z + 0.085, h, "white" if liv == "taxi_k" else "dark"))
+	if liv in ["police", "patrol"]:
+		for u: float in [-0.38, 0.38]:
+			b.append(_bx(u - 0.105, u + 0.105, nose - 0.044, nose + 0.01, belt - 0.39, belt - 0.31, {"side": "#305adb", "top": "chrome"}))
+	match id:
+		"sedan", "luxury", "state_limo":
+			var deck: Array = sp["anchors"]["rear"]
+			var z: float = deck[3]
+			var top: float = deck[4]
+			b.append(_b(w - 0.28, z - 0.12, z + 0.045, top, top + 0.055, metal if classic else {"side": "trim", "top": "paint"}))
+			if classic:
+				d.append(_dr(-0.027, hood[1] + 0.14, 0.027, hood[3] - 0.04, h, "chrome"))
+			if id == "state_limo":
+				b.append(_b(x - 0.01, f + 0.78, f + 0.86, y, y + 0.035, metal))
+			elif id == "luxury":
+				d.append(_dr(-x + 0.09, f + 0.1, x - 0.09, r - 0.16, y, "glass", {"r": 0.12}))
+			else:
+				for u: float in [-0.44, 0.34]:
+					d.append(_dr(u, hood[1] + 0.18, u + 0.1, hood[3] - 0.06, h, "paint", {"shade": 0.76}))
+		"micro", "city_pod":
+			if opt != "rack":
+				d.append(_dr(-x + 0.08, f + 0.11, x - 0.08, r - 0.14, y, "#443b32" if id == "micro" else "glass", {"r": 0.14}))
+			if id == "micro":
+				for i in 3:
+					var z := -0.98 + i * 0.09
+					d.append(_dr(-0.28, z, 0.28, z + 0.045, h, "trim"))
+			else:
+				b.append(_b(x, r - 0.1, r + 0.12, y, y + 0.075, trim))
+		"hatch", "hatch90", "fastback90", "cross":
+			if opt != "lip":
+				b.append(_b(x + 0.035, r - 0.12, r + (0.22 if sport else 0.115), y, y + 0.085,
+					{"side": "trim", "top": "paint" if id == "hatch" else "trim", "in": [0.06, 0.0, 0.04]}))
+			if id == "hatch":
+				b.append(_b(0.055, r - 0.43, r - 0.19, y, y + 0.105, {"side": "trim", "top": "trim", "in": [0.15, 0.0, 0.025]}))
+				for u: float in [-0.46, 0.18]:
+					d.append(_dr(u, hood[3] - 0.16, u + 0.28, hood[3] - 0.06, h, "trim"))
+			elif id == "fastback90":
+				for i in 4:
+					var z := -1.42 + i * 0.1
+					d.append(_dr(-0.45, z, -0.1, z + 0.053, h, "trim"))
+			elif id == "hatch90":
+				d.append(_dr(0.24, f + 0.05, 0.42, r - 0.13, y, "trim"))
+			elif id == "cross" and liv == "" and opt != "twotone":
+				d.append(_dr(-x + 0.13, f + 0.08, x - 0.13, r - 0.16, y, "glass", {"r": 0.16}))
+		"old_wagon", "scout", "wagon", "suv", "mpv":
+			if opt != "rails":
+				for u: float in [-x + 0.08, x - 0.08]:
+					b.append(_bx(u - 0.04, u + 0.04, f + 0.12, r - 0.12, y, y + 0.08, metal if classic else trim))
+				if id in ["old_wagon", "scout"]:
+					for z: float in [f + 0.19, r - 0.28]:
+						b.append(_b(x, z, z + 0.09, y + 0.08, y + 0.14, metal))
+					for u: float in [-0.29, 0.0, 0.29]:
+						b.append(_bx(u - 0.047, u + 0.047, f + 0.14, r - 0.14, y + 0.14, y + 0.18, {"side": "trim", "top": "#a67849" if classic else "trim"}))
+			if id == "wagon" and opt != "box" and liv == "":
+				for z: float in [f + 0.24, r - 0.32]:
+					var height := y + (0.045 if opt == "rails" else 0.08)
+					b.append(_b(x - 0.025, z, z + 0.08, height, height + 0.055, metal))
+			if id == "mpv":
+				for z: float in [f + 0.17, r - 0.94]:
+					d.append(_dr(-x + 0.16, z, x - 0.16, z + 0.76, y, "glass", {"r": 0.1}))
+			if wide:
+				b.append(_b(0.33, hood[1] + 0.19, hood[3] - 0.06, h, h + 0.085, {"in": [0.19, 0.03, 0.06], "front": "trim", "tshade": 0.8}))
+		"coupe", "targa":
+			for u: float in [-0.5, 0.27]:
+				b.append(_bx(u, u + 0.23, -1.47, -0.81, h, h + 0.07, {"in": [0.04, 0.28, 0.03], "front": "dark", "top": "trim"}))
+			if id == "targa":
+				b.append(_b(x + 0.025, r - 0.19, r + 0.015, y, y + 0.055, metal))
+		"old_sedan":
+			d.append(_dr(-x + 0.08, f + 0.06, x - 0.08, r - 0.06, y, "#514238", {"r": 0.08}))
+			for u: float in [-0.42, 0.42]:
+				b.append(_bx(u - 0.042, u + 0.042, nose - 0.043, nose + 0.06, belt - 0.52, belt - 0.24, metal))
+		"pickup", "ute68":
+			var rail := lift_y(sp, 1.0 if id == "pickup" else 0.9)
+			for u: float in [-w + 0.06, w - 0.06]:
+				b.append(_bx(u - 0.045, u + 0.045, 1.01, -nose - 0.1, rail, rail + 0.065, metal))
+				if id == "pickup":
+					b.append(_bx(u - 0.05, u + 0.05, 1.05, 1.22, rail + 0.065, y, trim))
+			if id == "pickup":
+				b.append(_b(w - 0.01, 1.05, 1.22, y, y + 0.09, metal))
+		"panel":
+			var top := lift_y(sp, 1.45)
+			for u: float in [-0.56, -0.28, 0.0, 0.28, 0.56]:
+				b.append(_bx(u - 0.036, u + 0.036, 0.63, 1.97, top, top + 0.045, {"top": "paint2", "side": "trim"}))
+			d.append(_pd("z", 2.086, _prect(-0.022, belt, 0.022, top), "trim", false))
+
+
+static func _truck_parts(sp: Dictionary, b: Array, d: Array) -> void:
+	var id: String = sp["id"]
+	var roof: Dictionary = b[3]
+	var y: float = roof["y"][1]
+	var f: float = roof["z"][0]
+	var nose: float = b[1]["z"][0]
+	var belt: float = sp["belt"]
+	var metal := {"side": "trim", "top": "chrome"}
+	var rubber := {"side": "dark", "top": "trim"}
+	b.append(_b(0.99, f - 0.28, f + 0.04, y - 0.095, y + 0.01, rubber))
+	for i in 5:
+		var x := (i - 2) * 0.36
+		b.append(_bx(x - 0.065, x + 0.065, f - 0.25, f - 0.12, y + 0.01, y + 0.076, {"side": "amber", "top": "amber"}))
+	b.append(_b(0.55, nose - 0.026, nose + 0.018, belt - 0.67, belt - 0.19, rubber))
+	for i in 3:
+		var v := belt - 0.6 + i * 0.155
+		d.append(_pd("z", nose - 0.032, _prect(-0.49, v, 0.49, v + 0.046), "chrome", false))
+	for side: float in [-1.0, 1.0]:
+		var x := side * 0.96
+		b.append(_bx(x - 0.15, x + 0.15, -1.25, 0.19, lift_y(sp, 0.48), lift_y(sp, 0.79), {"side": "#959692", "top": "trim"}))
+	for z: float in [-1.08, -0.12]:
+		d.append(_pd("x", 1.116, _prect(z, lift_y(sp, 0.48), z + 0.08, lift_y(sp, 0.79)), "trim"))
+	match id:
+		"box_truck", "curtain":
+			var rise := 0.49 if id == "box_truck" else 0.88
+			b.append(_b(0.87, f + 0.05, roof["z"][1], y, y + rise, {"in": [0.55, 0.0, 0.06], "r": 0.07}))
+			var top: float = b[4]["y"][1]
+			var edge := float(b[4]["x"][1]) - 0.09
+			for u: float in [-edge, edge]:
+				d.append(_dr(u - 0.05, b[4]["z"][0] + 0.12, u + 0.05, b[4]["z"][1] - 0.32, top, "trim"))
+			if id == "curtain":
+				for i in 9:
+					var z := -2.94 + i * 0.94
+					d.append(_pd("x", 1.282, _prect(z, lift_y(sp, 0.95), z + 0.075, lift_y(sp, 1.46)), "trim"))
+		"tipper":
+			for i in 5:
+				var z := -1.58 + i * 1.28
+				for u: float in [-1.25, 1.25]:
+					b.append(_bx(u - 0.038, u + 0.038, z, z + 0.13, lift_y(sp, 1.04), lift_y(sp, 2.21), metal))
+			b.append(_b(1.2, -2.0, -1.74, lift_y(sp, 2.2), lift_y(sp, 2.29), rubber))
+		"timber":
+			for z: float in [-2.3, 0.9, 3.92]:
+				b.append(_b(0.92, z, z + 0.125, lift_y(sp, 2.55), lift_y(sp, 2.59), {"top": "#d68b31", "side": "trim"}))
+		"fire_truck":
+			for u: float in [-0.79, 0.79]:
+				b.append(_bx(u - 0.12, u + 0.12, -1.39, 3.4, y, y + 0.14, metal))
+			for i in 5:
+				var z := -1.89 + i * 1.17
+				d.append(_pd("x", 1.207, _prect(z, lift_y(sp, 1.2), z + 1.02, lift_y(sp, 2.18)), "#aaa9a1"))
+				d.append(_pd("x", 1.211, _prect(z + 0.3, lift_y(sp, 1.27), z + 0.72, lift_y(sp, 1.35)), "trim"))
+		"garbage":
+			var top := lift_y(sp, 2.4)
+			for z: float in [-1.68, 0.53, 2.74]:
+				b.append(_b(0.87, z, z + 0.17, top, top + 0.1, rubber))
+			b.append(_b(0.82, 3.84, 4.19, top - 0.08, top + 0.09, metal))
+		"tanker":
+			var top := lift_y(sp, 2.79)
+			for u: float in [-0.44, 0.44]:
+				b.append(_bx(u - 0.045, u + 0.045, -1.05, 2.98, top, top + 0.095, metal))
+			for z: float in [-0.87, 0.86, 2.65]:
+				d.append(_pd("x", 1.096, _prect(z, lift_y(sp, 1.07), z + 0.13, lift_y(sp, 1.97)), "trim"))
+		"flatbed", "recovery":
+			var base := lift_y(sp, 1.03)
+			var high := lift_y(sp, 2.36)
+			for u: float in [-0.95, 0.95]:
+				b.append(_bx(u - 0.075, u + 0.075, -1.69, -1.54, base, high, rubber))
+			b.append(_b(1.05, -1.69, -1.54, high, high + 0.13, metal))
+			if id == "recovery":
+				for u: float in [-0.74, 0.74]:
+					b.append(_bx(u - 0.11, u + 0.11, -1.69, -1.54, high + 0.13, high + 0.24, {"side": "amber", "top": "amber"}))
+
+
+static func _farm_parts(sp: Dictionary, b: Array, d: Array) -> void:
+	var big: bool = sp["id"] == "tractor_big"
+	var orchard: bool = sp["id"] == "orchard"
+	var y: float = sp["roof"]
+	var h: float = b[1]["y"][1]
+	var x := 0.34 if big else 0.21
+	var f := -1.88 if big else -1.43
+	var z := -0.8 if big else -0.97
+	var metal := {"side": "trim", "top": "chrome"}
+	if not big:
+		b[2] = _bx(x - 0.045, x + 0.045, z - 0.045, z + 0.045, h, y - 0.13, metal)
+	else:
+		b.append(_bx(x - 0.05, x + 0.05, z - 0.05, z + 0.05, h, y - 0.13, metal))
+	b.append(_bx(x - 0.09, x + 0.09, z - 0.09, z + 0.09, h + 0.12, y - 0.39, {"side": "trim", "top": "trim"}))
+	b.append(_bx(x - 0.08, x + 0.08, z - 0.08, z + 0.12, y - 0.13, y - 0.065, metal))
+	for i in 5:
+		var u := f + i * (0.165 if big else 0.099)
+		d.append(_dr(-0.27 if big else -x - 0.04, u, x - 0.11, u + 0.054, h + 0.11 if big else h, "chrome" if big else "trim"))
+	var edge := 0.92 if big else 0.66
+	var front := -0.5 if big else -0.2
+	b.append(_b(edge, front - 0.14, front + 0.09, y - 0.09, y + 0.015, {"top": "#e6bc46" if orchard else "#ded9c6", "side": "trim"}))
+	for u: float in [-edge + 0.15, edge - 0.15]:
+		b.append(_bx(u - 0.09, u + 0.09, front - 0.135, front, y + 0.015, y + 0.13, {"side": "trim", "front": "light", "top": "trim"}))
+	if big:
+		b.append(_b(0.4, -2.09, -1.16, h, h + 0.11, {"in": [0.19, 0.0, 0.08], "top": "trim"}))
+		for i in 5:
+			var u := -0.48 + i * 0.22
+			d.append(_pd("z", -2.457, _prect(u, lift_y(sp, 0.85), u + 0.075, lift_y(sp, 1.36)), "dark", false))
+	elif orchard:
+		for u: float in [-0.46, 0.46]:
+			b.append(_bx(u - 0.056, u + 0.056, 1.17, 1.87, lift_y(sp, 1.66), lift_y(sp, 1.71), metal))
+	else:
+		b.append(_b(0.29, -1.69, -1.48, lift_y(sp, 0.52), lift_y(sp, 0.8), metal))
+
+
+static func _transit_parts(sp: Dictionary, b: Array, d: Array, liv: String, opt: String) -> void:
+	var id: String = sp["id"]
+	var roof: Array = sp["anchors"]["roof"]
+	var y: float = roof[4]
+	var f: float = roof[1]
+	var r: float = roof[3]
+	var x: float = roof[2]
+	var trim := {"side": "trim", "top": "trim"}
+	var metal := {"side": "trim", "top": "chrome"}
+	var nose: float = b[0]["z"][0]
+	var belt: float = sp["belt"]
+	if id in ["bus", "shuttle", "minibus"]:
+		var sign := -6.0 if id == "bus" else -2.63
+		var sy := lift_y(sp, 3.0 if id == "bus" else 2.2)
+		if id != "shuttle":
+			b.append(_b(0.86, sign - 0.035, sign + 0.55, sy - 0.07, sy + 0.19, trim))
+		else:
+			sy -= 0.19
+		for i in 7:
+			var u := -0.69 + i * 0.19
+			d.append(_pd("z", sign - (0.006 if id == "shuttle" else 0.041), _prect(u, sy, u + 0.14, sy + 0.11), "amber", false))
+		b.append(_b(0.58, nose - 0.03, nose + 0.02, belt - 0.43, belt - 0.2, metal))
+		if id == "bus":
+			for z: float in [-2.65, 2.15]:
+				var top := lift_y(sp, 3.14)
+				d.append({"circle": [0.0, z, 0.56], "y": top, "role": "trim"})
+				d.append({"circle": [0.0, z, 0.21], "y": top, "role": "chrome"})
+			for i in 6:
+				var v := lift_y(sp, 1.65) + i * 0.17
+				d.append(_pd("z", 6.006, _prect(-0.88, v, 0.88, v + 0.078), "trim", false))
+			for u: float in [-1.12, 1.12]:
+				d.append(_dr(u - 0.065, -5.68, u + 0.065, 5.68, y, "paint"))
+		elif id == "minibus":
+			for z: float in [-1.15, 1.64]:
+				b.append(_b(0.54, z, z + 0.86, y, y + 0.11, {"side": "trim", "top": "glass", "r": 0.09}))
+		else:
+			d.append({"circle": [0.0, 0.08, 0.39], "y": y, "role": "trim"})
+			d.append({"circle": [0.0, 0.08, 0.14], "y": y, "role": "chrome"})
+		return
+	if id == "camper":
+		for z: float in [-1.4, -0.73]:
+			b.append(_b(0.68, z, z + 0.59, y, y + 0.05, {"side": "chrome", "top": "#293547"}))
+			for i in 5:
+				var u := -0.46 + i * 0.23
+				d.append(_dr(u, z, u + 0.021, z + 0.59, y + 0.05, "chrome"))
+		for i in 2:
+			var v := lift_y(sp, 0.77 + i * 0.11)
+			d.append(_pd("x", 1.006, _prect(-0.71, v, 2.75, v + 0.11), "#be652d" if i == 0 else "#e1b254"))
+		return
+	if liv == "" and opt in ["", "combi"]:
+		var count := 3 if id == "van_small" else 5
+		for i in count:
+			var u := (i - (count - 1) * 0.5) * 0.25
+			b.append(_bx(u - 0.045, u + 0.045, f + 0.32, r - 0.37, y, y + 0.043, {"side": "trim", "tshade": 0.79}))
+		if id == "high_van":
+			b.append(_b(0.44, r - 1.33, r - 0.53, y + 0.043, y + 0.18, {"side": "trim", "top": "chrome", "r": 0.1}))
+			for i in 5:
+				var z := r - 1.22 + i * 0.13
+				d.append(_dr(-0.31, z, 0.31, z + 0.067, y + 0.18, "trim"))
+	if opt not in ["rack", "ladder"]:
+		for u: float in [-x + 0.075, x - 0.075]:
+			b.append(_bx(u - 0.04, u + 0.04, f + 0.11, r - 0.27, y, y + 0.066, metal if id == "high_van" else trim))
+	if id == "high_van":
+		for i in 4:
+			var v := lift_y(sp, 2.24) + i * 0.093
+			d.append(_pd("z", 3.006 - (v - lift_y(sp, 2.18)) * 0.06 / (y - lift_y(sp, 2.18)), _prect(-0.49, v, 0.49, v + 0.041), "trim", false))
+	elif id == "van":
+		for u: float in [-0.62, 0.62]:
+			b.append(_bx(u - 0.047, u + 0.047, 2.99, 3.035, lift_y(sp, 0.64), lift_y(sp, 1.95), metal))
+	else:
+		b.append(_b(0.49, r - 0.15, r + 0.043, y, y + 0.055, trim))
+	for u: float in [-0.33, 0.33]:
+		b.append(_bx(u - 0.13, u + 0.13, nose - 0.039, nose + 0.025, belt - 0.56, belt - 0.45, {"side": "trim", "front": "light"}))
 
 
 static func _b(hx: float, z0: float, z1: float, y0: float, y1: float, o: Dictionary = {}) -> Dictionary:
