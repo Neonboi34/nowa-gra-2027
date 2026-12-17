@@ -78,6 +78,7 @@ var auto_reverse := true
 var driver: Node = null
 var entry_user: Node
 var jack_claim: Node
+var jack_hint := 0.0
 var _entry_geometry: Dictionary
 var _door: MeshInstance3D
 var _door_angle := 0.0

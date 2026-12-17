@@ -140,8 +140,26 @@ func _run() -> void:
 	player.place_at(Vector3(-60.0, 0.0, 30.0))
 	await _frames(Engine.physics_ticks_per_second)
 	_check(cancel_car.jack_claim == null and player.entry_target() == null, "Walking away must release the claim")
-	player.queue_free()
 	cancel_car.queue_free()
+	await _frames(2)
+	var brisk := _traffic_car(-120.0, 6.5)
+	var brisk_car: Vehicle = brisk[0]
+	_check(player.jackable(brisk_car), "A car at 6.5 m/s must be jackable")
+	brisk_car.linear_velocity = brisk_car.forward() * 7.5
+	_check(not player.jackable(brisk_car), "A car at 7.5 m/s must not be jackable")
+	brisk_car.linear_velocity = brisk_car.forward() * 4.0
+	player.place_at(Vector3(-120.0 - 6.0, 0.0, 0.0))
+	player.velocity = Vector3(4.0, 0.0, 0.0)
+	player._hint_t = 0.0
+	player._jack_hint_scan(0.2)
+	_check(brisk_car.jack_hint > 0.0, "Walking toward a slow traffic car must make it brake")
+	player.velocity = Vector3(-4.0, 0.0, 0.0)
+	brisk_car.jack_hint = 0.0
+	player._hint_t = 0.0
+	player._jack_hint_scan(0.2)
+	_check(brisk_car.jack_hint == 0.0, "Walking away must not make a car brake")
+	brisk_car.queue_free()
+	player.queue_free()
 	pedestrians.queue_free()
 	combat.queue_free()
 	await _frames(3)
