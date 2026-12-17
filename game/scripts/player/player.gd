@@ -36,6 +36,7 @@ var phone_input_locked := false
 var _busy := false
 var _entry_requested := false
 var _entry_car: Vehicle
+var _hint_t := 0.0
 var _entry_side := -1.0
 var _entry_path: Array[Vector3] = []
 var _entry_timeout := 0.0
@@ -47,8 +48,9 @@ var _entry_cancel_requested := false
 var _entry_move_armed := false
 var _entry_yaw := 0.0
 
-const ENTRY_MAX_SPEED := 1.8
-const JACK_MAX_SPEED := 5.0
+const ENTRY_MAX_SPEED := 2.5
+const JACK_MAX_SPEED := 7.0
+const JACK_HINT_RANGE := 7.0
 const JACK_LEASH := 6.0
 const ENTRY_CANCEL_WINDOW := 0.0
 const EXIT_LOCKOUT := 0.35
@@ -252,6 +254,7 @@ func _player_step(delta: float) -> void:
 	invuln = maxf(0.0, invuln - delta)
 	hurt_t = maxf(0.0, hurt_t - delta)
 	calm_t += delta
+	_jack_hint_scan(delta)
 	inventory.tick(delta)
 	if calm_t > 5.0 and hp < max_hp * 0.25:
 		hp = minf(hp + 4.0 * delta, max_hp * 0.25)
@@ -768,6 +771,35 @@ func jackable(v: Vehicle) -> bool:
 		return false
 	var d := v.driver as TrafficDriver
 	return d.enabled and d.response.panic <= 0.0 and v.linear_velocity.length() <= JACK_MAX_SPEED
+
+
+func _jack_hint_scan(delta: float) -> void:
+	_hint_t -= delta
+	if _hint_t > 0.0:
+		return
+	_hint_t = 0.12
+	if vehicle or riding or is_instance_valid(_entry_car) or body.is_down():
+		return
+	var flat := Vector3(velocity.x, 0.0, velocity.z)
+	if flat.length() < 1.0:
+		return
+	var heading := flat.normalized()
+	for node in get_tree().get_nodes_in_group("vehicles"):
+		var v := node as Vehicle
+		if v == null or not jackable(v) or v.linear_velocity.length() < 0.3:
+			continue
+		var to := v.global_position - global_position
+		if absf(to.y) > 2.0:
+			continue
+		to.y = 0.0
+		var dist := to.length()
+		if dist > JACK_HINT_RANGE or dist < 0.01:
+			continue
+		if heading.dot(to / dist) < 0.7:
+			continue
+		if absf(v.global_basis.x.dot(to / dist)) < 0.6:
+			continue
+		v.jack_hint = 0.5
 
 
 func _try_enter() -> void:

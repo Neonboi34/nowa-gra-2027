@@ -423,6 +423,10 @@ func _traffic_ai_step(delta: float) -> void:
 		_hold_for_jack()
 		return
 	_jack_honked = false
+	if vehicle.jack_hint > 0.0:
+		vehicle.jack_hint -= delta
+		vehicle.set_controls(0.0, 0.7, 0.0, false)
+		return
 	if response.tick(self, delta):
 		return
 	var fwd := heading()
@@ -511,7 +515,7 @@ func _traffic_ai_step(delta: float) -> void:
 			if crossing and vehicle.get_instance_id() < _lead_obj.get_instance_id():
 				_ignore[_lead_obj.get_instance_id()] = manager.time + 4.0
 				_lead_block_t = 0.0
-			elif not crossing and _lead_block_t > 6.0 and _is_parked_obstacle(_lead_obj):
+			elif not crossing and _lead_block_t > (8.0 if _is_jack_held(_lead_obj) else 6.0) and (_is_parked_obstacle(_lead_obj) or _is_jack_held(_lead_obj)):
 				_start_bypass(front_off)
 	else:
 		_lead_block_t = 0.0
@@ -859,6 +863,21 @@ func _is_parked_obstacle(o: Node3D) -> bool:
 		var drv: Node = (o as Vehicle).driver
 		return drv == null or drv is Player
 	return true
+
+
+func _is_jack_held(o: Node3D) -> bool:
+	var cur := o
+	for i in 4:
+		if not (cur is Vehicle):
+			return false
+		var v := cur as Vehicle
+		if v.jack_active() or v.wrecked:
+			return true
+		var d := v.driver as TrafficDriver
+		if d == null or d.stopped_t < 4.0 or not is_instance_valid(d.blocked_by):
+			return false
+		cur = d.blocked_by
+	return false
 
 
 func _start_bypass(front_off: float) -> void:

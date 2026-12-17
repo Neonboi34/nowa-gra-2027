@@ -357,7 +357,7 @@ func _dent_lamps(p: Vector2, dir: Vector2, prev: float, target: float, radius: f
 		if g > 0.0 and y > bottom + 0.05:
 			y = maxf(vehicle.lamp_home(lamp).y * 0.62, y - (y - bottom) * 0.16 * w * g * minf(gain * 1.5, 1.0))
 		var in_parts := parts != null and (lamp in vehicle.lamp_heads() or lamp in vehicle.lamp_tails())
-		if not in_parts:
+		if not in_parts or vehicle.lamp_is_broken(lamp):
 			if push > 0.22:
 				lamp.visible = false
 			elif push > 0.0:
