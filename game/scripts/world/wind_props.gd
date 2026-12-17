@@ -9,6 +9,10 @@ const SPAWN_MAX := 40.0
 const DESPAWN := 75.0
 const MIN_LEVEL := 2
 const WET_DEPTH := 0.05
+const VIEW_MARGIN := 10.0
+const HOME_RADIUS := 28.0
+const ROAD_REACH := 25.0
+const TRIES := 6
 
 class Loose:
 	var body: RigidBody3D
@@ -16,6 +20,7 @@ class Loose:
 
 var player: Node3D
 var streamer: WorldStreamer
+var camera: Camera3D
 
 var _props: Array[Loose] = []
 var _rng := RandomNumberGenerator.new()
@@ -130,24 +135,46 @@ func _make(kind: int) -> Loose:
 	return l
 
 
+static func pick_spot(pp: Vector2, view: Rect2, rng: RandomNumberGenerator, loaded: Callable, road_at: Callable, homes_near: Callable) -> Dictionary:
+	var keep_out := view.grow(VIEW_MARGIN)
+	for _t in TRIES:
+		var ang := rng.randf() * TAU
+		var r := rng.randf_range(SPAWN_MIN, SPAWN_MAX)
+		var c := Vector3(pp.x + cos(ang) * r, 0.0, pp.y + sin(ang) * r)
+		if not bool(loaded.call(c)):
+			continue
+		var road: Dictionary = road_at.call(c, ROAD_REACH)
+		if road.is_empty():
+			continue
+		var dir: Vector2 = road["dir"]
+		var side := Vector2(-dir.y, dir.x) * (1.0 if rng.randf() < 0.5 else -1.0)
+		var off: float = float(road["edge"]["w"]) * 0.5 + 1.4
+		var q: Vector2 = road["point"] + side * off
+		if keep_out.has_point(q):
+			continue
+		if int(homes_near.call(q, HOME_RADIUS)) <= 0:
+			continue
+		if WaterState.depth_at(q.x, q.y) > 0.02:
+			continue
+		return {"pos": q}
+	return {}
+
+
+func _view_rect() -> Rect2:
+	if camera is TopDownCamera:
+		return (camera as TopDownCamera).ground_rect(player.global_position.y)
+	var pp := player.global_position
+	return Rect2(pp.x - 30.0, pp.z - 30.0, 60.0, 60.0)
+
+
 func _try_spawn() -> void:
 	if streamer == null or player == null:
 		return
 	var pp := player.global_position
-	var ang := _rng.randf() * TAU
-	var r := _rng.randf_range(SPAWN_MIN, SPAWN_MAX)
-	var c := Vector3(pp.x + cos(ang) * r, 0.0, pp.z + sin(ang) * r)
-	if streamer.chunk_at(c) == null:
+	var spot := pick_spot(Vector2(pp.x, pp.z), _view_rect(), _rng, streamer.chunk_at_loaded, streamer.nearest_road, streamer.buildings_count_near)
+	if spot.is_empty():
 		return
-	var road := streamer.nearest_road(c, 25.0)
-	if road.is_empty():
-		return
-	var dir: Vector2 = road["dir"]
-	var side := Vector2(-dir.y, dir.x) * (1.0 if _rng.randf() < 0.5 else -1.0)
-	var off: float = float(road["edge"]["w"]) * 0.5 + 1.4
-	var q: Vector2 = road["point"] + side * off
-	if Terrain.water_depth(q.x, q.y) > WET_DEPTH:
-		return
+	var q: Vector2 = spot["pos"]
 	var kind := _rng.randi_range(0, 2)
 	var l := _make(kind)
 	var g := WorldChunk.ground_height(q.x, q.y)
@@ -166,6 +193,7 @@ func _physics_process(delta: float) -> void:
 		_spawn_t = _rng.randf_range(2.5, 6.0)
 		if WindField.level() >= MIN_LEVEL and _props.size() < MAX_PROPS:
 			_try_spawn()
+	var view := _view_rect()
 	var i := _props.size() - 1
 	while i >= 0:
 		var l := _props[i]
@@ -177,7 +205,7 @@ func _physics_process(delta: float) -> void:
 		var bp := l.body.global_position
 		var dx := bp.x - pp.x
 		var dz := bp.z - pp.z
-		if dx * dx + dz * dz > DESPAWN * DESPAWN:
+		if dx * dx + dz * dz > DESPAWN * DESPAWN and not view.grow(VIEW_MARGIN).has_point(Vector2(bp.x, bp.z)):
 			l.body.queue_free()
 			l.plate.queue_free()
 			_props.remove_at(i)

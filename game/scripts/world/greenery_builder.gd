@@ -137,6 +137,7 @@ static func build(data: Dictionary, splat: Image, origin: Array) -> Dictionary:
 	_raster(blk, mn, _layer(data, layers, "water"), 2, 0.3)
 	for name: String in BLOCK_LAYERS:
 		_raster(blk, mn, _layer(data, layers, name), 1, 0.9)
+	_raster(blk, mn, rail_paving(RailNetwork.inst, Vector2(ox, oz), size), 1, 0.6)
 	for b: Dictionary in data.get("buildings", []):
 		if b.has("t"):
 			var bt := PackedFloat32Array(b["t"])
@@ -463,6 +464,41 @@ static func _add(bufs: Array[PackedFloat32Array], counts: PackedInt32Array, tab:
 	buf[o + 18] = 0.88 + 0.24 * fposmod(x * 3.7 + z * 11.3, 1.0)
 	buf[o + 19] = -1.0 if t == GreenMeshes.MEADOW_DEBRIS else float(12 + int(fposmod(x * 5.1 + z * 2.3, 1.0) * 2.99)) if t == GreenMeshes.SHORT else 0.0
 	counts[t] = n + 1
+
+
+static func _quad(out: PackedFloat32Array, origin: Vector2, t: Vector2, o: Vector2, a0: float, a1: float, l0: float, l1: float, at: Vector2) -> void:
+	var c: Array[Vector2] = []
+	for a: float in [a0, a1]:
+		for l: float in [l0, l1]:
+			c.append(origin + t * a + o * l - at)
+	out.append_array(PackedFloat32Array([c[0].x, c[0].y, c[1].x, c[1].y, c[3].x, c[3].y, c[0].x, c[0].y, c[3].x, c[3].y, c[2].x, c[2].y]))
+
+
+static func rail_paving(net: RailNetwork, at: Vector2, size: float) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	if net == null:
+		return out
+	var area := Rect2(at, Vector2(size, size))
+	for pf: Dictionary in net.platforms:
+		if not (pf["box"] as Rect2).grow(24.0).intersects(area):
+			continue
+		var origin: Vector2 = pf["origin"]
+		var t: Vector2 = pf["t"]
+		var o: Vector2 = pf["o"]
+		var len: float = pf["len"]
+		var l0: float = pf["l0"]
+		var l1: float = pf["l1"]
+		_quad(out, origin, t, o, -RailNetwork.RAMP, len + RailNetwork.RAMP, l0 - 0.5, l1 + 0.5, at)
+		if not bool(pf["rear"]):
+			continue
+		var ra: float = pf["rear_a"]
+		var full := bool((net.stations[int(pf["station"])] as Dictionary).get("building", false))
+		var reach := RailNetwork.REAR_RAMP + (RailVisuals.REAR_PATH if full else 6.0)
+		_quad(out, origin, t, o, ra - RailNetwork.REAR_HALF - 0.3, ra + RailNetwork.REAR_HALF + 0.3, l1, l1 + reach, at)
+		if full:
+			var pc := l1 + reach + 3.0
+			_quad(out, origin, t, o, ra - 5.4, ra + 5.4, pc - 4.4, pc + 4.4, at)
+	return out
 
 
 static func _stamp_block(mask: PackedByteArray, mn: int, x: float, z: float, r: float) -> void:

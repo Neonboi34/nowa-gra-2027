@@ -204,6 +204,7 @@ func _ready() -> void:
 	wind_litter.name = "WindLitter"
 	add_child(wind_litter)
 	wind_litter.setup(player, streamer, pedestrians)
+	wind_litter.camera = cam
 	wind = WindField.new()
 	wind.name = "Wind"
 	add_child(wind)
@@ -212,6 +213,7 @@ func _ready() -> void:
 	wind_props.name = "WindProps"
 	add_child(wind_props)
 	wind_props.setup(player, streamer)
+	wind_props.camera = cam
 	clouds = CloudLayer.new()
 	clouds.name = "Clouds"
 	add_child(clouds)

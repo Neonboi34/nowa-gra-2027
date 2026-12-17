@@ -5,6 +5,7 @@ const MAX_ITEMS := 60
 const ACTIVE_RADIUS := 35.0
 const SPAWN_MIN := 22.0
 const SPAWN_MAX := 33.0
+const VIEW_MARGIN := 8.0
 const KICK_RADIUS := 3.6
 const MAX_HEIGHT := 1.6
 const WET_DEPTH := 0.05
@@ -25,6 +26,7 @@ class Item:
 
 var player: Node3D
 var streamer: WorldStreamer
+var camera: Camera3D
 var pedestrians: PedestrianManager
 var enabled := true
 
@@ -175,6 +177,8 @@ func _try_spawn(pp: Vector2) -> void:
 	if streamer == null or streamer.chunk_at(Vector3(p.x, 0.0, p.y)) == null:
 		return
 	if Terrain.water_depth(p.x, p.y) > WET_DEPTH:
+		return
+	if camera is TopDownCamera and (camera as TopDownCamera).ground_rect(player.global_position.y).grow(VIEW_MARGIN).has_point(p):
 		return
 	var street := _near_street(p)
 	var season := GameDate.season_index()

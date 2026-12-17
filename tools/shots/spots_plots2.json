@@ -1,0 +1,184 @@
+{
+ "spots": [
+  {
+   "name": "a_box",
+   "x": 642.05,
+   "z": 1052.9,
+   "mode": "iso",
+   "hour": 13,
+   "zoom": 0.79,
+   "yaw": -135.0
+  },
+  {
+   "name": "a_late",
+   "x": 980.55,
+   "z": 1459.55,
+   "mode": "iso",
+   "hour": 13,
+   "zoom": 2.07,
+   "yaw": -45.0
+  },
+  {
+   "name": "a_late2",
+   "x": 1015.1,
+   "z": 1469.73,
+   "mode": "iso",
+   "hour": 13,
+   "zoom": 1.65,
+   "yaw": 45.0
+  },
+  {
+   "name": "a_lamp",
+   "x": 1015.07,
+   "z": 1469.92,
+   "mode": "iso",
+   "hour": 13,
+   "zoom": 2.6,
+   "yaw": 45.0
+  },
+  {
+   "name": "b_station",
+   "x": 1202.26,
+   "z": 112.86,
+   "mode": "iso",
+   "hour": 13,
+   "zoom": 2.6,
+   "yaw": 135.0
+  },
+  {
+   "name": "b_cut",
+   "x": 793.37,
+   "z": 127.43,
+   "mode": "iso",
+   "hour": 13,
+   "zoom": 2.6,
+   "yaw": 45.0
+  },
+  {
+   "name": "b_nofence",
+   "x": 1011.39,
+   "z": 1433.29,
+   "mode": "iso",
+   "hour": 13,
+   "zoom": 2.6,
+   "yaw": 45.0
+  },
+  {
+   "name": "b_car",
+   "x": 998.4,
+   "z": 1422.17,
+   "mode": "iso",
+   "hour": 13,
+   "zoom": 1.65,
+   "yaw": 45.0
+  },
+  {
+   "name": "b_house",
+   "x": 997.32,
+   "z": 1431.16,
+   "mode": "iso",
+   "hour": 13,
+   "zoom": 1.65,
+   "yaw": 45.0
+  },
+  {
+   "name": "b_path",
+   "x": 988.4,
+   "z": 1453.4,
+   "mode": "iso",
+   "hour": 13,
+   "zoom": 1.85,
+   "yaw": -45.0
+  },
+  {
+   "name": "c_hole",
+   "x": 462.33,
+   "z": 734.08,
+   "mode": "iso",
+   "hour": 13,
+   "zoom": 0.45,
+   "yaw": -135.0
+  },
+  {
+   "name": "c_apron",
+   "x": 647.03,
+   "z": 1054.48,
+   "mode": "iso",
+   "hour": 13,
+   "zoom": 0.5,
+   "yaw": -45.0
+  },
+  {
+   "name": "c_park",
+   "x": 343.53,
+   "z": 367.95,
+   "mode": "iso",
+   "hour": 13,
+   "zoom": 1.75,
+   "yaw": -135.0
+  },
+  {
+   "name": "c_ramp",
+   "x": 1174.2,
+   "z": 119.79,
+   "mode": "iso",
+   "hour": 13,
+   "zoom": 0.75,
+   "yaw": 135.0
+  },
+  {
+   "name": "n_rail",
+   "x": 830,
+   "z": 100,
+   "mode": "iso",
+   "hour": 13,
+   "zoom": 1.6,
+   "yaw": 45
+  },
+  {
+   "name": "n_north",
+   "x": 1200,
+   "z": 35,
+   "mode": "iso",
+   "hour": 13,
+   "zoom": 1.6,
+   "yaw": 45
+  },
+  {
+   "name": "n_station",
+   "x": 1200,
+   "z": 110,
+   "mode": "iso",
+   "hour": 13,
+   "zoom": 1.2,
+   "yaw": 135
+  },
+  {
+   "name": "n_south",
+   "x": 990,
+   "z": 1435,
+   "mode": "iso",
+   "hour": 13,
+   "zoom": 1.6,
+   "yaw": 45
+  },
+  {
+   "name": "n_south2",
+   "x": 990,
+   "z": 1440,
+   "mode": "iso",
+   "hour": 13,
+   "zoom": 2.6,
+   "yaw": -45
+  },
+  {
+   "name": "n_road_empty",
+   "x": 700,
+   "z": 1472,
+   "mode": "iso",
+   "hour": 13,
+   "zoom": 1.6,
+   "yaw": 45
+  }
+ ]
+}

@@ -583,3 +583,9 @@ The breakable chunk hooks cover streamed props and tree trunks, including kind 2
 - Anything that tests a Vehicle without a Player in the scene sees it as lod 3/4 and `sight_hidden` (SightSystem). Keep a Player near it (see `test_wheel_ground.gd`) or the suspension and visuals are skipped.
 - Suspension is visual only: `CarParts.suspend` sets each wheel node y from the terrain height under that wheel (travel clamp +0.10 / -0.14 m, spring 260, damper 19), run from `Vehicle._update_tilt` for lod 1-2 cars. Terrain has no kerb geometry, so kerbs are not followed.
 - Ambient helicopters fly 20-32 m AGL, aim within 25 m of the player and orbit the player at 38-62 m for 35-70 s (`orbit_r` on `AmbientAircraft`); audio is panned by the camera right vector. Police helicopter unchanged (12 m, orbit 16 m).
+
+## Test map plots, props and masks (2026-12-17, feature/plots2)
+- Lone Ring Road houses are `ISOLATED` in `tools/testmap/build_testmap.py`: small 10 x 8.5 x 4.6 m single-family houses (`st: vil`), a fence mode per house (`full`, `front` only, `none`), optional garage at the driveway end and a parked-car spot in `roads.json` `parking`. Plots are clipped by `rail_area.buffer(3)` (`pick_plot`), the clipped edge is fenced, and each plot gets a path from the gate (or door) to the road edge. Rural lamps exist only within 45 m of a lone house, one per house.
+- Non-road ground layers are split to 24 m triangle edges (`SPLIT_EDGE`): a 220 m sliver plaza triangle drew a grass hole in the game.
+- `GreeneryBuilder.rail_paving` stamps station platforms, ramps and rear paths into the grass/greenery block mask.
+- `WindProps.pick_spot` never spawns inside the camera ground rect plus margin and only within 28 m of a building; `WindLitter` also skips the view rect. Tests: `tests/test_wind_props.gd`, `tests/test_plot_rail.gd`; shot spots `tools/shots/spots_plots2.json` (absolute `--Spots` path needed).

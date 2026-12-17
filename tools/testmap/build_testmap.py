@@ -70,7 +70,7 @@ PAD = (120.0, 1070.0, 320.0, 1270.0)
 PAD_GRID = 25.0
 AIR_RUNWAY = (570.0, 967.5, 1020.0, 1002.5)
 AIR_APRON = (605.0, 1008.0, 695.0, 1042.0)
-AIR_STRIP = (640.0, 1002.0, 652.0, 1056.3)
+AIR_STRIP = (640.0, 1002.0, 652.0, 1058.0)
 AIR_HANGAR = (700.0, 1016.0, 724.0, 1042.0, 8.5)
 AIR_FUEL = (686.0, 1034.0)
 AIR_SOCKS = [(612.0, 944.0), (1002.0, 1026.0)]
@@ -119,6 +119,15 @@ TERRAIN_CELL = 2.0
 TERRAIN_ORIGIN = (-64.0, -64.0)
 MINIMAP_MPP = 2.0
 LAMP_SPACING = 70.0
+LAMP_HOME_REACH = 45.0
+SPLIT_EDGE = 24.0
+ISOLATED = [
+    {"x": 822.0, "z": 92.0, "front": -1, "frontage": 76.0, "fence": "front", "garage": True, "car": False},
+    {"x": 1195.0, "z": 26.0, "front": 1, "frontage": 57.0, "fence": "full", "garage": False, "car": True},
+    {"x": 980.0, "z": 1420.0, "front": 1, "frontage": 1460.0, "fence": "none", "garage": True, "car": True},
+]
+ISOLATED_SIZE = (10.0, 8.5, 4.6)
+RAIL_FENCE_CLEAR = 3.0
 TREE_SPACING = 26.0
 
 
@@ -407,16 +416,28 @@ def to_polys(g):
     return [p for sub in getattr(g, "geoms", []) for p in to_polys(sub)]
 
 
-def triangulate(g, ox, oz, precision=2):
+def split_triangle(tri, max_edge):
+    edges = [math.hypot(tri[(i + 1) % 3][0] - tri[i][0], tri[(i + 1) % 3][1] - tri[i][1]) for i in range(3)]
+    k = max(range(3), key=lambda i: edges[i])
+    if edges[k] <= max_edge:
+        return [tri]
+    a, b, c = tri[k], tri[(k + 1) % 3], tri[(k + 2) % 3]
+    m = ((a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5)
+    return split_triangle((a, m, c), max_edge) + split_triangle((m, b, c), max_edge)
+
+
+def triangulate(g, ox, oz, precision=2, max_edge=None):
     flat = []
     for p in to_polys(g):
         if p.area < 0.3:
             continue
         tris = constrained_delaunay_triangles(p)
         for t in getattr(tris, "geoms", []):
-            for x, z in list(t.exterior.coords)[:3]:
-                flat.append(round(x - ox, precision))
-                flat.append(round(z - oz, precision))
+            tri = tuple(list(t.exterior.coords)[:3])
+            for part in ([tri] if max_edge is None else split_triangle(tri, max_edge)):
+                for x, z in part:
+                    flat.append(round(x - ox, precision))
+                    flat.append(round(z - oz, precision))
     return flat
 
 
@@ -558,8 +579,18 @@ def pick_enterable(buildings, road_zone):
     raise SystemExit("no enterable building")
 
 
-def house_plots(buildings, road_zone, hidden):
-    yards, drives, plots, entrances, recs, walks_poly = [], [], [], [], [], []
+def pick_plot(plot, house, rail_clip):
+    if rail_clip is None or not plot.intersects(rail_clip):
+        return plot
+    rest = plot.difference(rail_clip)
+    parts = list(rest.geoms) if hasattr(rest, "geoms") else [rest]
+    parts = [g for g in parts if g.geom_type == "Polygon" and g.contains(house.centroid)]
+    assert parts, "rail clip removes the house"
+    return max(parts, key=lambda g: g.area)
+
+
+def house_plots(buildings, road_zone, hidden, rail_clip=None):
+    yards, drives, plots, entrances, recs, walks_poly, parking = [], [], [], [], [], [], []
     prng = random.Random(8641)
     drive_cycle = list(pk.DRIVE_KINDS)
     garden_cycle = list(pk.GARDEN_KINDS)
@@ -576,11 +607,14 @@ def house_plots(buildings, road_zone, hidden):
         west, east = x0 - (14 if isolated else 5.5), x1 + (13 if isolated else 5.5)
         frontage = b["frontage"]
         rear = z1 + depth if front == -1 else z0 - depth
-        plot = box(west, min(frontage, rear), east, max(frontage, rear))
+        house = box(*b["box"])
+        plot = pick_plot(box(west, min(frontage, rear), east, max(frontage, rear)), house, rail_clip if isolated else None)
         assert not any(plot.intersects(other) for other in plots)
         plots.append(plot)
         door = (r2((x0 + x1) * 0.5), z0 if front == -1 else z1)
         gate = (door[0], frontage)
+        assert plot.buffer(0.05).contains(Point(gate)), "gate outside the plot"
+        fence_mode = b.get("fence", "full")
         dx = x1 + 2.65 if isolated else east - GATE_POST
         tier = prng.randrange(0, 5)
         drive_kind = drive_cycle[house_i % len(drive_cycle)]
@@ -590,7 +624,6 @@ def house_plots(buildings, road_zone, hidden):
         dw = pk.drive_width(drive_kind, prng.random())
         inward = -front
         length = abs((door[1] - front * 1.8) - frontage)
-        house = box(*b["box"])
         pts = None
         for bend in (prng.choice((-1.0, 1.0)) * 1.3, 0.0, -1.3, 1.3, 0.0):
             if not isolated and bend != 0.0 and abs(bend) > 0.0:
@@ -608,12 +641,35 @@ def house_plots(buildings, road_zone, hidden):
         boundary = LinearRing(plot.exterior.coords)
         gaps = [Point(gate).buffer(GATE_POST), Point(dx, frontage).buffer(GATE_POST)]
         entrances.extend([door, gate, (dx, frontage)])
-        for section in boundary.difference(unary_union(gaps)).geoms:
-            samples = sections_flush(section, [gate, (dx, frontage)])
-            if samples is not None:
-                yards.extend([r2(x), r2(z), r2(yaw), 12] for x, z, yaw in zip(*samples))
-        yards.extend([[*gate, 0, 11], [dx, frontage, 0, 11]])
-        yard_bias = {"w": {}, "max": {}, "n": 1.25, "cap": 5, "block": unary_union([walk_poly, drive_poly]).buffer(0.1)}
+        rail_edge = rail_clip.boundary if rail_clip is not None else None
+        garage = None
+        if b.get("garage"):
+            gkind = 50 if int(x0) % 2 == 0 else 51
+            gw_, gd_ = (2.9, 4.8) if gkind == 50 else (2.7, 4.5)
+            gx = max(pts[-1][0], x1 + 1.0 + gw_ * 0.5)
+            gz = pts[-1][1] + inward * (gd_ * 0.5 + 0.3)
+            garage = [r2(gx), r2(gz), 0.0 if front == 1 else math.pi, gkind]
+            garage_poly = box(gx - gw_ * 0.5 - 0.4, gz - gd_ * 0.5 - 0.4, gx + gw_ * 0.5 + 0.4, gz + gd_ * 0.5 + 0.4)
+            assert plot.buffer(0.01).contains(garage_poly), "garage outside the plot"
+            assert not garage_poly.intersects(house.buffer(0.3)), "garage on the house"
+        if fence_mode != "none":
+            for section in boundary.difference(unary_union(gaps)).geoms:
+                samples = sections_flush(section, [gate, (dx, frontage)])
+                if samples is None:
+                    continue
+                for x, z, yaw in zip(*samples):
+                    on_front = abs(z - frontage) < 0.05
+                    on_rail = rail_edge is not None and Point(x, z).distance(rail_edge) < 0.3
+                    if fence_mode == "full" or on_front or on_rail:
+                        yards.append([r2(x), r2(z), r2(yaw), 12])
+            yards.extend([[*gate, 0, 11], [dx, frontage, 0, 11]])
+        if b.get("car"):
+            at = pts[min(len(pts) - 1, max(2, int(len(pts) * 0.45)))]
+            parking.append([r2(at[0]), r2(at[1]), 0.0, float(inward), "drive"])
+        verge = nearest_points(Point(gate), road_zone)[1]
+        verge_pt = (r2(gate[0]), r2(verge.y + (0.25 if verge.y < gate[1] else -0.25)))
+        blocks = [walk_poly, drive_poly] + ([garage_poly] if garage else [])
+        yard_bias = {"w": {}, "max": {}, "n": 1.25, "cap": 5, "block": unary_union(blocks).buffer(0.1)}
         if isolated:
             yard_bias = remote_bias(yard_bias)
         items = yard_items(plot, house, [], gate, [], (0, front), None,
@@ -622,11 +678,20 @@ def house_plots(buildings, road_zone, hidden):
         yards.extend(items)
         hseed = prng.randrange(1, 65535)
         recs.append(pk.record(drive_kind, hseed, dw, pts, w0=pk.flare_width(drive_kind, dw), tier=tier))
-        recs.append(pk.record(garden_kind, prng.randrange(1, 65535), gw, [(door[0], door[1] + front * 0.25), gate], tier=tier))
+        if fence_mode == "none":
+            recs.append(pk.record(garden_kind, prng.randrange(1, 65535), gw, [(door[0], door[1] + front * 0.25), (door[0], verge_pt[1])], tier=tier))
+            walk_poly = LineString([door, verge_pt]).buffer(0.75 + gw * 0.5)
+        else:
+            recs.append(pk.record(garden_kind, prng.randrange(1, 65535), gw, [(door[0], door[1] + front * 0.25), gate], tier=tier))
+            if isolated:
+                recs.append(pk.record(garden_kind, prng.randrange(1, 65535), gw, [gate, verge_pt], tier=tier))
+                walk_poly = unary_union([walk_poly, LineString([gate, verge_pt]).buffer(0.75 + gw * 0.5)])
+        if garage:
+            yards.append(garage)
         drives.append(drive_poly)
         walks_poly.append(walk_poly)
         b["door"] = door
-    return yards, unary_union(walks_poly), unary_union(drives), plots, entrances, recs
+    return yards, unary_union(walks_poly), unary_union(drives), plots, entrances, recs, parking
 
 
 def path_showcase():
@@ -723,12 +788,13 @@ def along(pts, spacing, start):
         d += spacing
 
 
-def street_furniture(nodes, edges, jr, road_zone, building_geoms, rng):
+def street_furniture(nodes, edges, jr, road_zone, building_geoms, rng, homes):
     props = []
     trees = []
     clear = [(Point(n).buffer(jr[i] + 10.0)) for i, n in enumerate(nodes) if jr[i] > 0]
     clear_zone = unary_union(clear)
     flip = 0
+    rural = []
     for e in edges:
         if e["road"] not in ("ring", "loop", "main", "market", "link", "cross"):
             continue
@@ -745,7 +811,11 @@ def street_furniture(nodes, edges, jr, road_zone, building_geoms, rng):
             if clear_zone.contains(Point(pos)):
                 continue
             yaw = math.atan2(nx, nz)
-            props.append([r2(pos[0]), r2(pos[1]), r2(yaw), 1])
+            lamp = [r2(pos[0]), r2(pos[1]), r2(yaw), 1]
+            if town_street:
+                props.append(lamp)
+            elif building_geoms.distance(Point(pos)) < LAMP_HOME_REACH:
+                rural.append(lamp)
         flip += 1
         if not town_street:
             continue
@@ -772,6 +842,12 @@ def street_furniture(nodes, edges, jr, road_zone, building_geoms, rng):
             if clear_zone.contains(Point(pos)) or Point(pos).distance(building_geoms) < 1.5:
                 continue
             props.append([r2(pos[0]), r2(pos[1]), r2(math.atan2(-tz * side, tx * side)), 0 if k % 3 else 5])
+    for home in homes:
+        near = [l for l in rural if Point(l[:2]).distance(home) < LAMP_HOME_REACH]
+        if near:
+            best = min(near, key=lambda l: Point(l[:2]).distance(home))
+            if best not in props:
+                props.append(best)
     return props, trees
 
 
@@ -916,7 +992,7 @@ def check_flat_elsewhere(road_zone, lane_zone):
         for x, z in poly.exterior.coords:
             worst = max(worst, abs(terrain_height(x, z) - hill_height(x, z)))
     zones = [box(64, 64, 660, 1060), box(*PAD), box(820, 176, 940, 640), box(1010, 181, 1206, 480),
-             box(832, 704, 1080, 908), Point(*POND[:2]).buffer(60.0), box(760, 70, 800, 140), box(1175, 70, 1230, 140),
+             box(832, 704, 1080, 908), Point(*POND[:2]).buffer(60.0), box(800, 70, 870, 150), box(1175, 0, 1230, 60),
              box(560, 957, 1040, 1060)]
     for zone in zones:
         x0, z0, x1, z1 = zone.bounds
@@ -1121,9 +1197,11 @@ def main():
     avoid = unary_union([road_zone.buffer(SIDEWALK + 1.0), pad_poly.buffer(2.0), air_zone, rail_area])
 
     buildings, town_props, town_trees = make_town(avoid, rng)
-    for x, z, front in [(770, 111, -1), (1195, 116, -1), (980, 1420, 1)]:
-        b = rect_building(x, z, x + 15, z + 11, 6.3, "house", rng.randrange(1, 1 << 20))
-        b.update(front=front, frontage=76 if front == -1 else 1460, isolated=True)
+    for spec in ISOLATED:
+        hw, hd, hh = ISOLATED_SIZE
+        b = rect_building(spec["x"], spec["z"], spec["x"] + hw, spec["z"] + hd, hh, "house", rng.randrange(1, 1 << 20))
+        b.update(front=spec["front"], frontage=spec["frontage"], isolated=True, fence=spec["fence"],
+                 garage=spec["garage"], car=spec["car"], st="vil")
         buildings.append(b)
     hx0, hz0, hx1, hz1, hh = AIR_HANGAR
     buildings.append(rect_building(hx0, hz0, hx1, hz1, hh, "hall", random.Random(515).randrange(1, 1 << 20)))
@@ -1132,7 +1210,8 @@ def main():
     check_flat_elsewhere(road_zone, lane_zone)
     buildings += slope_buildings
     pick_enterable(buildings, road_zone)
-    yard_props, paths, drives, plots, entrances, path_recs = house_plots(buildings, road_zone, unary_union([road_zone, sidewalk_zone]))
+    yard_props, paths, drives, plots, entrances, path_recs, parking_spots = house_plots(
+        buildings, road_zone, unary_union([road_zone, sidewalk_zone]), rail_area.buffer(RAIL_FENCE_CLEAR))
     path_recs += path_showcase()
     for plot in plots[-len(SLOPE_HOUSES):]:
         if plot.distance(road_zone) < 0.5:
@@ -1149,7 +1228,7 @@ def main():
             raise SystemExit("building on pad")
     runway_poly = box(*AIR_RUNWAY)
     building_geoms = unary_union([box(*b["box"]) for b in buildings])
-    street_props, street_trees = street_furniture(nodes, edges, jr, road_zone, building_geoms, rng)
+    street_props, street_trees = street_furniture(nodes, edges, jr, road_zone, building_geoms, rng, [box(*b["box"]) for b in buildings if b.get("isolated")])
     plot_zone = unary_union(plots)
     gates = [p[:2] for p in yard_props if p[3] == 11]
     corridors = [LineString([g, nearest_points(Point(g), road_zone)[1].coords[0]]).buffer(1.7, cap_style="flat") for g in gates]
@@ -1196,7 +1275,7 @@ def main():
     marks = unary_union(dash_marks(edges, nodes, jr) + zebras + stops).intersection(road_zone.buffer(-0.15))
     marks = marks.union(unary_union(pad_lines())).union(airstrip_marks())
     geoms = {
-        "road": road_zone, "sidewalk": sidewalk_zone, "curb": curb_zone, "marks": marks, "parking_asphalt": pad_poly,
+        "road": road_zone, "sidewalk": sidewalk_zone, "curb": curb_zone, "marks": marks, "parking_asphalt": pad_poly.difference(road_zone),
         "plaza": promenade, "water": water_poly,
     }
     geoms.update(meadow_layers)
@@ -1219,7 +1298,8 @@ def main():
             for name in layer_names:
                 g = geoms.get(name)
                 precision = 4 if name in ("road", "curb", "sidewalk") else 2
-                layers[name] = triangulate(g.intersection(cb), ox, oz, precision) if g is not None else []
+                edge = None if name in ("road", "curb", "sidewalk", "marks", "water") else SPLIT_EDGE
+                layers[name] = triangulate(g.intersection(cb), ox, oz, precision, edge) if g is not None else []
             for name, patch in arboretum_paving.items():
                 if cb.intersects(patch):
                     layers[name] = layers.get(name, []) + triangulate(patch.intersection(cb), ox, oz)
@@ -1235,6 +1315,8 @@ def main():
                         "r": [r2(b["r"][i] - (ox if i % 2 == 0 else oz)) for i in range(8)],
                         "t": [r2(b["t"][i] - (ox if i % 2 == 0 else oz)) for i in range(12)],
                         "h": b["h"], "k": b["k"], "hs": b["hs"]})
+                    if b.get("st"):
+                        blds[-1]["st"] = b["st"]
                     if "door" in b:
                         blds[-1]["door"] = [r2(b["door"][0] - ox), r2(b["door"][1] - oz)]
                     if b.get("enter"):
@@ -1280,7 +1362,7 @@ def main():
     roads_out = {
         "nodes": nodes,
         "edges": [{k: v for k, v in e.items() if k != "road"} | {"sidewalk": has_sidewalk(e)} for e in edges],
-        "jr": jr, "signals": signals, "parking": [], "islands": [],
+        "jr": jr, "signals": signals, "parking": parking_spots, "islands": [],
     }
     (region_dir / "roads.json").write_text(json.dumps(roads_out, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
 
