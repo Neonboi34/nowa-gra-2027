@@ -104,20 +104,42 @@ func setup(v: Vehicle) -> void:
 		for bz in bs["z"]:
 			var mi := _mesh(bumper, _chrome if bs["style"] == "chrome" else _trim, Vector3(0, bs["y"], bz))
 			parts.append({"kind": BUMPER, "node": mi, "pos": mi.position, "hp": PART_HP[BUMPER] * hpk, "lie": 0.1})
-	if not sp["mirrors"].is_empty():
-		if not _cache.has("mirror"):
-			var mm := BoxMesh.new()
-			mm.size = Vector3(0.16, 0.09, 0.13)
-			_cache["mirror"] = mm
-		var mirror: Mesh = _cache["mirror"]
-		for mp in sp["mirrors"]:
-			var mi := _mesh(mirror, _paint, Vector3(mp[0], mp[1], mp[2]))
-			parts.append({"kind": MIRROR, "node": mi, "pos": mi.position, "hp": PART_HP[MIRROR] * hpk, "lie": 0.05})
+	for mp: Array in sp["mirrors"]:
+		var pos := Vector3(mp[0], mp[1], mp[2])
+		var side := signf(pos.x)
+		var mount: Vector3
+		if v.two_wheel:
+			var bars: Array = sp["ride"]["bars"]
+			mount = _bars.position + Vector3.RIGHT * side * (float(bars[2]) - 0.061 * float(sp["visual_scale"]))
+			pos.y = maxf(pos.y, mount.y + 0.13)
+		else:
+			var belt: float = sp["belt"]
+			var half := VehicleModels.surface_half(sp, pos.z, belt)
+			mount = Vector3(side * (half - 0.035), belt - 0.035, pos.z)
+		var key := "mirror_%s_%s" % [v.model, side]
+		if not _cache.has(key):
+			_cache[key] = _mirror_mesh(mount - pos)
+		var mi := _mesh(_cache[key], _paint, pos)
+		if v.two_wheel:
+			mi.reparent(_bars, false)
+			mi.position -= _bars.position
+		parts.append({"kind": MIRROR, "node": mi, "pos": pos, "hp": PART_HP[MIRROR] * hpk, "lie": 0.05})
 	for h in v.lamp_heads():
 		parts.append({"kind": HEAD, "node": h, "pos": h.position, "hp": PART_HP[HEAD] * hpk, "lie": 0.03})
 	for t in v.lamp_tails():
 		parts.append({"kind": TAIL, "node": t, "pos": t.position, "hp": PART_HP[TAIL] * hpk, "lie": 0.03})
 	heads_left = v.lamp_heads().size()
+
+
+static func _mirror_mesh(offset: Vector3) -> ArrayMesh:
+	var housing := BoxMesh.new()
+	housing.size = Vector3(0.16, 0.09, 0.13)
+	var stalk := BoxMesh.new()
+	stalk.size = Vector3(0.038, 0.038, offset.length())
+	var surface := SurfaceTool.new()
+	surface.append_from(housing, 0, Transform3D.IDENTITY)
+	surface.append_from(stalk, 0, Transform3D(Basis.looking_at(offset), offset * 0.5))
+	return surface.commit()
 
 
 static func _shared() -> void:
