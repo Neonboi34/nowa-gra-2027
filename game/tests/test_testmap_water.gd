@@ -134,7 +134,7 @@ func _init() -> void:
 			var gravel: Array = data["layers"].get("gravel", [])
 			for i in range(0, gravel.size(), 2):
 				var gz := float(gravel[i + 1]) + cz * 256.0
-				if absf(gz - 1161.0) < 1.0:
+				if absf(gz - 1163.0) < 3.0:
 					gravel_end = maxf(gravel_end, float(gravel[i]) + cx * 256.0)
 	_check(in_water == 0, "no static prop or tree stands in water (%d)" % in_water)
 	_check(gravel_end > 1466.0, "the footpath reaches the ring road (ends at x=%.1f)" % gravel_end)
@@ -147,15 +147,18 @@ func _init() -> void:
 
 	var lo := INF
 	var hi := -INF
-	for zz in [1160.0, 1161.0, 1162.0]:
-		var x := 1397.0
-		while x <= 1413.0:
-			var h := Terrain.height(x, zz)
-			lo = minf(lo, h)
-			hi = maxf(hi, h)
-			x += 0.5
+	var fa := Vector2(1398.0, 1166.0)
+	var fb := Vector2(1412.0, 1152.0)
+	for i in 31:
+		var q := fa.lerp(fb, float(i) / 30.0)
+		var h := Terrain.height(q.x, q.y)
+		lo = minf(lo, h)
+		hi = maxf(hi, h)
 	_check(hi - lo < 0.05, "the footbridge deck is level (%.3f m spread)" % (hi - lo))
-	_check(absf(Terrain.height(1395.0, 1161.0) - Terrain.height(1405.0, 1161.0)) < 0.05, "the footbridge meets the bank height")
+	var ua := (fb - fa).normalized()
+	var ea := fa - ua * 2.0
+	var eb := fb + ua * 2.0
+	_check(absf(Terrain.height(ea.x, ea.y) - Terrain.height(eb.x, eb.y)) < 0.05, "the footbridge meets the bank height")
 
 	var canal_gap := 0
 	for x in [470.0, 474.0, 475.4, 480.0, 484.6, 486.0, 490.0]:

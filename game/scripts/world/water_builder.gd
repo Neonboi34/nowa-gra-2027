@@ -22,6 +22,8 @@ const SHORE_STEP := 1.0
 const SHORE_UNDER := 1.3
 const SHORE_SMOOTH_PASSES := 6
 const SHORE_MAX_PEBBLES := 140
+const SHORE_VARIANT_DEFAULT := 0
+const SHORE_VARIANTS := ["grass", "mud", "stone"]
 const DECK_THICK := 0.55
 const FASCIA := Color(0.58, 0.57, 0.54)
 const UNDERSIDE := Color(0.22, 0.22, 0.21)
@@ -33,6 +35,7 @@ static var _mats: Dictionary = {}
 static var _water_shader: Shader
 static var _reed_shader: Shader
 static var _shore_shader: Shader
+static var _shore_variant := -1
 static var _noise: FastNoiseLite = _make_noise()
 
 
@@ -401,7 +404,7 @@ static func _shore_arrays(flat: Array, bridges: Array, origin: Array, size: floa
 						uvs.append(cv[2])
 						uv2s.append(Vector2(cv[3], 0.0))
 						cols.append(prev[1] if (i == 0 or i == 1 or i == 3) else col)
-			if ok and gravel > 0.5 and s > 0 and s < nseg and pebble_count < SHORE_MAX_PEBBLES:
+			if ok and shore_variant() == 2 and gravel > 0.3 and s > 0 and s < nseg and pebble_count < SHORE_MAX_PEBBLES:
 				var rng := RandomNumberGenerator.new()
 				rng.seed = (int(wx * 11.0) * 73856093) ^ (int(wz * 11.0) * 19349663)
 				if rng.randf() < 0.55:
@@ -423,6 +426,20 @@ static func _shore_arrays(flat: Array, bridges: Array, origin: Array, size: floa
 	arr[Mesh.ARRAY_TEX_UV] = uvs
 	arr[Mesh.ARRAY_TEX_UV2] = uv2s
 	return arr
+
+
+static func shore_variant() -> int:
+	if _shore_variant < 0:
+		_shore_variant = SHORE_VARIANT_DEFAULT
+		for arg in OS.get_cmdline_user_args():
+			if arg.begins_with("--shore="):
+				var v := arg.trim_prefix("--shore=").to_lower()
+				var ix := SHORE_VARIANTS.find(v)
+				if ix < 0 and v.length() == 1 and v[0] >= "a" and v[0] <= "c":
+					ix = v.unicode_at(0) - 97
+				if ix >= 0:
+					_shore_variant = ix
+	return _shore_variant
 
 
 static func _shore_offsets(width: float) -> Array[float]:
@@ -710,6 +727,7 @@ static func material(key: String) -> Material:
 		var shm := ShaderMaterial.new()
 		shm.shader = _shore_shader
 		shm.render_priority = -1
+		shm.set_shader_parameter("variant", shore_variant())
 		m = shm
 	elif key == "water_reeds":
 		if _reed_shader == null:

@@ -3,6 +3,7 @@ param(
     [string]$Only = "",
     [string]$Spots = "",
     [string]$Style = "",
+    [string]$Shore = "",
     [switch]$NoVsync
 )
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -11,6 +12,7 @@ $argsList = @("--path", (Join-Path $root "game"), "res://scenes/testmap.tscn", "
 if ($Only -ne "") { $argsList += "--only=$Only" }
 if ($Spots -ne "") { $argsList += "--spots=$Spots" }
 if ($NoVsync) { $argsList += "--novsync" }
+if ($Shore -ne "") { $argsList += "--shore=$Shore" }
 if ($Style -ne "") { $argsList += "--style=$Style" }
 $exe = "E:/Godot_double/Godot_v4.7.2_double.exe"
 $p = Start-Process -FilePath $exe -ArgumentList $argsList -Wait -PassThru
