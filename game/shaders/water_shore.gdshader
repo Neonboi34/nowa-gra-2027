@@ -48,16 +48,12 @@ void fragment() {
 
 	vec4 w = COLOR + (vec4(n1, n2, vn(p * 1.3 + 4.0), vn(p * 1.1 + 9.0)) - 0.5) * 0.55;
 	w.a += smoothstep(0.35, 1.0, t) * 0.6;
-	float best = max(max(w.r, w.g), max(w.b, w.a));
 	vec3 sand = mix(vec3(0.7, 0.62, 0.43), vec3(0.8, 0.73, 0.53), n2);
 	vec3 gravel = mix(vec3(0.5, 0.48, 0.44), vec3(0.64, 0.61, 0.56), n2);
 	vec3 mud = mix(vec3(0.32, 0.26, 0.17), vec3(0.42, 0.34, 0.22), n2);
 	vec3 grass = mix(vec3(0.22, 0.33, 0.14), vec3(0.32, 0.42, 0.18), n2);
-	vec3 col = sand;
-	float sel = smoothstep(0.0, 0.12, w.r - best + 0.12);
-	col = mix(col, gravel, smoothstep(0.0, 0.12, w.g - best + 0.12) * (1.0 - sel));
-	col = mix(col, mud, smoothstep(0.0, 0.12, w.b - best + 0.12) * (1.0 - sel));
-	col = mix(col, grass, smoothstep(0.0, 0.12, w.a - best + 0.12) * (1.0 - sel));
+	vec4 wk = pow(clamp(w, 0.0, 1.5) + 0.02, vec4(3.0));
+	vec3 col = (sand * wk.r + gravel * wk.g + mud * wk.b + grass * wk.a) / (wk.r + wk.g + wk.b + wk.a);
 
 	float gravel_k = clamp(w.g * 1.5, 0.0, 1.0);
 	float peb = cells(p * 5.5, 0.35);

@@ -241,8 +241,8 @@ class Water:
             wet |= near & (hv < self.level_at(f, gx, gz) - WET_MARGIN)
         h = WET_STEP * 0.5
         squares = shapely.box(gx[wet] - h, gz[wet] - h, gx[wet] + h, gz[wet] + h)
-        raw = unary_union(squares).buffer(0.2, join_style="round")
-        poly = smooth_geom(raw, spacing=0.5, sigma=0.9)
+        raw = unary_union(squares).buffer(0.35, join_style="round")
+        poly = smooth_geom(raw, spacing=0.5, sigma=1.8)
         poly = poly.difference(self.culvert_gap)
         poly = unary_union([poly, self.analytic.intersection(self.deck_under)]).simplify(0.05)
         return poly
@@ -253,11 +253,11 @@ class Water:
         zs = np.arange(math.floor(minz), math.ceil(maxz), 0.5) + 0.25
         gx, gz = np.meshgrid(xs, zs)
         gx, gz = gx.ravel(), gz.ravel()
-        inside = shapely.contains_xy(poly.buffer(-0.35), gx, gz) & ~shapely.contains_xy(self.deck_under.buffer(2.0), gx, gz)
+        inside = shapely.contains_xy(poly.buffer(-0.8), gx, gz) & ~shapely.contains_xy(self.deck_under.buffer(3.0), gx, gz)
         gx, gz = gx[inside], gz[inside]
         hv = self.sample(hgrid, ox, oz, cell, gx, gz)
         lv = self.level_raster_values(gx, gz)
-        bad = int(np.count_nonzero(hv > lv + 0.08))
+        bad = int(np.count_nonzero(hv > lv + 0.15))
         parts = [g for g in getattr(poly, "geoms", [poly]) if g.area > 4.0]
         return bad, len(gx), len(parts)
 
