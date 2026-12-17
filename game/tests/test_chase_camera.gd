@@ -35,18 +35,18 @@ func _run() -> void:
 
 
 func _test_math() -> void:
-	_check(Settings.migrated_cam_mode(1, Settings.CamMode.TOP) == Settings.CamMode.CHASE, "old saves migrate to chase")
-	_check(Settings.migrated_cam_mode(0, Settings.CamMode.ISO) == Settings.CamMode.CHASE, "unversioned saves migrate to chase")
-	_check(Settings.migrated_cam_mode(Settings.CAM_REV, Settings.CamMode.ISO) == Settings.CamMode.ISO, "current saves keep their mode")
 	var g := 30.0
 	var cur := 0.0
 	var fwd := TopDownCamera.chase_goal_for(Vector2(0.0, -5.0), Vector2.ZERO, cur, g, false, false)
 	_check(is_equal_approx(fwd, 0.0), "walking straight ahead keeps the goal on the camera yaw (%.2f)" % fwd)
 	var slight := TopDownCamera.chase_goal_for(Vector2(-1.5, -5.0), Vector2.ZERO, cur, g, false, false)
 	_check(slight > 0.0 and slight < 17.0, "slight veer pulls the yaw (%.2f)" % slight)
-	_check(TopDownCamera.chase_goal_for(Vector2(-5.0, -5.0), Vector2.ZERO, cur, g, false, false) == g, "45 degree diagonal holds the goal")
-	_check(TopDownCamera.chase_goal_for(Vector2(-5.0, 0.0), Vector2.ZERO, cur, g, false, false) == g, "strafing holds the goal")
-	_check(TopDownCamera.chase_goal_for(Vector2(0.0, 5.0), Vector2.ZERO, cur, g, false, false) == g, "walking backwards holds the goal")
+	var diag := TopDownCamera.chase_goal_for(Vector2(-5.0, -5.0), Vector2.ZERO, cur, g, false, false)
+	_check(absf(diag - 45.0) < 0.01, "45 degree diagonal sets the goal to the heading (%.2f)" % diag)
+	var side := TopDownCamera.chase_goal_for(Vector2(-5.0, 0.0), Vector2.ZERO, cur, g, false, false)
+	_check(absf(side - 90.0) < 0.01, "strafing sets the goal to the heading (%.2f)" % side)
+	var back := TopDownCamera.chase_goal_for(Vector2(0.0, 5.0), Vector2.ZERO, cur, g, false, false)
+	_check(absf(absf(back) - 180.0) < 0.01, "walking towards the camera sets the goal behind (%.2f)" % back)
 	_check(TopDownCamera.chase_goal_for(Vector2(0.0, 0.2), Vector2.ZERO, cur, g, false, false) == g, "standing holds the goal")
 	_check(TopDownCamera.chase_goal_for(Vector2(-5.0, -5.0), Vector2.ZERO, cur, g, false, true) == g, "aiming holds the goal")
 	var fv := Vector2(-1.0, 0.0)
@@ -57,6 +57,35 @@ func _test_math() -> void:
 	for i in 600:
 		s = TopDownCamera.spring_angle(s.x, s.y, 90.0, 2.2, 1.0 / 60.0)
 	_check(absf(s.x - 90.0) < 0.5 and s.x < 90.5, "spring settles without overshoot (%.2f)" % s.x)
+	var u := Vector2(0.0, 0.0)
+	for i in 90:
+		u = TopDownCamera.spring_angle(u.x, u.y, 180.0, TopDownCamera.CHASE_OMEGA_FOOT, 1.0 / 60.0)
+	_check(absf(wrapf(u.x - 180.0, -180.0, 180.0)) < 20.0, "foot spring swings 180 degrees in 1.5 s (%.1f)" % u.x)
+	_test_settings_file()
+
+
+func _test_settings_file() -> void:
+	var backup := FileAccess.get_file_as_bytes(Settings.PATH)
+	var had := FileAccess.file_exists(Settings.PATH)
+	var cf := ConfigFile.new()
+	cf.set_value("video", "cam_mode", Settings.CamMode.ISO)
+	cf.set_value("video", "cam_rev", 2)
+	cf.save(Settings.PATH)
+	Settings.cam_mode = Settings.CamMode.TOP
+	Settings.load_all()
+	_check(Settings.cam_mode == Settings.CamMode.CHASE, "start mode is chase despite a saved cam_mode")
+	Settings.cam_mode = Settings.CamMode.ISO
+	Settings.save_all()
+	var back := ConfigFile.new()
+	back.load(Settings.PATH)
+	_check(not back.has_section_key("video", "cam_mode"), "manual mode change is not persisted")
+	Settings.cam_mode = Settings.CamMode.CHASE
+	if had:
+		var f := FileAccess.open(Settings.PATH, FileAccess.WRITE)
+		f.store_buffer(backup)
+		f.close()
+	else:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(Settings.PATH))
 
 
 func _test_boot() -> void:
@@ -92,13 +121,20 @@ func _test_boot() -> void:
 	cam.set_mode(Settings.CamMode.CHASE, true)
 	await _frames(30)
 
-	var yaw_start := cam.yaw_deg()
 	var p0 := player.global_position
 	Input.action_press("move_left")
+	await _wait_s(0.6)
+	var p1 := player.global_position
 	await _wait_s(2.0)
+	var p2 := player.global_position
 	Input.action_release("move_left")
-	_check(player.global_position.distance_to(p0) > 2.0, "player actually strafed (%.1f m)" % player.global_position.distance_to(p0))
-	_check(absf(angle_difference(deg_to_rad(cam.yaw_deg()), deg_to_rad(yaw_start))) < deg_to_rad(3.0), "yaw holds while strafing on foot (%.1f -> %.1f)" % [yaw_start, cam.yaw_deg()])
+	_check(p2.distance_to(p0) > 2.0, "player actually strafed (%.1f m)" % p2.distance_to(p0))
+	var seg1 := Vector2(p1.x - p0.x, p1.z - p0.z)
+	var seg2 := Vector2(p2.x - p1.x, p2.z - p1.z)
+	_check(absf(rad_to_deg(seg1.angle_to(seg2))) < 12.0, "holding one key walks a straight line (%.1f deg)" % rad_to_deg(seg1.angle_to(seg2)))
+	var heading := rad_to_deg(atan2(-seg2.x, -seg2.y))
+	var dh := absf(angle_difference(deg_to_rad(cam.yaw_deg()), deg_to_rad(heading)))
+	_check(dh < deg_to_rad(10.0), "camera ends behind the strafing direction (diff %.1f deg)" % rad_to_deg(dh))
 	await _wait_s(0.5)
 	var car := VehicleFactory.make("sedan", RandomNumberGenerator.new(), "", Color.CORAL, 0)
 	main.add_child(car)
@@ -108,9 +144,9 @@ func _test_boot() -> void:
 	player.visible = false
 	cam.snap()
 	await _frames(20)
-	var heading := cam.chase_heading_deg(car)
+	var car_heading := cam.chase_heading_deg(car)
 	await _drive(car, 10.0, 5.0)
-	var d1 := absf(angle_difference(deg_to_rad(cam.yaw_deg()), deg_to_rad(heading)))
+	var d1 := absf(angle_difference(deg_to_rad(cam.yaw_deg()), deg_to_rad(car_heading)))
 	_check(d1 < deg_to_rad(8.0), "yaw settles behind a moving car (diff %.1f deg)" % rad_to_deg(d1))
 	car.rotation.y += deg_to_rad(-80.0)
 	var heading2 := cam.chase_heading_deg(car)
