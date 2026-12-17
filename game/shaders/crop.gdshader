@@ -168,7 +168,7 @@ void fragment() {
 		float ears = mix(0.5, g1, fine);
 		float blot = mix(0.5, g2, fine);
 		col *= 0.8 + 0.2 * n2 + 0.12 * (streak - 0.5);
-		col *= mix(0.84, 1.08, ridge_f);
+		col *= mix(0.93, 1.07, ridge_f) * 1.1;
 		col *= 0.94 + 0.12 * ears * 0.5 + 0.1 * blot * 0.4;
 		col *= 0.9 + 0.2 * texture(detail, p * 0.9).r;
 		col = mix(col, col * vec3(1.06, 0.98, 0.8), pale * 0.6);
