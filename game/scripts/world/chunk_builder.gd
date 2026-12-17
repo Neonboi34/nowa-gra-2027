@@ -356,11 +356,11 @@ static func _bridge_cuts(bridges: Array, origin: Array) -> Array:
 	var cuts: Array = []
 	for b in bridges:
 		if b is Array and b.size() >= 7 and int(b[6]) == 1:
-			cuts.append([Vector2(float(b[0]) + float(origin[0]), float(b[1]) + float(origin[1])), Vector2(float(b[2]) + float(origin[0]), float(b[3]) + float(origin[1])), float(b[4]) * 0.5])
+			cuts.append([Vector2(float(b[0]) + float(origin[0]), float(b[1]) + float(origin[1])), Vector2(float(b[2]) + float(origin[0]), float(b[3]) + float(origin[1])), float(b[4]) * 0.5, float(b[7]) if b.size() >= 8 else CUT_REACH])
 	return cuts
 
 
-static func _cut_height(x: float, z: float, h: float, cuts: Array, reach: float, water_ix: Dictionary, origin: Array) -> float:
+static func _cut_height(x: float, z: float, h: float, cuts: Array, water_ix: Dictionary, origin: Array) -> float:
 	var lim := Terrain.NO_WATER * 0.5
 	var p := Vector2(x, z)
 	for cut: Array in cuts:
@@ -368,7 +368,7 @@ static func _cut_height(x: float, z: float, h: float, cuts: Array, reach: float,
 		var ab: Vector2 = (cut[1] as Vector2) - a
 		var l2 := ab.length_squared()
 		var t := clampf((p - a).dot(ab) / l2, 0.0, 1.0) if l2 > 1e-6 else 0.0
-		if p.distance_to(a + ab * t) > float(cut[2]) + reach:
+		if p.distance_to(a + ab * t) > float(cut[2]) + float(cut[3]):
 			continue
 		var lv := Terrain.water_level(x, z)
 		if lv > lim and h > lv + 0.2 and Terrain.point_in_index(water_ix, x - float(origin[0]), z - float(origin[1])):
@@ -397,7 +397,7 @@ static func _terrain_arrays(origin: Array, size: float, bridges: Array = [], wat
 			var k := j * row + i
 			var gy := Terrain.grid_height(gx, gz)
 			if not cuts.is_empty():
-				gy = _cut_height(float(origin[0]) + float(i) * c, float(origin[1]) + float(j) * c, gy, cuts, CUT_REACH, water_ix, origin)
+				gy = _cut_height(float(origin[0]) + float(i) * c, float(origin[1]) + float(j) * c, gy, cuts, water_ix, origin)
 			verts[k] = Vector3(float(i) * c, gy, float(j) * c)
 			var dx := Terrain.grid_height(gx + 1, gz) - Terrain.grid_height(gx - 1, gz)
 			var dz := Terrain.grid_height(gx, gz + 1) - Terrain.grid_height(gx, gz - 1)
