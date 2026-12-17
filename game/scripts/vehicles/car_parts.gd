@@ -469,13 +469,13 @@ func _detach(p: Dictionary, dv: float) -> void:
 			var mat := _glass if kind == HEAD else _red_glass
 			for i in 4:
 				var jitter := Vector3(randf_range(-1, 1), randf_range(0, 1.5), randf_range(-1, 1))
-				Debris.spawn(world, _shard_mesh, mat, node.global_transform.orthonormalized(), v0 * 0.6 + jitter, 0.03)
+				Debris.spawn(world, _shard_mesh, mat, node.global_transform.orthonormalized(), v0 * 0.6 + jitter, 0.03, vehicle)
 			vehicle.lamp_broken(node as MeshInstance3D, kind == HEAD)
 			if kind == HEAD:
 				heads_left -= 1
 		_:
 			var mi := node as MeshInstance3D
-			var debris := Debris.spawn(world, mi.mesh, mi.material_override, node.global_transform, v0, float(p["lie"]))
+			var debris := Debris.spawn(world, mi.mesh, mi.material_override, node.global_transform, v0, float(p["lie"]), vehicle)
 			if debris and kind == WHEEL:
 				debris.radius = p["r"]
 				debris.rest_y = p["half_width"]

@@ -180,6 +180,8 @@ func _physics_process(delta: float) -> void:
 	var goal := _last_seen + Vector3(cos(_angle) * ORBIT_RADIUS, HEIGHT, sin(_angle) * ORBIT_RADIUS)
 	goal.y = maxf(goal.y, _floor_y)
 	_speed = _speed.lerp(((goal - me) * 2.0).limit_length(SPEED), minf(delta * 1.2, 1.0))
+	if me.y < _floor_y:
+		_speed.y = maxf(_speed.y, minf((_floor_y - me.y) * 2.0, 10.0))
 	global_position += _speed * delta
 	rotation.y = rotate_toward(rotation.y, atan2(me.x - _last_seen.x, me.z - _last_seen.z), delta * 2.0)
 	var offset := pp + Vector3.UP - me
@@ -191,11 +193,17 @@ func _physics_process(delta: float) -> void:
 
 func _clearance(me: Vector3, target_y: float) -> float:
 	var ground := Terrain.height(me.x, me.z)
-	_ray.from = Vector3(me.x, maxf(me.y, ground + HEIGHT) + 32.0, me.z)
-	_ray.to = Vector3(me.x, ground - 0.1, me.z)
-	var roof := get_world_3d().direct_space_state.intersect_ray(_ray)
-	var top: Vector3 = roof.get("position", _ray.to)
-	return maxf(maxf(ground, target_y) + HEIGHT, top.y + 4.0)
+	var top_y := ground
+	var flat := Vector3(_speed.x, 0.0, _speed.z)
+	for t in [0.0, 1.0, 2.0, 3.0]:
+		var p := me + flat * float(t)
+		var g := Terrain.height(p.x, p.z)
+		_ray.from = Vector3(p.x, maxf(me.y, g + HEIGHT) + 32.0, p.z)
+		_ray.to = Vector3(p.x, g - 0.1, p.z)
+		var roof := get_world_3d().direct_space_state.intersect_ray(_ray)
+		if not roof.is_empty():
+			top_y = maxf(top_y, (roof["position"] as Vector3).y)
+	return maxf(maxf(ground, target_y) + HEIGHT, top_y + 4.0)
 
 
 func _observe(me: Vector3, aim: Vector3) -> void:

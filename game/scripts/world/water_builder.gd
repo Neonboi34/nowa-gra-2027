@@ -504,15 +504,15 @@ static func _bridge(acc: Acc, b: Array, origin: Array, dacc: Acc) -> void:
 				acc.prism(a + inward * 0.15, c + inward * 0.15, n3 * 0.15, 0.3, CURB)
 				var ra := a + inward * 0.12
 				var rc := c + inward * 0.12
-				acc.prism(ra + up * 0.3, ra + up * 0.3 + d3 * 0.06, n3 * 0.03, 0.75, STEEL)
-				acc.prism(ra + up * 0.65,rc + up * 0.65, n3 * 0.025, 0.05, STEEL)
-				acc.prism(ra + up * 0.98, rc + up * 0.98, n3 * 0.03, 0.07, STEEL)
+				dacc.prism(ra + up * 0.3, ra + up * 0.3 + d3 * 0.06, n3 * 0.03, 0.75, STEEL)
+				dacc.prism(ra + up * 0.65,rc + up * 0.65, n3 * 0.025, 0.05, STEEL)
+				dacc.prism(ra + up * 0.98, rc + up * 0.98, n3 * 0.03, 0.07, STEEL)
 			else:
 				var ra := a + inward * inset
 				var rc := c + inward * inset
-				acc.prism(ra, ra + d3 * 0.08, n3 * 0.04, 1.0, WOOD)
-				acc.prism(ra + up * 0.45, rc + up * 0.45, n3 * 0.025, 0.05, WOOD_DARK)
-				acc.prism(ra + up * 0.94, rc + up * 0.94, n3 * 0.06, 0.07, WOOD)
+				dacc.prism(ra, ra + d3 * 0.08, n3 * 0.04, 1.0, WOOD)
+				dacc.prism(ra + up * 0.45, rc + up * 0.45, n3 * 0.025, 0.05, WOOD_DARK)
+				dacc.prism(ra + up * 0.94, rc + up * 0.94, n3 * 0.06, 0.07, WOOD)
 		var gi := 0
 		while railed and gi < segs:
 			var ge := mini(gi + 6, segs)
@@ -528,9 +528,9 @@ static func _bridge(acc: Acc, b: Array, origin: Array, dacc: Acc) -> void:
 		var last := pts[segs]
 		var li := last + inward * (0.12 if kind == 0 else inset)
 		if kind == 0:
-			acc.prism(li + up * 0.3, li + up * 0.3 + d3 * 0.06, n3 * 0.03, 0.75, STEEL)
+			dacc.prism(li + up * 0.3, li + up * 0.3 + d3 * 0.06, n3 * 0.03, 0.75, STEEL)
 		else:
-			acc.prism(li, li + d3 * 0.08, n3 * 0.04, 1.0, WOOD)
+			dacc.prism(li, li + d3 * 0.08, n3 * 0.04, 1.0, WOOD)
 	if flagged:
 		var left: Array = edge_pts[1.0]
 		var right: Array = edge_pts[-1.0]

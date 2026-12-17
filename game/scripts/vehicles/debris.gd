@@ -14,7 +14,7 @@ var _age := 0.0
 var _resting := false
 
 
-static func spawn(parent: Node, mesh_res: Mesh, mat: Material, xf: Transform3D, v: Vector3, lie_y: float) -> Debris:
+static func spawn(parent: Node, mesh_res: Mesh, mat: Material, xf: Transform3D, v: Vector3, lie_y: float, source: Node = null) -> Debris:
 	if parent == null:
 		return null
 	while _pieces.size() >= MAX_PIECES:
@@ -31,6 +31,8 @@ static func spawn(parent: Node, mesh_res: Mesh, mat: Material, xf: Transform3D, 
 	parent.add_child(d)
 	d.global_transform = xf
 	_pieces.append(d)
+	if source != null and is_instance_valid(source):
+		source.tree_exited.connect(d.queue_free, CONNECT_ONE_SHOT)
 	return d
 
 

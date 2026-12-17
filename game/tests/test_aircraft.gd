@@ -56,6 +56,7 @@ func _run() -> void:
 	await _test_crashes()
 	await _test_player_flow()
 	await _test_ambient()
+	await _test_ambient_clearance()
 	print("Aircraft: %d failures" % failures)
 	quit.call_deferred(1 if failures else 0)
 
@@ -350,6 +351,39 @@ func _test_ambient() -> void:
 	mgr.queue_free()
 	focus.queue_free()
 	cam.queue_free()
+	await _frames(2)
+
+
+func _test_ambient_clearance() -> void:
+	var wall := StaticBody3D.new()
+	wall.collision_layer = 1
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(60.0, 70.0, 60.0)
+	shape.shape = box
+	wall.add_child(shape)
+	root.add_child(wall)
+	wall.global_position = Vector3(0.0, 35.0, 0.0)
+	await _frames(3)
+	var cam := Camera3D.new()
+	root.add_child(cam)
+	cam.global_position = Vector3(0.0, 300.0, 0.0)
+	var heli := AmbientAircraft.new()
+	heli.silent = true
+	heli.turn_amp = 0.0
+	root.add_child(heli)
+	heli.start(AmbientAircraft.Kind.HELI, Vector3(-260.0, 26.0, 0.0), -PI * 0.5, 30.0, 26.0, cam, wall)
+	var lowest := INF
+	for i in 1200:
+		heli.step(0.05)
+		if absf(heli.position.x) < 30.0:
+			lowest = minf(lowest, heli.position.y)
+		if i % 5 == 0:
+			await physics_frame
+	_check(lowest > 70.0, "ambient helicopter climbs over a tall building (lowest %.1f m over it)" % lowest)
+	heli.queue_free()
+	cam.queue_free()
+	wall.queue_free()
 	await _frames(2)
 
 
