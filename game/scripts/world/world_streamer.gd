@@ -23,6 +23,7 @@ var _patch_ctx: Dictionary = {"empty": true}
 var _rerun: Dictionary = {}
 var _src: Dictionary = {}
 var _yard_anim: Dictionary = {}
+var _bld: Dictionary = {}
 var _available: Dictionary = {}
 var _loaded: Dictionary = {}
 var _pending: Dictionary = {}
@@ -291,6 +292,7 @@ func _update_focus_step(pos: Vector3) -> void:
 			_loaded.erase(k)
 			_src.erase(k)
 			_yard_anim.erase(k)
+			_bld.erase(k)
 			Prof.event("unload chunk %d,%d" % [k.x, k.y])
 
 
@@ -388,6 +390,7 @@ func _build_task(k: Vector2i, path: String, ctx: Dictionary, with_src: bool, zon
 		built = ChunkBuilder.build(data)
 		built["origin"] = data["origin"]
 		built["yard_anim"] = _yard_anim_points(data)
+		built["bld"] = _building_records(data)
 		if with_src:
 			built["src"] = {"buildings": src_data.get("buildings", []), "props": src_data.get("props", []), "trees": src_data.get("trees", [])}
 		if DisplayServer.get_name() != "headless":
@@ -503,6 +506,7 @@ func _begin_next() -> bool:
 	if built.has("src"):
 		_src[k] = built["src"]
 	_yard_anim[k] = built.get("yard_anim", [])
+	_bld[k] = built.get("bld", [])
 	_stage_queue.push_front([chunk, built, 1, Time.get_ticks_usec() - ta])
 	return true
 
@@ -558,6 +562,45 @@ func _yard_anim_points(data: Dictionary) -> Array:
 		var kind := int(pr[3])
 		if kind == 43 or kind == 11 or kind == 12:
 			out.append([float(org[0]) + float(pr[0]), float(org[1]) + float(pr[1]), float(pr[2]), kind])
+	return out
+
+
+static func _building_records(data: Dictionary) -> Array:
+	var out: Array = []
+	var org: Array = data["origin"]
+	var ox := float(org[0])
+	var oz := float(org[1])
+	for b: Dictionary in data.get("buildings", []):
+		var ring: Array = b["r"]
+		var n := ring.size() / 2
+		if n < 3:
+			continue
+		var pts := PackedVector2Array()
+		for i in n:
+			pts.append(Vector2(ox + float(ring[i * 2]), oz + float(ring[i * 2 + 1])))
+		var lo := Vector2(INF, INF)
+		var hi := Vector2(-INF, -INF)
+		for p in pts:
+			lo = Vector2(minf(lo.x, p.x), minf(lo.y, p.y))
+			hi = Vector2(maxf(hi.x, p.x), maxf(hi.y, p.y))
+		var hs := int(b["hs"]) if b.has("hs") else int(float(ring[0]) * 13.0) * 31 + int(float(ring[1]) * 7.0)
+		var rec := {"ring": pts, "k": String(b["k"]), "hs": hs, "h": float(b["h"]), "box": Rect2(lo, hi - lo), "door": Vector2.INF}
+		var door: Array = b.get("door", [])
+		if door.size() == 2:
+			rec["door"] = Vector2(ox + float(door[0]), oz + float(door[1]))
+		out.append(rec)
+	return out
+
+
+func buildings_near(p: Vector2, radius: float) -> Array:
+	var out: Array = []
+	var c0 := Vector2i(floori((p.x - radius) / chunk_size), floori((p.y - radius) / chunk_size))
+	var c1 := Vector2i(floori((p.x + radius) / chunk_size), floori((p.y + radius) / chunk_size))
+	for cx in range(c0.x, c1.x + 1):
+		for cz in range(c0.y, c1.y + 1):
+			for rec: Dictionary in _bld.get(Vector2i(cx, cz), []):
+				if (rec["box"] as Rect2).grow(radius).has_point(p):
+					out.append(rec)
 	return out
 
 

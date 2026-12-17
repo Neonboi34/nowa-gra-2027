@@ -23,6 +23,7 @@ var player: Player
 var camera: Camera3D
 var pedestrians: PedestrianManager
 var pass_node: SightPass
+var suspended := false
 var radius := 60.0
 var reach := 60.0
 var rays_ms := 0.0
@@ -143,9 +144,10 @@ func _mask_debug() -> Dictionary:
 func _process(delta: float) -> void:
 	if player == null or not is_instance_valid(player) or camera == null or not is_instance_valid(camera):
 		return
-	if pass_node and pass_node.visible != Settings.sight:
-		pass_node.visible = Settings.sight
-	if not Settings.sight:
+	var want_on := Settings.sight and not suspended
+	if pass_node and pass_node.visible != want_on:
+		pass_node.visible = want_on
+	if not want_on:
 		if _on:
 			_disable()
 		return

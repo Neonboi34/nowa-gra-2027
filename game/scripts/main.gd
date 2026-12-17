@@ -42,6 +42,7 @@ var shop_menu: ShopMenu
 var shops: Shops
 var missions: MissionManager
 var jobs: OddJobs
+var interiors: InteriorManager
 var phone: JobPhone
 var spawn_point := Vector3.ZERO
 var _focus_timer := 0.0
@@ -276,6 +277,17 @@ func _ready() -> void:
 	interact.hud = hud
 	add_child(interact)
 	player.interact = interact
+	interiors = InteriorManager.new()
+	interiors.name = "Interiors"
+	interiors.player = player
+	interiors.streamer = streamer
+	interiors.cam = cam
+	interiors.hud = hud
+	interiors.atmosphere = atmosphere
+	interiors.sight = sight
+	interiors.outside = [streamer, traffic, pedestrians, birds, wind_litter, wind_props, clouds, airstrip, aircraft, yard_animals, parking, special, grass, pickups]
+	add_child(interiors)
+	interact.interiors = interiors
 	hud.set_credit(streamer.region.get("attribution", ""))
 	if streamer.world_pieces == null:
 		hud.minimap.setup(streamer.region_dir, streamer.region)
@@ -399,6 +411,8 @@ func _debug_state() -> Dictionary:
 			"surface": v.surface_name, "grip": snappedf(v.surface_grip, 0.01),
 			"sliding": snappedf(v.sliding, 0.01), "hp": snappedf(v.hp, 0.1), "wrecked": v.wrecked,
 		}
+	if interiors:
+		d["interior"] = interiors.debug()
 	if streamer:
 		var world := {"place": String(streamer.nearest_place(p).get("name", ""))}
 		var rd := streamer.nearest_road(p, 25.0)
@@ -507,6 +521,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _set_iso(on: bool) -> void:
+	if interiors != null and interiors.is_inside():
+		return
 	cam.set_iso(on)
 	Settings.iso_view = on
 	Settings.save_all()
@@ -551,6 +567,8 @@ func _quick_save() -> void:
 		return
 	var data := {"player": player.to_dict(), "hour": Atmosphere.hour, "date": GameDate.to_dict(), "raining": atmosphere.raining,
 		"kills": combat.kills, "wrecks": combat.wrecks, "missions": missions.to_dict(), "jobs_phone": jobs.to_dict()}
+	if interiors.is_inside():
+		(data["player"] as Dictionary)["pos"] = [interiors.exit_xz().x, interiors.exit_xz().y]
 	if SaveGame.write(1, data):
 		hud.toast("Game saved.")
 		Prof.event("quick save")
@@ -567,6 +585,7 @@ func _quick_load() -> void:
 		_respawn_t = -1.0
 		player.respawn(spawn_point, false)
 	wanted.clear()
+	interiors.force_exit()
 	var pd: Dictionary = data.get("player", {})
 	var pos: Array = pd.get("pos", [spawn_point.x, spawn_point.z])
 	player.place_at(Vector3(float(pos[0]), 0, float(pos[1])))

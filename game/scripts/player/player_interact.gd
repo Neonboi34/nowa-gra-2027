@@ -16,6 +16,7 @@ var peds: PedestrianManager
 var birds: BirdManager
 var yard: YardAnimalManager
 var hud: Hud
+var interiors: InteriorManager
 
 var _state := State.NONE
 var _seat_key := Vector3i.ZERO
@@ -44,7 +45,7 @@ func _scan() -> void:
 	_near_seat = []
 	_near_dog = false
 	_near_birds = false
-	if not player.can_interact() or player.vehicle_in_reach():
+	if InteriorState.active or not player.can_interact() or player.vehicle_in_reach():
 		return
 	var pp := _pos2()
 	if yard != null:
@@ -57,6 +58,10 @@ func _scan() -> void:
 
 func use() -> void:
 	if _state != State.NONE or not player.can_interact():
+		return
+	if interiors != null and interiors.use():
+		return
+	if InteriorState.active:
 		return
 	var pp := _pos2()
 	if yard != null:
@@ -131,7 +136,7 @@ func _physics_process(delta: float) -> void:
 			if _pet_t <= 0.0:
 				stand()
 		return
-	if birds != null and _crumb_cd <= 0.0 and Input.is_action_just_pressed("throw_crumbs") and player.can_interact():
+	if birds != null and _crumb_cd <= 0.0 and not InteriorState.active and Input.is_action_just_pressed("throw_crumbs") and player.can_interact():
 		_throw_crumbs()
 
 
@@ -152,4 +157,6 @@ func _process(delta: float) -> void:
 			parts.append("[F] Sit")
 		if _near_birds and _crumb_cd <= 0.0:
 			parts.append("[B] Throw crumbs")
+	if interiors != null and not interiors.prompt_text.is_empty() and _state == State.NONE:
+		parts.insert(0, interiors.prompt_text)
 	hud.prompt = "   ".join(parts) if player.can_interact() or _state != State.NONE else ""

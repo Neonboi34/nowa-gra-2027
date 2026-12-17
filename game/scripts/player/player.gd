@@ -405,6 +405,10 @@ func _update_target(delta: float) -> void:
 
 
 func _snap_ground(delta: float) -> void:
+	if InteriorState.active:
+		water_state = WaterState.DRY
+		global_position.y = InteriorState.floor_y
+		return
 	var was_swimming := is_swimming()
 	if Terrain.has_water():
 		_update_water(delta)

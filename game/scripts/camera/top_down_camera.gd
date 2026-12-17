@@ -87,6 +87,8 @@ var _density_t := 0.0
 var _rng := RandomNumberGenerator.new()
 var _air_alt := 0.0
 var _flying := false
+var interior := false
+var interior_height := 15.0
 
 
 func _ready() -> void:
@@ -265,8 +267,14 @@ func _process(delta: float) -> void:
 	Prof.add(&"camera", t0)
 
 
+func settle_interior() -> void:
+	_height = interior_height
+	_zoom_s = zoom
+	_place(Vector2.ZERO)
+
+
 func _update_egg(delta: float) -> void:
-	var iso_on := target != null and _e > 0.5
+	var iso_on := target != null and _e > 0.5 and not interior
 	var actor := _egg_actor()
 	if not iso_on:
 		_egg_blocked = false
@@ -408,6 +416,8 @@ func _camera_step(delta: float) -> void:
 		want_h = vehicle_height + vel.length() * speed_height
 	_flying = ac != null and ac.airborne
 	_air_alt = lerpf(_air_alt, maxf(ac.altitude, 0.0) if ac else 0.0, 1.0 - exp(-3.0 * delta))
+	if interior:
+		want_h = interior_height
 	want_h = minf(want_h, cap)
 	_height = lerpf(_height, want_h, 1.0 - exp(-(height_sharpness * (0.8 if ac else 1.0)) * delta))
 	_lead = _lead.lerp(Vector3(vel.x, 0, vel.z) * lead_k, 1.0 - exp(-2.0 * delta))
@@ -451,7 +461,7 @@ func _tilt_step(delta: float) -> void:
 
 
 func _density_step(delta: float) -> void:
-	if not Settings.iso_auto_tilt or not is_iso() or _flying:
+	if not Settings.iso_auto_tilt or not is_iso() or _flying or interior:
 		_dense = false
 		_dense_t = 0.0
 		return
@@ -479,7 +489,7 @@ func _density_step(delta: float) -> void:
 func _auto_step(delta: float) -> void:
 	_suppress = maxf(_suppress - delta, 0.0)
 	_cooldown = maxf(_cooldown - delta, 0.0)
-	if target == null or not Settings.iso_auto_rotate or not is_iso() or _e < 0.99 or _yaw_p < 1.0 or _tilt > 0.9 or _flying:
+	if target == null or not Settings.iso_auto_rotate or not is_iso() or _e < 0.99 or _yaw_p < 1.0 or _tilt > 0.9 or _flying or interior:
 		_blocked = false
 		_blocked_t = 0.0
 		return
