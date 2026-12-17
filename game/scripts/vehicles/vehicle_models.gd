@@ -132,6 +132,14 @@ static func spec(id: String) -> Dictionary:
 		d["kind"] = d["cat"]
 	d["id"] = id
 	_lift(d)
+	if not d["two_wheel"] and not d["mirrors"].is_empty():
+		var door := VehicleBody._door_layout(d)
+		for point: Array in d["mirrors"]:
+			if not door.is_empty():
+				point[2] = float(door["front"]) - 0.045
+			var half := surface_half(d, point[2], d["belt"])
+			point[0] = signf(point[0]) * (half + (0.18 if d["heavy"] else 0.135))
+			point[1] = minf(point[1], float(d["belt"]) + (0.24 if d["heavy"] else 0.14))
 	_variety(d)
 	d["decals"] = (d["decals"] as Array) + _details(d)
 	_tune(d)
@@ -570,6 +578,7 @@ static func _truck_parts(sp: Dictionary, b: Array, d: Array) -> void:
 
 static func _farm_parts(sp: Dictionary, b: Array, d: Array) -> void:
 	var big: bool = sp["id"] == "tractor_big"
+	b.append({"mudguards": sp["axles"][1], "cab_half": b[3]["x"][1]})
 	var orchard: bool = sp["id"] == "orchard"
 	var y: float = sp["roof"]
 	var h: float = b[1]["y"][1]
@@ -1483,8 +1492,6 @@ static func _m_tractor_old() -> Dictionary:
 	bl.append(_b(0.4, -1.5, 1.4, 0.45, 0.7, {"side": "dark", "top": ""}))
 	bl.append(_b(0.38, -1.65, -0.1, 0.65, 1.25, {"r": 0.1}))
 	bl.append(_bx(0.18, 0.24, -1.0, -0.94, 1.25, 1.75, {"side": "dark", "top": "dark"}))
-	bl.append(_bx(0.58, 1.0, -0.3, 1.5, 1.45, 1.53, {"r": 0.1}))
-	bl.append(_bx(-1.0, -0.58, -0.3, 1.5, 1.45, 1.53, {"r": 0.1}))
 	bl.append(_b(0.6, -0.15, 1.0, 0.95, 1.1, {"side": pc, "top": pc}))
 	bl.append(_b(0.6, -0.15, 1.0, 1.1, 2.05, {"r": 0.04, "side": "glass", "front": "glass", "back": "glass", "top": ""}))
 	for sx in [-1.0, 1.0]:
@@ -1512,8 +1519,6 @@ static func _m_tractor_big() -> Dictionary:
 	bl.append(_b(0.5, -2.35, 1.6, 0.55, 0.9, {"side": "dark", "top": ""}))
 	bl.append(_b(0.55, -2.45, -0.2, 0.9, 1.75, {"r": 0.15, "in": [0.3, 0.0, 0.08]}))
 	bl.append(_b(0.6, -2.45, -2.1, 0.8, 1.4, {"r": 0.05, "side": "#444444", "top": "#444444", "shade": 1.0}))
-	bl.append(_bx(0.78, 1.28, 0.3, 1.9, 1.78, 1.88, {"r": 0.1}))
-	bl.append(_bx(-1.28, -0.78, 0.3, 1.9, 1.78, 1.88, {"r": 0.1}))
 	bl.append(_b(0.85, -0.4, 1.6, 1.05, 1.15, {"side": pc, "top": pc}))
 	bl.append(_b(0.85, -0.4, 1.6, 1.15, 2.75, {"r": 0.05, "side": "glass", "front": "glass", "back": "glass", "top": ""}))
 	for sx in [-1.0, 1.0]:

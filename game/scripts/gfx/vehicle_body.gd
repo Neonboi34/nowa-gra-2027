@@ -218,7 +218,40 @@ static func _ring(x0: float, x1: float, z0: float, z1: float, r: float, steps: i
 	return pts
 
 
+static func _mudguards(axle: Dictionary, cab_half: float, verts: PackedVector3Array, norms: PackedVector3Array, cols: PackedColorArray) -> void:
+	var radius: float = axle["r"]
+	var step := deg_to_rad(20.0)
+	var inner := (radius + CarParts.SUSP_UP + 0.015) / cos(step * 0.5)
+	var outer := inner + 0.055
+	var edge := float(axle["x"]) + float(axle["w"]) * 0.5 + 0.035
+	var paint := role_color("paint", 1.0, 0.0)
+	var trim := role_color("trim", 1.0, 0.0)
+	for side: float in [-1.0, 1.0]:
+		var prev := PackedVector3Array()
+		for i in 6:
+			var angle := (i - 2.5) * step
+			var radial := Vector3(0, cos(angle), sin(angle))
+			var root := Vector3(side * (cab_half - 0.025), radius, axle["z"])
+			var tip := Vector3(side * edge, radius, axle["z"])
+			var ring := PackedVector3Array([root + radial * outer, tip + radial * outer, tip + radial * inner, root + radial * inner])
+			if i == 0 or i == 5:
+				var end := Vector3(0, -sin(angle), cos(angle)) * signf(angle)
+				_tri(verts, norms, cols, ring[0], ring[1], ring[2], paint, end)
+				_tri(verts, norms, cols, ring[0], ring[2], ring[3], paint, end)
+			if i > 0:
+				var hints := [radial, Vector3.RIGHT * side, -radial, Vector3.LEFT * side]
+				for j in 4:
+					var k := (j + 1) % 4
+					var color := trim if j == 2 else paint
+					_tri(verts, norms, cols, prev[j], prev[k], ring[k], color, hints[j])
+					_tri(verts, norms, cols, prev[j], ring[k], ring[j], color, hints[j])
+			prev = ring
+
+
 static func _block(b: Dictionary, verts: PackedVector3Array, norms: PackedVector3Array, cols: PackedColorArray, door: Dictionary = {}, panel: Array = []) -> void:
+	if b.has("mudguards"):
+		_mudguards(b["mudguards"], b["cab_half"], verts, norms, cols)
+		return
 	var xr: Array = b["x"]
 	var zr: Array = b["z"]
 	var yr: Array = b["y"]
