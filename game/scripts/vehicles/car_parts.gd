@@ -5,6 +5,10 @@ enum { WHEEL, MIRROR, BUMPER, HEAD, TAIL }
 
 const PART_HP := {WHEEL: 11.0, MIRROR: 3.0, BUMPER: 6.0, HEAD: 4.0, TAIL: 4.0}
 const REACH := 1.6
+const SUSP_UP := 0.1
+const SUSP_DOWN := 0.14
+const SUSP_K := 260.0
+const SUSP_C := 19.0
 
 static var _cycle_material: StandardMaterial3D
 static var _rubber: StandardMaterial3D
@@ -29,6 +33,8 @@ var _spin := Vector2.ZERO
 var _pedals: Array[MeshInstance3D] = []
 var bar_bend := 0.0
 var _steer := 0.0
+var travel := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
+var _travel_v := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
 
 
 func setup(v: Vehicle) -> void:
@@ -255,6 +261,48 @@ func steer_wheels(angle: float, roll_dist := 0.0) -> void:
 			if roll_dist != 0.0:
 				p["spin"] = fposmod(float(p["spin"]) + roll_dist / float(p["r"]), TAU)
 			_pose_wheel(p)
+
+
+func set_far(far: bool) -> void:
+	for p in parts:
+		if p.has("node") and (p["kind"] == MIRROR or p["kind"] == BUMPER):
+			(p["node"] as Node3D).visible = not far
+
+
+func suspend(tilt: Transform3D, dt: float, snap: bool) -> bool:
+	var up := tilt.basis.y
+	var upright := up.y > 0.35
+	var moving := false
+	var step := minf(dt, 0.05)
+	for p in parts:
+		if p["kind"] != WHEEL or not p.has("node"):
+			continue
+		var i: int = p["index"]
+		var node := p["node"] as Node3D
+		var target := 0.0
+		if upright:
+			var w := tilt * Vector3(node.position.x, 0.0, node.position.z)
+			target = clampf((Terrain.height(w.x, w.z) - w.y) / up.y, -SUSP_DOWN, SUSP_UP)
+		var t := travel[i]
+		if snap:
+			t = target
+			_travel_v[i] = 0.0
+		else:
+			var v := _travel_v[i]
+			v += ((target - t) * SUSP_K - v * SUSP_C) * step
+			t += v * step
+			_travel_v[i] = v
+			if absf(v) < 0.002 and absf(target - t) < 0.0015:
+				t = target
+				_travel_v[i] = 0.0
+			else:
+				moving = true
+		t = clampf(t, -SUSP_DOWN, SUSP_UP)
+		travel[i] = t
+		var pos := node.position
+		pos.y = float(p["pos"].y) + t
+		node.position = pos
+	return moving
 
 
 func _pose_wheel(p: Dictionary) -> void:

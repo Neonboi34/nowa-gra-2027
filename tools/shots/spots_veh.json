@@ -1,0 +1,8 @@
+{
+ "spots": [
+  {"name": "slope_start", "x": 1290.0, "z": 230.0, "mode": "iso", "hour": 12, "weather": "clear", "player": true, "zoom": 2.2, "yaw": 20, "car": {"model": "sedan", "heading": 270.0},
+   "actions": [{"wait": 30}, {"snap": "0_rest"}, {"hold": "move_up", "frames": 90}, {"snap": "1_climb"}, {"hold": "move_up", "frames": 120}, {"snap": "2_hill"}]},
+  {"name": "slope_van", "x": 1348.0, "z": 150.0, "mode": "iso", "hour": 12, "weather": "clear", "player": true, "zoom": 2.2, "yaw": 160, "car": {"model": "van_small", "heading": 180.0},
+   "actions": [{"wait": 30}, {"snap": "0_rest"}, {"hold": "move_up", "frames": 100}, {"snap": "1_down"}, {"hold": "move_left", "frames": 30}, {"snap": "2_turn"}]}
+ ]
+}

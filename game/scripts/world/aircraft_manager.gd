@@ -8,6 +8,7 @@ const SPAWN_DIST := 650.0
 const DESPAWN_DIST := 1150.0
 const MAX_LIFE := 160.0
 const FIELD_TRIES := 14
+const HELI_AGL := Vector2(20.0, 32.0)
 const RETRY_DELAY := 25.0
 
 var focus: Node3D
@@ -89,12 +90,13 @@ func spawn(kind: AmbientAircraft.Kind) -> AmbientAircraft:
 	else:
 		var bearing := _rng.randf() * TAU
 		start = fp + Vector2.from_angle(bearing) * SPAWN_DIST
-		var aim := fp + Vector2(_rng.randf_range(-140.0, 140.0), _rng.randf_range(-140.0, 140.0))
+		var spread := 25.0 if kind == AmbientAircraft.Kind.HELI else 140.0
+		var aim := fp + Vector2(_rng.randf_range(-spread, spread), _rng.randf_range(-spread, spread))
 		var dir2 := (aim - start).normalized()
 		head = atan2(-dir2.x, -dir2.y)
 		if kind == AmbientAircraft.Kind.HELI:
 			speed = _rng.randf_range(26.0, 36.0)
-			height = _rng.randf_range(60.0, 250.0)
+			height = _rng.randf_range(HELI_AGL.x, HELI_AGL.y)
 		else:
 			speed = _rng.randf_range(42.0, 56.0)
 			height = _rng.randf_range(110.0, 260.0)
@@ -103,6 +105,10 @@ func spawn(kind: AmbientAircraft.Kind) -> AmbientAircraft:
 	a.silent = silent
 	add_child(a)
 	a.start(kind, Vector3(start.x, Terrain.height(start.x, start.y) + height, start.y), head, speed, height, camera, focus)
+	if kind == AmbientAircraft.Kind.HELI:
+		a.orbit_r = _rng.randf_range(38.0, 62.0)
+		a.orbit_dir = 1.0 if _rng.randf() < 0.5 else -1.0
+		a.orbit_time = _rng.randf_range(35.0, 70.0)
 	active.append(a)
 	spawned += 1
 	return a

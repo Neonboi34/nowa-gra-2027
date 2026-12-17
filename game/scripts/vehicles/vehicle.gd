@@ -178,6 +178,13 @@ var _lod_tick := 0
 var _tilt_pos := Vector3(INF, 0.0, 0.0)
 var _tilt_fwd := Vector3.ZERO
 var _tilt_age := 0
+var _susp_moving := false
+var _step_acc := 0.0
+var _step_n := 0
+var _vis_acc := 0.0
+var _vis_n := 0
+var _step_phase := 0
+var _susp_ready := false
 var _hy_x := INF
 var _hy_z := 0.0
 var _hy := 0.0
@@ -213,6 +220,7 @@ func _ready() -> void:
 	if police:
 		add_to_group("police_cars")
 	hp = max_hp
+	_step_phase = get_instance_id() % 12
 	_spec = VehicleModels.spec(model)
 	_eject_dv = float(_spec.get("eject_dv", 0.0))
 	fuel = fuel_capacity * randf_range(0.35, 0.95)
@@ -318,17 +326,20 @@ func _ground_tilt() -> bool:
 	return true
 
 
-func _update_tilt(force := false) -> void:
+func _update_tilt(force := false, delta := 0.0) -> void:
 	if _tilt == null or roll == null:
 		return
 	var moved := _ground_tilt()
 	var key := Vector4(roll.phi, roll.lean, roll.pitch, roll.cg_now)
-	if not force and not moved and key.is_equal_approx(_tilt_key) and is_equal_approx(_sink_dy, _tilt_sink):
-		return
-	_tilt_key = key
-	_tilt_sink = _sink_dy
-	var b := roll.visual_basis()
-	_tilt.transform = Transform3D(_ground_b * b, _ground_b * roll.visual_origin(b) + Vector3(0.0, _ground_dy + _sink_dy, 0.0))
+	var same := not force and not moved and key.is_equal_approx(_tilt_key) and is_equal_approx(_sink_dy, _tilt_sink)
+	if not same:
+		_tilt_key = key
+		_tilt_sink = _sink_dy
+		var b := roll.visual_basis()
+		_tilt.transform = Transform3D(_ground_b * b, _ground_b * roll.visual_origin(b) + Vector3(0.0, _ground_dy + _sink_dy, 0.0))
+	if parts and not two_wheel and (force or not same or _susp_moving) and (force or _lod_k <= 2):
+		_susp_moving = parts.suspend(_tilt.global_transform, delta, force or not _susp_ready)
+		_susp_ready = true
 
 
 func lamp_heads() -> Array[MeshInstance3D]:
@@ -1246,6 +1257,13 @@ func _resting() -> bool:
 func _physics_process(delta: float) -> void:
 	if _resting():
 		return
+	if _lod_k > 1:
+		_step_acc += delta
+		_step_n += 1
+		if (_step_n + _step_phase) % _lod_k != 0:
+			return
+		delta = _step_acc
+		_step_acc = 0.0
 	var t0 := Prof.t()
 	_vehicle_step(delta)
 	Prof.add(&"vehicle_phys", t0)
@@ -1261,6 +1279,13 @@ func _process(delta: float) -> void:
 		if _vfx:
 			_vfx.stop()
 		return
+	if _lod_k > 1 and not freeze:
+		_vis_acc += delta
+		_vis_n += 1
+		if (_vis_n + _step_phase) % _lod_k != 0:
+			return
+		delta = _vis_acc
+		_vis_acc = 0.0
 	var t0 := Prof.t()
 	_vehicle_visuals(delta)
 	Prof.add(&"vehicle_vis", t0)
@@ -1288,7 +1313,7 @@ func _vehicle_visuals(delta: float) -> void:
 		_vfx.update(self, delta)
 	if not wrecked and not flooded:
 		_update_lights()
-	_update_tilt()
+	_update_tilt(false, delta)
 	if two_wheel and driver != null and is_instance_valid(driver) and (rider == null or not is_instance_valid(rider)) and not wrecked and not flooded:
 		_mount_rider()
 
@@ -1304,6 +1329,8 @@ func _vehicle_step(delta: float) -> void:
 		if sight_hidden:
 			lk = 3
 	if lk != _lod_k:
+		if parts and (lk >= 3) != (_lod_k >= 3):
+			parts.set_far(lk >= 3)
 		_lod_k = lk
 		_lod_tick = get_instance_id() % lk
 	if freeze:
@@ -1339,6 +1366,10 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 
 
 func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
+	if _lod_k >= 3 and _lod_tick + 1 < _lod_k and state.get_contact_count() == 0:
+		_lod_tick += 1
+		_tick_vel = state.linear_velocity
+		return
 	var o := state.transform.origin
 	_hy_age += 1
 	if _hy_age > 30 or absf(o.x - _hy_x) > 0.05 or absf(o.z - _hy_z) > 0.05:
