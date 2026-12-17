@@ -196,18 +196,46 @@ func _shoot(nm: String, spot: Dictionary) -> String:
 		if settled >= SETTLE_FRAMES or waited > MAX_WAIT:
 			break
 	_set_time_weather(hour, weather)
+	var indoors := bool(spot.get("interior", false))
+	if indoors:
+		await _enter_interior(spot, x, z, yaw)
 	await RenderingServer.frame_post_draw
 	var img := get_viewport().get_texture().get_image()
 	if img == null or img.is_empty():
 		push_error("SHOTS empty image " + nm)
 		return ""
 	var path := out_dir.path_join(nm + ".png")
+	if indoors:
+		var mgr: InteriorManager = main.get("interiors")
+		mgr.exit(true)
+		await get_tree().process_frame
 	if img.save_png(path) != OK:
 		push_error("SHOTS cannot save " + path)
 		return ""
 	print("SHOTS ", nm, " ", snappedf(_frame_ms(), 0.1), " ms")
 	return "%s\t%.1f\t%.1f\t%s\t%.2f\t%s\t%s\t%.1f\t%d\t%s" % [nm, x, z, mode, hour, weather,
 		str(with_player), _frame_ms(), streamer.loaded_count(), path]
+
+
+func _enter_interior(spot: Dictionary, x: float, z: float, yaw: float) -> void:
+	var mgr: InteriorManager = main.get("interiors")
+	var half := 6.0
+	var ring := PackedVector2Array([Vector2(x - half, z - half), Vector2(x + half, z - half), Vector2(x + half, z + half), Vector2(x - half, z + half)])
+	var rec := {"ring": ring, "hs": int(spot.get("ihs", 1)), "k": String(spot.get("ikind", "house")), "h": 6.0,
+		"box": Rect2(x - half, z - half, half * 2.0, half * 2.0), "door": Vector2.INF}
+	mgr.enter(rec, {"pos": Vector2(x, z + half), "out": Vector2(0, 1)}, true)
+	var local: Array = spot.get("ilocal", [])
+	if local.size() == 2 and mgr.scene != null:
+		player.place_at(mgr.scene.world_at(Vector2(float(local[0]), float(local[1])), 0.0))
+	cam.zoom = clampf(float(spot.get("zoom", 1.0)), cam.zoom_min, cam.zoom_max)
+	cam._yaw = yaw
+	cam._yaw_from = yaw
+	cam._yaw_goal = yaw
+	cam._yaw_p = 1.0
+	for i in 40:
+		await get_tree().process_frame
+		cam.snap()
+		cam.settle_interior()
 
 
 func _set_time_weather(hour: float, weather: String) -> void:

@@ -1,0 +1,10 @@
+{
+ "spots": [
+  {"name": "house_hall", "x": 340, "z": 340, "mode": "iso", "hour": 12, "weather": "clear", "player": true, "zoom": 1.0, "yaw": 45, "interior": true, "ikind": "house", "ihs": 11},
+  {"name": "house_living", "x": 340, "z": 340, "mode": "iso", "hour": 12, "weather": "clear", "player": true, "zoom": 1.0, "yaw": 45, "interior": true, "ikind": "house", "ihs": 11, "ilocal": [11.0, 3.5]},
+  {"name": "house_kitchen", "x": 340, "z": 340, "mode": "iso", "hour": 21, "weather": "clear", "player": true, "zoom": 1.0, "yaw": 135, "interior": true, "ikind": "house", "ihs": 11, "ilocal": [3.2, 3.5]},
+  {"name": "house_bedroom", "x": 340, "z": 340, "mode": "iso", "hour": 12, "weather": "clear", "player": true, "zoom": 1.0, "yaw": 45, "interior": true, "ikind": "house", "ihs": 12, "ilocal": [3.0, 10.0]},
+  {"name": "shop", "x": 340, "z": 340, "mode": "iso", "hour": 12, "weather": "clear", "player": true, "zoom": 1.0, "yaw": 45, "interior": true, "ikind": "shop", "ihs": 14, "ilocal": [8.0, 9.0]},
+  {"name": "apartment", "x": 340, "z": 340, "mode": "iso", "hour": 12, "weather": "clear", "player": true, "zoom": 1.0, "yaw": 45, "interior": true, "ikind": "blok", "ihs": 15, "ilocal": [14.0, 8.0]}
+ ]
+}

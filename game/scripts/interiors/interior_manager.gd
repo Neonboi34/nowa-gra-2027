@@ -1,0 +1,381 @@
+class_name InteriorManager
+extends Node
+
+signal entered(title: String)
+signal exited
+
+const SCAN_STEP := 0.2
+const SCAN_RADIUS := 14.0
+const ENTER_RANGE := 3.2
+const EXIT_RANGE := 3.4
+const FADE_TIME := 0.3
+const MIN_AREA := 24.0
+const MIN_EDGE := 3.0
+const INSIDE_STEP := 2.2
+const CAM_HEIGHT := 19.0
+
+var player: Player
+var streamer: WorldStreamer
+var cam: TopDownCamera
+var hud: Hud
+var atmosphere: Atmosphere
+var sight: SightSystem
+var outside: Array[Node] = []
+
+var inside := false
+var scene: InteriorScene
+var layout: InteriorLayout
+var prompt_text := ""
+var door_world := Vector2.ZERO
+var door_out := Vector2(0, 1)
+
+var _rec := {}
+var _door_cache := {}
+var _near := {}
+var _scan_t := 0.0
+var _fade: ColorRect
+var _fade_a := 0.0
+var _fade_goal := 0.0
+var _after: Callable
+var _busy := false
+var _saved_iso := true
+var _saved_vis: Array = []
+var _env: Environment
+var _cooldown := 0.0
+
+
+func _ready() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 90
+	add_child(layer)
+	_fade = ColorRect.new()
+	_fade.color = Color(0, 0, 0, 0)
+	_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fade.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(_fade)
+	_env = Environment.new()
+	_env.background_mode = Environment.BG_COLOR
+	_env.background_color = Color.BLACK
+	_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	_env.ambient_light_color = Color(0.62, 0.58, 0.54)
+	_env.ambient_light_energy = 0.75
+	_env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	_env.ssao_enabled = true
+	_env.ssao_radius = 1.2
+	_env.ssao_intensity = 1.6
+	_env.ssao_light_affect = 0.3
+
+
+func is_inside() -> bool:
+	return inside
+
+
+func busy() -> bool:
+	return _busy
+
+
+func exit_xz() -> Vector2:
+	return door_world + door_out * 1.8
+
+
+func debug() -> Dictionary:
+	if not inside or scene == null:
+		return {"inside": false}
+	var d := scene.debug()
+	d["inside"] = true
+	d["door"] = [snappedf(door_world.x, 0.1), snappedf(door_world.y, 0.1)]
+	d["kind"] = String(_rec.get("k", ""))
+	return d
+
+
+static func polygon_area(pts: PackedVector2Array) -> float:
+	var a := 0.0
+	for i in pts.size():
+		var j := (i + 1) % pts.size()
+		a += pts[i].x * pts[j].y - pts[j].x * pts[i].y
+	return absf(a) * 0.5
+
+
+static func edge_normal(pts: PackedVector2Array, i: int) -> Vector2:
+	var a := pts[i]
+	var b := pts[(i + 1) % pts.size()]
+	var e := (b - a).normalized()
+	var n := Vector2(e.y, -e.x)
+	var mid := (a + b) * 0.5
+	if Geometry2D.is_point_in_polygon(mid + n * 0.4, pts):
+		n = -n
+	return n
+
+
+static func door_for(rec: Dictionary, road_dist: Callable) -> Dictionary:
+	var pts: PackedVector2Array = rec["ring"]
+	var n := pts.size()
+	var given: Vector2 = rec.get("door", Vector2.INF)
+	if given != Vector2.INF:
+		var best := 0
+		var best_d := INF
+		for i in n:
+			var q := Geometry2D.get_closest_point_to_segment(given, pts[i], pts[(i + 1) % n])
+			var d := q.distance_squared_to(given)
+			if d < best_d:
+				best_d = d
+				best = i
+		return {"pos": given, "out": edge_normal(pts, best)}
+	var pick := -1
+	var pick_score := INF
+	for i in n:
+		var a := pts[i]
+		var b := pts[(i + 1) % n]
+		var len := a.distance_to(b)
+		if len < MIN_EDGE:
+			continue
+		var mid := (a + b) * 0.5
+		var out := edge_normal(pts, i)
+		var rd: float = road_dist.call(mid + out * 1.0) if road_dist.is_valid() else INF
+		if rd == INF:
+			rd = 500.0
+		var score := rd - len * 0.02 + float(i) * 0.0001
+		if score < pick_score:
+			pick_score = score
+			pick = i
+	if pick < 0:
+		return {}
+	var m := (pts[pick] + pts[(pick + 1) % n]) * 0.5
+	return {"pos": m, "out": edge_normal(pts, pick)}
+
+
+func _road_dist(p: Vector2) -> float:
+	if streamer == null:
+		return INF
+	var r := streamer.nearest_road(Vector3(p.x, 0, p.y), 90.0)
+	if r.is_empty():
+		return INF
+	return float(r["dist"])
+
+
+func _door_of(rec: Dictionary) -> Dictionary:
+	var key: int = rec["hs"]
+	if _door_cache.has(key):
+		return _door_cache[key]
+	var d := door_for(rec, _road_dist)
+	_door_cache[key] = d
+	return d
+
+
+func enterable(rec: Dictionary) -> bool:
+	var pts: PackedVector2Array = rec["ring"]
+	return pts.size() >= 3 and polygon_area(pts) >= MIN_AREA
+
+
+func _scan() -> void:
+	_near = {}
+	prompt_text = ""
+	if player == null or streamer == null or not player.can_interact():
+		return
+	var pp := Vector2(player.global_position.x, player.global_position.z)
+	var best := ENTER_RANGE
+	for rec: Dictionary in streamer.buildings_near(pp, SCAN_RADIUS):
+		if not enterable(rec):
+			continue
+		var d := _door_of(rec)
+		if d.is_empty():
+			continue
+		var door_pos: Vector2 = d["pos"]
+		var dist := (door_pos + (d["out"] as Vector2) * 0.6).distance_to(pp)
+		if dist < best:
+			best = dist
+			_near = {"rec": rec, "door": d}
+	if not _near.is_empty():
+		var rec: Dictionary = _near["rec"]
+		var lay := InteriorLayout.generate(int(rec["hs"]), String(rec["k"]), _footprint_size(rec))
+		_near["title"] = lay.title
+		prompt_text = "[F] Enter %s" % lay.title
+
+
+static func _footprint_size(rec: Dictionary) -> Vector2:
+	var box: Rect2 = rec.get("box", Rect2(0, 0, 12, 12))
+	return box.size
+
+
+func use() -> bool:
+	if _busy or _cooldown > 0.0:
+		return inside or not _near.is_empty()
+	if inside:
+		if _near_exit():
+			exit()
+		return true
+	if _near.is_empty():
+		return false
+	enter(_near["rec"], _near["door"])
+	return true
+
+
+func _near_exit() -> bool:
+	if scene == null:
+		return false
+	var local := scene.to_local_xz(player.global_position)
+	return local.distance_to(layout.entrance["pos"]) < EXIT_RANGE
+
+
+func enter(rec: Dictionary, door: Dictionary = {}, instant := false) -> bool:
+	if inside or _busy:
+		return false
+	if door.is_empty():
+		door = _door_of(rec)
+	if door.is_empty():
+		return false
+	_busy = true
+	_rec = rec
+	door_world = door["pos"]
+	door_out = door["out"]
+	if instant:
+		_do_enter()
+	else:
+		_fade_to(1.0, _do_enter)
+	return true
+
+
+func exit(instant := false) -> void:
+	if not inside or _busy:
+		return
+	_busy = true
+	if instant:
+		_do_exit()
+	else:
+		_fade_to(1.0, _do_exit)
+
+
+func _fade_to(goal: float, after := Callable()) -> void:
+	_fade_goal = goal
+	_after = after
+
+
+func _do_enter() -> void:
+	layout = InteriorLayout.generate(int(_rec["hs"]), String(_rec["k"]), _footprint_size(_rec))
+	scene = InteriorBuilder.build(layout)
+	var ground := Terrain.at2(door_world).y
+	var origin := Vector3(door_world.x - (layout.entrance["pos"] as Vector2).x, ground - InteriorState.LAYER_DROP, door_world.y - (layout.entrance["pos"] as Vector2).y)
+	get_parent().add_child(scene)
+	scene.global_position = origin
+	InteriorState.active = true
+	InteriorState.floor_y = origin.y
+	_saved_iso = cam.is_iso() if cam != null else true
+	_saved_vis.clear()
+	for n in outside:
+		if is_instance_valid(n) and "visible" in n:
+			_saved_vis.append([n, n.visible])
+			n.visible = false
+	if atmosphere != null:
+		atmosphere.set_indoors(true)
+	if sight != null:
+		sight.suspended = true
+	if cam != null:
+		cam.interior = true
+		cam.interior_height = CAM_HEIGHT
+		cam.environment = _env
+		cam.set_iso(true, true)
+	var local: Vector2 = (layout.entrance["pos"] as Vector2) + Vector2(0, -INSIDE_STEP)
+	player.place_at(scene.world_at(local, 0.0))
+	player.rotation.y = 0.0
+	inside = true
+	_refresh_view(1000.0)
+	if cam != null:
+		cam.snap()
+		cam.settle_interior()
+	_busy = false
+	_cooldown = 0.5
+	if _fade_goal > 0.0:
+		_fade_to(0.0)
+	entered.emit(layout.title)
+	if hud != null:
+		hud.toast(layout.title)
+
+
+func _do_exit() -> void:
+	var outpos := exit_xz()
+	InteriorState.active = false
+	player.place_at(Terrain.at2(outpos))
+	player.rotation.y = atan2(-door_out.x, -door_out.y)
+	for pair: Array in _saved_vis:
+		if is_instance_valid(pair[0]):
+			(pair[0] as Node).visible = pair[1]
+	_saved_vis.clear()
+	if atmosphere != null:
+		atmosphere.set_indoors(false)
+	if sight != null:
+		sight.suspended = false
+	if cam != null:
+		cam.interior = false
+		cam.environment = null
+		cam.set_iso(_saved_iso, true)
+		cam.snap()
+	if scene != null:
+		scene.get_parent().remove_child(scene)
+		scene.free()
+	scene = null
+	inside = false
+	if streamer != null:
+		streamer.update_focus(player.global_position)
+	_busy = false
+	_cooldown = 0.5
+	if _fade_goal > 0.0:
+		_fade_to(0.0)
+	exited.emit()
+
+
+func _cam_dir() -> Vector2:
+	if cam == null:
+		return Vector2(0.7, 0.7)
+	var d := Vector2(cam.global_position.x - player.global_position.x, cam.global_position.z - player.global_position.z)
+	return d.normalized() if d.length() > 0.01 else Vector2(0.7, 0.7)
+
+
+func _refresh_view(delta: float) -> void:
+	if scene == null:
+		return
+	var local := scene.to_local_xz(player.global_position)
+	scene.update(delta, local, _cam_dir())
+	scene.set_night(Atmosphere.night)
+
+
+func _process(delta: float) -> void:
+	if _fade != null:
+		_fade_a = move_toward(_fade_a, _fade_goal, delta / FADE_TIME)
+		_fade.color.a = _fade_a
+		if _fade_a >= 1.0 and _after.is_valid():
+			var cb := _after
+			_after = Callable()
+			cb.call()
+	_cooldown = maxf(_cooldown - delta, 0.0)
+	if player == null:
+		return
+	if inside:
+		if scene == null:
+			return
+		_refresh_view(delta)
+		if player.dead and not _busy:
+			exit(true)
+			return
+		var local := scene.to_local_xz(player.global_position)
+		var ex: Vector2 = layout.entrance["pos"]
+		prompt_text = "[F] Exit" if local.distance_to(ex) < EXIT_RANGE else ""
+		if not _busy and _cooldown <= 0.0 and local.y > ex.y - InteriorLayout.WALL_T * 0.5 - 0.1 and absf(local.x - ex.x) < InteriorLayout.DOOR_W * 0.5 + 0.3:
+			exit()
+		return
+	_scan_t -= delta
+	if _scan_t <= 0.0:
+		_scan_t = SCAN_STEP
+		_scan()
+	if _busy:
+		prompt_text = ""
+
+
+func force_exit() -> void:
+	if inside:
+		_busy = false
+		_after = Callable()
+		_busy = true
+		_do_exit()
+		_fade_a = 0.0
+		_fade_goal = 0.0
+		_fade.color.a = 0.0
