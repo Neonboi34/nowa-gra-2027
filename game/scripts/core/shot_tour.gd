@@ -233,6 +233,14 @@ func _shoot(nm: String, spot: Dictionary) -> String:
 	var zoom := float(spot.get("zoom", 1.0))
 	var yaw := float(spot.get("yaw", 45.0))
 	var tilt := float(spot.get("tilt", 0.0))
+	if bool(spot.get("door_search", false)):
+		for r: Dictionary in streamer.buildings_near(Vector2(x, z), 220.0):
+			if (r["door"] as Vector2) != Vector2.INF and InteriorManager.polygon_area(r["ring"]) > 60.0:
+				var dd := InteriorManager.door_for(r, Callable())
+				var sp: Vector2 = (dd["pos"] as Vector2) + (dd["out"] as Vector2) * float(spot.get("door_dist", 6.0))
+				x = sp.x
+				z = sp.y
+				break
 	_set_time_weather(hour, weather)
 	var pos := Terrain.at2(Vector2(x, z))
 	player.place_at(pos)
@@ -307,9 +315,11 @@ func _enter_interior(spot: Dictionary, x: float, z: float, yaw: float) -> void:
 	var mgr: InteriorManager = main.get("interiors")
 	var half := 6.0
 	var ring := PackedVector2Array([Vector2(x - half, z - half), Vector2(x + half, z - half), Vector2(x + half, z + half), Vector2(x - half, z + half)])
-	var rec := {"ring": ring, "hs": int(spot.get("ihs", 1)), "k": String(spot.get("ikind", "house")), "h": 6.0,
+	var rec := {"ring": ring, "hs": int(spot.get("ihs", 1)), "k": String(spot.get("ikind", "house")), "h": float(spot.get("ih", 6.0)),
 		"box": Rect2(x - half, z - half, half * 2.0, half * 2.0), "door": Vector2.INF}
 	mgr.enter(rec, {"pos": Vector2(x, z + half), "out": Vector2(0, 1)}, true)
+	if int(spot.get("ifloor", 0)) > 0:
+		mgr.change_floor(int(spot["ifloor"]))
 	var local: Array = spot.get("ilocal", [])
 	if local.size() == 2 and mgr.scene != null:
 		player.place_at(mgr.scene.world_at(Vector2(float(local[0]), float(local[1])), 0.0))

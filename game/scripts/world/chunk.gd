@@ -412,6 +412,8 @@ func surface_at_local(x: float, z: float) -> Color:
 
 
 static func ground_height(x: float, z: float) -> float:
+	if InteriorState.active:
+		return InteriorState.floor_y
 	return Terrain.height(x, z) + _ground_offset(x, z)
 
 

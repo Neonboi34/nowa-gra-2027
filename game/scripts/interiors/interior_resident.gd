@@ -2,7 +2,7 @@ class_name InteriorResident
 extends Pedestrian
 
 enum Role { RESIDENT, KEEPER, CUSTOMER }
-enum RMode { IDLE, WANDER, SIT, FLEE, COWER, HANDS_UP }
+enum RMode { IDLE, WANDER, SIT, FLEE, COWER, HANDS_UP, LEAVE }
 
 const SIGHT := 10.0
 const THREAT_RANGE := 9.0
@@ -22,6 +22,10 @@ var r_l := Vector2.ZERO
 var r_yaw := 0.0
 var r_seat := false
 var r_seat_type := ""
+var r_lift := 0.0
+var r_lie := false
+var r_out := false
+var r_seat_lift := 0.0
 var r_seat_pos := Vector2.ZERO
 var r_route: Array[Vector2] = []
 var r_target := Vector2.INF
@@ -55,13 +59,27 @@ func begin(info: Dictionary, l: InteriorLayout, sc: InteriorScene, pl: Player) -
 	r_serial = CharEvents.serial
 	r_remember = InteriorState.alarmed.has(l.hs)
 	r_t = _rng.randf_range(2.0, 9.0)
-	if r_seat:
+	r_out = bool(info.get("out", false))
+	r_lift = float(info.get("lift", 0.0))
+	r_lie = bool(info.get("lie", false))
+	if r_lie:
+		r_mode = RMode.SIT
+		r_t = 1.0e9
+		_lie_pose(true)
+	elif r_seat:
 		r_mode = RMode.SIT
 		body.hold(CharBody.Gesture.SIT)
+		body.position.y = r_lift
 		r_t = _rng.randf_range(30.0, 110.0)
 	elif r_remember and r_role != Role.KEEPER:
 		_start_cower(40.0)
 	else:
+		r_mode = RMode.IDLE
+
+
+func begin_arrival() -> void:
+	_pick_wander()
+	if r_mode != RMode.WANDER:
 		r_mode = RMode.IDLE
 
 
@@ -124,6 +142,8 @@ func _physics_process(delta: float) -> void:
 			_tick_cower(delta)
 		RMode.HANDS_UP:
 			_tick_hands(delta)
+		RMode.LEAVE:
+			_tick_leave(delta)
 	position = Vector3(r_l.x, 0.0, r_l.y)
 	_vis()
 
@@ -142,6 +162,8 @@ func _player_local() -> Vector2:
 
 
 func _player_here() -> bool:
+	if absf(r_player.global_position.y - r_scene.global_position.y) > 2.5:
+		return false
 	var pl := _player_local()
 	return r_layout.room_of(pl) == r_room and pl.distance_to(r_l) < SIGHT
 
@@ -188,7 +210,45 @@ func _threat_level() -> int:
 	return 1
 
 
+func _routine() -> void:
+	if r_mode != RMode.IDLE or r_layout.floor_i != 0 or r_layout.entrance.is_empty():
+		return
+	var h := Atmosphere.hour
+	var go := false
+	if r_role != Role.RESIDENT:
+		go = InteriorPopulation.closed(r_layout, h)
+	else:
+		go = r_out and h >= InteriorPopulation.LEAVE_FROM and h < InteriorPopulation.AWAY_FROM
+	if go:
+		_begin_leave()
+
+
+func _begin_leave() -> void:
+	var er: int = r_layout.entrance["room"]
+	var route := _route_rooms(r_room, er)
+	if route.is_empty() and r_room != er:
+		return
+	_release_seat()
+	route.append((r_layout.entrance["pos"] as Vector2) + Vector2(0, 0.9))
+	r_route = route
+	r_mode = RMode.LEAVE
+	r_stuck = 0.0
+
+
+func _tick_leave(delta: float) -> void:
+	if r_route.is_empty():
+		InteriorState.stats["res_out"] += 1
+		queue_free()
+		return
+	if r_stuck > STUCK_LIMIT:
+		r_l = r_route[0]
+		r_stuck = 0.0
+	if _step_toward(r_route[0], walk_speed(), delta):
+		r_route.remove_at(0)
+
+
 func _scan_threat() -> void:
+	_routine()
 	var alarm := false
 	for e: Array in CharEvents.events:
 		if int(e[5]) <= r_serial:
@@ -246,15 +306,45 @@ func _far_room() -> int:
 	return best
 
 
+func _lie_pose(on: bool) -> void:
+	body.lying = on
+	body.rotation.x = PI * 0.5 if on else 0.0
+	body.position.y = InteriorLayout.LIE_LIFT if on else 0.0
+
+
 func _release_seat() -> void:
 	if r_mode == RMode.SIT:
-		body.stop_gesture(CharBody.Gesture.SIT)
+		if r_lie:
+			_lie_pose(false)
+			var fr := Vector2(-sin(r_yaw), -cos(r_yaw))
+			r_l += fr * 1.4
+			r_lie = false
+		else:
+			body.stop_gesture(CharBody.Gesture.SIT)
+			body.position.y = 0.0
 		r_seat = false
 
 
 func _begin_flee(target_room: int) -> void:
-	var path := r_layout.room_path(r_room, target_room)
-	r_route.clear()
+	r_route = _route_rooms(r_room, target_room)
+	var rng := _rng
+	var fp := r_layout.free_point(target_room, rng)
+	if fp != Vector2.INF:
+		r_route.append(fp)
+	if r_route.is_empty():
+		_start_cower(18.0)
+		return
+	r_mode = RMode.FLEE
+	r_stuck = 0.0
+	r_target = r_route[-1]
+	_end_gestures()
+	body.set_mood(1.0, 0.0, 0.0)
+	CharEvents.emit(global_position, 12.0, CharEvents.Kind.SCREAM, 0.4)
+
+
+func _route_rooms(from: int, to: int) -> Array[Vector2]:
+	var path := r_layout.room_path(from, to)
+	var out: Array[Vector2] = []
 	for k in range(1, path.size()):
 		var a: int = path[k - 1]
 		var b: int = path[k]
@@ -271,22 +361,10 @@ func _begin_flee(target_room: int) -> void:
 		else:
 			s = signf(ca.y - dp.y)
 			along = Vector2(0.0, s)
-		r_route.append(dp + along * 1.4)
-		r_route.append(dp)
-		r_route.append(dp - along * 1.4)
-	var rng := _rng
-	var fp := r_layout.free_point(target_room, rng)
-	if fp != Vector2.INF:
-		r_route.append(fp)
-	if r_route.is_empty():
-		_start_cower(18.0)
-		return
-	r_mode = RMode.FLEE
-	r_stuck = 0.0
-	r_target = r_route[-1]
-	_end_gestures()
-	body.set_mood(1.0, 0.0, 0.0)
-	CharEvents.emit(global_position, 12.0, CharEvents.Kind.SCREAM, 0.4)
+		out.append(dp + along * 1.4)
+		out.append(dp)
+		out.append(dp - along * 1.4)
+	return out
 
 
 func _end_gestures() -> void:
@@ -335,6 +413,7 @@ func _tick_idle(delta: float) -> void:
 			r_target = seat["pos"]
 			r_yaw = seat["yaw"]
 			r_seat_type = seat["type"]
+			r_seat_lift = seat["lift"]
 			r_mode = RMode.WANDER
 			r_seat = true
 	elif roll < 0.9:
@@ -391,6 +470,8 @@ func _tick_wander(delta: float) -> void:
 		r_stuck = 0.0
 		if want_seat:
 			r_seat_pos = r_l
+			r_lift = float(r_seat_lift)
+			body.position.y = r_lift
 			r_mode = RMode.SIT
 			r_t = _rng.randf_range(25.0, 90.0)
 			body.hold(CharBody.Gesture.SIT)
@@ -411,6 +492,7 @@ func _tick_sit(delta: float) -> void:
 		var fp := r_layout.free_point(r_room, _rng, r_l, 0.0)
 		out = fp if fp != Vector2.INF else r_l
 	body.stop_gesture(CharBody.Gesture.SIT)
+	body.position.y = 0.0
 	r_l = out
 	r_seat = false
 	r_mode = RMode.IDLE
@@ -464,6 +546,8 @@ func take_damage(amount: float, info: Dictionary) -> void:
 		InteriorState.alarmed[r_layout.hs] = true
 	if hp <= 0.0:
 		_end_gestures()
+		_lie_pose(false)
+		body.position.y = 0.0
 		state = State.DOWN
 		remove_from_group("traffic_obstacles")
 		var push: Vector3 = info.get("push", Vector3.ZERO)

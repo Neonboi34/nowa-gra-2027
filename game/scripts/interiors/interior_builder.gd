@@ -63,6 +63,10 @@ static func _room(scene: InteriorScene, l: InteriorLayout, i: int) -> Dictionary
 			_box(st, Vector3(pos.x, 0.0, pos.y) + basis * c, p[1], p[2], yaw)
 		if not InteriorLayout.FLAT.has(type):
 			_body(node, bodies, Vector3(pos.x, sz.y * 0.5, pos.y), Vector3(sz.x, sz.y, sz.z), scene, yaw, "F_" + type)
+	for fi in l.furniture.size():
+		var ff: Dictionary = l.furniture[fi]
+		if ff["room"] == i and ff["type"] in ["tv", "nightstand", "sink"]:
+			_fx(scene, node, l, fi, i)
 	var decor := MeshInstance3D.new()
 	decor.name = "Decor"
 	decor.mesh = st.commit()
@@ -101,6 +105,13 @@ static func _leaves(scene: InteriorScene, l: InteriorLayout) -> void:
 			n = Vector2(signf(ca.x - pos.x), 0) * -1.0
 		var col: Color = l.rooms[d["a"]]["wall"]
 		scene.doors.append(_leaf(scene, root, pos, int(d["axis"]), [int(d["a"]), int(d["b"])], n, col.darkened(0.45)))
+	for lk in l.locked:
+		var lp: Vector2 = lk["pos"]
+		lp.x += InteriorLayout.WALL_T * 0.5
+		var lcol: Color = l.rooms[lk["room"]]["wall"]
+		var ld := _leaf(scene, root, lp, 0, [int(lk["room"])], Vector2(-1, 0), lcol.darkened(0.6))
+		ld["locked"] = true
+		scene.doors.append(ld)
 	if not l.entrance.is_empty():
 		var ep: Vector2 = l.entrance["pos"]
 		ep.y -= InteriorLayout.WALL_T * 0.5
@@ -145,6 +156,48 @@ static func _leaf(scene: InteriorScene, root: Node3D, pos: Vector2, axis: int, r
 	b.position = Vector3(w * 0.5, h * 0.5, 0)
 	piv.add_child(b)
 	return {"pivot": piv, "mesh": mi, "body": b, "pos": pos, "axis": axis, "rooms": rooms, "normal": normal, "open": 0.0, "side": 1.0, "base": base, "k": 1.0}
+
+
+static func _fx(scene: InteriorScene, node: Node3D, l: InteriorLayout, fi: int, room: int) -> void:
+	var f: Dictionary = l.furniture[fi]
+	var type := "tv" if f["type"] == "tv" else ("radio" if f["type"] == "nightstand" else "tap")
+	var fr := l.front_of(f)
+	var d := {"type": type, "furn": fi, "room": room, "on": false, "t": 0.0, "seed": float(fi) * 1.7, "light": null, "quad": null, "audio": null}
+	var base := Vector3((f["pos"] as Vector2).x, 0.0, (f["pos"] as Vector2).y)
+	if type == "tv":
+		var light := OmniLight3D.new()
+		light.light_color = Color(0.55, 0.7, 1.0)
+		light.omni_range = 7.0
+		light.shadow_enabled = false
+		light.light_energy = 0.0
+		light.position = base + Vector3(fr.x, 1.4, fr.y) * Vector3(1.4, 1.0, 1.4)
+		node.add_child(light)
+		d["light"] = light
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var sz: Vector3 = f["size"]
+		_box(st, Vector3(0, 0, 0), Vector3(sz.x * 0.82, 0.9, 0.02), Color(0.6, 0.8, 1.0))
+		var q := MeshInstance3D.new()
+		q.mesh = st.commit()
+		var qm := StandardMaterial3D.new()
+		qm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		qm.vertex_color_use_as_albedo = true
+		q.material_override = qm
+		q.position = base + Vector3(fr.x, 0, fr.y) * (sz.z * 0.5 + 0.075) + Vector3(0, 1.3, 0)
+		q.rotation.y = f["yaw"]
+		q.visible = false
+		node.add_child(q)
+		d["quad"] = q
+	else:
+		var pl := AudioStreamPlayer3D.new()
+		pl.stream = InteriorAudio.radio() if type == "radio" else InteriorAudio.water()
+		pl.unit_size = 6.0
+		pl.max_distance = 40.0
+		pl.volume_db = -10.0 if type == "radio" else -16.0
+		pl.position = base + Vector3(0, 1.0, 0)
+		node.add_child(pl)
+		d["audio"] = pl
+	scene.fx.append(d)
 
 
 static func _body(parent: Node3D, bodies: Array[StaticBody3D], center: Vector3, size: Vector3, scene: InteriorScene, yaw := 0.0, nm := "Col") -> void:
@@ -303,6 +356,10 @@ static func _windows(scene: InteriorScene, l: InteriorLayout, room: int, node: N
 	mi.material_override = scene.window_mat
 	node.add_child(mi)
 	return mi
+
+
+static func add_box(st: SurfaceTool, c: Vector3, size: Vector3, col: Color) -> void:
+	_box(st, c, size, col)
 
 
 static func _box(st: SurfaceTool, c: Vector3, size: Vector3, col: Color, yaw := 0.0, top_col := Color(-1, 0, 0)) -> void:

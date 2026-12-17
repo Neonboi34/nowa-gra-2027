@@ -53,6 +53,13 @@ var _saved_vis: Array = []
 var _env: Environment
 var _cooldown := 0.0
 var residents: Array[InteriorResident] = []
+var floor_scenes: Array[InteriorScene] = []
+var floor_now := 0
+var _origin := Vector3.ZERO
+var _height := 0.0
+var _stair_cd := 0.0
+var _arrivals: Array[Dictionary] = []
+var _arrive_t := 0.0
 var _act := {}
 var _act_t := 0.0
 
@@ -99,6 +106,8 @@ func debug() -> Dictionary:
 	d["door"] = [snappedf(door_world.x, 0.1), snappedf(door_world.y, 0.1)]
 	d["kind"] = String(_rec.get("k", ""))
 	d["residents"] = residents.size()
+	d["floor"] = floor_now
+	d["floors"] = layout.floors
 	return d
 
 
@@ -242,7 +251,7 @@ func _near_exit() -> bool:
 	if scene == null:
 		return false
 	var local := scene.to_local_xz(player.global_position)
-	return local.distance_to(layout.entrance["pos"]) < EXIT_RANGE
+	return not layout.entrance.is_empty() and local.distance_to(layout.entrance["pos"]) < EXIT_RANGE
 
 
 func enter(rec: Dictionary, door: Dictionary = {}, instant := false) -> bool:
@@ -279,12 +288,16 @@ func _fade_to(goal: float, after := Callable()) -> void:
 
 
 func _do_enter() -> void:
-	layout = InteriorLayout.generate(int(_rec["hs"]), String(_rec["k"]), _footprint_size(_rec))
+	_height = float(_rec.get("h", 0.0))
+	layout = InteriorLayout.generate(int(_rec["hs"]), String(_rec["k"]), _footprint_size(_rec), 0, _height)
 	scene = InteriorBuilder.build(layout)
 	var ground := Terrain.at2(door_world).y
 	var origin := Vector3(door_world.x - (layout.entrance["pos"] as Vector2).x, ground - InteriorState.LAYER_DROP, door_world.y - (layout.entrance["pos"] as Vector2).y)
+	_origin = origin
 	get_parent().add_child(scene)
 	scene.global_position = origin
+	floor_scenes = [scene]
+	floor_now = 0
 	InteriorState.active = true
 	InteriorState.floor_y = origin.y
 	_saved_iso = cam.is_iso() if cam != null else true
@@ -302,7 +315,7 @@ func _do_enter() -> void:
 		cam.interior_height = CAM_HEIGHT
 		cam.environment = _env
 		cam.set_iso(true, true)
-	_spawn_residents()
+	_spawn_residents(layout, scene)
 	var local: Vector2 = (layout.entrance["pos"] as Vector2) + Vector2(0, -INSIDE_STEP)
 	player.place_at(scene.world_at(local, 0.0))
 	player.rotation.y = 0.0
@@ -320,19 +333,94 @@ func _do_enter() -> void:
 		hud.toast(layout.title)
 
 
-func _spawn_residents() -> void:
-	residents.clear()
-	for info in InteriorPopulation.plan(layout, Atmosphere.hour):
+func _spawn_arrival(info: Dictionary) -> void:
+	var r := InteriorResident.new()
+	scene.add_child(r)
+	var a := info.duplicate()
+	a["pos"] = (layout.entrance["pos"] as Vector2) + Vector2(0, -0.6)
+	a["room"] = layout.entrance["room"]
+	a["seat"] = false
+	a["lie"] = false
+	r.begin(a, layout, scene, player)
+	r.begin_arrival()
+	residents.append(r)
+	InteriorState.stats["res_in"] += 1
+
+
+func _tick_arrivals(delta: float) -> void:
+	if _arrivals.is_empty() or floor_now != 0 or layout.entrance.is_empty():
+		return
+	if Atmosphere.hour < InteriorPopulation.RETURN_AT or Atmosphere.hour >= InteriorPopulation.AWAY_TO + 3.0:
+		return
+	_arrive_t -= delta
+	if _arrive_t > 0.0:
+		return
+	_arrive_t = 3.0
+	_spawn_arrival(_arrivals.pop_front())
+
+
+func _spawn_residents(l: InteriorLayout, sc: InteriorScene) -> void:
+	if l.floor_i == 0:
+		_arrivals = InteriorPopulation.away_now(l, Atmosphere.hour)
+	for info in InteriorPopulation.plan(l, Atmosphere.hour):
 		var r := InteriorResident.new()
-		scene.add_child(r)
-		r.begin(info, layout, scene, player)
+		sc.add_child(r)
+		r.begin(info, l, sc, player)
 		residents.append(r)
+
+
+func _build_floor(f: int) -> void:
+	while floor_scenes.size() <= f:
+		floor_scenes.append(null)
+	if floor_scenes[f] != null:
+		return
+	var l := InteriorLayout.generate(int(_rec["hs"]), String(_rec["k"]), _footprint_size(_rec), f, _height)
+	var sc := InteriorBuilder.build(l)
+	get_parent().add_child(sc)
+	sc.global_position = _origin + Vector3(0, float(f) * InteriorLayout.STOREY, 0)
+	sc.visible = false
+	floor_scenes[f] = sc
+	_spawn_residents(l, sc)
+
+
+func change_floor(f: int) -> void:
+	if f < 0 or f >= layout.floors or f == floor_now:
+		return
+	var up := f > floor_now
+	_build_floor(f)
+	var nl := (floor_scenes[f] as InteriorScene).layout
+	var st: Dictionary = nl.stairs_down if up else nl.stairs_up
+	var arrive: Vector2 = st["arrive"] if not st.is_empty() else (nl.rooms[0]["rect"] as Rect2).get_center()
+	scene.visible = false
+	scene = floor_scenes[f]
+	layout = nl
+	scene.visible = true
+	floor_now = f
+	InteriorState.floor_y = scene.global_position.y
+	player.place_at(scene.world_at(arrive, 0.0))
+	_stair_cd = 1.0
+	_act = {}
+	_refresh_view(1000.0)
+	if hud != null:
+		hud.toast("%s, floor %d" % [layout.title, f + 1] if f > 0 else layout.title)
+
+
+func _check_stairs(local: Vector2) -> void:
+	if _stair_cd > 0.0 or _busy:
+		return
+	var up: Dictionary = layout.stairs_up
+	var down: Dictionary = layout.stairs_down
+	if not up.is_empty() and (up["zone"] as Rect2).has_point(local):
+		change_floor(floor_now + 1)
+	elif not down.is_empty() and (down["zone"] as Rect2).has_point(local):
+		change_floor(floor_now - 1)
 
 
 func _do_exit() -> void:
 	if player.interact != null and player.interact.holding():
 		player.interact.stand()
 	residents.clear()
+	_arrivals.clear()
 	_act = {}
 	_env.ambient_light_energy = AMBIENT_ON
 	var outpos := exit_xz()
@@ -352,9 +440,12 @@ func _do_exit() -> void:
 		cam.environment = null
 		cam.set_iso(_saved_iso, true)
 		cam.snap()
-	if scene != null:
-		scene.get_parent().remove_child(scene)
-		scene.free()
+	for sc in floor_scenes:
+		if sc != null and is_instance_valid(sc):
+			sc.get_parent().remove_child(sc)
+			sc.free()
+	floor_scenes.clear()
+	floor_now = 0
 	scene = null
 	inside = false
 	if streamer != null:
@@ -381,9 +472,10 @@ func _refresh_view(delta: float) -> void:
 	scene.set_night(Atmosphere.night)
 	var actors: Array[Vector2] = [local]
 	for r in residents:
-		if is_instance_valid(r) and r.is_alive():
+		if is_instance_valid(r) and r.is_alive() and r.r_scene == scene:
 			actors.append(r.local2())
 	scene.tick_doors(delta, actors, _cam_dir())
+	scene.tick_fx(delta)
 	if scene.current >= 0:
 		var goal := AMBIENT_ON if scene.lit[scene.current] else AMBIENT_OFF
 		_env.ambient_light_energy = lerpf(_env.ambient_light_energy, goal, 1.0 - exp(-6.0 * delta))
@@ -408,7 +500,14 @@ func _process(delta: float) -> void:
 			exit(true)
 			return
 		var local := scene.to_local_xz(player.global_position)
-		var ex: Vector2 = layout.entrance["pos"]
+		_stair_cd = maxf(_stair_cd - delta, 0.0)
+		_tick_arrivals(delta)
+		_check_stairs(local)
+		if scene == null:
+			return
+		local = scene.to_local_xz(player.global_position)
+		var has_ex := not layout.entrance.is_empty()
+		var ex: Vector2 = layout.entrance["pos"] if has_ex else Vector2(-99, -99)
 		_act_t -= delta
 		if _act_t <= 0.0:
 			_act_t = 0.12
@@ -416,8 +515,8 @@ func _process(delta: float) -> void:
 		if not _act.is_empty():
 			prompt_text = _act["label"]
 		else:
-			prompt_text = "[F] Exit" if local.distance_to(ex) < EXIT_RANGE else ""
-		if not _busy and _cooldown <= 0.0 and local.y > ex.y - InteriorLayout.WALL_T * 0.5 - 0.1 and absf(local.x - ex.x) < InteriorLayout.DOOR_W * 0.5 + 0.3:
+			prompt_text = "[F] Exit" if has_ex and local.distance_to(ex) < EXIT_RANGE else ""
+		if has_ex and not _busy and _cooldown <= 0.0 and local.y > ex.y - InteriorLayout.WALL_T * 0.5 - 0.1 and absf(local.x - ex.x) < InteriorLayout.DOOR_W * 0.5 + 0.3:
 			exit()
 		return
 	_scan_t -= delta
@@ -453,9 +552,9 @@ func _scan_inside(local: Vector2) -> void:
 			continue
 		best = d
 		if s["type"] == "bed" and _night_now():
-			_act = {"kind": "sleep", "label": "[F] Sleep until morning"}
+			_act = {"kind": "sleep", "pos": s["lie"], "yaw": s["yaw"], "label": "[F] Sleep until morning"}
 		else:
-			_act = {"kind": "sit", "pos": s["pos"], "yaw": s["yaw"], "label": "[F] Sit"}
+			_act = {"kind": "sit", "pos": s["pos"], "yaw": s["yaw"], "lift": s["lift"], "label": "[F] Sit"}
 	for f in layout.furniture:
 		if f["room"] != cur:
 			continue
@@ -466,6 +565,19 @@ func _scan_inside(local: Vector2) -> void:
 		elif f["type"] == "lamp" and d2 < best:
 			best = d2
 			_act = {"kind": "light", "room": cur, "label": "[F] Switch the light"}
+	for i in scene.fx.size():
+		var fxd: Dictionary = scene.fx[i]
+		if fxd["room"] != cur:
+			continue
+		var df := local.distance_to(layout.furniture[fxd["furn"]]["pos"])
+		if df < minf(best, 2.2):
+			best = df
+			_act = {"kind": "fx", "idx": i, "label": scene.fx_label(i)}
+	for lk in layout.locked:
+		var dl := local.distance_to(lk["pos"])
+		if lk["room"] == cur and dl < minf(best, 2.2):
+			best = dl
+			_act = {"kind": "locked", "label": "[F] Locked door"}
 	for dr in layout.doors:
 		if dr["a"] != cur and dr["b"] != cur:
 			continue
@@ -479,13 +591,19 @@ func _do_act() -> void:
 	var kind: String = _act["kind"]
 	match kind:
 		"sit":
-			player.interact.sit_at(_act["pos"], _act["yaw"])
+			player.interact.sit_at(_act["pos"], _act["yaw"], _act["lift"])
 		"sleep":
+			player.interact.lie_at(_act["pos"], _act["yaw"])
 			_sleep()
 		"fridge":
 			var h := int(layout.hs) + int((_act["at"] as Vector2).x * 7.0)
 			if hud != null:
 				hud.toast(FRIDGE_LINES[absi(h) % FRIDGE_LINES.size()])
+		"fx":
+			scene.toggle_fx(_act["idx"])
+		"locked":
+			if hud != null:
+				hud.toast("Locked.")
 		"light":
 			var rm: int = _act["room"]
 			scene.set_lit(rm, not scene.lit[rm])
@@ -494,7 +612,12 @@ func _do_act() -> void:
 
 func _sleep() -> void:
 	_busy = true
+	await get_tree().create_timer(0.8).timeout
+	if not inside:
+		return
 	_fade_to(1.0, func() -> void:
+		if player.interact != null:
+			player.interact.stand()
 		var dt := fposmod(7.0 - Atmosphere.hour, 24.0)
 		if atmosphere != null:
 			atmosphere.skip_hours(dt)

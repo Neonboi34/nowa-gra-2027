@@ -6,7 +6,7 @@ const LAYER_DROP := 1000.0
 static var active := false
 static var floor_y := 0.0
 static var alarmed := {}
-static var stats := {"door_in": 0, "door_out": 0}
+static var stats := {"door_in": 0, "door_out": 0, "res_out": 0, "res_in": 0}
 
 
 static func reset() -> void:
