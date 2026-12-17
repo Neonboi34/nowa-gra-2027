@@ -118,5 +118,50 @@ func _init() -> void:
 		prev_left = left
 	_check(changes >= 8, "the west bank is irregular, not a straight line (%d of 14 steps move)" % changes)
 
+	var in_water := 0
+	var gravel_end := 0.0
+	for cx in 6:
+		for cz in 6:
+			var data := _chunk(cx, cz)
+			for p: Array in data.get("props", []):
+				if int(p[3]) == 35 or int(p[3]) == 36:
+					continue
+				if Terrain.water_depth(float(p[0]) + cx * 256.0, float(p[1]) + cz * 256.0) > 0.05:
+					in_water += 1
+			for t: Array in data.get("trees", []):
+				if Terrain.water_depth(float(t[0]) + cx * 256.0, float(t[1]) + cz * 256.0) > 0.05:
+					in_water += 1
+			var gravel: Array = data["layers"].get("gravel", [])
+			for i in range(0, gravel.size(), 2):
+				var gz := float(gravel[i + 1]) + cz * 256.0
+				if absf(gz - 1161.0) < 1.0:
+					gravel_end = maxf(gravel_end, float(gravel[i]) + cx * 256.0)
+	_check(in_water == 0, "no static prop or tree stands in water (%d)" % in_water)
+	_check(gravel_end > 1466.0, "the footpath reaches the ring road (ends at x=%.1f)" % gravel_end)
+
+	var lake_gap := 0
+	for pt: Vector2 in [Vector2(1236, 868), Vector2(1240, 872), Vector2(1244, 876), Vector2(1250, 882), Vector2(1258, 888), Vector2(1226, 856), Vector2(1218, 854)]:
+		if not _wet(pt.x, pt.y, indexes):
+			lake_gap += 1
+	_check(lake_gap == 0, "the stream and the inlet overlap the pond (%d dry probes)" % lake_gap)
+
+	var lo := INF
+	var hi := -INF
+	for zz in [1160.0, 1161.0, 1162.0]:
+		var x := 1397.0
+		while x <= 1413.0:
+			var h := Terrain.height(x, zz)
+			lo = minf(lo, h)
+			hi = maxf(hi, h)
+			x += 0.5
+	_check(hi - lo < 0.05, "the footbridge deck is level (%.3f m spread)" % (hi - lo))
+	_check(absf(Terrain.height(1395.0, 1161.0) - Terrain.height(1405.0, 1161.0)) < 0.05, "the footbridge meets the bank height")
+
+	var canal_gap := 0
+	for x in [470.0, 474.0, 475.4, 480.0, 484.6, 486.0, 490.0]:
+		if not _wet(x, 720.0, indexes):
+			canal_gap += 1
+	_check(canal_gap == 0, "the canal runs under the road bridge (%d dry probes)" % canal_gap)
+
 	print("ALL OK" if _fails == 0 else "failures: %d" % _fails)
 	quit(1 if _fails > 0 else 0)

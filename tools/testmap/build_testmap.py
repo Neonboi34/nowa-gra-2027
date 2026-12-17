@@ -1164,7 +1164,7 @@ def main():
     props += yard_props
     wz = water_zone.Water()
     terrain_grid, level_grid, water_poly = make_terrain(wz)
-    promenade = wz.promenade().difference(road_zone.buffer(0.6))
+    promenade = wz.promenade().difference(road_zone)
     wet_zone = unary_union([water_poly.buffer(3.0), wz.promenade(), wz.foot_path().buffer(1.0)])
     for b in buildings:
         if box(*b["box"]).intersects(wet_zone.buffer(8.0)):
@@ -1189,7 +1189,7 @@ def main():
     trees = [t for t in trees if not air_zone.contains(Point(t[:2]))]
     if any(runway_poly.buffer(24.0).intersects(box(*b["box"])) for b in buildings if b["k"] != "hall"):
         raise SystemExit("building near the airstrip")
-    zebras = zebra_marks(crossings, edges)
+    zebras = zebra_marks(crossings, edges) + wz.promenade_zebras()
     stops = stop_marks(crossings, edges, signals)
     assert abs(unary_union(zebras + stops).area - sum(mark.area for mark in zebras + stops)) < 1e-6
     assert all(road_zone.covers(mark) for mark in zebras + stops)

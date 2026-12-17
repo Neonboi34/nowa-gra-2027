@@ -15,23 +15,27 @@ CANAL_Z = 720.0
 CANAL_X = (150.0, 760.0)
 CANAL_HALF = 5.0
 
-STREAM_CTRL = [(1244, 876), (1272, 902), (1308, 921), (1344, 948), (1378, 982), (1400, 1014), (1405, 1050), (1409, 1105),
+STREAM_CTRL = [(1232, 864), (1244, 876), (1272, 902), (1308, 921), (1344, 948), (1378, 982), (1400, 1014), (1405, 1050), (1409, 1105),
                (1405, 1160), (1399, 1195), (1410, 1232), (1404, 1272), (1402, 1310), (1399, 1350), (1384, 1388)]
-INLET_CTRL = [(1214, 852), (1192, 836), (1170, 812), (1152, 782), (1142, 760)]
+INLET_CTRL = [(1222, 857), (1214, 852), (1192, 836), (1170, 812), (1152, 782), (1142, 760)]
 
 BRIDGES = [
     {"id": "avenue", "a": (1396.0, 1060.0), "b": (1414.0, 1060.0), "w": 8.0, "kind": 0},
-    {"id": "foot", "a": (1397.0, 1160.0), "b": (1413.0, 1160.0), "w": 2.2, "kind": 1},
+    {"id": "foot", "a": (1397.0, 1161.0), "b": (1413.0, 1161.0), "w": 2.0, "kind": 1},
     {"id": "canal", "a": (480.0, 709.0), "b": (480.0, 731.0), "w": 8.0, "kind": 0},
 ]
 CULVERT = {"z": 1300.0, "x": 1402.0, "half": 5.0, "span": 14.0}
 CORRIDOR_PAD = 0.4
 CHANNEL_D = 1.1
-CHANNEL_S = 0.8
-CUT_REACH = -0.05
+CHANNEL_S = 0.5
+CUT_REACH = 0.3
 WET_STEP = 0.5
 WET_MARGIN = 0.03
-FOOT_PATH = ((1362.0, 1160.0), (1452.0, 1160.0), 1.8)
+FOOT_PATH = ([(1362.0, 1062.0), (1362.0, 1161.0), (1472.0, 1161.0)], 1.8)
+CROSS_Z = (707.8, 732.2)
+CROSS_X = 480.0
+CROSS_W = 7.0
+CROSS_DEPTH = 2.6
 
 
 def smooth_path(ctrl, step=2.0):
@@ -148,10 +152,10 @@ class Water:
         self.stream_len = self.stream_line.length
         self.canal = LineString([(CANAL_X[0], CANAL_Z), (CANAL_X[1], CANAL_Z)]).buffer(CANAL_HALF, cap_style="round")
         self.features = [
-            {"name": "pond", "poly": self.pond, "D": 1.5, "S": 0.14, "BS": 0.1, "channel": False},
-            {"name": "inlet", "poly": self.inlet, "D": CHANNEL_D, "S": CHANNEL_S, "BS": 0.22, "channel": True},
-            {"name": "stream", "poly": self.stream, "D": CHANNEL_D, "S": CHANNEL_S, "BS": 0.22, "channel": True},
-            {"name": "canal", "poly": self.canal, "D": 1.7, "S": 0.55, "BS": 0.5, "channel": False},
+            {"name": "pond", "poly": self.pond, "D": 1.5, "S": 0.12, "BS": 0.12, "channel": False},
+            {"name": "inlet", "poly": self.inlet, "D": CHANNEL_D, "S": CHANNEL_S, "BS": CHANNEL_S, "channel": True},
+            {"name": "stream", "poly": self.stream, "D": CHANNEL_D, "S": CHANNEL_S, "BS": CHANNEL_S, "channel": True},
+            {"name": "canal", "poly": self.canal, "D": 1.7, "S": 0.5, "BS": 0.5, "channel": False},
         ]
         cx, cz, half, span = CULVERT["x"], CULVERT["z"], CULVERT["half"], CULVERT["span"]
         self.culvert_gap = box(cx - 40.0, cz - half - 1.65, cx + 40.0, cz + half + 1.85)
@@ -241,7 +245,7 @@ class Water:
             wet |= near & (hv < self.level_at(f, gx, gz) - WET_MARGIN)
         h = WET_STEP * 0.5
         squares = shapely.box(gx[wet] - h, gz[wet] - h, gx[wet] + h, gz[wet] + h)
-        raw = unary_union(squares).buffer(0.35, join_style="round")
+        raw = unary_union(squares).buffer(0.2, join_style="round")
         poly = smooth_geom(raw, spacing=0.5, sigma=1.8)
         poly = poly.difference(self.culvert_gap)
         poly = unary_union([poly, self.analytic.intersection(self.deck_under)]).simplify(0.05)
@@ -349,8 +353,17 @@ class Water:
         return lines
 
     def foot_path(self):
-        a, b, w = FOOT_PATH
-        return LineString([a, b]).buffer(w * 0.5, cap_style="flat")
+        pts, w = FOOT_PATH
+        return LineString(pts).buffer(w * 0.5, cap_style="flat", join_style="round")
+
+    def promenade_zebras(self):
+        bars = []
+        count = int((CROSS_W - 0.6) / 0.85)
+        for z in CROSS_Z:
+            for k in range(count):
+                x = CROSS_X + (k - (count - 1) * 0.5) * 0.85
+                bars.append(LineString([(x, z - CROSS_DEPTH * 0.5), (x, z + CROSS_DEPTH * 0.5)]).buffer(0.26, cap_style="flat"))
+        return bars
 
     def headwalls(self):
         cx, cz, half = CULVERT["x"], CULVERT["z"], CULVERT["half"]

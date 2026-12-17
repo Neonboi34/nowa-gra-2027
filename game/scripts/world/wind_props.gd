@@ -8,6 +8,7 @@ const SPAWN_MIN := 14.0
 const SPAWN_MAX := 40.0
 const DESPAWN := 75.0
 const MIN_LEVEL := 2
+const WET_DEPTH := 0.05
 
 class Loose:
 	var body: RigidBody3D
@@ -145,6 +146,8 @@ func _try_spawn() -> void:
 	var side := Vector2(-dir.y, dir.x) * (1.0 if _rng.randf() < 0.5 else -1.0)
 	var off: float = float(road["edge"]["w"]) * 0.5 + 1.4
 	var q: Vector2 = road["point"] + side * off
+	if Terrain.water_depth(q.x, q.y) > WET_DEPTH:
+		return
 	var kind := _rng.randi_range(0, 2)
 	var l := _make(kind)
 	var g := WorldChunk.ground_height(q.x, q.y)
@@ -175,6 +178,12 @@ func _physics_process(delta: float) -> void:
 		var dx := bp.x - pp.x
 		var dz := bp.z - pp.z
 		if dx * dx + dz * dz > DESPAWN * DESPAWN:
+			l.body.queue_free()
+			l.plate.queue_free()
+			_props.remove_at(i)
+			i -= 1
+			continue
+		if Terrain.water_depth(bp.x, bp.z) > WET_DEPTH:
 			l.body.queue_free()
 			l.plate.queue_free()
 			_props.remove_at(i)

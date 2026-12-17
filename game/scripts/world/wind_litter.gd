@@ -7,6 +7,7 @@ const SPAWN_MIN := 22.0
 const SPAWN_MAX := 33.0
 const KICK_RADIUS := 3.6
 const MAX_HEIGHT := 1.6
+const WET_DEPTH := 0.05
 const RATE := 22050
 
 class Item:
@@ -173,6 +174,8 @@ func _try_spawn(pp: Vector2) -> void:
 	var p := pp - wd * _rng.randf_range(SPAWN_MIN, SPAWN_MAX) + side * _rng.randf_range(-24.0, 24.0)
 	if streamer == null or streamer.chunk_at(Vector3(p.x, 0.0, p.y)) == null:
 		return
+	if Terrain.water_depth(p.x, p.y) > WET_DEPTH:
+		return
 	var street := _near_street(p)
 	var season := GameDate.season_index()
 	var leaf_w := 0.2
@@ -257,7 +260,7 @@ func _step(it: Item, delta: float, wind: Vector2) -> void:
 
 
 func _gone(it: Item, pp: Vector2) -> bool:
-	if it.fade <= 0.0:
+	if it.fade <= 0.0 or Terrain.water_depth(it.pos.x, it.pos.z) > WET_DEPTH:
 		return true
 	return Vector2(it.pos.x - pp.x, it.pos.z - pp.y).length() > ACTIVE_RADIUS + 10.0
 

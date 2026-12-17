@@ -66,9 +66,9 @@ vec3 waves(vec2 p, vec2 drift, float tm, float wind) {
 vec2 wind_grad(vec2 p, float tm, float wind) {
 	vec2 wd = normalize(wind_dir + vec2(0.0001));
 	vec2 side = vec2(-wd.y, wd.x);
-	vec2 q = vec2(dot(p, wd) - tm * (0.7 + 1.6 * wind), dot(p, side));
+	vec2 q = vec2(dot(p, wd) - tm * (0.22 + 0.4 * wind), dot(p, side));
 	vec3 a = vnoise(vec2(q.x * 0.9, q.y * 2.6));
-	vec3 b = vnoise(vec2(q.x * 1.7 + 4.0, q.y * 4.8 - tm * 0.4));
+	vec3 b = vnoise(vec2(q.x * 1.7 + 4.0, q.y * 4.8 - tm * 0.12));
 	vec2 g = vec2(a.y * 0.9 + b.y * 1.6, a.z * 2.6 * 0.9 + b.z * 4.8 * 0.6);
 	return (wd * g.x + side * g.y) * 0.05 * wind;
 }
@@ -101,7 +101,7 @@ void fragment() {
 	float fm = length(vflow);
 	float still = 1.0 - smoothstep(0.0, 0.25, fm);
 	float wind = clamp(wind_speed * 0.8 + wind_gust * 0.25, 0.0, 1.0) * still + 0.15 * (1.0 - still);
-	vec2 drift = vflow + wind_dir * (0.12 + 0.3 * wind) * still;
+	vec2 drift = vflow + wind_dir * (0.1 + 0.16 * wind) * still;
 	vec3 wv = waves(p, drift, TIME, wind);
 	float strength = ripple_str * mix(1.0, 0.7, still) * (1.0 + 0.4 * smoothstep(0.5, 2.5, fm)) * (0.7 + 0.6 * wind);
 	vec2 slope = wv.yz * strength;

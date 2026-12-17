@@ -1,0 +1,160 @@
+{
+ "spots": [
+  {
+   "name": "canal_bridge",
+   "x": 483,
+   "z": 718,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.0,
+   "yaw": -135,
+   "tilt": 0.0
+  },
+  {
+   "name": "canal_bridge_top",
+   "x": 480,
+   "z": 720,
+   "mode": "top",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.6,
+   "yaw": 0,
+   "tilt": 0.0
+  },
+  {
+   "name": "pond_speed",
+   "x": 459,
+   "z": 731,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.0,
+   "yaw": -135,
+   "tilt": 0.0
+  },
+  {
+   "name": "river_lake",
+   "x": 1240,
+   "z": 881,
+   "mode": "top",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.3,
+   "yaw": 0,
+   "tilt": 0.0
+  },
+  {
+   "name": "river_bank",
+   "x": 1191,
+   "z": 842,
+   "mode": "top",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.0,
+   "yaw": 0,
+   "tilt": 0.0
+  },
+  {
+   "name": "foot_bridge_iso",
+   "x": 1402,
+   "z": 1167,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.8,
+   "yaw": -135,
+   "tilt": 0.0
+  },
+  {
+   "name": "foot_bridge_low",
+   "x": 1405,
+   "z": 1160,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.5,
+   "yaw": -90,
+   "tilt": 0.0
+  },
+  {
+   "name": "foot_path_road",
+   "x": 1438,
+   "z": 1161,
+   "mode": "top",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.8,
+   "yaw": 0,
+   "tilt": 0.0
+  },
+  {
+   "name": "foot_path_west",
+   "x": 1365,
+   "z": 1110,
+   "mode": "top",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.6,
+   "yaw": 0,
+   "tilt": 0.0
+  },
+  {
+   "name": "canal_bridge_dusk",
+   "x": 483,
+   "z": 718,
+   "mode": "iso",
+   "hour": 19.5,
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.0,
+   "yaw": -135,
+   "tilt": 0.0
+  },
+  {
+   "name": "river_lake_dusk",
+   "x": 1240,
+   "z": 881,
+   "mode": "top",
+   "hour": 19.5,
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.3,
+   "yaw": 0,
+   "tilt": 0.0
+  },
+  {
+   "name": "river_bank_dusk",
+   "x": 1191,
+   "z": 842,
+   "mode": "top",
+   "hour": 19.5,
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.0,
+   "yaw": 0,
+   "tilt": 0.0
+  },
+  {
+   "name": "foot_bridge_iso_dusk",
+   "x": 1402,
+   "z": 1167,
+   "mode": "iso",
+   "hour": 19.5,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.8,
+   "yaw": -135,
+   "tilt": 0.0
+  }
+ ]
+}
