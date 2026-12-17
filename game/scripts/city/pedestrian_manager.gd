@@ -62,6 +62,14 @@ var _cars: Array = []
 var _stops := PackedVector2Array()
 var _near_stops := PackedVector2Array()
 var _crossings := PackedVector2Array()
+var doors: InteriorManager
+var door_share := 0.3
+var door_spawn_share := 0.2
+var _door_t := 3.0
+var _door_exits: Array[Dictionary] = []
+const DOOR_PERIOD := 2.5
+const DOOR_MAX := 3
+const DOOR_RANGE := 70.0
 
 
 func setup(s: WorldStreamer, t: TrafficManager, focus_node: Node3D, cam: Camera3D) -> void:
@@ -230,6 +238,7 @@ func _process(delta: float) -> void:
 func _peds_spawn_step(delta: float) -> void:
 	if not enabled or focus == null:
 		return
+	_door_step(delta)
 	_tick -= delta
 	if _tick <= 0.0:
 		_tick = 0.134
@@ -238,6 +247,115 @@ func _peds_spawn_step(delta: float) -> void:
 			_clean_t = 0.4
 			_cleanup()
 		_spawn_some()
+
+
+func _door_step(delta: float) -> void:
+	if doors == null or InteriorState.active or not net_ok:
+		return
+	_door_t -= delta
+	if _door_t > 0.0:
+		return
+	_door_t = DOOR_PERIOD * _rng.randf_range(0.7, 1.4)
+	var fp := _focus_pos()
+	for i in range(_door_exits.size() - 1, -1, -1):
+		var e := _door_exits[i]
+		if _time < float(e["t"]):
+			continue
+		_door_exits.remove_at(i)
+		if (e["pos"] as Vector2).distance_to(fp) < despawn_dist * 0.7:
+			_spawn_at_door(e["pos"], e["out"])
+	var using := 0
+	for p in peds:
+		if is_instance_valid(p) and (p as Pedestrian).mode == Pedestrian.Mode.DOOR:
+			using += 1
+	if using >= DOOR_MAX or peds.is_empty():
+		return
+	if _rng.randf() < door_share:
+		_try_door_enter(fp)
+	elif _rng.randf() < door_spawn_share:
+		_try_door_spawn(fp)
+
+
+func _door_of_rec(rec: Dictionary) -> Dictionary:
+	if not doors.enterable(rec) or not doors.open_now(rec):
+		return {}
+	return doors.door_info(rec)
+
+
+func _try_door_enter(fp: Vector2) -> void:
+	for attempt in 5:
+		var ped := peds[_rng.randi() % peds.size()] as Pedestrian
+		if not is_instance_valid(ped) or not ped.available() or ped.mode != Pedestrian.Mode.MOVE or ped.stroller:
+			continue
+		var p := ped.pos2()
+		if p.distance_to(fp) > DOOR_RANGE:
+			continue
+		var recs := streamer.buildings_near(p, 14.0)
+		if recs.is_empty():
+			continue
+		var rec: Dictionary = recs[_rng.randi() % recs.size()]
+		var d := _door_of_rec(rec)
+		if d.is_empty():
+			continue
+		var dpos: Vector2 = d["pos"]
+		var out: Vector2 = d["out"]
+		var front := dpos + out * 0.6
+		if p.distance_to(front) > 14.0 or (p - dpos).normalized().dot(out) < 0.3:
+			continue
+		if on_road(front) or not _off_road_link(p, front) or ped.ray_hit(p, front):
+			continue
+		ped.go_door(dpos)
+		return
+
+
+func door_enter(ped: Pedestrian) -> void:
+	InteriorState.stats["door_in"] += 1
+	var dpos := ped.pos2()
+	if _rng.randf() < 0.7:
+		var dir := Vector2.ZERO
+		for rec: Dictionary in streamer.buildings_near(dpos, 3.0):
+			var d := _door_of_rec(rec)
+			if not d.is_empty() and (d["pos"] as Vector2).distance_to(dpos) < 0.3:
+				dir = d["out"]
+		if dir != Vector2.ZERO:
+			_door_exits.append({"t": _time + _rng.randf_range(12.0, 40.0), "pos": dpos, "out": dir})
+	peds.erase(ped)
+	ped.queue_free()
+
+
+func _try_door_spawn(fp: Vector2) -> void:
+	if not LookPool.available(LookPool.Mode.RANDOM) or peds.size() >= _target + 2:
+		return
+	var recs := streamer.buildings_near(fp, 50.0)
+	if recs.is_empty():
+		return
+	for attempt in 4:
+		var rec: Dictionary = recs[_rng.randi() % recs.size()]
+		var d := _door_of_rec(rec)
+		if d.is_empty():
+			continue
+		var dpos: Vector2 = d["pos"]
+		var dist := dpos.distance_to(fp)
+		if dist < 12.0 or dist > 50.0:
+			continue
+		_spawn_at_door(dpos, d["out"])
+		return
+
+
+func _spawn_at_door(dpos: Vector2, out: Vector2) -> bool:
+	var front := dpos + out * 0.5
+	if on_road(front) or net.nearest(front, 30.0).is_empty() or not LookPool.available(LookPool.Mode.RANDOM):
+		return false
+	var ped := Pedestrian.new()
+	ped.manager = self
+	add_child(ped)
+	ped.global_position = Terrain.at2(front)
+	ped._snap_feet(0.0)
+	ped.speed = _rng.randf_range(1.05, 1.6)
+	peds.append(ped)
+	rejoin(ped)
+	InteriorState.stats["door_out"] += 1
+	return true
 
 
 func request_plan(ped: Pedestrian, keep_goal: bool, avoid := -1, escape := false) -> void:
@@ -780,7 +898,7 @@ func _cleanup() -> void:
 			continue
 		var ped := p as Pedestrian
 		var d := ped.pos2().distance_to(fp)
-		var stale := ped.path.size() < 2 and ped.state == Pedestrian.State.WALK and not ped.plan_pending and d > vr and not ped.recovering_road()
+		var stale := ped.path.size() < 2 and ped.mode != Pedestrian.Mode.DOOR and ped.state == Pedestrian.State.WALK and not ped.plan_pending and d > vr and not ped.recovering_road()
 		var old_body := ped.state == Pedestrian.State.DOWN and ped.down_time > 45.0 and d > vr
 		if d > despawn_dist or stale or old_body:
 			ped.queue_free()

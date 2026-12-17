@@ -32,7 +32,13 @@ func _run() -> void:
 	_test_layouts()
 	_test_builder()
 	_test_doors()
-	await _test_round_trip()
+	_test_population()
+	_test_leaves()
+	var main := await _test_round_trip()
+	if main != null:
+		await _test_inside_life(main)
+		main.queue_free()
+		await _frames(3)
 	print("PASS interiors" if failures == 0 else "FAIL interiors (%d)" % failures)
 	quit(0 if failures == 0 else 1)
 
@@ -203,6 +209,69 @@ func _test_builder() -> void:
 	s2.free()
 
 
+func _test_population() -> void:
+	var det := true
+	var inside := true
+	var count_ok := true
+	var closed_ok := true
+	var keeper_ok := true
+	var day_sum := 0
+	var night_sum := 0
+	var total := 0
+	for hs in 150:
+		var h := hs * 7919 + 13
+		var l := InteriorLayout.generate(h, "house", Vector2(14, 12))
+		var a := InteriorPopulation.plan(l, 14.0)
+		var b := InteriorPopulation.plan(l, 14.0)
+		det = det and a.size() == b.size()
+		for i in a.size():
+			det = det and a[i]["pos"] == b[i]["pos"] and a[i]["room"] == b[i]["room"] and a[i]["role"] == b[i]["role"]
+		var n := InteriorPopulation.plan(l, 23.5)
+		day_sum += a.size()
+		night_sum += n.size()
+		total += 1
+		for info in a + n:
+			var p: Vector2 = info["pos"]
+			inside = inside and l.room_of(p) == int(info["room"]) and l.inner_rect(info["room"]).grow(0.003).has_point(p)
+		count_ok = count_ok and a.size() <= 3 and n.size() <= 3
+		var sh := InteriorLayout.generate(h, "shop", Vector2(30, 18))
+		closed_ok = closed_ok and InteriorPopulation.plan(sh, 2.0).is_empty() and InteriorPopulation.plan(sh, 22.5).is_empty() and InteriorPopulation.closed(sh, 3.0)
+		var op := InteriorPopulation.plan(sh, 12.0)
+		var ks := sh.keeper_spot()
+		if not ks.is_empty():
+			keeper_ok = keeper_ok and not op.is_empty() and op[0]["role"] == "keeper" and sh.room_of(op[0]["pos"]) >= 0
+			for f in sh.furniture:
+				if f["room"] == ks["room"] and not InteriorLayout.FLAT.has(f["type"]):
+					keeper_ok = keeper_ok and not sh.footprint_of(f["type"], f["yaw"], f["pos"]).has_point(ks["pos"])
+	_check(det, "resident plan is deterministic")
+	_check(inside and count_ok, "residents stand inside their rooms, at most 3")
+	_check(night_sum > day_sum, "houses hold more people at night (%d vs %d over %d)" % [night_sum, day_sum, total])
+	_check(closed_ok, "closed shop at night has nobody")
+	_check(keeper_ok, "open shop has a shopkeeper in a free spot")
+	var sh2 := InteriorLayout.generate(5, "shop", Vector2(30, 18))
+	_check(not InteriorPopulation.closed(sh2, 12.0) and InteriorPopulation.closed(sh2, 22.0), "shop opening hours 7-21")
+
+
+func _test_leaves() -> void:
+	var l := InteriorLayout.generate(31337, "house", Vector2(14, 12))
+	var sc := InteriorBuilder.build(l)
+	root.add_child(sc)
+	_check(sc.doors.size() == l.doors.size() + 1, "every doorway and the entrance has a leaf (%d)" % sc.doors.size())
+	var d: Dictionary = sc.doors[0]
+	var near: Array[Vector2] = [(d["pos"] as Vector2) + Vector2(0.4, 0.4)]
+	var far: Array[Vector2] = [(d["pos"] as Vector2) + Vector2(40, 40)]
+	var closed_rot: float = (d["pivot"] as Node3D).rotation.y
+	for i in 40:
+		sc.tick_doors(0.05, near, Vector2(0.7, 0.7))
+	_check(float(d["open"]) > 0.95 and absf((d["pivot"] as Node3D).rotation.y - closed_rot) > 0.8, "door leaf swings open near an actor")
+	var body := d["body"] as StaticBody3D
+	_check(absf(body.global_transform.basis.get_euler().y - closed_rot) > 0.5 or absf(body.global_transform.basis.get_euler().y) > 0.5, "leaf collider follows the swing")
+	for i in 60:
+		sc.tick_doors(0.05, far, Vector2(0.7, 0.7))
+	_check(float(d["open"]) < 0.02 and absf((d["pivot"] as Node3D).rotation.y - closed_rot) < 0.05, "door leaf closes behind")
+	sc.free()
+
+
 func _square(c: Vector2, half: float) -> PackedVector2Array:
 	return PackedVector2Array([c + Vector2(-half, -half), c + Vector2(half, -half), c + Vector2(half, half), c + Vector2(-half, half)])
 
@@ -233,7 +302,7 @@ func _find_record(streamer: WorldStreamer, p: Vector2, want_door: bool) -> Dicti
 	return {}
 
 
-func _test_round_trip() -> void:
+func _test_round_trip() -> Node:
 	Settings.iso_view = false
 	Settings.iso_auto_rotate = false
 	Settings.sight = true
@@ -258,7 +327,7 @@ func _test_round_trip() -> void:
 	_check(not rec.is_empty(), "test map building with a door record found")
 	if rec.is_empty():
 		main.queue_free()
-		return
+		return null
 	var door := InteriorManager.door_for(rec, Callable())
 	var out_pos: Vector2 = (door["pos"] as Vector2) + (door["out"] as Vector2) * 1.2
 	player.place_at(Terrain.at2(out_pos))
@@ -345,5 +414,177 @@ func _test_round_trip() -> void:
 		_check(not mgr.inside, "left the doorless building")
 	else:
 		_check(true, "no doorless building near, skipped")
-	main.queue_free()
+	return main
+
+
+func _fake_rec(hs: int, at: Vector2) -> Dictionary:
+	return {"ring": _square(at, 7.0), "hs": hs, "k": "house", "box": Rect2(at - Vector2(7, 7), Vector2(14, 14)), "door": Vector2.INF}
+
+
+func _lit_hs() -> int:
+	for hs in 400:
+		var l := InteriorLayout.generate(hs, "house", Vector2(14, 14))
+		var types := {}
+		for f in l.furniture:
+			types[f["type"]] = true
+		var seats := l.seats().filter(func(s: Dictionary) -> bool: return s["type"] == "bed")
+		if types.has("bed") and types.has("fridge") and types.has("lamp") and types.has("sofa") and not seats.is_empty() and InteriorPopulation.plan(l, 23.5).size() >= 1:
+			return hs
+	return -1
+
+
+func _test_inside_life(main: Node) -> void:
+	var player: Player = main.get("player")
+	var streamer: WorldStreamer = main.get("streamer")
+	var mgr: InteriorManager = main.get("interiors")
+	var peds: PedestrianManager = main.get("pedestrians")
+	var hs := _lit_hs()
+	_check(hs >= 0, "found a house layout with bed, fridge, lamp, sofa")
+	if hs < 0:
+		return
+	var at := Vector2(player.global_position.x, player.global_position.z) + Vector2(30, 0)
+	var rec := _fake_rec(hs, at)
+	var door := {"pos": at + Vector2(0, 7), "out": Vector2(0, 1)}
+	Atmosphere.hour = 23.5
+	InteriorState.alarmed.clear()
+	_check(mgr.enter(rec, door, true) and mgr.inside, "entered the fake house at night")
+	var n_res := mgr.residents.size()
+	_check(n_res >= 1 and n_res <= 3, "residents spawned (%d)" % n_res)
+	await _wait_s(0.7)
+	var l := mgr.layout
+	var sc := mgr.scene
+	var hide_ok := true
+	for r in mgr.residents:
+		hide_ok = hide_ok and is_instance_valid(r) and r.body != null and r.is_in_group("pedestrians")
+	_check(hide_ok, "residents are pedestrians with bodies")
+	var seat := {}
+	for sd in l.seats():
+		if sd["type"] == "sofa" and not mgr._seat_taken(sd["pos"]):
+			seat = sd
+	if not seat.is_empty():
+		player.place_at(sc.world_at((seat["pos"] as Vector2) + l.front_of(l.furniture[seat["furn"]]) * 1.3, 0.0))
+		await _frames(2)
+		mgr._scan_inside(sc.to_local_xz(player.global_position))
+		_check(mgr._act.get("kind", "") == "sit", "sofa offers sitting")
+		mgr._act_t = 0.0
+		mgr._cooldown = 0.0
+		_check(mgr.use() and player.interact.holding(), "player sits on the sofa")
+		player.interact.stand()
+		_check(not player.interact.holding(), "player stands up again")
+	for r in mgr.residents:
+		r.r_seat_pos = Vector2(-99, -99)
+	var bed := {}
+	for sd in l.seats():
+		if sd["type"] == "bed":
+			bed = sd
+	player.place_at(sc.world_at((bed["pos"] as Vector2) + l.front_of(l.furniture[bed["furn"]]) * 0.9, 0.0))
+	await _frames(2)
+	mgr._scan_inside(sc.to_local_xz(player.global_position))
+	_check(mgr._act.get("kind", "") == "sleep", "bed offers sleep at night")
+	mgr._cooldown = 0.0
+	mgr.use()
+	await _wait_s(1.6)
+	_check(Atmosphere.hour > 6.5 and Atmosphere.hour < 8.0 and not mgr.busy(), "sleeping skips to morning (%.2f)" % Atmosphere.hour)
+	var fr := {}
+	for f in l.furniture:
+		if f["type"] == "fridge":
+			fr = f
+	player.place_at(sc.world_at((fr["pos"] as Vector2) + l.front_of(fr) * 1.4, 0.0))
+	await _frames(2)
+	mgr._scan_inside(sc.to_local_xz(player.global_position))
+	_check(mgr._act.get("kind", "") in ["fridge", "sit", "light"] and not mgr._act.is_empty(), "something to use near the fridge (%s)" % str(mgr._act.get("kind", "")))
+	var lamp := {}
+	for f in l.furniture:
+		if f["type"] == "lamp":
+			lamp = f
+	player.place_at(sc.world_at((lamp["pos"] as Vector2) + l.front_of(lamp) * 1.0, 0.0))
+	await _frames(2)
+	var rm := sc.room_at(sc.to_local_xz(player.global_position))
+	mgr._act = {"kind": "light", "room": rm, "label": ""}
+	var was: bool = sc.lit[rm]
+	mgr._do_act()
+	_check(sc.lit[rm] != was, "light switch toggles the room light")
+	mgr._act = {"kind": "light", "room": rm, "label": ""}
+	mgr._do_act()
+	if n_res >= 1:
+		var res: InteriorResident = mgr.residents[0]
+		player.place_at(sc.world_at(res.r_l + Vector2(2.0, 0.0), 0.0))
+		await _frames(2)
+		player.inventory.give(WeaponDefs.PISTOL, 12)
+		player.inventory.select(WeaponDefs.PISTOL)
+		player.aiming = true
+		for r in mgr.residents:
+			r.r_scan = 0.0
+			r._scan_threat()
+		player.aiming = false
+		var reacted := false
+		for r in mgr.residents:
+			if r.r_mode in [InteriorResident.RMode.FLEE, InteriorResident.RMode.COWER, InteriorResident.RMode.HANDS_UP]:
+				reacted = true
+		_check(reacted, "residents react when the player aims a gun")
+		await _wait_s(1.0)
+		res.take_damage(5.0, {"source": player, "kind": "bullet", "from": player.global_position})
+		_check(InteriorState.alarmed.has(l.hs), "attack is remembered for this building")
+		res.take_damage(500.0, {"source": player, "kind": "bullet", "from": player.global_position, "push": Vector3(1, 0, 0)})
+		_check(res.state == Pedestrian.State.DOWN, "resident can be killed")
+		await _wait_s(1.0)
+		_check(absf(res.global_position.y - InteriorState.floor_y) < 1.0, "ragdoll stays on the interior floor (%.2f)" % (res.global_position.y - InteriorState.floor_y))
+	mgr.exit(true)
 	await _frames(3)
+	Atmosphere.hour = 12.0
+	player.inventory.select(WeaponDefs.FISTS)
+	mgr.enter(rec, door, true)
+	await _frames(3)
+	var scared := 0
+	for r in mgr.residents:
+		if r.r_mode == InteriorResident.RMode.COWER:
+			scared += 1
+	_check(mgr.residents.is_empty() or scared >= mgr.residents.size() - 1, "residents remember the earlier attack (%d/%d)" % [scared, mgr.residents.size()])
+	mgr.exit(true)
+	await _frames(3)
+	InteriorState.alarmed.clear()
+	await _test_ped_doors(main, player, streamer, peds, mgr)
+
+
+func _test_ped_doors(main: Node, player: Player, streamer: WorldStreamer, peds: PedestrianManager, mgr: InteriorManager) -> void:
+	var pp := Vector2(player.global_position.x, player.global_position.z)
+	var rec := _find_record(streamer, pp, true)
+	if rec.is_empty():
+		_check(true, "no building near for pedestrian doors, skipped")
+		return
+	var d := InteriorManager.door_for(rec, Callable())
+	var dpos: Vector2 = d["pos"]
+	var out: Vector2 = d["out"]
+	await _frames(5)
+	var base := Performance.get_monitor(Performance.OBJECT_NODE_COUNT)
+	var in0: int = InteriorState.stats["door_in"]
+	var out0: int = InteriorState.stats["door_out"]
+	player.place_at(Terrain.at2(dpos + out * 6.0))
+	await _frames(3)
+	var ped := peds.spawn_loose(dpos + out * 3.0, dpos + out * 20.0)
+	ped.mode = Pedestrian.Mode.MOVE
+	ped.state = Pedestrian.State.WALK
+	ped.go_door(dpos)
+	for i in 600:
+		await physics_frame
+		if not is_instance_valid(ped) or ped.is_queued_for_deletion():
+			break
+	_check(not is_instance_valid(ped) or ped.is_queued_for_deletion(), "street pedestrian walks into the door and disappears")
+	_check(int(InteriorState.stats["door_in"]) == in0 + 1, "door entry counted")
+	var made := peds._spawn_at_door(dpos, out)
+	await _frames(3)
+	_check(made or peds.net.nearest(dpos + out * 0.5, 30.0).is_empty() or peds.on_road(dpos + out * 0.5), "pedestrian can come out of a door")
+	if made:
+		_check(int(InteriorState.stats["door_out"]) == out0 + 1, "door exit counted")
+	peds.door_share = 1.0
+	for i in 6:
+		peds._door_t = 0.0
+		peds._door_step(0.1)
+	for p in peds.peds.duplicate():
+		if is_instance_valid(p):
+			(p as Node).queue_free()
+	peds.peds.clear()
+	peds._door_exits.clear()
+	await _frames(10)
+	var after := Performance.get_monitor(Performance.OBJECT_NODE_COUNT)
+	_check(absf(after - base) < 400.0, "door use does not leak nodes (%d -> %d)" % [base, after])

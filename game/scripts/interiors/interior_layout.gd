@@ -25,6 +25,7 @@ const SIZES := {
 	"mat": Vector3(2.2, 0.03, 1.4), "coat_rack": Vector3(1.6, 3.0, 0.7), "fridge_case": Vector3(2.8, 2.8, 1.2),
 }
 const FLAT := ["rug", "mat"]
+const KEEPER_GAP := 1.7
 
 const WALL_COLORS: Array[Color] = [
 	Color(0.86, 0.8, 0.66), Color(0.74, 0.82, 0.78), Color(0.84, 0.7, 0.66), Color(0.7, 0.76, 0.86),
@@ -49,6 +50,7 @@ var entrance := {}
 var furniture: Array[Dictionary] = []
 var bounds := Rect2()
 var _rng := RandomNumberGenerator.new()
+var _reserved: Array[Rect2] = []
 
 
 static func kind_for(building_kind: String) -> String:
@@ -290,6 +292,9 @@ func _fits(room: int, type: String, yaw: float, pos: Vector2) -> bool:
 			return false
 	if FLAT.has(type):
 		return true
+	for rz in _reserved:
+		if rz.intersects(fp):
+			return false
 	for f in furniture:
 		if f["room"] != room or FLAT.has(f["type"]):
 			continue
@@ -309,7 +314,7 @@ func _put(room: int, type: String, yaw: float, pos: Vector2, col := Color(-1, 0,
 	return true
 
 
-func _along(room: int, type: String, walls: Array, ts: Array, col := Color(-1, 0, 0)) -> bool:
+func _along(room: int, type: String, walls: Array, ts: Array, col := Color(-1, 0, 0), gap := 0.0) -> bool:
 	var inner := inner_rect(room)
 	var s: Vector3 = SIZES[type]
 	for wall: int in walls:
@@ -328,6 +333,7 @@ func _along(room: int, type: String, walls: Array, ts: Array, col := Color(-1, 0
 				_:
 					pos = Vector2(inner.end.x - s.z * 0.5, lerpf(inner.position.y + s.x * 0.5, inner.end.y - s.x * 0.5, t))
 					yaw = -PI * 0.5
+			pos += Vector2(sin(yaw), cos(yaw)) * gap
 			if _put(room, type, yaw, pos, col):
 				return true
 	return false
@@ -377,10 +383,10 @@ func _furnish(room: int) -> void:
 			_along(room, "sink", [wall, (wall + 2) % 4, (wall + 1) % 4], all_t, Color(0.8, 0.78, 0.7))
 			if _center(room, "table", 0.0, Vector2(0, 0.4)):
 				var tc: Vector2 = furniture[-1]["pos"]
-				_put(room, "chair", PI, tc + Vector2(-0.8, -1.3))
-				_put(room, "chair", PI, tc + Vector2(0.8, -1.3))
-				_put(room, "chair", 0.0, tc + Vector2(-0.8, 1.3))
-				_put(room, "chair", 0.0, tc + Vector2(0.8, 1.3))
+				_put(room, "chair", 0.0, tc + Vector2(-0.8, -1.3))
+				_put(room, "chair", 0.0, tc + Vector2(0.8, -1.3))
+				_put(room, "chair", PI, tc + Vector2(-0.8, 1.3))
+				_put(room, "chair", PI, tc + Vector2(0.8, 1.3))
 		"bedroom":
 			var wall := _rng.randi() % 4
 			_center(room, "rug", 0.0, Vector2.ZERO, FABRIC[_rng.randi() % FABRIC.size()])
@@ -452,7 +458,12 @@ func _sales(room: int) -> void:
 	var pharmacy := title == "Pharmacy"
 	var kiosk := title == "Kiosk"
 	var shelf_col := Color(0.86, 0.88, 0.9) if pharmacy else WOOD_COLORS[_rng.randi() % WOOD_COLORS.size()]
-	_along(room, "shop_counter", [SIDE_E, SIDE_W, SIDE_N], [0.5, 0.2, 0.8], Color(0.55, 0.42, 0.3))
+	var counter_col := Color(0.55, 0.42, 0.3)
+	if not _along(room, "shop_counter", [SIDE_E, SIDE_W, SIDE_N], [0.5, 0.2, 0.8], counter_col, KEEPER_GAP):
+		_along(room, "shop_counter", [SIDE_E, SIDE_W, SIDE_N], [0.5, 0.2, 0.8], counter_col)
+	var ks := keeper_spot()
+	if not ks.is_empty():
+		_reserved.append(Rect2((ks["pos"] as Vector2) - Vector2(1.1, 1.1), Vector2(2.2, 2.2)))
 	_along(room, "shelf", [SIDE_N], [0.0, 1.0, 0.5, 0.25, 0.75], shelf_col)
 	_along(room, "shelf", [SIDE_N], [1.0, 0.0, 0.5, 0.25, 0.75], shelf_col)
 	_along(room, "shelf", [SIDE_W, SIDE_E], [0.2, 0.8, 0.5], shelf_col)
@@ -464,6 +475,134 @@ func _sales(room: int) -> void:
 		_put(room, "gondola", 0.0, c + Vector2(-3.4, 0.2), shelf_col)
 		_put(room, "gondola", 0.0, c + Vector2(3.4, 0.2), shelf_col)
 	_corners(room, "plant")
+
+
+func to_world(f: Dictionary, v: Vector2) -> Vector2:
+	var y: float = f["yaw"]
+	return (f["pos"] as Vector2) + Vector2(cos(y) * v.x + sin(y) * v.y, -sin(y) * v.x + cos(y) * v.y)
+
+
+func front_of(f: Dictionary) -> Vector2:
+	var y: float = f["yaw"]
+	return Vector2(sin(y), cos(y))
+
+
+func seats() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for i in furniture.size():
+		var f := furniture[i]
+		var s: Vector3 = f["size"]
+		var yaw: float = f["yaw"] + PI
+		match f["type"]:
+			"chair":
+				out.append({"room": f["room"], "pos": to_world(f, Vector2(0, 0.05)), "yaw": yaw, "type": "chair", "furn": i})
+			"sofa":
+				for sx in [-0.28, 0.28]:
+					out.append({"room": f["room"], "pos": to_world(f, Vector2(s.x * sx, 0.1)), "yaw": yaw, "type": "sofa", "furn": i})
+			"bench":
+				for sx in [-0.25, 0.25]:
+					out.append({"room": f["room"], "pos": to_world(f, Vector2(s.x * sx, 0.05)), "yaw": yaw, "type": "bench", "furn": i})
+			"bed":
+				out.append({"room": f["room"], "pos": to_world(f, Vector2(0, s.z * 0.5 - 0.7)), "yaw": yaw, "type": "bed", "furn": i})
+	return out
+
+
+func keeper_spot() -> Dictionary:
+	for f in furniture:
+		if f["type"] != "shop_counter":
+			continue
+		var s: Vector3 = f["size"]
+		var p := to_world(f, Vector2(0, -(s.z * 0.5 + KEEPER_GAP * 0.5)))
+		if inner_rect(f["room"]).grow(0.01).has_point(p):
+			var fr := front_of(f)
+			return {"room": f["room"], "pos": p, "yaw": atan2(-fr.x, -fr.y) + PI}
+	return {}
+
+
+func point_free(room: int, p: Vector2, margin := 0.5) -> bool:
+	if not inner_rect(room).grow(-0.25).has_point(p):
+		return false
+	for f in furniture:
+		if f["room"] != room or FLAT.has(f["type"]):
+			continue
+		if footprint_of(f["type"], f["yaw"], f["pos"]).grow(margin).has_point(p):
+			return false
+	return true
+
+
+func walkable(p: Vector2, margin := 0.3) -> bool:
+	for d in doors:
+		if (d["pos"] as Vector2).distance_to(p) < 1.5:
+			return true
+	if not entrance.is_empty() and (entrance["pos"] as Vector2).distance_to(p) < 1.2:
+		return true
+	var r := room_of(p)
+	return r >= 0 and point_free(r, p, margin)
+
+
+func segment_free(room: int, a: Vector2, b: Vector2, margin := 0.45) -> bool:
+	var n := maxi(int(a.distance_to(b) / 0.5), 1)
+	for i in n + 1:
+		if not point_free(room, a.lerp(b, float(i) / float(n)), margin):
+			return false
+	return true
+
+
+func free_point(room: int, rng: RandomNumberGenerator, keep_from := Vector2.INF, keep_dist := 0.0) -> Vector2:
+	var r := inner_rect(room)
+	for i in 30:
+		var p := Vector2(rng.randf_range(r.position.x + 0.6, r.end.x - 0.6), rng.randf_range(r.position.y + 0.6, r.end.y - 0.6))
+		if not point_free(room, p, 0.7):
+			continue
+		if keep_from != Vector2.INF and p.distance_to(keep_from) < keep_dist:
+			continue
+		var blocked := false
+		for z in door_zones(room):
+			if z.grow(0.2).has_point(p):
+				blocked = true
+		if not blocked:
+			return p
+	return Vector2.INF
+
+
+func room_of(p: Vector2) -> int:
+	for i in rooms.size():
+		if (rooms[i]["rect"] as Rect2).has_point(p):
+			return i
+	return -1
+
+
+func door_between(a: int, b: int) -> Dictionary:
+	for d in doors:
+		if (d["a"] == a and d["b"] == b) or (d["a"] == b and d["b"] == a):
+			return d
+	return {}
+
+
+func room_path(from: int, to: int) -> Array[int]:
+	var prev := {from: -1}
+	var queue: Array[int] = [from]
+	while not queue.is_empty():
+		var r: int = queue.pop_front()
+		if r == to:
+			break
+		for d in doors:
+			var o := -1
+			if d["a"] == r:
+				o = d["b"]
+			elif d["b"] == r:
+				o = d["a"]
+			if o >= 0 and not prev.has(o):
+				prev[o] = r
+				queue.append(o)
+	var out: Array[int] = []
+	if not prev.has(to):
+		return out
+	var c := to
+	while c != -1:
+		out.push_front(c)
+		c = prev[c]
+	return out
 
 
 func debug() -> Dictionary:

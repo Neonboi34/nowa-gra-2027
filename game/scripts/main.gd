@@ -288,6 +288,7 @@ func _ready() -> void:
 	interiors.outside = [streamer, traffic, pedestrians, birds, wind_litter, wind_props, clouds, airstrip, aircraft, yard_animals, parking, special, grass, pickups]
 	add_child(interiors)
 	interact.interiors = interiors
+	pedestrians.doors = interiors
 	hud.set_credit(streamer.region.get("attribution", ""))
 	if streamer.world_pieces == null:
 		hud.minimap.setup(streamer.region_dir, streamer.region)

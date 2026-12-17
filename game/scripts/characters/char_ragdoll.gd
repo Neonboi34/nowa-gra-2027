@@ -197,7 +197,7 @@ func _update_ground() -> void:
 	data.resize(GRID * GRID)
 	for j in GRID:
 		for i in GRID:
-			data[j * GRID + i] = Terrain.height(c.x + float(i - half), c.y + float(j - half)) + 0.04
+			data[j * GRID + i] = InteriorState.ground(c.x + float(i - half), c.y + float(j - half)) + 0.04
 	_hmap.map_data = data
 	_ground.global_position = Vector3(c.x, 0, c.y)
 
@@ -253,7 +253,7 @@ func _physics_process(delta: float) -> void:
 		vmax = maxf(vmax, rb.linear_velocity.length())
 	_calm = _calm + delta if vmax < 0.3 else 0.0
 	var pp := pelvis_pos()
-	if pp.y < Terrain.height(pp.x, pp.z) - 1.5:
+	if pp.y < InteriorState.ground(pp.x, pp.z) - 1.5:
 		finish()
 		return
 	_update_ground()
