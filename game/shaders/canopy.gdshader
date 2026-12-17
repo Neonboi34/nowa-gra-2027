@@ -48,10 +48,18 @@ void fragment() {
 	w /= max(w.x + w.y + w.z, 0.0001);
 	vec3 p = wpos * tex_scale;
 	float n = texture(tex, p.yz).r * w.x + texture(tex, p.xz).r * w.y + texture(tex, p.xy).r * w.z;
+	float near_k = 1.0 - smoothstep(40.0, 110.0, -VERTEX.z);
+	vec3 pl = p * 4.3;
+	float leaf = texture(tex, pl.yz).g * w.x + texture(tex, pl.xz).g * w.y + texture(tex, pl.xy).g * w.z;
+	float facing = abs(dot(normalize(NORMAL), normalize(VIEW)));
+	if (!bend_bush && near_k > 0.0 && leaf < (1.0 - smoothstep(0.0, 0.5, facing)) * 0.8 * near_k) {
+		discard;
+	}
 	float up = smoothstep(-0.75, 0.85, wnrm.y);
 	float light = bend_bush ? mix(0.71, 1.15, up) : mix(0.5, 1.0, up * up * (3.0 - 2.0 * up));
 	light *= bend_bush ? 1.0 : mix(0.68, 1.0, smoothstep(0.0, 0.7, abs(dot(normalize(NORMAL), normalize(VIEW)))));
-	ALBEDO = COLOR.rgb * mix(1.0, n, 1.25) * light * lobe_tint;
+	float clump_break = bend_bush ? 1.0 : mix(1.0, 0.72 + 0.56 * leaf, near_k * 0.75);
+	ALBEDO = COLOR.rgb * mix(1.0, n, 1.25) * light * lobe_tint * clump_break;
 	EMISSION = ALBEDO * (bend_bush ? 0.0 : mix(0.05, 0.10, up) * (1.0 - night));
 	ROUGHNESS = 1.0;
 }

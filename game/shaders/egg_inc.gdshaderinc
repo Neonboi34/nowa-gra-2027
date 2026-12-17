@@ -27,7 +27,7 @@ void egg_cut(vec3 wp, vec2 frag) {
 	if (e >= 1.0) {
 		return;
 	}
-	float edge = 1.0 - smoothstep(0.62, 1.0, e);
+	float edge = 1.0 - smoothstep(0.84, 1.0, e);
 	float hd = egg_h.w - dot(rel, egg_h.xyz);
 	float margin = mix(-0.4, -3.0, steep);
 	float side = smoothstep(margin, margin + 0.55, hd);

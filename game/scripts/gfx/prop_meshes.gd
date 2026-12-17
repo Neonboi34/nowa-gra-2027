@@ -474,7 +474,12 @@ static func _build_extra(st: SurfaceTool, kind: int) -> void:
 				var bx: float = -1.05 + float(i) * 0.15
 				_box(st, Vector3(bx, 0.76, 0), Vector3(0.025, 1.08, 0.025), metal * 1.1)
 		WALL_LOW:
-			_box(st, Vector3(0, 0.45, 0), Vector3(2.5, 0.9, 0.28), stone * 0.95)
+			_box(st, Vector3(0, 0.45, 0), Vector3(2.5, 0.9, 0.26), stone * 0.72)
+			for ly in [0.16, 0.45, 0.74]:
+				for sz in [-1.0, 1.0]:
+					_box(st, Vector3(0, ly, 0.14 * sz), Vector3(2.3, 0.23, 0.04), stone * 1.04)
+					for vx in [-0.55, 0.0, 0.55]:
+						_box(st, Vector3(vx, ly, 0.165 * sz), Vector3(0.05, 0.17, 0.02), stone * 0.8)
 			_box(st, Vector3(0, 0.94, 0), Vector3(2.5, 0.08, 0.4), stone)
 			for sx in [-1.25, 1.25]:
 				_box(st, Vector3(sx, 0.6, 0), Vector3(0.34, 1.2, 0.34), stone * 0.9)
