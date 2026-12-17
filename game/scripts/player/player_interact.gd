@@ -153,3 +153,6 @@ func _process(delta: float) -> void:
 		if _near_birds and _crumb_cd <= 0.0:
 			parts.append("[B] Throw crumbs")
 	hud.prompt = "   ".join(parts) if player.can_interact() or _state != State.NONE else ""
+	var train_text := player.train_prompt()
+	if not train_text.is_empty():
+		hud.prompt = train_text

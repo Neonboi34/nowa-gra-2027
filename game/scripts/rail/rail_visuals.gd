@@ -1,0 +1,295 @@
+class_name RailVisuals
+extends Node3D
+
+const TRACK_CHUNK := 96.0
+const MAST_STRAIGHT := 48.0
+const MAST_CURVE := 24.0
+const LOOP_MAST := 20.0
+const ARM_UP := 1.3
+const SIGN_Y := 3.08
+
+var net: RailNetwork
+var line: RailLine
+var crossing_nodes: Array[Dictionary] = []
+var signal_nodes: Array[Dictionary] = []
+var lights: Array[OmniLight3D] = []
+var _blink := 0.0
+var _lights_on := false
+
+
+static func frame(origin: Vector3, z: Vector3) -> Transform3D:
+	var zf := z.normalized()
+	var x := Vector3.UP.cross(zf).normalized()
+	return Transform3D(Basis(x, Vector3.UP, zf), origin)
+
+
+func build(n: RailNetwork) -> void:
+	net = n
+	line = n.line
+	_build_track()
+	_build_buffers()
+	for i in net.stations.size():
+		_build_station(i)
+	_build_crossings()
+	_build_signals()
+	_build_catenary()
+
+
+func _add_mesh(mesh: Mesh, xf: Transform3D, parent: Node3D = null) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.transform = xf
+	(parent if parent != null else self).add_child(mi)
+	return mi
+
+
+func _add_box_body(center: Vector3, size: Vector3, basis: Basis) -> void:
+	var body := StaticBody3D.new()
+	body.collision_layer = 1
+	body.collision_mask = 0
+	var cs := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = size
+	cs.shape = shape
+	body.add_child(cs)
+	body.transform = Transform3D(basis, center)
+	add_child(body)
+
+
+func _track_points(a: float, b: float, lane: int) -> PackedVector3Array:
+	var pts := PackedVector3Array()
+	var count := maxi(2, ceili((b - a) / 2.0) + 1)
+	for i in count:
+		var s := lerpf(a, b, float(i) / float(count - 1))
+		pts.append(line.lane_pos(s, lane))
+	return pts
+
+
+func _build_track() -> void:
+	var s := 0.0
+	while s < line.length - 0.01:
+		var e := minf(s + TRACK_CHUNK, line.length)
+		_add_mesh(RailMeshes.track_segment(_track_points(s, e, 0)), Transform3D.IDENTITY)
+		s = e
+	if line.has_loop:
+		s = line.loop_s0
+		while s < line.loop_s1 - 0.01:
+			var e := minf(s + TRACK_CHUNK, line.loop_s1)
+			_add_mesh(RailMeshes.track_segment(_track_points(s, e, 1)), Transform3D.IDENTITY)
+			s = e
+
+
+func _build_buffers() -> void:
+	var mesh := RailMeshes.buffer_stop()
+	var t0 := line.flat_tangent(0.0)
+	_add_mesh(mesh, frame(line.pos(0.0), -t0))
+	var t1 := line.flat_tangent(line.length)
+	_add_mesh(mesh, frame(line.pos(line.length), t1))
+
+
+func _platform_frame(pf: Dictionary, mid: float) -> Transform3D:
+	var o: Vector2 = pf["o"]
+	var t: Vector2 = pf["t"]
+	var mirror: bool = pf["mirror"]
+	var l_edge: float = pf["l1"] if mirror else pf["l0"]
+	var base: Vector2 = (pf["origin"] as Vector2) + t * mid + o * l_edge
+	var z2 := t * float(pf["ramp_end"])
+	if mirror:
+		z2 = t * float(pf["ramp_end"])
+	return frame(Vector3(base.x, float(pf["y"]), base.y), Vector3(z2.x, 0.0, z2.y))
+
+
+func _build_station(i: int) -> void:
+	var st := net.stations[i]
+	var len: float = st["length"]
+	var s_mid: float = st["s"]
+	var island: bool = st["island"]
+	var wide := (float(st["width"]) * 0.5) if island else float(st["width"])
+	var platform_mesh := RailMeshes.platform(len, wide, RailNetwork.RAMP)
+	for pf: Dictionary in st["platforms"]:
+		var xf := _platform_frame(pf, len * 0.5)
+		_add_mesh(platform_mesh, xf)
+		var o: Vector2 = pf["o"]
+		var t: Vector2 = pf["t"]
+		var mid_l := (float(pf["l0"]) + float(pf["l1"])) * 0.5
+		var c2: Vector2 = (pf["origin"] as Vector2) + t * (len * 0.5) + o * mid_l
+		var top := float(pf["y"]) + RailNetwork.FLOOR
+		var along := Vector3(t.x, 0.0, t.y)
+		_add_box_body(Vector3(c2.x, top - 0.12 - 0.5, c2.y), Vector3(float(pf["l1"]) - float(pf["l0"]), 1.0, len), Basis.looking_at(along, Vector3.UP))
+	var pf0: Dictionary = (st["platforms"] as Array)[0]
+	var o0: Vector2 = pf0["o"]
+	var t0: Vector2 = pf0["t"]
+	var top_y := float(pf0["y"]) + RailNetwork.FLOOR
+	var out3 := Vector3(o0.x, 0.0, o0.y)
+	var base_s := Vector2(line.pos(s_mid).x, line.pos(s_mid).z)
+	var sign_l := float(pf0["l0"]) + 2.4
+	var sign_p := base_s + o0 * sign_l + t0 * (0.0 if island else -len * 0.28)
+	var sign_xf := frame(Vector3(sign_p.x, top_y, sign_p.y), out3)
+	var sign_node := Node3D.new()
+	sign_node.transform = sign_xf
+	add_child(sign_node)
+	_add_mesh(RailMeshes.station_sign(), Transform3D.IDENTITY, sign_node)
+	var caption: String = st["name"]
+	for face in [1.0, -1.0]:
+		var label := Label3D.new()
+		label.text = caption
+		label.font_size = 64
+		var font := ThemeDB.fallback_font
+		label.font = font
+		var size := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 64)
+		label.pixel_size = minf(4.9 / maxf(size.x, 1.0), 0.8 / maxf(size.y, 1.0))
+		label.outline_size = 0
+		label.modulate = Color("#12304a")
+		label.alpha_cut = Label3D.ALPHA_CUT_DISCARD
+		label.shaded = false
+		label.double_sided = false
+		label.position = Vector3(0.0, SIGN_Y, 0.085 * face)
+		if face < 0.0:
+			label.rotation = Vector3(0.0, PI, 0.0)
+		sign_node.add_child(label)
+	if not island:
+		var sp := base_s + o0 * (float(pf0["l0"]) + 2.7) + t0 * (len * 0.2)
+		_add_mesh(RailMeshes.station_shelter(), frame(Vector3(sp.x, top_y, sp.y), out3))
+		_add_box_body(Vector3(sp.x, top_y + 1.5, sp.y) + out3 * 1.06, Vector3(6.2, 3.0, 0.2), Basis(Vector3.UP.cross(out3).normalized(), Vector3.UP, out3))
+	if bool(st.get("building", false)):
+		var bp := base_s + o0 * (float(pf0["l1"]) + 4.2) - t0 * 4.0
+		var bpos := Vector3(bp.x, top_y - 0.12, bp.y)
+		var bf := frame(bpos, out3)
+		_add_mesh(RailMeshes.station_building(), bf)
+		var plinth := TrainMeshes.Builder.new()
+		plinth.box(Vector3(0, -0.6, 0), Vector3(14.0, 1.3, 7.2), RailMeshes.CONCRETE.darkened(0.18))
+		_add_mesh(plinth.finish(PropMeshes.material(PropMeshes.BENCH)), bf)
+		_add_box_body(bpos + Vector3.UP * 2.4, Vector3(13.8, 5.0, 7.0), bf.basis)
+	for pf: Dictionary in st["platforms"]:
+		if bool(pf["mirror"]):
+			continue
+		for k in 2:
+			var o: Vector2 = pf["o"]
+			var t: Vector2 = pf["t"]
+			var p: Vector2 = (pf["origin"] as Vector2) + t * (len * (0.15 + 0.7 * k)) + o * (float(pf["l0"]) + (2.4 if not island else 2.4))
+			var light := OmniLight3D.new()
+			light.position = Vector3(p.x, float(pf["y"]) + RailNetwork.FLOOR + 3.6, p.y)
+			light.omni_range = 16.0
+			light.light_energy = 0.0
+			light.light_color = Color(1.0, 0.86, 0.6)
+			light.shadow_enabled = false
+			light.visible = false
+			add_child(light)
+			lights.append(light)
+
+
+func _build_crossings() -> void:
+	var deck := RailMeshes.level_crossing()
+	var arm_mesh := RailMeshes.barrier_arm()
+	for c: Dictionary in net.crossings:
+		var p: Vector3 = c["pos"]
+		var xf := frame(p, c["tangent"])
+		_add_mesh(deck, xf)
+		var arms: Array[Node3D] = []
+		var bases: Array[Basis] = []
+		for sgn in [1.0, -1.0]:
+			var pivot := Node3D.new()
+			var local := RailMeshes.BARRIER_PIVOT * Vector3(sgn, 1.0, sgn)
+			var base := xf.basis * Basis(Vector3.UP, 0.0 if sgn > 0.0 else PI)
+			pivot.transform = Transform3D(base * Basis(Vector3.RIGHT, -ARM_UP), xf * local)
+			add_child(pivot)
+			_add_mesh(arm_mesh, Transform3D.IDENTITY, pivot)
+			arms.append(pivot)
+			bases.append(base)
+		var lamp_nodes: Array[MeshInstance3D] = []
+		for k in 2:
+			lamp_nodes.append(_add_mesh(RailMeshes.crossing_light(k), xf))
+			lamp_nodes[k].visible = false
+		var bell := AudioStreamPlayer3D.new()
+		bell.stream = TrainAudio.bell()
+		bell.volume_db = -6.0
+		bell.max_distance = 90.0
+		bell.unit_size = 14.0
+		bell.position = p + Vector3.UP * 3.0
+		add_child(bell)
+		crossing_nodes.append({"c": c, "arms": arms, "bases": bases, "lamps": lamp_nodes, "bell": bell})
+
+
+func _build_signals() -> void:
+	var body := RailMeshes.railway_signal(3)
+	var lamp_colors := [Color("#35e06a"), Color("#ffc02e"), Color("#ff3b2d")]
+	for sg: Dictionary in net.signals:
+		var s: float = sg["s"]
+		var dir: float = sg["dir"]
+		var lane: int = sg["lane"]
+		var pos := line.lane_pos(s, lane)
+		var t := line.flat_tangent(s) * dir
+		var right := t.cross(Vector3.UP)
+		var xf := frame(pos + right * 3.1 - Vector3.UP * 0.0, t)
+		var root := Node3D.new()
+		root.transform = xf
+		add_child(root)
+		_add_mesh(body, Transform3D.IDENTITY, root)
+		var lamps: Array[MeshInstance3D] = []
+		for i in 3:
+			lamps.append(_add_mesh(RailMeshes.signal_lamp(i, lamp_colors[i]), Transform3D.IDENTITY, root))
+			lamps[i].visible = false
+		signal_nodes.append({"sig": sg, "lamps": lamps})
+
+
+func _build_catenary() -> void:
+	var mast_main := RailMeshes.catenary_mast(1)
+	var mast_loop := RailMeshes.catenary_mast(-1)
+	var s := 6.0
+	var main_nodes: Array[float] = []
+	while s < line.length - 4.0:
+		main_nodes.append(s)
+		var curve := line.limit_at(s) < line.speed_cap - 0.5
+		s += MAST_CURVE if curve else MAST_STRAIGHT
+	main_nodes.append(line.length - 4.0)
+	for i in main_nodes.size():
+		var ms := main_nodes[i]
+		_add_mesh(mast_main, frame(line.pos(ms), line.flat_tangent(ms)))
+		if i > 0:
+			_add_mesh(RailMeshes.catenary_wire(line.pos(main_nodes[i - 1]), line.pos(ms)), Transform3D.IDENTITY)
+	if line.has_loop:
+		var a := line.loop_s0 + 8.0
+		var b := line.loop_s1 - 8.0
+		var count := maxi(2, ceili((b - a) / LOOP_MAST) + 1)
+		var last := Vector3.INF
+		for i in count:
+			var ls := lerpf(a, b, float(i) / float(count - 1))
+			var p := line.lane_pos(ls, 1)
+			_add_mesh(mast_loop, frame(p, line.flat_tangent(ls)))
+			if last != Vector3.INF:
+				_add_mesh(RailMeshes.catenary_wire(last, p), Transform3D.IDENTITY)
+			last = p
+
+
+func update_state(delta: float, lights_on: bool) -> void:
+	_blink += delta
+	var blink_a := fmod(_blink, 0.8) < 0.4
+	for cn: Dictionary in crossing_nodes:
+		var c: Dictionary = cn["c"]
+		var state: int = c["state"]
+		var arm := float(c["arm"])
+		var arms: Array[Node3D] = cn["arms"]
+		var bases: Array[Basis] = cn["bases"]
+		for k in arms.size():
+			var lift := ARM_UP * (1.0 - smoothstep(0.0, 1.0, arm))
+			arms[k].transform.basis = bases[k] * Basis(Vector3.RIGHT, -lift)
+		var lamps: Array[MeshInstance3D] = cn["lamps"]
+		var on := state != RailNetwork.OPEN
+		lamps[0].visible = on and blink_a
+		lamps[1].visible = on and not blink_a
+		var bell: AudioStreamPlayer3D = cn["bell"]
+		if on and not bell.playing:
+			bell.play()
+		elif not on and bell.playing:
+			bell.stop()
+	for sn: Dictionary in signal_nodes:
+		var sg: Dictionary = sn["sig"]
+		var lamps: Array[MeshInstance3D] = sn["lamps"]
+		var red := int(sg["state"]) == 2
+		lamps[0].visible = not red
+		lamps[2].visible = red
+	if lights_on != _lights_on:
+		_lights_on = lights_on
+		for l in lights:
+			l.visible = lights_on
+			l.light_energy = 1.6 if lights_on else 0.0

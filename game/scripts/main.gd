@@ -23,6 +23,7 @@ var wind: WindField
 var wind_props: WindProps
 var clouds: CloudLayer
 var airstrip: Airstrip
+var trains: TrainSystem
 var aircraft: AircraftManager
 var yard_animals: YardAnimalManager
 var parking: ParkingManager
@@ -288,6 +289,13 @@ func _ready() -> void:
 		hud.minimap.markers.append([bus, BUS_COLOR])
 	if airstrip.plane != null:
 		hud.minimap.markers.append([airstrip.plane, Color(0.35, 0.85, 1.0)])
+	var rail_net := RailNetwork.from_region(streamer.region)
+	if rail_net != null:
+		trains = TrainSystem.new()
+		trains.name = "Trains"
+		add_child(trains)
+		trains.setup(rail_net, player, cam, hud, atmosphere)
+		hud.minimap.rail = trains
 	if OS.is_debug_build():
 		hud.minimap.debug_teleport = true
 		hud.minimap.teleport_requested.connect(_debug_teleport)

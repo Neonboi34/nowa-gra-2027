@@ -68,6 +68,14 @@ var skel: Skeleton3D
 var _umbrella: Node3D
 var _canopy: MeshInstance3D
 var rig_owner: Node3D
+var motion_frame: Node3D:
+	set(value):
+		motion_frame = value
+		_frame_has = false
+		_has_prev = false
+var _frame_has := false
+var _frame_local := Vector3.ZERO
+var _frame_acc := Vector3.ZERO
 var auto_attention := true
 var auto_idle := true
 var dead := false
@@ -774,6 +782,8 @@ func _body_step(delta: float) -> void:
 		return
 	_refresh_view(get_viewport())
 	var gp := global_position
+	if motion_frame != null and is_instance_valid(motion_frame):
+		gp = _frame_point(gp)
 	_motion(delta, gp)
 	_greet_cd = maxf(0.0, _greet_cd - delta)
 	var on_screen := absf(gp.x - _view_c.x) < _view_half.x and absf(gp.z - _view_c.z) < _view_half.y
@@ -796,6 +806,18 @@ func _body_step(delta: float) -> void:
 	var dt := delta + _skip_acc
 	_skip_acc = 0.0
 	_animate(dt)
+
+
+func _frame_point(gp: Vector3) -> Vector3:
+	var xf := motion_frame.global_transform
+	var local := xf.affine_inverse() * gp
+	if not _frame_has:
+		_frame_has = true
+		_frame_local = local
+		_frame_acc = gp
+	_frame_acc += xf.basis * (local - _frame_local)
+	_frame_local = local
+	return _frame_acc
 
 
 func _motion(delta: float, gp: Vector3) -> void:

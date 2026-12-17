@@ -11,6 +11,7 @@ signal downed(was_busted: bool)
 
 var vehicle: Vehicle = null
 var riding: Vehicle = null
+var rider: TrainRider
 var camera: Camera3D
 var max_hp := 100.0
 var hp := 100.0
@@ -166,8 +167,18 @@ func target_position() -> Vector3:
 	return global_position
 
 
+func in_train() -> bool:
+	return rider != null and rider.active
+
+
+func train_prompt() -> String:
+	if rider == null or rider.system == null:
+		return ""
+	return rider.system.train_prompt()
+
+
 func can_interact() -> bool:
-	if dead or phone_input_locked or _busy or vehicle != null or riding != null or is_instance_valid(_entry_car):
+	if dead or phone_input_locked or _busy or vehicle != null or riding != null or is_instance_valid(_entry_car) or in_train():
 		return false
 	if water_state != WaterState.DRY or _tumble_t > 0.0 or _roll_t > 0.0 or body.is_down() or aiming:
 		return false
@@ -207,6 +218,11 @@ func _input(event: InputEvent) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if dead or phone_input_locked:
+		return
+	if in_train():
+		if event.is_action_pressed("enter_vehicle"):
+			rider.use()
+			get_viewport().set_input_as_handled()
 		return
 	if event.is_action_pressed("board_bus") and not _busy and vehicle == null and not is_instance_valid(_entry_car):
 		if riding:
@@ -275,6 +291,9 @@ func _player_step(delta: float) -> void:
 	_update_aim(delta)
 	_update_target(delta)
 	_update_body()
+	if in_train():
+		rider.step(delta)
+		return
 	if riding:
 		if not is_instance_valid(riding):
 			riding = null

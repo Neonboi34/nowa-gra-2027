@@ -1,0 +1,194 @@
+{
+ "spots": [
+  {
+   "name": "a_station_iso",
+   "x": 372,
+   "z": 402,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.0,
+   "yaw": 45,
+   "tilt": 0.0,
+   "train": {
+    "id": 0,
+    "station": 0,
+    "dir": -1,
+    "open": true
+   }
+  },
+  {
+   "name": "a_station_top",
+   "x": 372,
+   "z": 398,
+   "mode": "top",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.1,
+   "yaw": 45,
+   "tilt": 0.0,
+   "train": {
+    "id": 0,
+    "station": 0,
+    "dir": -1,
+    "open": true
+   }
+  },
+  {
+   "name": "a_station_low",
+   "x": 360,
+   "z": 410,
+   "mode": "low",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.8,
+   "yaw": 45,
+   "tilt": 0.0,
+   "train": {
+    "id": 0,
+    "station": 0,
+    "dir": -1,
+    "open": true
+   }
+  },
+  {
+   "name": "crossing_iso",
+   "x": 480,
+   "z": 408,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.0,
+   "yaw": 45,
+   "tilt": 0.0,
+   "train": {
+    "id": 0,
+    "s": 40,
+    "dir": 1,
+    "speed": 14
+   }
+  },
+  {
+   "name": "b_island_iso",
+   "x": 903,
+   "z": 545,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.0,
+   "yaw": 45,
+   "tilt": 0.0,
+   "train": [
+    {
+     "id": 0,
+     "station": 1,
+     "dir": 1,
+     "open": true
+    },
+    {
+     "id": 1,
+     "station": 1,
+     "dir": -1,
+     "open": true
+    }
+   ]
+  },
+  {
+   "name": "inside_iso",
+   "x": 372,
+   "z": 400,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.9,
+   "yaw": 45,
+   "tilt": 0.0,
+   "train": {
+    "id": 0,
+    "station": 0,
+    "dir": -1,
+    "open": true,
+    "ride": 1
+   }
+  },
+  {
+   "name": "inside_low",
+   "x": 372,
+   "z": 400,
+   "mode": "low",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.7,
+   "yaw": 45,
+   "tilt": 0.0,
+   "train": {
+    "id": 0,
+    "station": 0,
+    "dir": -1,
+    "open": true,
+    "ride": 1
+   }
+  },
+  {
+   "name": "night_station",
+   "x": 372,
+   "z": 400,
+   "mode": "iso",
+   "hour": 22,
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.0,
+   "yaw": 45,
+   "tilt": 0.0,
+   "train": {
+    "id": 0,
+    "station": 0,
+    "dir": -1,
+    "open": true
+   }
+  },
+  {
+   "name": "curve_top",
+   "x": 745,
+   "z": 412,
+   "mode": "top",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.4,
+   "yaw": 45,
+   "tilt": 0.0,
+   "train": {
+    "id": 0,
+    "s": 420,
+    "dir": 1,
+    "speed": 15
+   }
+  },
+  {
+   "name": "track_wide_top",
+   "x": 700,
+   "z": 480,
+   "mode": "top",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 2.4,
+   "yaw": 45,
+   "tilt": 0.0,
+   "train": {
+    "id": 0,
+    "s": 300,
+    "dir": 1,
+    "speed": 15
+   }
+  }
+ ]
+}
