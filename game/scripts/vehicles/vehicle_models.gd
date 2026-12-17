@@ -733,32 +733,32 @@ static func _ph(cls: String, mass: float, over: Dictionary = {}) -> Dictionary:
 	var p := {"vehicle_mass": mass, "rolling_coef": 0.013}
 	match cls:
 		"car":
-			p.merge({"brake_torque_force": mass * 11.0, "handbrake_force": mass * 5.2, "tire_mu": 1.25, "steer_max": 0.62,
+			p.merge({"accel_k": 1.25, "brake_torque_force": mass * 11.0, "handbrake_force": mass * 5.2, "tire_mu": 1.25, "steer_max": 0.62,
 				"steer_rate": 3.2, "gears": _gears(5), "redline": 6500.0, "peak_rpm": 3800.0, "idle_rpm": 900.0,
 				"drag_coef": 0.42, "max_hp": 700.0, "fuel_capacity": 50.0}, true)
 		"old":
-			p.merge({"brake_torque_force": mass * 10.0, "handbrake_force": mass * 5.0, "tire_mu": 1.1, "steer_max": 0.62,
+			p.merge({"accel_k": 1.25, "brake_torque_force": mass * 10.0, "handbrake_force": mass * 5.0, "tire_mu": 1.1, "steer_max": 0.62,
 				"steer_rate": 3.0, "gears": _gears(4, "old"), "redline": 5500.0, "peak_rpm": 3200.0, "idle_rpm": 850.0,
 				"drag_coef": 0.5, "max_hp": 600.0, "fuel_capacity": 45.0}, true)
 		"diesel":
-			p.merge({"brake_torque_force": mass * 11.0, "handbrake_force": mass * 5.2, "tire_mu": 1.22, "steer_max": 0.62,
+			p.merge({"accel_k": 1.25, "brake_torque_force": mass * 11.0, "handbrake_force": mass * 5.2, "tire_mu": 1.22, "steer_max": 0.62,
 				"steer_rate": 3.0, "gears": _gears(6, "diesel"), "redline": 4800.0, "peak_rpm": 2200.0, "idle_rpm": 800.0,
 				"drag_coef": 0.45, "max_hp": 750.0, "fuel_capacity": 60.0}, true)
 		"van":
-			p.merge({"brake_torque_force": mass * 10.0, "handbrake_force": mass * 5.0, "tire_mu": 1.15, "steer_max": 0.66,
+			p.merge({"accel_k": 1.25, "brake_torque_force": mass * 10.0, "handbrake_force": mass * 5.0, "tire_mu": 1.15, "steer_max": 0.66,
 				"steer_rate": 2.8, "gears": _gears(6, "diesel"), "redline": 4500.0, "peak_rpm": 2000.0, "idle_rpm": 800.0,
 				"drag_coef": 0.7, "max_hp": 900.0, "fuel_capacity": 80.0}, true)
 		"truck":
-			p.merge({"brake_torque_force": mass * 8.0, "handbrake_force": mass * 3.5, "tire_mu": 1.02, "steer_max": 0.72,
+			p.merge({"accel_k": 1.15, "brake_torque_force": mass * 8.0, "handbrake_force": mass * 3.5, "tire_mu": 1.02, "steer_max": 0.72,
 				"steer_rate": 2.2, "steer_return": 3.5, "gears": _gears(5, "truck"), "redline": 2400.0, "peak_rpm": 1400.0,
 				"idle_rpm": 600.0, "shift_time": 0.35, "drag_coef": 1.5, "yaw_inertia_k": 1.0, "cornering_drag": 0.1,
 				"max_hp": 1600.0, "fuel_capacity": 200.0}, true)
 		"tractor":
-			p.merge({"brake_torque_force": mass * 9.0, "handbrake_force": mass * 4.0, "tire_mu": 1.0, "steer_max": 0.75,
+			p.merge({"accel_k": 1.15, "brake_torque_force": mass * 9.0, "handbrake_force": mass * 4.0, "tire_mu": 1.0, "steer_max": 0.75,
 				"steer_rate": 2.2, "steer_return": 3.5, "gears": _gears(5, "tractor"), "redline": 2400.0, "peak_rpm": 1500.0,
 				"idle_rpm": 700.0, "shift_time": 0.4, "drag_coef": 0.9, "max_hp": 1200.0, "fuel_capacity": 120.0}, true)
 		"moto":
-			p.merge({"brake_torque_force": mass * 8.0, "handbrake_force": mass * 3.0, "tire_mu": 1.3, "steer_max": 0.5,
+			p.merge({"brake_torque_force": mass * 8.0, "handbrake_force": mass * 3.0, "tire_mu": 1.45, "steer_max": 0.5,
 				"steer_rate": 4.0, "steer_return": 6.0, "gears": _gears(6, "moto"), "redline": 11000.0, "peak_rpm": 8500.0,
 				"idle_rpm": 1200.0, "drag_coef": 0.22, "max_hp": 250.0, "fuel_capacity": 15.0, "stability": 2.4}, true)
 		"bike":
@@ -1587,7 +1587,7 @@ static func _m_scooter() -> Dictionary:
 		"W": 0.68, "body_h": 1.05, "track": 0.8, "cgf": 0.65, "cgr": 0.65, "cgh": 0.45, "wr": 0.275, "belt": 0.62, "roof_w": 0.15,
 		"bottom": 0.0, "vmax_kmh": 47.0, "ai_vmax": 12.0, "blocks": bl, "decals": [], "opts": opts, "liv": [], "anchors": {},
 		"engine": {"cyl": 1, "sound": "two_stroke"}, "stiff_k": 0.5, "part_hp_k": 0.6, "crash_k": 1.5, "beam": [4.0, 12.0],
-		"phys": _ph("moto", 165.0, {"drag_coef": 0.22, "gears": PackedFloat32Array([2.2, 1.5, 1.0]), "redline": 7500.0, "peak_rpm": 5000.0, "max_hp": 150.0, "fuel_capacity": 7.0, "tire_mu": 1.23, "steer_rate": 4.4, "steer_return": 4.0}),
+		"phys": _ph("moto", 165.0, {"drag_coef": 0.22, "gears": PackedFloat32Array([2.2, 1.5, 1.0]), "redline": 7500.0, "peak_rpm": 5000.0, "max_hp": 150.0, "fuel_capacity": 7.0, "tire_mu": 1.4, "steer_rate": 4.4, "steer_return": 4.0}),
 		"lamps": {"head": [[0.0, 0.99, -0.58]], "tail": [[0.0, 0.615, 0.815]], "size": [0.15, 0.075]},
 		"bumpers": {"style": "none"}, "mirrors": [],
 		"eject_dv": 4.6,

@@ -41,6 +41,7 @@ signal exploded
 @export var reverse_ratio := 3.2
 @export var idle_rpm := 900.0
 @export var peak_torque := 225.0
+@export var accel_k := 1.0
 @export var peak_rpm := 3800.0
 @export var redline := 6500.0
 @export var shift_time := 0.2
@@ -1521,7 +1522,7 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 	if _shift_timer <= 0.0:
 		if throttle_eff > 0.0 and not (gear < 0 and vlong_body < -9.0):
 			var limiter := clampf((redline - engine_rpm) / (redline * 0.05), 0.0, 1.0)
-			drive = _torque_at(rpm) * throttle_eff * ratio * drivetrain_eff / wheel_radius * limiter * _tc * _engine_k()
+			drive = _torque_at(rpm) * throttle_eff * ratio * drivetrain_eff / wheel_radius * limiter * _tc * _engine_k() * accel_k
 			if gear > 0 and model in ["scooter", "moto_old"]:
 				var scooter := model == "scooter"
 				var boost := 3.8 if scooter else 4.8
@@ -1530,7 +1531,7 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 			if gear < 0:
 				drive = -drive
 		elif throttle_eff <= 0.0 and absf(vlong_body) > 1.0:
-			drive = -signf(vlong_body) * _torque_at(rpm) * 0.18 * (rpm / redline) * ratio / wheel_radius
+			drive = -signf(vlong_body) * _torque_at(rpm) * 0.09 * (rpm / redline) * ratio / wheel_radius
 
 	if kind == "bike":
 		drive = _pedal_drive(throttle_eff, vlong_body, gear < 0)
@@ -1594,7 +1595,7 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 			f_long -= clampf(vlong, -1.0, 1.0) * fz * 0.3 * bent
 
 		var slide := 0.0
-		var combined := Vector2(f_long / max_f, f_lat / max_f).length()
+		var combined := Vector2(f_long * (0.5 if two_wheel else 1.0) / max_f, f_lat / max_f).length()
 		if combined > 1.0 or locked:
 			var kin := 0.82 if not locked else 0.7
 			var s := (1.0 / maxf(combined, 1.0)) * (kin if locked else lerpf(1.0, kin, clampf(combined - 1.0, 0.0, 1.0)))
@@ -1665,7 +1666,7 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 			state.apply_torque((Vector3(0, -signf(wy) * (absf(wy) - lim) * inertia.y * 6.0, 0)) * fk)
 	var scrub_long := 0.0
 	if spd > 2.0 and not tipped:
-		var scrub := minf(absf(_accel_lat) * cornering_drag + total_slide * slide_drag * spd, 9.0)
+		var scrub := minf(absf(_accel_lat) * cornering_drag + total_slide * slide_drag * spd, 9.0) * (0.35 if two_wheel else 1.0)
 		state.apply_central_force((-v / spd * vehicle_mass * scrub) * fk)
 		scrub_long = scrub * v.dot(fwd) / spd
 		f_side -= scrub * v.dot(right) / spd * vehicle_mass
