@@ -3,7 +3,7 @@ extends SceneTree
 const REGION := "res://data/worlds/test/testbed/"
 const CHUNKS := ["c_4_0", "c_5_0", "c_4_1", "c_5_1"]
 const ZONE := Rect2(1240.0, 100.0, 220.0, 400.0)
-const FENCE_H := {12: [1.3], 13: [1.25, 1.5], 26: [1.0]}
+const FENCE_H := {12: [1.8], 13: [1.8, 1.95], 26: [1.4]}
 
 var failures := 0
 var _chunk_data: Dictionary = {}

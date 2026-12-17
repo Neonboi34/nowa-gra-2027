@@ -29,20 +29,20 @@ func setup(pos: Vector3, yaw: float, pitch: float, metal: bool, tint: Color) -> 
 	_right = _leaf(PropMeshes.GATE_METAL_R if metal else PropMeshes.GATE_WOOD_R, mat, HINGE)
 	if _post_shape == null:
 		_post_shape = BoxShape3D.new()
-		_post_shape.size = Vector3(0.45, 2.0, 0.45)
+		_post_shape.size = Vector3(0.45, 2.8, 0.45)
 		_leaf_shape = BoxShape3D.new()
-		_leaf_shape.size = Vector3(3.0, 1.5, 0.35)
+		_leaf_shape.size = Vector3(3.0, 2.2, 0.35)
 	var body := StaticBody3D.new()
 	body.collision_layer = 1
 	body.collision_mask = 0
 	for sx in [-1.6, 1.6]:
 		var ps := CollisionShape3D.new()
 		ps.shape = _post_shape
-		ps.position = Vector3(sx, 0.7, 0.0)
+		ps.position = Vector3(sx, 1.0, 0.0)
 		body.add_child(ps)
 	_leaf_cs = CollisionShape3D.new()
 	_leaf_cs.shape = _leaf_shape
-	_leaf_cs.position = Vector3(0.0, 0.45, 0.0)
+	_leaf_cs.position = Vector3(0.0, 0.8, 0.0)
 	body.add_child(_leaf_cs)
 	add_child(body)
 	set_process(false)

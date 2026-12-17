@@ -25,6 +25,12 @@ const POLE_COL := Color(0.24, 0.25, 0.27)
 const WOOD := Color(0.45, 0.3, 0.18)
 const IRON := Color(0.16, 0.16, 0.17)
 
+const FENCE_LIFT := {
+	GATE_WOOD: 1.35, GATE_METAL: 1.3, GATE_WOOD_L: 1.5, GATE_WOOD_R: 1.5, GATE_METAL_L: 1.35, GATE_METAL_R: 1.35,
+	FENCE_PICKET: 1.5, FENCE_METAL: 1.4, WALL_LOW: 1.45, WALL_RAIL: 1.3, HEDGE: 1.45, RAILING: 1.35, VERGE_PICKET: 1.3,
+}
+
+static var _ys := 1.0
 static var _meshes: Dictionary = {}
 static var _mats: Dictionary = {}
 
@@ -36,6 +42,7 @@ static func mesh(kind: int) -> Mesh:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	if StreetPropMeshes.printed(kind):
 		st.set_uv(Vector2.ZERO)
+	_ys = float(FENCE_LIFT.get(kind, 1.0))
 	match kind:
 		BENCH:
 			_box(st, Vector3(0, 0.45, 0), Vector3(1.6, 0.07, 0.42), WOOD)
@@ -93,6 +100,7 @@ static func mesh(kind: int) -> Mesh:
 			return q
 		_:
 			_build_extra(st, kind)
+	_ys = 1.0
 	if kind >= BIN_SLATTED and kind < COUNT:
 		var street_mesh := StreetPropMeshes.finish(st, kind)
 		_meshes[kind] = street_mesh
@@ -165,6 +173,9 @@ static func material(kind: int) -> Material:
 
 
 static func _box(st: SurfaceTool, c: Vector3, size: Vector3, col: Color) -> void:
+	if _ys != 1.0:
+		c.y *= _ys
+		size.y *= _ys
 	var h := size * 0.5
 	var faces := [
 		[Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, 1)],
