@@ -21,13 +21,15 @@ signal zoom_changed(z: float)
 const TOP_FOV := 55.0
 const CHASE_PITCH := -58.0
 const CHASE_FOV := 42.0
-const CHASE_DIST := 1.0
+const CHASE_DIST := 0.72
+const CHASE_AHEAD := 0.13
+const CHASE_MAX_PITCH := 70.0
 const CHASE_OMEGA_FOOT := 2.6
 const CHASE_OMEGA_VEH := 2.2
 const CHASE_FOOT_SPEED := 1.2
 const CHASE_VEH_SPEED := 1.5
-const CHASE_REL_MAX := 70.0
-const CHASE_REL_FULL := 20.0
+const CHASE_REL_MAX := 30.0
+const CHASE_REL_FULL := 12.0
 const CHASE_TIME := 0.6
 const MIN_RAY_Y := -0.14
 const ROT_TIME := 0.45
@@ -223,9 +225,11 @@ static func occlusion_deg(height: float, dist: float) -> float:
 	return rad_to_deg(atan2(maxf(height - STEEP_EYE, 0.0), maxf(dist, 0.1))) * f
 
 
-static func steep_for(elev_deg: float, base_pitch: float) -> float:
+static func steep_for(elev_deg: float, base_pitch: float, max_pitch := STEEP_MAX_PITCH) -> float:
 	var b := absf(base_pitch)
-	var want := minf(elev_deg + STEEP_MARGIN, STEEP_MAX_PITCH)
+	var want := minf(elev_deg + STEEP_MARGIN, max_pitch)
+	if want <= b:
+		return 0.0
 	return clampf((want - b) / (90.0 - b), 0.0, 1.0)
 
 
@@ -358,6 +362,10 @@ func _place(shake_off: Vector2) -> void:
 		var alt := maxf(_dist * sin(deg_to_rad(-pitch)), 1.0)
 		_dist *= lerpf(1.0, clampf(_lift_s / alt, 1.0, LIFT_MAX), e)
 	var f := Vector3(_fxz.x + shake_off.x, _ground, _fxz.y + shake_off.y)
+	var ahead := CHASE_AHEAD * _dist * smoothstep(0.0, 1.0, _chase_p) * e * (1.0 - _tilt)
+	if ahead > 0.0:
+		var yr := deg_to_rad(yaw)
+		f += Vector3(-sin(yr), 0.0, -cos(yr)) * ahead
 	global_position = f + global_basis.z * _dist
 
 
@@ -639,7 +647,7 @@ func _steep_step(delta: float) -> void:
 		return
 	_steep_t = STEEP_CHECK
 	var scan := _scan_occluders()
-	_steep_raw = steep_for(scan.x, _base_pitch())
+	_steep_raw = steep_for(scan.x, _base_pitch(), lerpf(STEEP_MAX_PITCH, CHASE_MAX_PITCH, smoothstep(0.0, 1.0, _chase_p)))
 	_lift_raw = scan.y
 	var r := steep_goal_step(_steep, _steep_raw, _steep_hold, STEEP_CHECK)
 	_steep = r.x

@@ -42,8 +42,9 @@ func _test_math() -> void:
 	var cur := 0.0
 	var fwd := TopDownCamera.chase_goal_for(Vector2(0.0, -5.0), Vector2.ZERO, cur, g, false, false)
 	_check(is_equal_approx(fwd, 0.0), "walking straight ahead keeps the goal on the camera yaw (%.2f)" % fwd)
-	var diag := TopDownCamera.chase_goal_for(Vector2(-5.0, -5.0), Vector2.ZERO, cur, g, false, false)
-	_check(diag > 0.0 and diag <= 45.0, "forward diagonal pulls the yaw (%.2f)" % diag)
+	var slight := TopDownCamera.chase_goal_for(Vector2(-1.5, -5.0), Vector2.ZERO, cur, g, false, false)
+	_check(slight > 0.0 and slight < 17.0, "slight veer pulls the yaw (%.2f)" % slight)
+	_check(TopDownCamera.chase_goal_for(Vector2(-5.0, -5.0), Vector2.ZERO, cur, g, false, false) == g, "45 degree diagonal holds the goal")
 	_check(TopDownCamera.chase_goal_for(Vector2(-5.0, 0.0), Vector2.ZERO, cur, g, false, false) == g, "strafing holds the goal")
 	_check(TopDownCamera.chase_goal_for(Vector2(0.0, 5.0), Vector2.ZERO, cur, g, false, false) == g, "walking backwards holds the goal")
 	_check(TopDownCamera.chase_goal_for(Vector2(0.0, 0.2), Vector2.ZERO, cur, g, false, false) == g, "standing holds the goal")
