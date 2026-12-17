@@ -19,6 +19,8 @@ const PAL_N := 16
 const PAL_STRIDE := 48
 const HEIGHT_FACTOR := [1.0, 0.55, 0.8, 0.8, 0.83, 0.7, 0.55, 0.8, 1.0, 1.0, 1.0, 1.0]
 
+const TRACK_HALF := 2.3
+const TRACK_STEP := 2.0
 const BLOCK_LAYERS := ["road", "sidewalk", "rail", "plaza", "gravel", "parking_asphalt", "parking_concrete"]
 const FENCE_PROPS := [11, 12, 13, 26, 36, 37]
 const BLOCK_PROPS := {
@@ -151,6 +153,7 @@ static func build(data: Dictionary, splat: Image, origin: Array) -> Dictionary:
 	for name: String in BLOCK_LAYERS:
 		_raster(blk, mn, _layer(data, layers, name), 1, 0.9)
 	_raster(blk, mn, rail_paving(RailNetwork.inst, Vector2(ox, oz), size), 1, 0.6)
+	_raster(blk, mn, rail_track(RailNetwork.inst, Vector2(ox, oz), size), 1, 0.5)
 	for b: Dictionary in data.get("buildings", []):
 		if b.has("t"):
 			var bt := PackedFloat32Array(b["t"])
@@ -507,6 +510,33 @@ static func _quad(out: PackedFloat32Array, origin: Vector2, t: Vector2, o: Vecto
 		for l: float in [l0, l1]:
 			c.append(origin + t * a + o * l - at)
 	out.append_array(PackedFloat32Array([c[0].x, c[0].y, c[1].x, c[1].y, c[3].x, c[3].y, c[0].x, c[0].y, c[3].x, c[3].y, c[2].x, c[2].y]))
+
+
+static func rail_track(net: RailNetwork, at: Vector2, size: float) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	if net == null or net.line == null:
+		return out
+	var area := Rect2(at, Vector2(size, size)).grow(TRACK_HALF + 4.0)
+	var line := net.line
+	var lanes: Array[Vector2] = [Vector2(0.0, line.length)]
+	if line.has_loop:
+		lanes.append(Vector2(line.loop_s0, line.loop_s1))
+	for lane in lanes.size():
+		var s0: float = lanes[lane].x
+		var s1: float = lanes[lane].y
+		var count := maxi(2, ceili((s1 - s0) / TRACK_STEP) + 1)
+		var prev := Vector2.ZERO
+		for i in count:
+			var p3 := line.lane_pos(lerpf(s0, s1, float(i) / float(count - 1)), lane)
+			var cur := Vector2(p3.x, p3.z)
+			if i > 0 and (area.has_point(cur) or area.has_point(prev)):
+				var d := cur - prev
+				var len := d.length()
+				if len > 0.01:
+					var t := d / len
+					_quad(out, prev, t, Vector2(-t.y, t.x), -0.3, len + 0.3, -TRACK_HALF, TRACK_HALF, at)
+			prev = cur
+	return out
 
 
 static func rail_paving(net: RailNetwork, at: Vector2, size: float) -> PackedFloat32Array:
