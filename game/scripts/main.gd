@@ -158,6 +158,7 @@ func _ready() -> void:
 	pause_menu.outline_changed.connect(outline.set_enabled)
 	pause_menu.iso_changed.connect(_set_iso)
 	atmosphere.camera = cam
+	atmosphere.setup_places(streamer.region)
 	player.camera = cam
 	sfx.listener = player
 	spawn_point = player.global_position

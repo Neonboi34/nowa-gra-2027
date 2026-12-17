@@ -77,6 +77,14 @@ look={
 "type": "float",
 "value": 1.0
 }
+sun_glow={
+"type": "vec4",
+"value": Vector4(1, 0.6, 0.3, 0)
+}
+sun_dir={
+"type": "vec3",
+"value": Vector3(0, 1, 0)
+}
 los_rect={
 "type": "vec4",
 "value": Vector4(0, 0, 256, 0)

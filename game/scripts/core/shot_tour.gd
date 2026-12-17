@@ -324,6 +324,7 @@ func _shoot(nm: String, spot: Dictionary) -> String:
 		if settled >= SETTLE_FRAMES or waited > MAX_WAIT:
 			break
 	_set_time_weather(hour, weather)
+	atmosphere.snap_pollution()
 	for i in int(spot.get("steep_frames", 0)):
 		await get_tree().process_frame
 		if car == null:

@@ -6,6 +6,8 @@ uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic, repeat_e
 #include "res://shaders/window_lights.gdshaderinc"
 
 global uniform float night;
+global uniform vec4 sun_glow;
+global uniform vec3 sun_dir;
 global uniform float wetness;
 
 varying vec3 wpos;
@@ -543,5 +545,8 @@ void fragment() {
 	bool cool = window_random(ivec3(ivec2(cell.yx), 3)) >= 86;
 	vec3 lamp = cool ? vec3(0.8, 0.88, 1.0) : vec3(1.0, 0.66, 0.34);
 	EMISSION = lamp * inwin * lit * smoothstep(0.15, 0.6, night) * 1.0;
+	vec3 wnorm = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	float refl_sun = pow(clamp(dot(wnorm, normalize(vec3(sun_dir.x, 0.0, sun_dir.z) + vec3(0.0001))), 0.0, 1.0), 2.5);
+	EMISSION += sun_glow.rgb * sun_glow.a * inwin * refl_sun * (shopwin ? 0.5 : 0.8) * (1.0 - lit * smoothstep(0.15, 0.6, night));
 	}
 }

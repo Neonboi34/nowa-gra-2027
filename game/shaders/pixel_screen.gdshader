@@ -128,7 +128,8 @@ vec3 ink_color(vec2 uv, vec2 p) {
 	float nt = clamp(night, 0.0, 1.0);
 	c = pow(c, vec3(mix(0.86, 0.74, nt)));
 	l = dot(c, vec3(0.299, 0.587, 0.114));
-	float band = (floor(l * ink_bands) + 0.5) / ink_bands;
+	float bx = l * ink_bands;
+	float band = (floor(bx) + smoothstep(0.3, 0.7, fract(bx))) / ink_bands;
 	float tl = mix(l, band, 0.6 * (1.0 - nt));
 	c *= clamp(tl / max(l, 0.03), 0.6, 1.5);
 	float g = dot(c, vec3(0.299, 0.587, 0.114));

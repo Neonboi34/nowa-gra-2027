@@ -597,6 +597,20 @@ func _tri(a: Vector3, b: Vector3, c: Vector3, ca: Color, cb: Color, cc: Color, b
 	_vert(c, n, cc, bone)
 
 
+func _tri_n(a: Vector3, b: Vector3, c: Vector3, ca: Color, cb: Color, cc: Color, bone: int, outward: Vector3, na: Vector3, nb: Vector3, nc: Vector3) -> void:
+	var n := (b - a).cross(c - a)
+	if n.length_squared() < 1e-12:
+		return
+	if n.dot(outward) < 0.0:
+		_vert(a, na, ca, bone)
+		_vert(c, nc, cc, bone)
+		_vert(b, nb, cb, bone)
+		return
+	_vert(a, na, ca, bone)
+	_vert(b, nb, cb, bone)
+	_vert(c, nc, cc, bone)
+
+
 func _tube(bone: int, cx: float, rings: Array, sides: int, col: Color, s: float) -> void:
 	var pts: Array = []
 	var cols: Array = []
@@ -613,17 +627,37 @@ func _tube(bone: int, cx: float, rings: Array, sides: int, col: Color, s: float)
 		pts.append(ring)
 		centers.append(Vector3(cx * s, y, cz))
 		cols.append(col.darkened(0.12 * (1.0 - float(ri) / maxf(float(nr - 1), 1.0))))
+	var norms: Array = []
+	for ri in nr:
+		var ring: PackedVector3Array = pts[ri]
+		var rn := PackedVector3Array()
+		for i in sides:
+			var radial: Vector3 = ring[i] - (centers[ri] as Vector3)
+			radial.y = 0.0
+			var rx := float((rings[ri] as Array)[1])
+			var rz := float((rings[ri] as Array)[2])
+			var flat := Vector3(radial.x / maxf(rx * rx, 1e-6), 0.0, radial.z / maxf(rz * rz, 1e-6)).normalized()
+			var up_i := ri + 1 if ri < nr - 1 else ri
+			var dn_i := ri - 1 if ri > 0 else ri
+			var dy: float = (centers[up_i] as Vector3).y - (centers[dn_i] as Vector3).y
+			var dr := (float((rings[up_i] as Array)[1]) - float((rings[dn_i] as Array)[1]) + float((rings[up_i] as Array)[2]) - float((rings[dn_i] as Array)[2])) * 0.5 * s
+			var tilt := -dr / dy if absf(dy) > 1e-4 else 0.0
+			var nn := Vector3(flat.x, clampf(tilt, -1.5, 1.5), flat.z)
+			rn.append(nn.normalized())
+		norms.append(rn)
 	for ri in nr - 1:
 		var r0: PackedVector3Array = pts[ri]
 		var r1: PackedVector3Array = pts[ri + 1]
+		var n0: PackedVector3Array = norms[ri]
+		var n1: PackedVector3Array = norms[ri + 1]
 		var mid: Vector3 = (centers[ri] + centers[ri + 1]) * 0.5
 		for i in sides:
 			var j := (i + 1) % sides
 			var q := (r0[i] + r0[j] + r1[i] + r1[j]) * 0.25
 			var out := q - mid
 			out.y = 0.0
-			_tri(r0[i], r1[i], r1[j], cols[ri], cols[ri + 1], cols[ri + 1], bone, out)
-			_tri(r0[i], r1[j], r0[j], cols[ri], cols[ri + 1], cols[ri], bone, out)
+			_tri_n(r0[i], r1[i], r1[j], cols[ri], cols[ri + 1], cols[ri + 1], bone, out, n0[i], n1[i], n1[j])
+			_tri_n(r0[i], r1[j], r0[j], cols[ri], cols[ri + 1], cols[ri], bone, out, n0[i], n1[j], n0[j])
 	var bot: PackedVector3Array = pts[0]
 	var tp: PackedVector3Array = pts[nr - 1]
 	for i in sides:

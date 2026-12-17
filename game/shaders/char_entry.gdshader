@@ -10,6 +10,7 @@ uniform float glow_emit = 0.35;
 uniform float fill = 0.0;
 uniform float rim = 0.0;
 uniform float vivid = 0.0;
+uniform float soft_light = 0.85;
 uniform vec3 sky_fill : source_color = vec3(0.62, 0.7, 0.9);
 uniform vec3 ground_fill : source_color = vec3(0.55, 0.42, 0.32);
 varying float entry_distance;
@@ -37,4 +38,11 @@ void fragment() {
 	float fres = pow(1.0 - clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0), 6.0);
 	EMISSION += mix(sky_fill, vec3(1.0), 0.5) * rim * fres * 0.5 * day;
 	ROUGHNESS = 0.88;
+}
+
+void light() {
+	float nl = clamp(dot(NORMAL, LIGHT), 0.0, 1.0);
+	float w = dot(NORMAL, LIGHT) * 0.5 + 0.5;
+	float soft = smoothstep(0.28, 0.62, w) * 0.5 + smoothstep(0.62, 0.92, w) * 0.5;
+	DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION * mix(nl, soft * 0.9, soft_light) / PI;
 }

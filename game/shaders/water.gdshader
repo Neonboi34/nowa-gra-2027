@@ -3,6 +3,8 @@ render_mode blend_mix, depth_draw_never, cull_disabled;
 
 #include "res://shaders/sight_inc.gdshaderinc"
 
+global uniform vec4 sun_glow;
+global uniform vec3 sun_dir;
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest, repeat_disable;
 uniform vec3 shallow_color : source_color = vec3(0.27, 0.56, 0.52);
 uniform vec3 deep_color : source_color = vec3(0.04, 0.19, 0.27);
@@ -129,9 +131,11 @@ void fragment() {
 	vec3 sky = mix(sky_day, sky_night, night);
 	sky = mix(sky, vec3(0.45, 0.47, 0.5) * (1.0 - 0.8 * night), rain * 0.6);
 	sky = mix(sky, sky * 1.18 + 0.05, cloud * 0.5 * day);
+	sky = mix(sky, sun_glow.rgb * 0.95, sun_glow.a * 0.75 * (1.0 - rain));
 	float ndv = clamp(dot(nv, normalize(VIEW)), 0.0, 1.0);
 	float fres = pow(1.0 - ndv, 4.0);
 	float refl = clamp(0.06 + fres * 0.7, 0.0, 0.6) * mix(1.0, 0.55, rain);
+	refl = clamp(refl * (1.0 + sun_glow.a * 0.9), 0.0, 0.75);
 	col = mix(col, sky, refl);
 	col *= mix(1.0, 0.5, night);
 
@@ -160,5 +164,5 @@ void fragment() {
 	ROUGHNESS = mix(0.32, 0.7, foam);
 	SPECULAR = 0.35 * mix(0.25, 1.0, vis);
 	METALLIC = 0.0;
-	EMISSION = (col * 0.3 * mix(1.0, 0.2, night) + vec3(1.0, 0.97, 0.9) * glint * 0.5) * mix(0.3, 1.0, vis);
+	EMISSION = (col * 0.3 * mix(1.0, 0.2, night) + mix(vec3(1.0, 0.97, 0.9), sun_glow.rgb * 1.2, sun_glow.a) * glint * (0.5 + sun_glow.a * 0.6)) * mix(0.3, 1.0, vis);
 }
