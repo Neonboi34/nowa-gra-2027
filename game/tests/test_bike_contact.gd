@@ -133,6 +133,112 @@ func _throw() -> void:
 	v.queue_free()
 
 
+func _push_contact() -> void:
+	var car := VehicleFactory.make("sedan", rng)
+	car.position = Vector3(50, 0, 50)
+	root.add_child(car)
+	car.freeze = false
+	var player := _player()
+	player.place_at(Vector3(48, 0, 50))
+	var touched := false
+	for i in 120:
+		await physics_frame
+		player.velocity = Vector3.RIGHT * 4.0
+		player.move_and_slide()
+		player._push_props(Vector3.RIGHT * 4.0)
+		touched = touched or player.get_slide_collision_count() > 0
+	_check(touched and absf(car.position.x - 50.0) < 0.02, "walking against an unfrozen sedan leaves it in place")
+	player.queue_free()
+	car.freeze = true
+	var v := VehicleFactory.make("moto_old", rng)
+	v.position = Vector3(46, 0, 50)
+	root.add_child(v)
+	v.freeze = false
+	v.roll.phi = CarRoll.REST_ANGLE
+	var gap := INF
+	for i in 180:
+		await physics_frame
+		v.linear_velocity = Vector3.RIGHT * 3.0
+		v._update_tilt(true)
+		var top := v._tilt.to_global(Vector3.UP * v.roof_height)
+		gap = minf(gap, car.position.x - car.width * 0.5 - top.x)
+	_check(gap > -0.08 and gap < 0.1, "fallen motorcycle stops against car side, gap %.3f" % gap)
+	car.queue_free()
+	v.queue_free()
+
+
+func _wheel_damage() -> void:
+	var scene := Node3D.new()
+	root.add_child(scene)
+	current_scene = scene
+	var v := VehicleFactory.make("moto_old", rng)
+	v.position = Vector3(75, 0, 75)
+	scene.add_child(v)
+	for p: Dictionary in v.parts.parts:
+		if p["kind"] != CarParts.WHEEL:
+			continue
+		var point: Vector3 = p["pos"]
+		for i in 4:
+			v.parts.hit(point, 12.0)
+		_check(p.has("node"), "moderate impacts keep motorcycle wheel attached")
+		v.parts.hit(point, 24.0)
+		_check(not p.has("node"), "major crash detaches motorcycle wheel")
+		break
+	var wheel: Debris
+	for child in scene.get_children():
+		if child is Debris and (child as Debris).radius > 0.0:
+			wheel = child
+	_check(wheel != null, "wheel debris spawned")
+	if wheel:
+		wheel.vel = Vector3(1, -60, 2)
+		var lowest := INF
+		var vertices: PackedVector3Array = wheel.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		for i in 360:
+			await physics_frame
+			for vertex in vertices:
+				lowest = minf(lowest, (wheel.global_transform * vertex).y)
+		_check(lowest >= float(Mats.LAYER_HEIGHT["road"]) - 0.001, "detached wheel stays above road, low point %.4f" % lowest)
+	current_scene = null
+	scene.queue_free()
+
+
+func _fallen() -> void:
+	var v := VehicleFactory.make("bicycle", rng)
+	v.position = Vector3(80, 0, 80)
+	root.add_child(v)
+	v.roll.phi = CarRoll.REST_ANGLE
+	v.roll.wheels_down = 0
+	v._update_tilt(true)
+	_check(_error(v) < 0.015, "fallen bicycle tyres touch road, error %.4f" % _error(v))
+	v.queue_free()
+
+
+func _barrier(speed: float, lift: float) -> void:
+	var arm := RailVisuals.Barrier.new()
+	arm.position = Vector3(100, 1.24, 100)
+	root.add_child(arm)
+	var mesh := MeshInstance3D.new()
+	mesh.mesh = RailMeshes.barrier_arm()
+	arm.add_child(mesh)
+	arm.pose(Basis(Vector3.UP, PI * 0.5), lift)
+	var car := VehicleFactory.make("sedan", rng)
+	car.position = Vector3(102, 0, 100.5 + car.length * 0.5)
+	root.add_child(car)
+	car.freeze = false
+	car.linear_velocity = Vector3.FORWARD * speed
+	for i in 90:
+		await physics_frame
+	if lift > 0.0:
+		_check(car.position.z < 100 and not arm.broken, "raised arm clears sedan")
+	elif speed < 5.0:
+		_check(car.position.z > 100 + car.length * 0.45 and not arm.broken and absf(car.speed()) < 0.5, "closed arm stops slow sedan")
+	else:
+		_check(arm.broken and not arm.visible and arm.collision_layer == 0, "fast sedan breaks arm")
+	car.queue_free()
+	arm.queue_free()
+	await physics_frame
+
+
 func _run() -> void:
 	InputSetup.ensure()
 	rng.seed = 7
@@ -154,6 +260,12 @@ func _run() -> void:
 	for id in ["bicycle", "scooter", "moto_old", "moto_sport"]:
 		await _ride(id, false)
 		await _ride(id, true)
+	_fallen()
+	await _wheel_damage()
+	await _push_contact()
+	await _barrier(2.0, 0.0)
+	await _barrier(10.0, 0.0)
+	await _barrier(10.0, RailVisuals.ARM_UP)
 	await _escape(false)
 	await _escape(true)
 	await _throw()

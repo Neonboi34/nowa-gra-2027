@@ -397,7 +397,7 @@ func _dent_parts(p: Vector2, dir: Vector2, prev: float, target: float, radius: f
 				var pen := push + base
 				if pen <= 0.0:
 					continue
-				if pen > (0.42 if side else vehicle.wheel_radius * 2.4):
+				if pen > (0.42 if side else vehicle.wheel_radius * 2.4) and (not vehicle.two_wheel or dv >= CarParts.CYCLE_WHEEL_DV):
 					lost.append(part)
 					continue
 				var inc := pen - maxf(prev * w - s + base, 0.0)

@@ -233,7 +233,7 @@ func _ready() -> void:
 	angular_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
 	linear_damp = 0.0
 	angular_damp = 0.4
-	continuous_cd = false
+	continuous_cd = two_wheel
 	can_sleep = false
 	contact_monitor = true
 	max_contacts_reported = 4
@@ -359,7 +359,8 @@ func set_collision_hull(shape: Shape3D) -> void:
 func clear_mount() -> void:
 	var query := PhysicsShapeQueryParameters3D.new()
 	query.shape = _col.shape
-	query.collision_mask = 1
+	query.collision_mask = 1 | 2
+	query.exclude = [get_rid()]
 	query.transform = _col.global_transform
 	query.margin = 0.06
 	var space := get_world_3d().direct_space_state
@@ -1273,7 +1274,8 @@ func _pedal_drive(t: float, v: float, reverse: bool) -> float:
 	if reverse:
 		return -70.0 * t if v > -1.5 else 0.0
 	var power := lerpf(PEDAL_POWER, SPRINT_POWER, sprint) * _engine_k()
-	return minf(lerpf(170.0, 300.0, sprint), power / maxf(v, 1.2)) * t
+	power *= 1.0 + lerpf(0.65, 1.0, sprint) * (1.0 - smoothstep(5.0, 9.0, v))
+	return minf(lerpf(250.0, 380.0, sprint), power / maxf(v, 1.2)) * t
 
 
 func _tire_curve(alpha: float) -> float:
@@ -1355,8 +1357,15 @@ func _vehicle_visuals(delta: float) -> void:
 
 func _vehicle_step(delta: float) -> void:
 	var human := driver is Player
-	if continuous_cd != human:
-		continuous_cd = human
+	var use_ccd := human or two_wheel
+	if continuous_cd != use_ccd:
+		continuous_cd = use_ccd
+	if two_wheel:
+		var reach := sin(roll.phi) * roof_height * smoothstep(0.7, 1.4, absf(roll.phi))
+		var extra := maxf(0.0, absf(reach) - width * 0.5)
+		if absf(_col_box.size.x - width - extra) > 0.005 or (extra == 0.0 and _col.position.x != 0.0):
+			_col_box.size.x = width + extra
+			_col.position.x = signf(reach) * extra * 0.5
 	var lk := 1
 	if not human:
 		var d2 := Vector2(global_position.x - focus.x, global_position.z - focus.z).length_squared()
@@ -1513,6 +1522,11 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 		if throttle_eff > 0.0 and not (gear < 0 and vlong_body < -9.0):
 			var limiter := clampf((redline - engine_rpm) / (redline * 0.05), 0.0, 1.0)
 			drive = _torque_at(rpm) * throttle_eff * ratio * drivetrain_eff / wheel_radius * limiter * _tc * _engine_k()
+			if gear > 0 and model in ["scooter", "moto_old"]:
+				var scooter := model == "scooter"
+				var boost := 3.8 if scooter else 4.8
+				var fade := smoothstep(9.0, 12.5, spd) if scooter else smoothstep(14.0, 23.0, spd)
+				drive += vehicle_mass * boost * throttle_eff * limiter * _tc * _engine_k() * (1.0 - fade)
 			if gear < 0:
 				drive = -drive
 		elif throttle_eff <= 0.0 and absf(vlong_body) > 1.0:
@@ -1768,6 +1782,8 @@ func _impacts(state: PhysicsDirectBodyState3D, dvt: Vector3, right: Vector3) -> 
 		var closing := maxf(0.0, -(before - other_velocity).dot(normal))
 		var solver_closing := -(solved_velocity - other_velocity).dot(normal) + impulse_speed
 		closing = maxf(closing, solver_closing)
+		if collider is RailVisuals.Barrier:
+			(collider as RailVisuals.Barrier).strike(closing, before)
 		var stiffness := 1.0
 		if prop != null:
 			if prop in paid:
