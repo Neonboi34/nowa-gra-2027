@@ -9,7 +9,7 @@ const COUNT := 4
 const NAMES: Array[String] = ["Legacy", "Crisp pixel", "Ink drawn", "Detailed pixel"]
 const IDS: Array[String] = ["legacy", "a", "b", "c"]
 
-static var current := 1
+static var current := 2
 static var rev := 0
 
 const LEGACY_P := {

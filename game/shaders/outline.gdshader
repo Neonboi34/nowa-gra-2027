@@ -79,7 +79,7 @@ void fragment() {
 	float e_normal = smoothstep(normal_threshold, normal_threshold + 0.15, crease) * flat_side;
 
 	float fade = 1.0 - smoothstep(fade_start, fade_end, dc);
-	float e = max(e_depth, e_normal) * fade * strength;
+	float e = max(e_depth, e_normal * 0.8) * fade * strength;
 	if (e < 0.01) {
 		discard;
 	}

@@ -129,7 +129,7 @@ vec3 ink_color(vec2 uv, vec2 p) {
 	c = pow(c, vec3(mix(0.86, 0.74, nt)));
 	l = dot(c, vec3(0.299, 0.587, 0.114));
 	float band = (floor(l * ink_bands) + 0.5) / ink_bands;
-	float tl = mix(l, band, 0.45 * (1.0 - nt));
+	float tl = mix(l, band, 0.6 * (1.0 - nt));
 	c *= clamp(tl / max(l, 0.03), 0.6, 1.5);
 	float g = dot(c, vec3(0.299, 0.587, 0.114));
 	c = mix(vec3(g), c, sat);
@@ -138,14 +138,16 @@ vec3 ink_color(vec2 uv, vec2 p) {
 	float fibre = vnoise(vec2(p.x * 0.35, p.y * 0.04) + 11.0);
 	c *= mix(vec3(1.0), vec3(1.04, 0.99, 0.9), paper * 0.55);
 	c *= 1.0 - paper * (grain * (ps - 0.5) * 2.0 + 0.018 * (fibre - 0.5));
-	float thr = mix(0.42, 0.3, nt);
-	float dark = smoothstep(thr, thr * 0.55, l);
+	float thr = mix(0.36, 0.27, nt);
+	float dark = smoothstep(thr, thr * 0.55, l) * (0.75 + 0.25 * vnoise(p / 23.0));
 	float dark2 = smoothstep(thr * 0.6, thr * 0.3, l);
 	vec2 q = p + vec2(sin(p.y * 0.11) * 0.9, sin(p.x * 0.09) * 0.9);
 	float a1 = smoothstep(0.26, 0.2, fract((q.x + q.y) / 5.0)) * dark;
 	float a2 = smoothstep(0.26, 0.2, fract((q.x - q.y) / 5.0)) * dark2;
 	vec3 ink = vec3(0.05, 0.04, 0.08);
-	c = mix(c, ink, clamp(max(a1, a2) * 0.62 * hatch, 0.0, 1.0));
+	c = mix(c, ink, clamp(max(a1, a2) * 0.55 * hatch, 0.0, 1.0));
+	float shade = 1.0 - smoothstep(0.0, 0.4, l);
+	c = mix(c, c * vec3(0.86, 0.9, 1.08), shade * 0.5);
 	return c;
 }
 
