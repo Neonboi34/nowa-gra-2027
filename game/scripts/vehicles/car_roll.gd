@@ -227,7 +227,8 @@ func _two_wheel_step(dt: float, a_lat: float) -> void:
 	tipped = false
 	flipped = false
 	cg_now = _lean_offset * sin(a) * smoothstep(0.35, 1.1, a)
-	grip_k = clampf((0.95 - a) / 0.45, 0.0, 1.0)
+	var fade_from := (_lean_lim + 0.1) if rider else 0.5
+	grip_k = clampf((0.95 - a) / maxf(0.95 - fade_from, 0.05), 0.0, 1.0)
 
 
 func get_hash_seed() -> int:
