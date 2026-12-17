@@ -223,7 +223,7 @@ static func _mudguards(axle: Dictionary, cab_half: float, verts: PackedVector3Ar
 	var step := deg_to_rad(20.0)
 	var inner := (radius + CarParts.SUSP_UP + 0.015) / cos(step * 0.5)
 	var outer := inner + 0.055
-	var edge := float(axle["x"]) + float(axle["w"]) * 0.5 + 0.035
+	var edge := float(axle["x"]) + float(axle["w"]) * 0.5 + 0.02
 	var paint := role_color("paint", 1.0, 0.0)
 	var trim := role_color("trim", 1.0, 0.0)
 	for side: float in [-1.0, 1.0]:
