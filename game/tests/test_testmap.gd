@@ -130,6 +130,8 @@ func _test_data() -> void:
 	var built_ok := true
 	var verts := 0
 	var buildings := 0
+	var enter_flags := 0
+	var enter_ok := true
 	var town_sidewalks := 0
 	var rural_sidewalks := 0
 	for c: Array in region["chunks"]:
@@ -149,12 +151,17 @@ func _test_data() -> void:
 		for g: Array in built["ground"].values():
 			verts += (g[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
 		buildings += (data["buildings"] as Array).size()
+		for b: Dictionary in data["buildings"]:
+			if b.has("enter"):
+				enter_flags += 1
+				enter_ok = enter_ok and b.has("door")
 		WorldChunk.prepare(built)
 		var chunk := WorldChunk.new()
 		root.add_child(chunk)
 		chunk.apply(built)
 		chunk.free()
 	_check(built_ok and verts > 0 and buildings > 0, "all chunks build (%d ground verts, %d buildings)" % [verts, buildings])
+	_check(enter_flags == 1 and enter_ok, "exactly one building is flagged enterable and has a door (%d)" % enter_flags)
 	_check(town_sidewalks > 0 and rural_sidewalks == 0, "sidewalk mesh exists only in Testowo")
 	WorldChunk.free_shared()
 	streamer.free()

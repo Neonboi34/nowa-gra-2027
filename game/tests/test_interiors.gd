@@ -281,7 +281,8 @@ func _square(c: Vector2, half: float) -> PackedVector2Array:
 func _test_doors() -> void:
 	var ring := _square(Vector2(100, 100), 6.0)
 	var far := func(p: Vector2) -> float: return absf(p.x - 130.0)
-	var rec := {"ring": ring, "hs": 5, "k": "house", "door": Vector2.INF}
+	var rec := {"ring": ring, "hs": 5, "k": "house", "door": Vector2.INF, "enter": true}
+	var plain := {"ring": ring, "hs": 5, "k": "house", "door": Vector2.INF, "enter": false}
 	var d1 := InteriorManager.door_for(rec, far)
 	var d2 := InteriorManager.door_for(rec, far)
 	_check(not d1.is_empty() and d1["pos"] == d2["pos"] and d1["out"] == d2["out"], "generated door is deterministic")
@@ -290,16 +291,19 @@ func _test_doors() -> void:
 	var given := {"ring": ring, "hs": 6, "k": "house", "door": Vector2(100, 94)}
 	var dg := InteriorManager.door_for(given, far)
 	_check(dg["pos"] == Vector2(100, 94) and (dg["out"] as Vector2).y < -0.9, "recorded door is kept and faces out")
-	var tiny := {"ring": _square(Vector2(0, 0), 1.5), "hs": 7, "k": "house", "door": Vector2.INF}
+	var tiny := {"ring": _square(Vector2(0, 0), 1.5), "hs": 7, "k": "house", "door": Vector2.INF, "enter": true}
 	var mgr := InteriorManager.new()
 	_check(not mgr.enterable(tiny) and mgr.enterable(rec), "tiny buildings are not enterable")
+	_check(not mgr.enterable(plain) and not mgr.enterable({"ring": ring, "hs": 5, "k": "house", "door": Vector2.INF}), "buildings are not enterable unless flagged")
 	mgr.free()
 
 
 func _find_record(streamer: WorldStreamer, p: Vector2, want_door: bool) -> Dictionary:
 	for rec: Dictionary in streamer.buildings_near(p, 220.0):
-		var has: bool = (rec["door"] as Vector2) != Vector2.INF
-		if has == want_door and InteriorManager.polygon_area(rec["ring"]) > 60.0 and rec["k"] in ["house", "shop", "blok", "hall"]:
+		if want_door:
+			if bool(rec["enter"]) and InteriorManager.polygon_area(rec["ring"]) > 60.0:
+				return rec
+		elif not bool(rec["enter"]) and (rec["door"] as Vector2) == Vector2.INF and InteriorManager.polygon_area(rec["ring"]) > 60.0 and rec["k"] in ["house", "shop", "blok", "hall"]:
 			return rec
 	return {}
 
@@ -330,6 +334,16 @@ func _test_round_trip() -> Node:
 	if rec.is_empty():
 		main.queue_free()
 		return null
+	var near_all := streamer.buildings_near(pp, 300.0)
+	var flagged := 0
+	var offered := 0
+	for r: Dictionary in near_all:
+		if bool(r["enter"]):
+			flagged += 1
+		if mgr.enterable(r):
+			offered += 1
+	_check(near_all.size() > 6 and flagged == 1 and offered == 1, "only the flagged building is enterable (%d of %d)" % [flagged, near_all.size()])
+	_check(streamer.enterable_near(pp, 300.0).size() == 1, "enterable index holds just the flagged building")
 	var door := InteriorManager.door_for(rec, Callable())
 	var out_pos: Vector2 = (door["pos"] as Vector2) + (door["out"] as Vector2) * 1.2
 	player.place_at(Terrain.at2(out_pos))

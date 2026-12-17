@@ -1,0 +1,212 @@
+{
+ "spots": [
+  {
+   "name": "a_station_rear",
+   "x": 352,
+   "z": 378,
+   "mode": "iso",
+   "hour": 17,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.6,
+   "yaw": 45,
+   "tilt": 0.0
+  },
+  {
+   "name": "b_station_rear_top",
+   "x": 350,
+   "z": 372,
+   "mode": "top",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.7,
+   "yaw": 0,
+   "tilt": 0.0
+  },
+  {
+   "name": "c_station_night",
+   "x": 352,
+   "z": 376,
+   "mode": "iso",
+   "hour": 21.5,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.6,
+   "yaw": 45,
+   "tilt": 0.0
+  },
+  {
+   "name": "d_crossing",
+   "x": 480,
+   "z": 404,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.45,
+   "yaw": 45,
+   "tilt": 0.0
+  },
+  {
+   "name": "e_crossing_top",
+   "x": 480,
+   "z": 400,
+   "mode": "top",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.5,
+   "yaw": 0,
+   "tilt": 0.0
+  },
+  {
+   "name": "f_garden_set",
+   "x": 340,
+   "z": 508,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.5,
+   "yaw": 45,
+   "tilt": 0.0
+  },
+  {
+   "name": "g_enterable_door",
+   "x": 341.6,
+   "z": 316,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.45,
+   "yaw": 45,
+   "tilt": 0.0
+  },
+  {
+   "name": "h_non_enterable_house",
+   "x": 340,
+   "z": 560,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.5,
+   "yaw": 45,
+   "tilt": 0.0
+  },
+  {
+   "name": "i_train_wall",
+   "x": 372,
+   "z": 392,
+   "mode": "top",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.45,
+   "yaw": 0,
+   "tilt": 0.0,
+   "train": {
+    "id": 0,
+    "station": 0,
+    "dir": -1,
+    "open": false,
+    "depart": 1000000.0
+   },
+   "actions": [
+    {
+     "teleport": [
+      372,
+      403
+     ]
+    },
+    {
+     "wait": 20
+    },
+    {
+     "hold": "move_up",
+     "frames": 120
+    },
+    {
+     "wait": 10
+    },
+    {
+     "print": true
+    },
+    {
+     "snap": "walked"
+    }
+   ]
+  },
+  {
+   "name": "j_hud_notice",
+   "x": 365,
+   "z": 395.2,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.6,
+   "yaw": 45,
+   "tilt": 0.0,
+   "train": {
+    "id": 0,
+    "station": 0,
+    "dir": -1,
+    "open": true,
+    "depart": 1000000.0
+   },
+   "actions": [
+    {
+     "wait": 60
+    },
+    {
+     "hud": true
+    },
+    {
+     "wait": 10
+    },
+    {
+     "snap": "hud"
+    }
+   ]
+  },
+  {
+   "name": "k_chair_sign",
+   "x": 316,
+   "z": 312,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.45,
+   "yaw": 45,
+   "tilt": 0.0
+  },
+  {
+   "name": "l_chair_loop",
+   "x": 445,
+   "z": 634,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.45,
+   "yaw": 45,
+   "tilt": 0.0
+  },
+  {
+   "name": "m_chair_loop2",
+   "x": 660,
+   "z": 300,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.45,
+   "yaw": 45,
+   "tilt": 0.0
+  }
+ ]
+}

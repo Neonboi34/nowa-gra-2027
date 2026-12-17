@@ -5,6 +5,8 @@ const FLOOR := TrainMeshes.FLOOR
 const HALF_WIDTH := TrainMeshes.HALF_WIDTH
 const DOOR_WIDTH := TrainMeshes.DOOR_WIDTH
 const LEAF_X := TrainMeshes.HALF_WIDTH + 0.035
+const WALL_X := 1.39
+const WALL_T := 0.6
 
 static var _meshes: Dictionary = {}
 static var _lamp_white: StandardMaterial3D
@@ -145,14 +147,14 @@ func _build_colliders() -> void:
 		for d in list:
 			var end: float = d.z - DOOR_WIDTH * 0.5 - 0.1
 			if end > start:
-				_box(Vector3(sgn * 1.58, wall_y, (start + end) * 0.5), Vector3(0.22, wall_h, end - start))
+				_box(Vector3(sgn * WALL_X, wall_y, (start + end) * 0.5), Vector3(WALL_T, wall_h, end - start))
 			start = d.z + DOOR_WIDTH * 0.5 + 0.1
-			var blocker := _box(Vector3(sgn * 1.58, wall_y, d.z), Vector3(0.22, wall_h, DOOR_WIDTH + 0.2))
+			var blocker := _box(Vector3(sgn * WALL_X, wall_y, d.z), Vector3(WALL_T, wall_h, DOOR_WIDTH + 0.2))
 			blockers.append({"shape": blocker, "side": sgn})
 		if half - 0.4 > start:
-			_box(Vector3(sgn * 1.58, wall_y, (start + half - 0.4) * 0.5), Vector3(0.22, wall_h, half - 0.4 - start))
+			_box(Vector3(sgn * WALL_X, wall_y, (start + half - 0.4) * 0.5), Vector3(WALL_T, wall_h, half - 0.4 - start))
 	for e in [-1.0, 1.0]:
-		_box(Vector3(0.0, wall_y, e * (half - 0.45)), Vector3(3.1, wall_h, 0.3))
+		_box(Vector3(0.0, wall_y, e * (half - 0.65)), Vector3(3.1, wall_h, 0.7))
 
 
 func _build_lamps(is_cab: bool) -> void:

@@ -194,6 +194,8 @@ func open_now(rec: Dictionary) -> bool:
 
 
 func enterable(rec: Dictionary) -> bool:
+	if not bool(rec.get("enter", false)):
+		return false
 	var pts: PackedVector2Array = rec["ring"]
 	return pts.size() >= 3 and polygon_area(pts) >= MIN_AREA
 
@@ -205,7 +207,7 @@ func _scan() -> void:
 		return
 	var pp := Vector2(player.global_position.x, player.global_position.z)
 	var best := ENTER_RANGE
-	for rec: Dictionary in streamer.buildings_near(pp, SCAN_RADIUS):
+	for rec: Dictionary in streamer.enterable_near(pp, SCAN_RADIUS):
 		if not enterable(rec):
 			continue
 		var d := _door_of(rec)

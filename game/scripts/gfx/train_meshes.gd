@@ -359,10 +359,10 @@ static func car_interior(kind: String, variant: int = 0) -> ArrayMesh:
 			b.box(Vector3(0, 2.59, partition-s*0.06), Vector3(1.16, 2.88, 0.045), STEEL)
 			b.box(Vector3(0, 3.12, partition-s*0.09), Vector3(0.86, 1.27, 0.04), GLASS)
 		var rack_length := (entry-1.08)*2.0
-		b.box(Vector3(s*1.23, 3.75, 0), Vector3(0.54, 0.065, rack_length), STEEL)
-		b.box(Vector3(s*0.98, 3.84, 0), Vector3(0.056, 0.15, rack_length), FRAME)
+		b.box(Vector3(s*1.23, 4.15, 0), Vector3(0.54, 0.06, rack_length), STEEL)
+		b.box(Vector3(s*0.98, 4.2, 0), Vector3(0.056, 0.12, rack_length), FRAME)
 		for i in 5:
-			b.box(Vector3(s*0.98, 4.12, rack_length*(i-2)*0.245), Vector3(0.04, 0.54, 0.05), STEEL)
+			b.box(Vector3(s*0.98, 4.28, rack_length*(i-2)*0.245), Vector3(0.04, 0.22, 0.05), STEEL)
 		for i in 6:
 			var span := 2.0*inside.end.z/6.0
 			lights.box(Vector3(s*0.73, EAVES-0.045, span*(i-2.5)), Vector3(0.115, 0.08, span-0.22), Color("#fff4d5"))

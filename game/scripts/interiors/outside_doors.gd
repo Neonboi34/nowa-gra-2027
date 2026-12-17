@@ -49,7 +49,7 @@ func _actors() -> Array[Vector2]:
 
 func _scan(pp: Vector2) -> void:
 	var seen := {}
-	for rec: Dictionary in streamer.buildings_near(pp, RADIUS):
+	for rec: Dictionary in streamer.enterable_near(pp, RADIUS):
 		if leaves.size() >= MAX_LEAVES and not leaves.has(int(rec["hs"])):
 			continue
 		if not manager.enterable(rec):
