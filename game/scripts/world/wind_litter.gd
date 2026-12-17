@@ -5,6 +5,7 @@ const MAX_ITEMS := 60
 const ACTIVE_RADIUS := 35.0
 const SPAWN_MIN := 22.0
 const SPAWN_MAX := 33.0
+const VIEW_MARGIN := 8.0
 const KICK_RADIUS := 3.6
 const MAX_HEIGHT := 1.6
 const RATE := 22050
@@ -24,6 +25,7 @@ class Item:
 
 var player: Node3D
 var streamer: WorldStreamer
+var camera: Camera3D
 var pedestrians: PedestrianManager
 var enabled := true
 
@@ -172,6 +174,8 @@ func _try_spawn(pp: Vector2) -> void:
 	var side := Vector2(-wd.y, wd.x)
 	var p := pp - wd * _rng.randf_range(SPAWN_MIN, SPAWN_MAX) + side * _rng.randf_range(-24.0, 24.0)
 	if streamer == null or streamer.chunk_at(Vector3(p.x, 0.0, p.y)) == null:
+		return
+	if camera is TopDownCamera and (camera as TopDownCamera).ground_rect(player.global_position.y).grow(VIEW_MARGIN).has_point(p):
 		return
 	var street := _near_street(p)
 	var season := GameDate.season_index()

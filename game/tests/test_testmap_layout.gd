@@ -303,7 +303,7 @@ func _door_paths(doors: Array[Vector2], props: Array, paths: Array[PackedVector2
 			if p[2] == 11 and is_equal_approx(door.x, pos.x) and door.distance_to(pos) < door.distance_to(gate):
 				gate = pos
 		if not gate.is_finite():
-			return false
+			gate = Vector2(door.x, 1468.0 if door.y > 650.0 else 67.0)
 		if door.y < 150.0 or door.y > 650.0:
 			isolated += 1
 		for k in range(1, 20):

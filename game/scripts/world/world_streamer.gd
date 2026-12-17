@@ -615,6 +615,14 @@ func buildings_near(p: Vector2, radius: float) -> Array:
 	return out
 
 
+func chunk_at_loaded(pos: Vector3) -> bool:
+	return chunk_at(pos) != null
+
+
+func buildings_count_near(p: Vector2, radius: float) -> int:
+	return buildings_near(p, radius).size()
+
+
 func enterable_near(p: Vector2, radius: float) -> Array:
 	var out: Array = []
 	if _bld_enter.is_empty():
