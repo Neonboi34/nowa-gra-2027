@@ -17,9 +17,10 @@ const CAT_HEAD := Color(0.3, 0.16, 0.09)
 const LILY_COLS := [Color(0.14, 0.32, 0.12), Color(0.2, 0.36, 0.13), Color(0.12, 0.27, 0.14), Color(0.24, 0.35, 0.15)]
 const PETAL_COLS := [Color(0.95, 0.94, 0.9), Color(0.92, 0.62, 0.74), Color(0.97, 0.9, 0.55)]
 
-const SHORE_LIFT := 0.03
-const SHORE_STEP := 2.0
+const SHORE_LIFT := 0.05
+const SHORE_STEP := 1.0
 const SHORE_UNDER := 1.3
+const SHORE_SMOOTH_PASSES := 6
 const SHORE_MAX_PEBBLES := 140
 const DECK_THICK := 0.55
 const FASCIA := Color(0.58, 0.57, 0.54)
@@ -299,6 +300,7 @@ static func _shore_arrays(flat: Array, bridges: Array, origin: Array, size: floa
 				edges[key] = [a, b, p[(k + 2) % 3], 1]
 	var bnd: Array = []
 	var vsum := {}
+	var adj := {}
 	for key in edges:
 		var e: Array = edges[key]
 		if e[3] != 1:
@@ -315,11 +317,26 @@ static func _shore_arrays(flat: Array, bridges: Array, origin: Array, size: floa
 		if n.dot((e[2] as Vector2) - a) > 0.0:
 			n = -n
 		bnd.append([a, b, n, ln])
-		for v in [a, b]:
-			var qk := _qkey(v)
+		var qa := _qkey(a)
+		var qb := _qkey(b)
+		for qk: Vector2i in [qa, qb]:
 			vsum[qk] = (vsum.get(qk, Vector2.ZERO) as Vector2) + n * ln
+		if not adj.has(qa):
+			adj[qa] = []
+		if not adj.has(qb):
+			adj[qb] = []
+		(adj[qa] as Array).append(qb)
+		(adj[qb] as Array).append(qa)
 	if bnd.is_empty():
 		return []
+	for _pass in SHORE_SMOOTH_PASSES:
+		var nxt := {}
+		for qk: Vector2i in vsum:
+			var acc: Vector2 = vsum[qk]
+			for nb: Vector2i in adj[qk]:
+				acc += vsum[nb] * 0.5
+			nxt[qk] = acc
+		vsum = nxt
 	var has_raster := Terrain.has_water()
 	var lim := Terrain.NO_WATER * 0.5
 	var terrain := Terrain.loaded()
@@ -363,7 +380,7 @@ static func _shore_arrays(flat: Array, bridges: Array, origin: Array, size: floa
 			var col := Color(sand, gravel, mud, 0.25)
 			var scale := 1.0 / clampf(nrm.dot(en), 0.6, 1.0)
 			var rows: Array = []
-			for d: float in [-SHORE_UNDER, 0.0, width * 0.45, width]:
+			for d: float in _shore_offsets(width):
 				var q := pos + nrm * d * scale
 				var qx := q.x + ox
 				var qz := q.y + oz
@@ -406,6 +423,14 @@ static func _shore_arrays(flat: Array, bridges: Array, origin: Array, size: floa
 	arr[Mesh.ARRAY_TEX_UV] = uvs
 	arr[Mesh.ARRAY_TEX_UV2] = uv2s
 	return arr
+
+
+static func _shore_offsets(width: float) -> Array[float]:
+	var out: Array[float] = [-SHORE_UNDER, -SHORE_UNDER * 0.4, 0.0]
+	var n := maxi(2, ceili(width / 0.7))
+	for i in range(1, n + 1):
+		out.append(width * float(i) / float(n))
+	return out
 
 
 static func _edge_level(wx: float, wz: float, y: float) -> float:
