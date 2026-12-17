@@ -199,6 +199,12 @@ var _soak_t := 0.0
 var _wet_drag := 0.0
 var _wd_t := 0.0
 var _sink_dy := 0.0
+var _skip_air := false
+var _skip_y := 0.0
+var _skip_vy := 0.0
+var _skip_v := Vector3.ZERO
+var _skip_dy := 0.0
+var skip_hops := 0
 var _tilt_sink := 0.0
 var _splash_t := 0.0
 var _bub_t := 0.0
@@ -332,14 +338,15 @@ func _update_tilt(force := false, delta := 0.0) -> void:
 		return
 	var moved := _ground_tilt()
 	var key := Vector4(roll.phi, roll.lean, roll.pitch, roll.cg_now)
-	var same := not force and not moved and key.is_equal_approx(_tilt_key) and is_equal_approx(_sink_dy, _tilt_sink)
+	var dy := _sink_dy + _skip_dy
+	var same := not force and not moved and key.is_equal_approx(_tilt_key) and is_equal_approx(dy, _tilt_sink)
 	if not same or two_wheel:
 		_tilt_key = key
-		_tilt_sink = _sink_dy
+		_tilt_sink = dy
 		var b := roll.visual_basis()
-		_tilt.transform = Transform3D(_ground_b * b, _ground_b * roll.visual_origin(b) + Vector3(0.0, _ground_dy + _sink_dy, 0.0))
+		_tilt.transform = Transform3D(_ground_b * b, _ground_b * roll.visual_origin(b) + Vector3(0.0, _ground_dy + dy, 0.0))
 		if two_wheel and parts:
-			_tilt.position.y += parts.seat_cycle(_tilt.global_transform, _sink_dy, roll.wheels_down == 2)
+			_tilt.position.y += parts.seat_cycle(_tilt.global_transform, dy, roll.wheels_down == 2)
 	if parts and not two_wheel and (force or not same or _susp_moving) and (force or _lod_k <= 2):
 		_susp_moving = parts.suspend(_tilt.global_transform, delta, force or not _susp_ready)
 		_susp_ready = true
@@ -701,11 +708,92 @@ func _update_scorch(r: float) -> void:
 		_scorch = level
 
 
+func skip_air_y() -> float:
+	return _skip_y if _skip_air else NAN
+
+
+func is_skipping() -> bool:
+	return _skip_air
+
+
+func _skip_contact() -> Vector3:
+	var p := global_position
+	var v := Vector3(linear_velocity.x, 0.0, linear_velocity.z)
+	var dir := v.normalized() if v.length_squared() > 0.01 else forward()
+	var best := Vector3(p.x, 0.0, p.z)
+	var best_d := Terrain.water_depth(p.x, p.z)
+	var q := p + dir * length * 0.4
+	var dq := Terrain.water_depth(q.x, q.z)
+	if dq > best_d:
+		best_d = dq
+		best = Vector3(q.x, 0.0, q.z)
+	best.y = best_d
+	return best
+
+
+func _skip_try() -> bool:
+	if wrecked or flooded or heavy or _lod_k != 1 or not Terrain.has_water():
+		return false
+	var v := Vector3(linear_velocity.x, 0.0, linear_velocity.z)
+	var spd := v.length()
+	if spd < WaterState.skip_speed(vehicle_mass):
+		return false
+	var f := forward()
+	if v.dot(f) < spd * 0.7 or global_basis.y.y < 0.8:
+		return false
+	if roll != null and roll.tipped:
+		return false
+	var c := _skip_contact()
+	if c.y < WaterState.SKIP_DEPTH:
+		return false
+	var lv := Terrain.water_level(c.x, c.z)
+	_skip_v = Vector3(v.x * WaterState.SKIP_KEEP, 0.0, v.z * WaterState.SKIP_KEEP)
+	linear_velocity = _skip_v
+	angular_velocity.y += randf_range(-0.3, 0.3)
+	_skip_air = true
+	_skip_y = lv
+	_skip_vy = WaterState.skip_lift(spd)
+	_soak_t = 0.0
+	_wet_drag = 0.0
+	skip_hops += 1
+	Splash.burst(c.x, c.z, Splash.Kind.BIG, 1.0, lv)
+	Splash.burst(c.x, c.z, Splash.Kind.RIPPLE, 1.0, lv)
+	var wp := wheel_positions()
+	for i in 2:
+		Splash.burst(wp[i].x, wp[i].z, Splash.Kind.SPLASH, 1.0, lv)
+	return true
+
+
+func _skip_step(delta: float) -> void:
+	var p := global_position
+	if _skip_air:
+		_skip_vy -= WaterState.SKIP_GRAVITY * delta
+		linear_velocity = Vector3(_skip_v.x, linear_velocity.y, _skip_v.z)
+		_skip_y += _skip_vy * delta
+		var gy := Terrain.height(p.x, p.z)
+		var lv := Terrain.water_level(p.x, p.z)
+		var floor_y := gy if lv < Terrain.NO_WATER * 0.5 else maxf(gy, lv)
+		if _skip_y <= floor_y and _skip_vy < 0.0:
+			_skip_y = floor_y
+			_skip_air = false
+			_wd_t = 0.0
+			_skip_try()
+		_skip_dy = _skip_y - gy if _skip_air else maxf(_skip_y - gy, 0.0)
+		return
+	if _skip_dy > 0.0:
+		_skip_dy = move_toward(_skip_dy, 0.0, 4.0 * delta)
+	_skip_try()
+
+
 func _water_step(delta: float) -> void:
 	if wrecked or not Terrain.has_water():
 		return
 	if flooded:
 		_flood_tick(delta)
+		return
+	if _skip_air:
+		_soak_t = 0.0
+		_wet_drag = 0.0
 		return
 	_wd_t -= delta
 	if _wd_t > 0.0:
@@ -1387,6 +1475,7 @@ func _vehicle_step(delta: float) -> void:
 		_surface_timer = 0.12
 		var s: Dictionary = surface_query.call(global_position)
 		set_surface(s.get("grip", 1.0), s.get("roll", 1.0), s.get("name", "asphalt"))
+	_skip_step(delta)
 	_water_step(delta)
 	_update_damage(delta)
 	_burn_fuel(delta)
