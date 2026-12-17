@@ -50,7 +50,7 @@ vec3 cereal_head(int kind, vec3 base) {
 		return vec3(0.46, 0.6, 0.2);
 	}
 	if (nature_season == 1) {
-		return base * vec3(1.45, 1.4, 1.5);
+		return base * vec3(1.18, 1.16, 1.08);
 	}
 	return vec3(0.6, 0.5, 0.3);
 }

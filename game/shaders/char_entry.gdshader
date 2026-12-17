@@ -9,6 +9,7 @@ uniform float glow_mix = 0.45;
 uniform float glow_emit = 0.35;
 uniform float fill = 0.0;
 uniform float rim = 0.0;
+uniform float vivid = 0.0;
 uniform vec3 sky_fill : source_color = vec3(0.62, 0.7, 0.9);
 uniform vec3 ground_fill : source_color = vec3(0.55, 0.42, 0.32);
 varying float entry_distance;
@@ -24,6 +25,10 @@ void fragment() {
 	vec3 low = COLOR.rgb / 12.92;
 	vec3 high = pow((COLOR.rgb + vec3(0.055)) / 1.055, vec3(2.4));
 	ALBEDO = OUTPUT_IS_SRGB ? COLOR.rgb : mix(low, high, step(vec3(0.04045), COLOR.rgb));
+	float lum = dot(ALBEDO, vec3(0.299, 0.587, 0.114));
+	vec3 punch = mix(vec3(lum), ALBEDO, 1.0 + 1.5 * vivid);
+	punch = pow(max(punch, vec3(0.0)), vec3(1.0 - 0.34 * vivid)) * (1.0 + 0.5 * vivid);
+	ALBEDO = clamp(punch, 0.0, 1.0);
 	ALBEDO = mix(ALBEDO, vec3(1.0), glow_mix * tint_a);
 	EMISSION = vec3(glow_emit * tint_a);
 	vec3 wn = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);

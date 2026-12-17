@@ -42,7 +42,7 @@ const INK_P := {
 	"line_grass": false,
 	"ssao_radius": 1.1, "ssao_intensity": 1.2, "ssao_power": 1.5, "ssao_light_affect": 0.15,
 	"glow": 0.1, "exposure": 1.0, "env_sat": 0.95, "env_con": 1.0, "shadow_blur": 0.6,
-	"char_fill": 0.03, "char_rim": 0.2,
+	"char_fill": 0.03, "char_rim": 0.2, "char_vivid": 1.0,
 }
 
 const DETAILED_P := {
