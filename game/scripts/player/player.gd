@@ -1304,7 +1304,7 @@ func _push_props(motion: Vector3) -> void:
 		return
 	for i in get_slide_collision_count():
 		var rb := get_slide_collision(i).get_collider() as RigidBody3D
-		if rb == null:
+		if rb == null or (rb.collision_layer & WindProps.PROP_LAYER) == 0:
 			continue
 		var n := get_slide_collision(i).get_normal()
 		var dir := Vector3(-n.x, 0.0, -n.z)

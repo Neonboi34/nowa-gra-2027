@@ -9,6 +9,7 @@ static var _pieces: Array = []
 var vel := Vector3.ZERO
 var spin := Vector3.ZERO
 var rest_y := 0.05
+var radius := 0.0
 var _age := 0.0
 var _resting := false
 
@@ -57,7 +58,11 @@ func _debris_step(delta: float) -> void:
 	rotate_object_local(Vector3.RIGHT, spin.x * delta)
 	rotate_object_local(Vector3.UP, spin.y * delta)
 	rotate_object_local(Vector3.FORWARD, spin.z * delta)
-	var floor_y := rest_y + Terrain.height(global_position.x, global_position.z)
+	var ground := WorldChunk.ground_height(global_position.x, global_position.z)
+	var floor_y := ground + rest_y
+	if radius > 0.0:
+		var y := absf(global_basis.x.normalized().y)
+		floor_y = ground + rest_y * y + radius * sqrt(maxf(0.0, 1.0 - y * y))
 	if global_position.y < floor_y:
 		global_position.y = floor_y
 		vel.y = -vel.y * 0.3
@@ -68,6 +73,9 @@ func _debris_step(delta: float) -> void:
 			_resting = true
 			var b := global_transform.basis.orthonormalized()
 			var up := b.y if absf(b.y.y) > 0.5 else (b.x if absf(b.x.y) > absf(b.z.y) else b.z)
+			if radius > 0.0:
+				up = b.x
+				global_position.y = ground + rest_y
 			if up.y < 0.0:
 				up = -up
 			var q := Quaternion(up, Vector3.UP)

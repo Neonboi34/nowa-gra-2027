@@ -40,6 +40,7 @@ func _run() -> void:
 	while not LookPool.available(LookPool.Mode.RANDOM) and waited < 2400:
 		await physics_frame
 		waited += 1
+	await _acceleration()
 	await _test_spin()
 	await _test_fall("bicycle", 0.0)
 	await _test_fall("moto_old", 0.0)
@@ -49,6 +50,41 @@ func _run() -> void:
 	await _test_damage()
 	print("bike_feel ", "OK" if fails == 0 else "FAILED")
 	quit(0 if fails == 0 else 1)
+
+
+func _acceleration() -> void:
+	var bicycle := _make("bicycle", true)
+	for i in 3 * Engine.physics_ticks_per_second:
+		bicycle.set_controls(1.0, 0.0, 0.0, false)
+		await physics_frame
+	_check(bicycle.speed() > 5.0, "normal pedalling reaches 18 km/h within 3 s, got %.2f km/h" % (bicycle.speed() * 3.6))
+	_drop(bicycle)
+	bicycle.queue_free()
+	await physics_frame
+	var best := Vector2.ZERO
+	for id: String in ["moto_sport", "moto_old", "scooter", "bicycle"]:
+		var v := _make(id, true)
+		var t30 := INF
+		var t50 := INF
+		for i in 12 * Engine.physics_ticks_per_second:
+			v.sprint_want = true
+			v.set_controls(1.0, 0.0, 0.0, false)
+			await physics_frame
+			if v.speed() * 3.6 >= 30.0 and is_inf(t30):
+				t30 = (i + 1) * DT
+			if v.speed() * 3.6 >= 50.0:
+				t50 = (i + 1) * DT
+				break
+		print("%s 0-30 %.2f s, 0-50 %s" % [id, t30, "unreached in 12 s" if is_inf(t50) else "%.2f s" % t50])
+		if id == "moto_sport":
+			best = Vector2(t30, t50)
+			_check(t50 < 4.0, "sport launch")
+		else:
+			_check(t30 > best.x and t50 > best.y, "sport quicker than " + id)
+			_check(t30 < (4.5 if id == "bicycle" else 3.0) and (id != "moto_old" or t50 < 5.0), id + " launch")
+		_drop(v)
+		v.queue_free()
+		await physics_frame
 
 
 func _test_spin() -> void:
@@ -61,13 +97,15 @@ func _test_spin() -> void:
 		var radius := 0.0
 		for part in p.parts:
 			if part["kind"] == CarParts.WHEEL and part.has("node"):
-				radius = (part["node"] as Node3D).position.y
+				radius = part["r"]
 				break
+		v.set_process(false)
 		var s0: float = p._spin[1]
 		var travelled := 0.0
 		for i in 120:
 			v.set_controls(1.0, 0.0, 0.0, false)
 			await physics_frame
+			v._vehicle_visuals(DT)
 			travelled += v.linear_velocity.dot(v.forward()) * DT
 		var turned := fposmod(s0 - float(p._spin[1]), TAU)
 		var expect := fposmod(travelled / radius, TAU)

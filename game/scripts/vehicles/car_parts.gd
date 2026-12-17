@@ -3,6 +3,7 @@ extends Node3D
 
 enum { WHEEL, MIRROR, BUMPER, HEAD, TAIL }
 
+const CYCLE_WHEEL_DV := 18.0
 const PART_HP := {WHEEL: 11.0, MIRROR: 3.0, BUMPER: 6.0, HEAD: 4.0, TAIL: 4.0}
 const REACH := 1.6
 const SUSP_UP := 0.1
@@ -293,19 +294,22 @@ func set_far(far: bool) -> void:
 
 func seat_cycle(tilt: Transform3D, sink: float, upright: bool) -> float:
 	var lift := 0.0
+	var count := 0
 	for p: Dictionary in parts:
 		if p["kind"] != WHEEL or not p.has("node"):
 			continue
 		var wheel := p["node"] as Node3D
 		wheel.position = p["pos"]
-		if not upright:
-			continue
 		var center := tilt * wheel.position
 		var axle_y := (tilt.basis * wheel.basis.x).y
 		var extent := float(p["r"]) * sqrt(maxf(0.0, 1.0 - axle_y * axle_y)) + float(p["half_width"]) * absf(axle_y)
 		var dy := WorldChunk.ground_height(center.x, center.z) + sink + extent - center.y
 		travel[int(p["index"])] = dy
-		lift += dy * 0.5
+		lift += dy
+		count += 1
+	if count < 2:
+		return lift
+	lift *= 0.5
 	if upright:
 		for p: Dictionary in parts:
 			if p["kind"] == WHEEL and p.has("node"):
@@ -421,7 +425,7 @@ func hit(local: Vector3, dv: float, keep_wheels := false) -> void:
 		return
 	var lost := []
 	for p in parts:
-		if not p.has("node") or (keep_wheels and p["kind"] == WHEEL):
+		if not p.has("node") or (p["kind"] == WHEEL and (keep_wheels or (vehicle.two_wheel and dv < CYCLE_WHEEL_DV))):
 			continue
 		var pp: Vector3 = p["pos"]
 		var d := Vector2(pp.x - local.x, pp.z - local.z).length()
@@ -471,7 +475,10 @@ func _detach(p: Dictionary, dv: float) -> void:
 				heads_left -= 1
 		_:
 			var mi := node as MeshInstance3D
-			Debris.spawn(world, mi.mesh, mi.material_override, node.global_transform, v0, float(p["lie"]))
+			var debris := Debris.spawn(world, mi.mesh, mi.material_override, node.global_transform, v0, float(p["lie"]))
+			if debris and kind == WHEEL:
+				debris.radius = p["r"]
+				debris.rest_y = p["half_width"]
 			node.queue_free()
 			if kind == WHEEL:
 				var wi := int(p["index"])

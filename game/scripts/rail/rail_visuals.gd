@@ -10,6 +10,64 @@ const SIGN_Y := 3.08
 const REAR_PATH := 22.0
 const PROP_SCALE := 1.5
 
+
+class BrokenArm extends RigidBody3D:
+	func _physics_process(_delta: float) -> void:
+		var pos := global_position
+		if pos.y < WorldChunk.ground_height(pos.x, pos.z):
+			queue_free()
+
+
+class Barrier extends StaticBody3D:
+	var broken := false
+
+	func _init() -> void:
+		collision_layer = 0
+		collision_mask = 0
+		var shape := BoxShape3D.new()
+		shape.size = Vector3(0.18, 0.32, 4.38)
+		var col := CollisionShape3D.new()
+		col.shape = shape
+		col.position.z = 2.19
+		add_child(col)
+
+	func pose(base: Basis, lift: float) -> void:
+		transform.basis = base * Basis(Vector3.RIGHT, -lift)
+		collision_layer = 1 if not broken and lift < 0.18 else 0
+
+	func strike(speed: float, velocity: Vector3) -> void:
+		if broken or collision_layer == 0 or speed < 5.0:
+			return
+		broken = true
+		_snap.call_deferred(velocity)
+
+	func _snap(velocity: Vector3) -> void:
+		collision_layer = 0
+		hide()
+		var piece := BrokenArm.new()
+		piece.mass = 12.0
+		piece.collision_layer = 0
+		piece.collision_mask = 1
+		piece.continuous_cd = true
+		var col := CollisionShape3D.new()
+		col.shape = (get_child(0) as CollisionShape3D).shape
+		piece.add_child(col)
+		var mesh := MeshInstance3D.new()
+		mesh.mesh = (get_child(1) as MeshInstance3D).mesh
+		mesh.position.z = -2.19
+		piece.add_child(mesh)
+		get_parent().add_child(piece)
+		piece.global_transform = global_transform.translated_local(Vector3(0, 0, 2.19))
+		piece.linear_velocity = velocity.limit_length(22.0) * 0.55 + Vector3.UP * 3.5
+		piece.angular_velocity = Vector3(1, 3, 1)
+		get_tree().create_timer(8.0).timeout.connect(piece.queue_free)
+		get_tree().create_timer(45.0).timeout.connect(_restore)
+
+	func _restore() -> void:
+		broken = false
+		show()
+
+
 var net: RailNetwork
 var line: RailLine
 var crossing_nodes: Array[Dictionary] = []
@@ -345,7 +403,7 @@ func _build_crossings() -> void:
 		var arms: Array[Node3D] = []
 		var bases: Array[Basis] = []
 		for sgn in [1.0, -1.0]:
-			var pivot := Node3D.new()
+			var pivot := Barrier.new()
 			var local := RailMeshes.BARRIER_PIVOT * Vector3(sgn, 1.0, sgn)
 			var base := xf.basis * Basis(Vector3.UP, 0.0 if sgn > 0.0 else PI)
 			pivot.transform = Transform3D(base * Basis(Vector3.RIGHT, -ARM_UP), xf * local)
@@ -434,7 +492,7 @@ func update_state(delta: float, lights_on: bool) -> void:
 		var bases: Array[Basis] = cn["bases"]
 		for k in arms.size():
 			var lift := ARM_UP * (1.0 - smoothstep(0.0, 1.0, arm))
-			arms[k].transform.basis = bases[k] * Basis(Vector3.RIGHT, -lift)
+			(arms[k] as Barrier).pose(bases[k], lift)
 		var lamps: Array[MeshInstance3D] = cn["lamps"]
 		var on := state != RailNetwork.OPEN
 		lamps[0].visible = on and blink_a
