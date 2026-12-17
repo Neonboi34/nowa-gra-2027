@@ -80,7 +80,9 @@ func _run() -> void:
 				for t: PackedVector2Array in road:
 					if bounds.intersects(_bounds(t)):
 						mesh_overlap += _overlap(tri, t)
-			paths.append_array(_triangles(layers["gravel"], origin))
+			var ribbons := PathBuilder.build(PathBuilder.parse(data.get("paths", [])), [origin.x, origin.y], {})
+			if ribbons.has("block"):
+				paths.append_array(_triangles(Array(ribbons["block"]), origin))
 			marks.append_array(_triangles(layers["marks"], origin))
 			for p: Array in data["props"]:
 				props.append([origin + Vector2(p[0], p[1]), float(p[2]), int(p[3])])
@@ -103,7 +105,7 @@ func _run() -> void:
 					_check_panel_normals(acc)
 	_check(mesh_overlap < 0.002, "sidewalk and kerb stay outside carriageway (%.5f m² triangulation overlap)" % mesh_overlap)
 	_check(_clear_trees(trees, props), "street prop and tree footprints are clear across chunk boundaries")
-	_check(doors.size() == houses and _door_paths(doors, props, paths), "all %d house doors connect to their gates on gravel" % houses)
+	_check(doors.size() == houses and _door_paths(doors, props, paths), "all %d house doors connect to their gates by path ribbons" % houses)
 	_test_zebras(marks)
 	_test_gates(props)
 	_test_street_clearance(props, doors)

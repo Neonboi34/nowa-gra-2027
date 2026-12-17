@@ -9,6 +9,8 @@ from shapely import STRtree
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
+import path_kinds as pk
+
 GARAGE_BRICK, GARAGE_TIN, GARAGE_DOUBLE, DECOR_SLOT = 50, 51, 52, 53
 WOODPILE, PALLET = 22, 25
 VEG_BED, GREENHOUSE, WASH_LINE, DOGHOUSE, GARDEN_SET, RAIN_BARREL, COMPOST, SWING, GARDEN_DECO = range(40, 49)
@@ -102,6 +104,7 @@ class PlotModel:
         self.towns = list(towns)
         self.cities = list(cities)
         self.driveways = []
+        self.path_chunks = {}
         self.stats = {}
         self.scores = []
 
@@ -363,9 +366,15 @@ class PlotModel:
         drive = item_poly(door[0] + d[0] * total * 0.5, door[1] + d[1] * total * 0.5, yaw, dw * 0.5, total * 0.5)
         self.count("garage")
         self.count("garage_" + GARAGE_NAMES[kind])
+        u1 = self.hrand(door[0], door[1], 31)
+        u2 = self.hrand(door[0], door[1], 32)
+        dkind = pk.pick_drive(u1, tier, farm)
+        dwidth = max(pk.drive_width(dkind, u2), dw)
+        rec = pk.record(dkind, int(u2 * 65535), dwidth, [(door[0] + d[0] * total, door[1] + d[1] * total), (door[0], door[1])],
+                        w0=pk.flare_width(dkind, dwidth), tier=tier)
         block = unary_union([poly.buffer(0.7, join_style=2), strip.buffer(0.7, join_style=2)])
         return {"item": [round(x, 2), round(z, 2), round(yaw, 2), kind], "drive": drive, "gates": gates, "block": block,
-                "poly": poly, "hit": (hit.x, hit.y)}
+                "poly": poly, "hit": (hit.x, hit.y), "rec": rec}
 
     def plan_decor(self, rng, plot, house, others, gate, street, check, avoid, tier, village, block):
         n_w = list(DECOR_COUNT_W[tier])
@@ -410,13 +419,30 @@ class PlotModel:
         self.count("decor", len(out))
         return out
 
-    def add_drive(self, poly):
-        self.driveways.append(poly)
+    def add_drive(self, poly, rec=None):
+        self.driveways.append((poly, rec))
 
-    def merge_layers(self, layers, roads, zone=None):
+    def chunk_hook(self, data, full, inner, cb):
+        rows = self.path_chunks.get((data["cx"], data["cz"]))
+        if rows:
+            data["paths"] = rows
+
+    def merge_layers(self, layers, roads, zone=None, chunk=256.0):
         if not self.driveways:
             return
-        g = unary_union(self.driveways)
+        for poly, rec in self.driveways:
+            if rec is None:
+                continue
+            if zone is not None and not zone.is_empty and zone.intersects(poly):
+                continue
+            if roads is not None and not roads.is_empty and poly.difference(roads).area < 0.5 * poly.area:
+                continue
+            for key, pieces in pk.split_chunks(rec, chunk).items():
+                self.path_chunks.setdefault(key, []).extend(pieces)
+        legacy = [poly for poly, rec in self.driveways if rec is None]
+        if not legacy:
+            return
+        g = unary_union(legacy)
         if roads is not None and not roads.is_empty:
             g = g.difference(roads)
         if zone is not None and not zone.is_empty:

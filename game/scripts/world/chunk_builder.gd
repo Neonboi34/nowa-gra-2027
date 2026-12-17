@@ -3,7 +3,6 @@ extends RefCounted
 
 const DOOR_STUB := 3.0
 const DOOR_GATE_REACH := 30.0
-const DOOR_PATH_W := 1.1
 const GROUND_LAYERS := ["shore", "marsh", "rail", "road", "parking_asphalt", "parking_concrete", "gravel", "flower", "plaza", "sidewalk", "curb", "marks"]
 const GROUND_GRID_DIVISIONS := 32
 const SUBMERGE_LAYERS := ["marsh", "parking_asphalt", "parking_concrete", "gravel", "flower", "plaza"]
@@ -135,15 +134,22 @@ static func build(data: Dictionary, build_contact := true) -> Dictionary:
 	if Terrain.loaded():
 		out["terrain"] = _terrain_arrays(origin, size, layers.get("bridges", []) if layers.has("bridges") else data.get("bridges", []), water_ix)
 	var b := _building_arrays(data.get("buildings", []), origin, data.has("hk"))
-	var path_tris := _door_paths(b[4], data.get("props", []))
+	var path_recs := PathBuilder.parse(data.get("paths", []))
+	path_recs.append_array(PathBuilder.door_records(b[4], data.get("props", []), path_recs))
+	var path_data := PathBuilder.build(path_recs, origin, water_ix)
+	var site := SiteChunk.build(data, origin)
+	var block := PackedFloat32Array()
+	if path_data.has("block"):
+		block.append_array(path_data["block"])
+	if site.has("pads"):
+		block.append_array(site["pads"])
 	var gdata := data
-	if not path_tris.is_empty():
+	if not block.is_empty():
 		gdata = data.duplicate()
 		var glayers: Dictionary = layers.duplicate()
 		var base: Array = glayers.get("gravel", []) if layers.has("gravel") else data.get("gravel", [])
-		glayers["gravel"] = base + path_tris
+		glayers["gravel"] = base + Array(block)
 		gdata["layers"] = glayers
-		layers = glayers
 	var ground := {}
 	var lane_ctx := RoadDetail.chunk_ctx(origin, float(data.get("size", 256.0)))
 	var contact: Dictionary = {}
@@ -162,6 +168,11 @@ static func build(data: Dictionary, build_contact := true) -> Dictionary:
 		if build_contact and layer != "shore" and layer != "marsh":
 			contact[layer] = [flat, layer_height]
 	out["ground"] = ground
+	if path_data.has("arrays"):
+		out["paths"] = path_data["arrays"]
+		if build_contact and path_data.has("block"):
+			var pb: PackedFloat32Array = path_data["block"]
+			contact["path"] = [Array(pb), Mats.LAYER_HEIGHT["gravel"] + 0.03]
 	out["road_detail"] = RoadDetail.build(data, lane_ctx)
 	var shade := ContactShade.build(data, origin)
 	if shade != null:
@@ -210,7 +221,6 @@ static func build(data: Dictionary, build_contact := true) -> Dictionary:
 		out["power_cables"] = power["cables"]
 	out["faces"] = all_faces
 	props.erase("box_faces")
-	var site := SiteChunk.build(data, origin)
 	var sight_buildings: Array = data.get("buildings", [])
 	if not site.is_empty():
 		out["commercial_sites"] = site
@@ -221,45 +231,6 @@ static func build(data: Dictionary, build_contact := true) -> Dictionary:
 	if green_task >= 0:
 		WorkerThreadPool.wait_for_task_completion(green_task)
 		out["greenery"] = green
-	return out
-
-
-static func _door_paths(doors: Array, props: Array) -> Array:
-	var out: Array = []
-	if doors.is_empty():
-		return out
-	var gates: Array[Vector2] = []
-	for pr: Array in props:
-		if int(pr[3]) == 11:
-			gates.append(Vector2(float(pr[0]), float(pr[1])))
-	for d: Array in doors:
-		var mid: Vector2 = d[0]
-		var nrm: Vector2 = d[1]
-		var start := mid + nrm * 0.25
-		var goal := mid + nrm * DOOR_STUB
-		var best := DOOR_GATE_REACH
-		for g in gates:
-			var rel := g - start
-			var dist := rel.length()
-			if dist > 2.0 and dist < best and rel.dot(nrm) > dist * 0.45:
-				best = dist
-				goal = g
-		var dir := goal - start
-		var ln := dir.length()
-		if ln < 1.0:
-			continue
-		dir /= ln
-		var side := Vector2(-dir.y, dir.x) * (DOOR_PATH_W * 0.5)
-		var q := [start - side, start + side, goal + side, goal - side]
-		for tri: Array in [[0, 1, 2], [0, 2, 3]]:
-			var p0: Vector2 = q[tri[0]]
-			var p1: Vector2 = q[tri[1]]
-			var p2: Vector2 = q[tri[2]]
-			if (p1 - p0).cross(p2 - p0) < 0.0:
-				var sw := p1
-				p1 = p2
-				p2 = sw
-			out.append_array([p0.x, p0.y, p1.x, p1.y, p2.x, p2.y])
 	return out
 
 

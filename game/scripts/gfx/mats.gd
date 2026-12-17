@@ -128,6 +128,21 @@ static func ground(layer: String) -> Material:
 	return m
 
 
+static var _path_shader: Shader
+
+
+static func path() -> Material:
+	if _mats.has("_path"):
+		return _mats["_path"]
+	if _path_shader == null:
+		_path_shader = load("res://shaders/path.gdshader")
+	var sm := ShaderMaterial.new()
+	sm.shader = _path_shader
+	sm.set_shader_parameter("detail", ProcTex.noise_gray(31, 0.0, 1.0, 0.03))
+	_mats["_path"] = sm
+	return sm
+
+
 static func walls() -> Material:
 	if _mats.has("_walls"):
 		return _mats["_walls"]

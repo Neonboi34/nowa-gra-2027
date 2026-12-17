@@ -1931,7 +1931,7 @@ def gen_villages(lod1, edges, jr, roads_union, urban, water, rail_union, islands
                         bias_v["block"] = site_v["block"]
                         vyard.append(site_v["item"])
                         vprops.extend([r2(gx_), r2(gz_), r2(gy_), GATE] for gx_, gz_, gy_ in site_v["gates"])
-                        plot_model.add_drive(site_v["drive"])
+                        plot_model.add_drive(site_v["drive"], site_v.get("rec"))
                 n_yard = len(vyard)
                 vyard.extend(yard_items(plot, polys[0], polys[1:], gate_xy, avoid_v, (-nx, -nz), None, (pmx, pmz), VILLAGE_YARD_KINDS,
                                         2 if home else 3, bias_v))
@@ -4046,7 +4046,7 @@ def gen_extra(edges, nodes, deg, jr, wmax, land, urban, sidewalks, band, walk_pa
                         yprops.append(site_i["item"])
                         for gx0, gz0, gy0 in site_i["gates"]:
                             emit(GATE, gx0, gz0, gy0)
-                        plot_model.add_drive(site_i["drive"])
+                        plot_model.add_drive(site_i["drive"], site_i.get("rec"))
                 n_y = len(yprops)
                 max_y = 5
                 if len(btree.query(cc.buffer(REMOTE_RADIUS))) <= REMOTE_NEIGHBOURS:
@@ -5710,7 +5710,8 @@ def main():
     curbs = curbs.difference(lot_entries)
     marks_union = unary_union([marks_union, *lot_marks])
     extra_layers.update({k: g for k, g in lot_layers.items() if not g.is_empty})
-    plot_model.merge_layers(extra_layers, roads_union, pin_zone)
+    plot_model.merge_layers(extra_layers, roads_union, pin_zone, CHUNK)
+    chunk_hooks.append(plot_model.chunk_hook)
     print("parking kerb spots", len(parking) - len(lot_spots), "half on sidewalk",
           sum(s[5] for s in parking if s[4] == "kerb"), "lots", sum(row[5] > 0 for row in lot_report),
           "lot spots", len(lot_spots), "apartment candidates", len(apartments), flush=True)

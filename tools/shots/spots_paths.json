@@ -1,0 +1,172 @@
+{
+ "spots": [
+  {
+   "name": "drives_a",
+   "x": 1040,
+   "z": 350,
+   "mode": "top",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.7,
+   "yaw": 0,
+   "tilt": 0.0
+  },
+  {
+   "name": "drives_b",
+   "x": 1107,
+   "z": 350,
+   "mode": "top",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.7,
+   "yaw": 0,
+   "tilt": 0.0
+  },
+  {
+   "name": "drives_c",
+   "x": 1165,
+   "z": 350,
+   "mode": "top",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.7,
+   "yaw": 0,
+   "tilt": 0.0
+  },
+  {
+   "name": "garden_row",
+   "x": 1040,
+   "z": 372,
+   "mode": "top",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.6,
+   "yaw": 0,
+   "tilt": 0.0
+  },
+  {
+   "name": "park_samples",
+   "x": 1110,
+   "z": 400,
+   "mode": "top",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.7,
+   "yaw": 0,
+   "tilt": 0.0
+  },
+  {
+   "name": "forest_paths",
+   "x": 1100,
+   "z": 260,
+   "mode": "top",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.9,
+   "yaw": 0,
+   "tilt": 0.0
+  },
+  {
+   "name": "park_paths",
+   "x": 1170,
+   "z": 260,
+   "mode": "top",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.9,
+   "yaw": 0,
+   "tilt": 0.0
+  },
+  {
+   "name": "tracks",
+   "x": 1045,
+   "z": 260,
+   "mode": "top",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.9,
+   "yaw": 0,
+   "tilt": 0.0
+  },
+  {
+   "name": "house_row_iso",
+   "x": 205,
+   "z": 175,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.9,
+   "yaw": 180,
+   "tilt": 0.0
+  },
+  {
+   "name": "house_row_iso2",
+   "x": 255,
+   "z": 320,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.9,
+   "yaw": 0,
+   "tilt": 0.0
+  },
+  {
+   "name": "slope_house",
+   "x": 1363,
+   "z": 200,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.9,
+   "yaw": 180,
+   "tilt": 0.0
+  },
+  {
+   "name": "ptm_pad",
+   "x": 506.7,
+   "z": 850.6,
+   "mode": "top",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.1,
+   "yaw": 45,
+   "tilt": 0.0
+  },
+  {
+   "name": "isolated",
+   "x": 998,
+   "z": 1455,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.9,
+   "yaw": 0,
+   "tilt": 0.0
+  },
+  {
+   "name": "house_low",
+   "x": 205,
+   "z": 178,
+   "mode": "low",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.6,
+   "yaw": 180,
+   "tilt": 0.0
+  }
+ ]
+}

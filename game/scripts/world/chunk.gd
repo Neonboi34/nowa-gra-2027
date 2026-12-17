@@ -58,6 +58,11 @@ static func prepare(built: Dictionary) -> void:
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		meshes[layer] = mesh
 	built["ground"] = meshes
+	if built.has("paths"):
+		var pm := ArrayMesh.new()
+		pm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, built["paths"])
+		built["path_mesh"] = pm
+		built.erase("paths")
 	for em: Dictionary in built.get("extra", []):
 		var xm := ArrayMesh.new()
 		xm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, em["arrays"])
@@ -222,6 +227,12 @@ func _apply_visuals(built: Dictionary) -> void:
 		mi.material_override = Mats.ground(layer)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
+	if built.has("path_mesh"):
+		var pmi := MeshInstance3D.new()
+		pmi.mesh = built["path_mesh"]
+		pmi.material_override = Mats.path()
+		pmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(pmi)
 	RoadDetail.apply(self, built.get("road_detail", {}))
 	if built.has("contact_shade"):
 		var csm := MeshInstance3D.new()
