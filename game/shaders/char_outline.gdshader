@@ -6,6 +6,8 @@ uniform float thickness = 0.0013;
 uniform float px_width = 0.0;
 uniform float opacity = 0.55;
 uniform float push = 0.3;
+uniform float min_px = 1.5;
+uniform float full_px = 24.0;
 instance uniform float outline_a : instance_index(0) = 1.0;
 instance uniform vec4 entry_plane : instance_index(1) = vec4(0.0, 0.0, 0.0, 1.0);
 varying float entry_distance;
@@ -15,12 +17,15 @@ void vertex() {
 	vec4 vp = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
 	vp.xyz += normalize(vp.xyz) * push;
 	vec4 clip = PROJECTION_MATRIX * vp;
+	float body_px = abs(PROJECTION_MATRIX[1][1]) / max(abs(clip.w), 1e-4) * VIEWPORT_SIZE.y * 0.5;
+	float k = clamp(body_px / full_px, 0.0, 1.0);
 	vec3 vn = normalize(mat3(MODELVIEW_MATRIX) * TANGENT);
 	vec2 d = (PROJECTION_MATRIX * vec4(vn, 0.0)).xy;
 	float len = length(d);
 	d = len > 1e-6 ? d / len : vec2(0.0);
 	d.x *= VIEWPORT_SIZE.y / VIEWPORT_SIZE.x;
-	float t = max(thickness, px_width / VIEWPORT_SIZE.y);
+	float w_px = max(px_width * k, min(min_px, px_width));
+	float t = max(thickness * k, w_px / VIEWPORT_SIZE.y);
 	clip.xy += d * t * (0.3 + 0.7 * outline_a) * 2.0 * clip.w;
 	POSITION = clip;
 }
