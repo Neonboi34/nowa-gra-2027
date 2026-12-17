@@ -151,6 +151,7 @@ var _sp := Vector2.ZERO
 var _spv := Vector2.ZERO
 
 var _rag: CharRagdoll
+var _shade: MeshInstance3D
 var _down := false
 var _down_t := 0.0
 var _getup_after := -1.0
@@ -254,9 +255,9 @@ func setup(l: CharLook) -> void:
 		_tq[i] = Quaternion.IDENTITY
 	skel = CharMesh.build_rig(l)
 	add_child(skel)
-	var shade := ContactShade.make_blob(0.55, 0.55, 0.62)
-	shade.position.y = 0.04
-	add_child(shade)
+	_shade = ContactShade.make_blob(0.55, 0.55, 0.62)
+	_shade.position.y = 0.04
+	add_child(_shade)
 	if l.carry == CharLook.Carry.UMBRELLA:
 		_umbrella = Node3D.new()
 		hand_l().add_child(_umbrella)
@@ -661,6 +662,8 @@ func reset() -> void:
 	_rag = null
 	dead = false
 	_down = false
+	if _shade:
+		_shade.position = Vector3(0, 0.04, 0)
 	_getup_t = -1.0
 	_getup_after = -1.0
 	_stag_t = -1.0
@@ -687,7 +690,16 @@ func _on_rag_settled() -> void:
 	settled.emit()
 
 
+func _shade_follow() -> void:
+	if _shade == null:
+		return
+	var h := skel.global_transform * skel.get_bone_global_pose(CharMesh.HIPS).origin
+	_shade.global_position = Vector3(h.x, InteriorState.ground(h.x, h.z) + 0.04, h.z)
+
+
 func _begin_getup() -> void:
+	if _shade:
+		_shade.position = Vector3(0, 0.04, 0)
 	var hips_w := skel.global_transform * skel.get_bone_global_pose(CharMesh.HIPS)
 	var chest_w := skel.global_transform * skel.get_bone_global_pose(CharMesh.CHEST)
 	_getup_up = chest_w.basis.z.y < 0.0
@@ -769,8 +781,10 @@ func _body_step(delta: float) -> void:
 		return
 	if _rag:
 		_rag.apply_pose(skel)
+		_shade_follow()
 		return
 	if _down and _getup_t < 0.0:
+		_shade_follow()
 		if _getup_after >= 0.0 and not dead:
 			_down_t += delta
 			if _down_t >= _getup_after:
@@ -2039,9 +2053,18 @@ func _write(dt: float) -> void:
 		if _getup_t < t1:
 			q = _snap[i].slerp(sq, p1)
 		elif _getup_t < t2:
-			q = sq.slerp(kq, p2)
+			var pb := p2
+			var raw := clampf((_getup_t - t1) / CharActions.GETUP_2, 0.0, 1.0)
+			if i == CharMesh.LLEG_L or i == CharMesh.LLEG_R or i == CharMesh.FOOT_L or i == CharMesh.FOOT_R:
+				pb = smoothstep(0.0, 0.6, raw)
+			elif i == CharMesh.ULEG_L or i == CharMesh.ULEG_R:
+				pb = smoothstep(0.4, 1.0, raw)
+			q = sq.slerp(kq, pb)
 		else:
 			q = kq.slerp(_tq[i], p3)
+		if i == CharMesh.HIPS and _getup_up and _getup_t >= t1 and _getup_t < t2 + CharActions.GETUP_3:
+			var side := 0.35 * CharActions.hump(_getup_t, t1, t2 + 0.2) * (1.0 if get_instance_id() % 2 == 0 else -1.0)
+			q = Quaternion.from_euler(Vector3(0, 0, side)) * q
 		if i == CharMesh.SPINE or i == CharMesh.CHEST:
 			var lean := sin(clampf((_getup_t - t1 * 0.5) / (t2 + CharActions.GETUP_3 - t1 * 0.5), 0.0, 1.0) * PI)
 			q = Quaternion.from_euler(Vector3(0.22 * lean, 0, 0)) * q
@@ -2056,9 +2079,13 @@ func _write(dt: float) -> void:
 		hp = kneel_hips.lerp(hips, p3)
 	hp.x += 0.03 * _s * CharActions.hump(_getup_t, t1, t2 + CharActions.GETUP_3) * (1.0 if get_instance_id() % 2 == 0 else -1.0)
 	skel.set_bone_pose_position(CharMesh.HIPS, hp)
-	var lowest := INF
-	for i in CharMesh.COUNT:
-		lowest = minf(lowest, skel.get_bone_global_pose(i).origin.y)
+	var arms_free := _getup_up and _getup_t >= t1
+	var plant := p1 * (1.0 - p3)
+	skel.set_bone_pose_position(CharMesh.HIPS, hp)
+	if plant > 0.0:
+		hp.y += (0.03 - _lowest_bone(arms_free)) * plant
+		skel.set_bone_pose_position(CharMesh.HIPS, hp)
+	var lowest := _lowest_bone(arms_free)
 	if lowest < 0.02:
 		hp.y += 0.02 - lowest
 		skel.set_bone_pose_position(CharMesh.HIPS, hp)
@@ -2071,6 +2098,19 @@ func _write(dt: float) -> void:
 		_down = false
 		_has_prev = false
 		got_up.emit()
+
+
+func _lowest_bone(skip_limbs: bool) -> float:
+	var lowest := INF
+	for i in CharMesh.COUNT:
+		if skip_limbs and _is_arm_bone(i):
+			continue
+		lowest = minf(lowest, skel.get_bone_global_pose(i).origin.y)
+	return lowest
+
+
+static func _is_arm_bone(i: int) -> bool:
+	return (i >= CharMesh.CLAV_L and i <= CharMesh.HAND_L) or (i >= CharMesh.CLAV_R and i <= CharMesh.HAND_R)
 
 
 func _spring(i: int, dt: float, wmul: float, zmin: float, zset := -1.0) -> void:

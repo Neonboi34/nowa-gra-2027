@@ -6,6 +6,8 @@ signal settled
 const LAYER := 16
 const GROUND_LAYER := 32
 const MAX_ACTIVE := 10
+const FLEX_PAIRS := [[P_ULEG_L, P_LLEG_L, 0.8, 1.0], [P_ULEG_R, P_LLEG_R, 0.7, 1.0], [P_UARM_L, P_LARM_L, 0.5, -1.0], [P_UARM_R, P_LARM_R, 0.6, -1.0]]
+const SPLAY_PAIRS := [[P_CHEST, P_UARM_L, -1.0, 0.8], [P_CHEST, P_UARM_R, 1.0, 0.8], [P_PELVIS, P_ULEG_L, -1.0, 0.18], [P_PELVIS, P_ULEG_R, 1.0, 0.18]]
 const MAX_SPIN := 12.0
 const MAX_SPEED := 22.0
 const PART_DAMP := [2.0, 2.0, 3.0, 3.5, 4.0, 3.5, 4.0, 3.0, 3.5, 3.0, 3.5]
@@ -270,6 +272,22 @@ func _physics_process(delta: float) -> void:
 				for rb in parts:
 					rb.remove_collision_exception_with(rail)
 		_rails.clear()
+	if age > 0.25:
+		for fp in FLEX_PAIRS:
+			var up_p := parts[int(fp[0])]
+			var lo_p := parts[int(fp[1])]
+			var flex := up_p.global_basis.y.angle_to(lo_p.global_basis.y)
+			var tq: Vector3 = up_p.global_basis.x * (float(fp[3]) * clampf(float(fp[2]) - flex, -0.5, 0.5) * lo_p.mass * (14.0 if fp[3] > 0.0 else 8.0))
+			lo_p.apply_torque(tq)
+			up_p.apply_torque(-tq)
+		for sp in SPLAY_PAIRS:
+			var par := parts[int(sp[0])]
+			var ch := parts[int(sp[1])]
+			var ang := float(sp[3])
+			var want_dir: Vector3 = par.global_basis * Vector3(float(sp[2]) * sin(ang), -cos(ang), 0.0)
+			var tq2: Vector3 = (-ch.global_basis.y).cross(want_dir) * ch.mass * 12.0
+			ch.apply_torque(tq2)
+			par.apply_torque(-tq2)
 	var vmax := 0.0
 	var late := age > 1.0
 	for rb in parts:
