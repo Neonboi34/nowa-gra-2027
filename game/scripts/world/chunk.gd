@@ -332,6 +332,8 @@ func _apply_greenery(built: Dictionary, group: int) -> void:
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mmi.visibility_range_end = GreeneryBuilder.VIS_END
+		mmi.visibility_range_end_margin = GreeneryBuilder.VIS_FADE
+		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 
 
 func _apply_gates(buf: PackedFloat32Array) -> void:

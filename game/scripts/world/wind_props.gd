@@ -69,23 +69,6 @@ func _make(kind: int) -> Loose:
 	var cp := Vector3.ZERO
 	match kind:
 		0:
-			var col := Color(0.93, 0.93, 0.9) if _rng.randf() < 0.6 else Color(0.2, 0.5, 0.3)
-			_box(b, Vector3(0.46, 0.05, 0.46), Vector3(0, 0.45, 0), col)
-			_box(b, Vector3(0.46, 0.5, 0.05), Vector3(0, 0.72, -0.2), col)
-			for sx in [-0.19, 0.19]:
-				for sz in [-0.19, 0.19]:
-					_box(b, Vector3(0.04, 0.43, 0.04), Vector3(sx, 0.215, sz), col)
-			shape.size = Vector3(0.46, 0.95, 0.46)
-			b.mass = 2.5
-			area = 0.4
-			cp = Vector3(0, 0.5, 0)
-			b.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
-			b.center_of_mass = Vector3(0, 0.38, 0)
-			var cs := CollisionShape3D.new()
-			cs.shape = shape
-			cs.position = Vector3(0, 0.475, 0)
-			b.add_child(cs)
-		1:
 			var mi := MeshInstance3D.new()
 			var cm := CylinderMesh.new()
 			cm.top_radius = 0.03
@@ -107,7 +90,7 @@ func _make(kind: int) -> Loose:
 			cs.shape = shape
 			cs.position = Vector3(0, 0.36, 0)
 			b.add_child(cs)
-		2:
+		1:
 			_box(b, Vector3(0.5, 0.4, 0.5), Vector3(0, 0.2, 0), Color(0.62, 0.48, 0.3))
 			_box(b, Vector3(0.52, 0.02, 0.1), Vector3(0, 0.401, 0), Color(0.55, 0.42, 0.26))
 			shape.size = Vector3(0.5, 0.4, 0.5)
@@ -162,7 +145,7 @@ func _try_spawn() -> void:
 	var side := Vector2(-dir.y, dir.x) * (1.0 if _rng.randf() < 0.5 else -1.0)
 	var off: float = float(road["edge"]["w"]) * 0.5 + 1.4
 	var q: Vector2 = road["point"] + side * off
-	var kind := _rng.randi_range(0, 3)
+	var kind := _rng.randi_range(0, 2)
 	var l := _make(kind)
 	var g := WorldChunk.ground_height(q.x, q.y)
 	l.plate.global_position = Vector3(q.x, g - 0.0, q.y)

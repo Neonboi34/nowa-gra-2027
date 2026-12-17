@@ -8,6 +8,7 @@ const TILES := 4
 const MS := 1
 const MACRO := 4.0
 const VIS_END := 190.0
+const VIS_FADE := 24.0
 const PROBE := 3
 const TAB_YAW := 64
 const TAB_PAL := 128

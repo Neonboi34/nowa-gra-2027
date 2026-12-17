@@ -125,5 +125,23 @@ func _init() -> void:
 		if _instances(mp, id) > 0:
 			kinds += 1
 	_check(kinds == 13, "a mixed chunk instances the expected 13 meshes (%d)" % kinds)
+	for id: int in [PropMeshes.DOGHOUSE, PropMeshes.GREENHOUSE, PropMeshes.GARDEN_CHAIR, PropMeshes.FENCE_PICKET, PropMeshes.BLOCK]:
+		var arrays: Array = (PropMeshes.mesh(id) as ArrayMesh).surface_get_arrays(0)
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var norms: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+		var centre := Vector3.ZERO
+		for v in verts:
+			centre += v
+		centre /= float(verts.size())
+		var outward := 0
+		var tris := verts.size() / 3
+		for t in tris:
+			var a := verts[t * 3]
+			var b := verts[t * 3 + 1]
+			var c := verts[t * 3 + 2]
+			var face := (c - a).cross(b - a)
+			if face.dot((a + b + c) / 3.0 - centre) > 0.0 and face.dot(norms[t * 3]) > 0.0:
+				outward += 1
+		_check(float(outward) / float(tris) > 0.55, "mesh %d faces front-facing outward (%d of %d)" % [id, outward, tris])
 	print("ALL OK" if _fails == 0 else "FAILED: %d" % _fails)
 	quit(1 if _fails > 0 else 0)

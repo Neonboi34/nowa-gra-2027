@@ -139,6 +139,10 @@ func _run() -> void:
 	print(line)
 	_check(decreasing and GrassBuilder.visible_count(ranks, GrassBuilder.thin_at(0.0, 3)) > GrassBuilder.visible_count(ranks, GrassBuilder.thin_at(45.0, 3)), "visible count decreases with distance")
 	_check(GrassBuilder.visible_count(ranks, GrassBuilder.thin_at(70.0, 3)) == 0, "nothing beyond the radius")
+	var wide := GrassBuilder.reach_scale_for(GrassBuilder.ZOOM_TO)
+	_check(GrassBuilder.reach_scale_for(0.5) == 1.0 and wide > 1.2, "zoomed out widens the grass reach (%.2f)" % wide)
+	_check(GrassBuilder.thin_at(70.0, 3, wide) > 0.0 and GrassBuilder.thin_at(70.0, 3) == 0.0, "wider reach keeps grass beyond the base radius")
+	_check(is_equal_approx(GrassBuilder.thin_at(10.0, 3, wide), 1.0), "near density is unchanged by the wider reach")
 
 	await _manager(field)
 	_settings()

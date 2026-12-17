@@ -444,22 +444,28 @@ static func _box(verts: PackedVector3Array, cols: PackedColorArray, x0: float, z
 static func _manhole_mesh() -> ArrayMesh:
 	var verts := PackedVector3Array()
 	var cols := PackedColorArray()
-	var segs := 16
-	var core := Color(0.15, 0.14, 0.13)
-	var ribs := [Color(0.27, 0.25, 0.23), Color(0.17, 0.16, 0.15)]
-	var rim := Color(0.3, 0.29, 0.27)
-	var rings := [[0.0, 0.14, 0], [0.14, 0.4, 1], [0.4, MANHOLE_R, 2]]
-	for ring: Array in rings:
+	var iron := Color(0.14, 0.135, 0.13)
+	var rings := [
+		[0.0, 0.11, 8, 0.0, 0.0],
+		[0.11, 0.25, 16, 0.045, 0.0],
+		[0.25, 0.36, 24, -0.04, 0.5],
+		[0.36, 0.415, 32, 0.03, 0.0],
+		[0.415, 0.435, 32, -0.1, 0.0],
+		[0.435, MANHOLE_R, 32, 0.04, 0.0],
+	]
+	for ri in rings.size():
+		var ring: Array = rings[ri]
+		var r0: float = ring[0]
+		var r1: float = ring[1]
+		var segs: int = ring[2]
+		var contrast: float = ring[3]
+		var phase: float = ring[4]
 		for i in segs:
-			var a0 := TAU * float(i) / float(segs)
-			var a1 := TAU * float(i + 1) / float(segs)
-			var r0: float = ring[0]
-			var r1: float = ring[1]
-			var col := core
-			if ring[2] == 1:
-				col = ribs[i % 2]
-			elif ring[2] == 2:
-				col = rim
+			var a0 := TAU * (float(i) + phase) / float(segs)
+			var a1 := TAU * (float(i) + 1.0 + phase) / float(segs)
+			var wear := (_hash(i * 7 + 3, ri * 11 + 1) - 0.5) * 0.035
+			var tone := 0.5 + wear if ri == 4 else 1.0 + wear + (contrast if i % 2 == 0 else 0.0)
+			var col := Color(iron.r * tone * 1.02, iron.g * tone, iron.b * tone * 0.97)
 			_quad(verts, cols, Vector2(cos(a0), sin(a0)) * r0, Vector2(cos(a0), sin(a0)) * r1, Vector2(cos(a1), sin(a1)) * r1, Vector2(cos(a1), sin(a1)) * r0, col)
 	return _finish(verts, cols)
 

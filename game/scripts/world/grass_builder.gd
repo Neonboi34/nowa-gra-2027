@@ -7,6 +7,9 @@ const DENSITY := [0.0, 2.4, 4.6, 8.0]
 const RADIUS := [0.0, 30.0, 48.0, 68.0]
 const NEAR_FRACTION := 0.28
 const TIERS := [0.25, 0.5, 1.0]
+const MAX_REACH_SCALE := 1.5
+const ZOOM_FROM := 0.8
+const ZOOM_TO := 2.6
 
 const KIND_GRASS := 0.0
 const KIND_LAWN := 1.0
@@ -33,11 +36,15 @@ static func pack(data: Dictionary, src: Dictionary, origin: Array) -> Dictionary
 	}
 
 
-static func thin_at(dist: float, quality: int) -> float:
-	var end: float = RADIUS[quality]
-	if end <= 0.0:
+static func thin_at(dist: float, quality: int, reach_scale: float = 1.0) -> float:
+	var base: float = RADIUS[quality]
+	if base <= 0.0:
 		return 0.0
-	return 1.0 - smoothstep(end * NEAR_FRACTION, end, dist)
+	return 1.0 - smoothstep(base * NEAR_FRACTION, base * reach_scale, dist)
+
+
+static func reach_scale_for(zoom: float) -> float:
+	return lerpf(1.0, MAX_REACH_SCALE, smoothstep(ZOOM_FROM, ZOOM_TO, zoom))
 
 
 static func cells_per_side(field: Dictionary) -> int:

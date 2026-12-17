@@ -7,6 +7,7 @@ const TRAIL_PERIOD := 0.05
 const MAX_JOBS := 3
 const MAX_APPLY := 2
 const REFRESH := 0.2
+const REACH_RATE := 0.5
 const KEEP_MARGIN := 22.0
 const STAMP_ACTORS := 12
 const LIFE_WALKER := 2.4
@@ -15,6 +16,7 @@ const LIFE_VEHICLE := 14.0
 static var fields: Dictionary[Vector2i, Dictionary] = {}
 
 var quality := -1
+var reach_scale := 1.0
 var cell_count := 0
 var instance_total := 0
 var build_us := 0
@@ -59,14 +61,15 @@ func _exit_tree() -> void:
 	_wait_jobs()
 
 
-func update(focus: Vector3, bend: PlantBend, delta: float) -> void:
+func update(focus: Vector3, bend: PlantBend, delta: float, zoom: float = 1.0) -> void:
 	_clock += delta
 	_focus = focus
+	reach_scale = move_toward(reach_scale, GrassBuilder.reach_scale_for(zoom), delta * REACH_RATE)
 	var q := Settings.grass_quality
 	if q != quality:
 		_reset(q)
 	var end: float = GrassBuilder.RADIUS[quality]
-	RenderingServer.global_shader_parameter_set(&"grass_focus", Vector4(focus.x, focus.z, end * GrassBuilder.NEAR_FRACTION, end))
+	RenderingServer.global_shader_parameter_set(&"grass_focus", Vector4(focus.x, focus.z, end * GrassBuilder.NEAR_FRACTION, end * reach_scale))
 	RenderingServer.global_shader_parameter_set(&"grass_clock", _clock)
 	if quality <= 0:
 		return
@@ -170,7 +173,7 @@ func _near_dist(rect: Rect2) -> float:
 
 
 func _refresh() -> void:
-	var reach: float = GrassBuilder.RADIUS[quality] + KEEP_MARGIN
+	var reach: float = GrassBuilder.RADIUS[quality] * reach_scale + KEEP_MARGIN
 	var wanted: Array[Vector3i] = []
 	var wanted_d: Dictionary[Vector3i, float] = {}
 	for ck: Vector2i in fields:
@@ -211,8 +214,8 @@ func _refresh() -> void:
 		if _jobs.has(key):
 			continue
 		var d: float = wanted_d[key]
-		var need := GrassBuilder.tier_for(GrassBuilder.thin_at(maxf(d - 10.0, 0.0), quality))
-		if d > GrassBuilder.RADIUS[quality]:
+		var need := GrassBuilder.tier_for(GrassBuilder.thin_at(maxf(d - 10.0, 0.0), quality, reach_scale))
+		if d > GrassBuilder.RADIUS[quality] * reach_scale:
 			continue
 		if _cells.has(key) and int(_cells[key]["tier"]) >= need:
 			continue
@@ -309,14 +312,14 @@ func _apply_cell(cell: Dictionary) -> void:
 		return
 	var rect: Rect2 = cell["rect"]
 	var d := _near_dist(rect)
-	var thin := GrassBuilder.thin_at(d, quality)
+	var thin := GrassBuilder.thin_at(d, quality, reach_scale)
 	var mm := node.multimesh
 	var visible_n := GrassBuilder.visible_count(cell["ranks"], thin)
 	if mm.visible_instance_count != visible_n:
 		mm.visible_instance_count = visible_n
 	node.visible = visible_n > 0
 	var mid := rect.get_center().distance_to(Vector2(_focus.x, _focus.z))
-	var half: float = GrassBuilder.RADIUS[quality] * 0.5
+	var half: float = GrassBuilder.RADIUS[quality] * 0.5 * reach_scale
 	var far: bool = cell["far"]
 	if far and mid < half - 6.0:
 		far = false
