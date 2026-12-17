@@ -115,7 +115,7 @@ SLOPE_TREES = [
     [1345.0, 478.0, 2.8, 3], [1270.0, 300.0, 2.5, 2], [1285.0, 322.0, 2.2, 6], [1445.0, 145.0, 2.6, 3],
     [1395.0, 150.0, 2.2, 8], [1235.0, 270.0, 2.4, 2],
 ]
-TERRAIN_CELL = 4.0
+TERRAIN_CELL = 2.0
 TERRAIN_ORIGIN = (-64.0, -64.0)
 MINIMAP_MPP = 2.0
 LAMP_SPACING = 70.0
@@ -955,11 +955,15 @@ def make_terrain(wz):
     carve = wz.carve(fx[sel], fz[sel])
     flat = grid.ravel()
     flat[sel] += carve
-    grid = wz.enforce(flat.reshape(th, tw), TERRAIN_ORIGIN[0], TERRAIN_ORIGIN[1], TERRAIN_CELL)
+    grid = flat.reshape(th, tw)
     poly = wz.make_polygon(grid, TERRAIN_ORIGIN[0], TERRAIN_ORIGIN[1], TERRAIN_CELL)
     for _ in range(2):
         render = wz.apply_cut(grid, poly, fx, fz)
         poly = wz.make_polygon(render, TERRAIN_ORIGIN[0], TERRAIN_ORIGIN[1], TERRAIN_CELL)
+    bad, total, parts = wz.verify(grid, TERRAIN_ORIGIN[0], TERRAIN_ORIGIN[1], TERRAIN_CELL, poly)
+    print("water polygon parts", parts, "dry samples inside", bad, "of", total)
+    if bad:
+        raise SystemExit("walkable terrain above the water level inside the water polygon")
     valid = np.nonzero(water_zone.shapely.contains_xy(poly.buffer(4.6), fx, fz))[0]
     levels = np.full(tw * th, water_zone.NO_WATER, dtype=np.float64)
     levels[valid] = wz.level_raster_values(fx[valid], fz[valid])
@@ -1225,7 +1229,7 @@ def main():
                     fx, fz = wz.flow(wflat[i] + ox, wflat[i + 1] + oz)
                     wflow += [r2(fx), r2(fz)]
                 data["wflow"] = wflow
-            chunk_bridges = [[r2(b[0] - ox), r2(b[1] - oz), r2(b[2] - ox), r2(b[3] - oz), b[4], b[5], b[6]] for b in bridge_all
+            chunk_bridges = [[r2(b[0] - ox), r2(b[1] - oz), r2(b[2] - ox), r2(b[3] - oz), b[4], b[5], b[6], b[7]] for b in bridge_all
                              if int(((b[0] + b[2]) / 2) // CHUNK) == cx and int(((b[1] + b[3]) / 2) // CHUNK) == cz]
             if chunk_bridges:
                 data["bridges"] = chunk_bridges
