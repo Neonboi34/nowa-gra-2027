@@ -194,10 +194,11 @@ static func build(data: Dictionary, build_contact := true) -> Dictionary:
 	var extra: Array = []
 	var crops := CropBuilder.build(data, origin)
 	out["crop_rows"] = crops["rows"]
-	for part: Dictionary in [WaterBuilder.build(data, origin), crops]:
-		extra.append_array(part.get("meshes", []))
-		var pf: PackedVector3Array = part.get("faces", PackedVector3Array())
-		faces.append_array(pf)
+	var water := WaterBuilder.build(data, origin)
+	var rail_faces: PackedVector3Array = water["faces"]
+	extra.append_array(water["meshes"])
+	extra.append_array(crops.get("meshes", []))
+	faces.append_array(crops.get("faces", PackedVector3Array()))
 	out["faces"] = faces
 	out["extra"] = extra
 	var hk := _hash_keys(data.get("hk", []))
@@ -221,6 +222,9 @@ static func build(data: Dictionary, build_contact := true) -> Dictionary:
 		out["power_cables"] = power["cables"]
 	out["faces"] = all_faces
 	props.erase("box_faces")
+	rail_faces.append_array(props["rail_faces"])
+	out["rail_faces"] = rail_faces
+	props.erase("rail_faces")
 	var sight_buildings: Array = data.get("buildings", [])
 	if not site.is_empty():
 		out["commercial_sites"] = site
@@ -266,6 +270,7 @@ class BoxRuns:
 	extends RefCounted
 
 	var faces := PackedVector3Array()
+	var rail_faces := PackedVector3Array()
 	var _kind := -1
 	var _yaw := 0.0
 	var _a := Vector2.ZERO
@@ -296,8 +301,8 @@ class BoxRuns:
 	func flush() -> void:
 		if _kind < 0:
 			return
-		_kind = -1
 		_emit(_a, _b, 0)
+		_kind = -1
 
 	func _extent(p: Vector2) -> Vector2:
 		var ez := Vector2(sin(_yaw), cos(_yaw))
@@ -348,8 +353,9 @@ class BoxRuns:
 				for sz in [-1.0, 1.0]:
 					var q: Vector2 = pt + ez * (hz * float(sz))
 					p.append(Vector3(q.x, yy, q.y))
+		var target := rail_faces if _kind == 69 else faces
 		for q in [[4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]]:
-			faces.append_array(PackedVector3Array([p[q[0]], p[q[1]], p[q[2]], p[q[0]], p[q[2]], p[q[3]]]))
+			target.append_array(PackedVector3Array([p[q[0]], p[q[1]], p[q[2]], p[q[0]], p[q[2]], p[q[3]]]))
 
 
 static func _bridge_cuts(bridges: Array, origin: Array) -> Array:
@@ -3150,7 +3156,7 @@ static func _prop_buffers(props: Array, origin: Array, hk: Dictionary = {}) -> D
 		pool.append_array(ex[PropMeshes.POOL])
 		ex.erase(PropMeshes.POOL)
 	runs.flush()
-	var out := {"box_faces": runs.faces,PropMeshes.BENCH: bench, PropMeshes.STREET_LAMP: street_lamp, PropMeshes.PARK_LAMP: park_lamp,
+	var out := {"box_faces": runs.faces, "rail_faces": runs.rail_faces, PropMeshes.BENCH: bench, PropMeshes.STREET_LAMP: street_lamp, PropMeshes.PARK_LAMP: park_lamp,
 		PropMeshes.LAMP_HEAD: lamp_head, PropMeshes.PARK_HEAD: park_head, PropMeshes.POOL: pool,
 		PropMeshes.BIN: bin, PropMeshes.LITTER: litter, PropMeshes.FLOWER_BED: bed, PropMeshes.FLOWER_HEADS: heads,
 		PropMeshes.TUFT: tuft, PropMeshes.WILD_HEADS: wild, PropMeshes.ROCK: rock, PropMeshes.BUSH: bush, "cols": cols}

@@ -229,10 +229,16 @@ static func begin_attach(chunk: Node3D, built: Dictionary) -> Dictionary:
 	manager.set_physics_process(false)
 	var body := _new_body()
 	var work: Array = []
+	var rails: Array = []
 	for group: Dictionary in [props, trees]:
 		for entry: Dictionary in group.get("breakables", []):
-			work.append([group, entry])
-	return {"manager": manager, "body": body, "work": work, "next": 0, "cylinders": {}}
+			if entry["kind"] in [12, "light_fence", 36, 37]:
+				rails.append([group, entry])
+			else:
+				work.append([group, entry])
+	var rail_start := work.size()
+	work.append_array(rails)
+	return {"manager": manager, "body": body, "rail_start": rail_start, "work": work, "next": 0, "cylinders": {}}
 
 
 static func _new_body() -> StaticBody3D:
@@ -253,6 +259,12 @@ static func step_attach(state: Dictionary, budget_us: int) -> bool:
 	var t_end := Time.get_ticks_usec() + budget_us
 	var i: int = state["next"]
 	while i < work.size():
+		if i >= int(state["rail_start"]) and not body.is_in_group(&"thin_rails"):
+			if not body.get_shape_owners().is_empty():
+				manager.add_child(body)
+				body = _new_body()
+				state["body"] = body
+			body.add_to_group(&"thin_rails")
 		var group: Dictionary = work[i][0]
 		var entry: Dictionary = work[i][1]
 		i += 1

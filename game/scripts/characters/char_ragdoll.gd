@@ -45,6 +45,7 @@ var _hmap: HeightMapShape3D
 var _ground_c := Vector2(INF, INF)
 var _ignore: PhysicsBody3D
 var _ignore_t := 0.0
+var _rails: Array[StaticBody3D] = []
 
 
 static func create(body: CharBody, vel: Vector3, push: Vector3, hit_y: float, lift: float, ignore: PhysicsBody3D) -> CharRagdoll:
@@ -173,6 +174,13 @@ func _build(body: CharBody, vel: Vector3, push: Vector3, hit_y: float, lift: flo
 		_ignore_t = 0.25
 		for rb in parts:
 			rb.add_collision_exception_with(ignore)
+	if ignore is Vehicle and (ignore as Vehicle).two_wheel:
+		for node in get_tree().get_nodes_in_group(&"thin_rails"):
+			var rail := node as StaticBody3D
+			if rail.get_world_3d() == get_world_3d():
+				_rails.append(rail)
+				for rb in parts:
+					rb.add_collision_exception_with(rail)
 	_ground = StaticBody3D.new()
 	_ground.collision_layer = GROUND_LAYER
 	_ground.collision_mask = 0
@@ -248,6 +256,12 @@ func _physics_process(delta: float) -> void:
 		if _ignore_t <= 0.0 and is_instance_valid(_ignore):
 			for rb in parts:
 				rb.remove_collision_exception_with(_ignore)
+	if age >= 1.25 and not _rails.is_empty():
+		for rail in _rails:
+			if is_instance_valid(rail):
+				for rb in parts:
+					rb.remove_collision_exception_with(rail)
+		_rails.clear()
 	var vmax := 0.0
 	for rb in parts:
 		vmax = maxf(vmax, rb.linear_velocity.length())
