@@ -66,6 +66,7 @@ var doors: InteriorManager
 var door_share := 0.3
 var door_spawn_share := 0.2
 var _door_t := 3.0
+var _last_hour := -1.0
 var _door_exits: Array[Dictionary] = []
 const DOOR_PERIOD := 2.5
 const DOOR_MAX := 3
@@ -264,6 +265,7 @@ func _door_step(delta: float) -> void:
 		_door_exits.remove_at(i)
 		if (e["pos"] as Vector2).distance_to(fp) < despawn_dist * 0.7:
 			_spawn_at_door(e["pos"], e["out"])
+	_routine_step(fp)
 	var using := 0
 	for p in peds:
 		if is_instance_valid(p) and (p as Pedestrian).mode == Pedestrian.Mode.DOOR:
@@ -274,6 +276,66 @@ func _door_step(delta: float) -> void:
 		_try_door_enter(fp)
 	elif _rng.randf() < door_spawn_share:
 		_try_door_spawn(fp)
+
+
+func _crossed(prev: float, now: float, h: float) -> bool:
+	if prev < 0.0:
+		return false
+	if prev <= now:
+		return prev < h and h <= now
+	return prev < h or h <= now
+
+
+func _routine_step(fp: Vector2) -> void:
+	var now := Atmosphere.hour
+	var prev := _last_hour
+	_last_hour = now
+	var events: Array[Array] = []
+	if _crossed(prev, now, InteriorPopulation.OPEN_TO):
+		events.append(["shop", false])
+	if _crossed(prev, now, InteriorPopulation.OPEN_FROM):
+		events.append(["shop", true])
+	if _crossed(prev, now, InteriorPopulation.LEAVE_FROM):
+		events.append(["home", false])
+	if _crossed(prev, now, InteriorPopulation.RETURN_AT):
+		events.append(["home", true])
+	for ev in events:
+		var n := 0
+		for rec: Dictionary in streamer.buildings_near(fp, 60.0):
+			if n >= 3:
+				break
+			var lk := InteriorLayout.kind_for(String(rec["k"]))
+			var want := "shop" if lk == "shop" else ("home" if lk == "house" or lk == "apartment" else "")
+			if want != ev[0] or not doors.enterable(rec):
+				continue
+			var d := doors.door_info(rec)
+			if d.is_empty() or _rng.randf() > 0.5:
+				continue
+			var dpos: Vector2 = d["pos"]
+			var out: Vector2 = d["out"]
+			if ev[1]:
+				if _spawn_walker_to_door(dpos, out):
+					n += 1
+			elif _spawn_at_door(dpos, out):
+				n += 1
+
+
+func _spawn_walker_to_door(dpos: Vector2, out: Vector2) -> bool:
+	var start := dpos + out * 9.0
+	if on_road(start) or not LookPool.available(LookPool.Mode.RANDOM) or net.nearest(start, 30.0).is_empty():
+		return false
+	var front := dpos + out * 0.6
+	if on_road(front) or not _off_road_link(start, front):
+		return false
+	var ped := Pedestrian.new()
+	ped.manager = self
+	add_child(ped)
+	ped.global_position = Terrain.at2(start)
+	ped._snap_feet(0.0)
+	ped.speed = _rng.randf_range(1.05, 1.5)
+	peds.append(ped)
+	ped.go_door(dpos)
+	return true
 
 
 func _door_of_rec(rec: Dictionary) -> Dictionary:

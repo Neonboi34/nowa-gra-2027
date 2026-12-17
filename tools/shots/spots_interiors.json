@@ -157,6 +157,116 @@
     8.0,
     9.0
    ]
+  },
+  {
+   "x": 340,
+   "z": 340,
+   "mode": "iso",
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.0,
+   "yaw": 45,
+   "interior": true,
+   "hour": 12,
+   "name": "stairwell",
+   "ikind": "blok",
+   "ihs": 15,
+   "ih": 14.0,
+   "ilocal": [
+    2.6,
+    7.0
+   ]
+  },
+  {
+   "x": 340,
+   "z": 340,
+   "mode": "iso",
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.0,
+   "yaw": 45,
+   "interior": true,
+   "hour": 12,
+   "name": "upper_stairwell",
+   "ikind": "blok",
+   "ihs": 15,
+   "ih": 14.0,
+   "ifloor": 1,
+   "ilocal": [
+    2.6,
+    12.0
+   ]
+  },
+  {
+   "x": 340,
+   "z": 340,
+   "mode": "iso",
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.0,
+   "yaw": 45,
+   "interior": true,
+   "hour": 12,
+   "name": "upper_flat",
+   "ikind": "blok",
+   "ihs": 15,
+   "ih": 14.0,
+   "ifloor": 1,
+   "ilocal": [
+    14.0,
+    8.0
+   ]
+  },
+  {
+   "x": 340,
+   "z": 340,
+   "mode": "iso",
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.0,
+   "yaw": 45,
+   "interior": true,
+   "hour": 12,
+   "name": "house_upper",
+   "ikind": "house",
+   "ihs": 11,
+   "ih": 9.0,
+   "ifloor": 1,
+   "ilocal": [
+    10.0,
+    3.0
+   ]
+  },
+  {
+   "x": 340,
+   "z": 340,
+   "mode": "iso",
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.0,
+   "yaw": 45,
+   "interior": true,
+   "hour": 23,
+   "name": "bed_lying",
+   "ikind": "house",
+   "ihs": 12,
+   "ilocal": [
+    3.0,
+    10.0
+   ]
+  },
+  {
+   "name": "outside_door",
+   "x": 340,
+   "z": 340,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.6,
+   "yaw": 225,
+   "door_search": true,
+   "door_dist": 4.0
   }
  ]
 }

@@ -44,6 +44,7 @@ var shops: Shops
 var missions: MissionManager
 var jobs: OddJobs
 var interiors: InteriorManager
+var outside_doors: OutsideDoors
 var phone: JobPhone
 var spawn_point := Vector3.ZERO
 var _focus_timer := 0.0
@@ -291,6 +292,13 @@ func _ready() -> void:
 	add_child(interiors)
 	interact.interiors = interiors
 	pedestrians.doors = interiors
+	outside_doors = OutsideDoors.new()
+	outside_doors.name = "OutsideDoors"
+	outside_doors.player = player
+	outside_doors.streamer = streamer
+	outside_doors.peds = pedestrians
+	outside_doors.manager = interiors
+	add_child(outside_doors)
 	hud.set_credit(streamer.region.get("attribution", ""))
 	if streamer.world_pieces == null:
 		hud.minimap.setup(streamer.region_dir, streamer.region)

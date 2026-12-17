@@ -16,6 +16,8 @@ var collider_count := 0
 var current := -1
 var doors: Array[Dictionary] = []
 var lit: Array[bool] = []
+var fx: Array[Dictionary] = []
+var _clock := 0.0
 var _night := -1.0
 
 
@@ -114,7 +116,7 @@ func tick_doors(delta: float, actors: Array[Vector2], cam_dir: Vector2) -> void:
 			if dist < near_d:
 				near_d = dist
 				side = (a.y - pos.y) if d["axis"] == 1 else (a.x - pos.x)
-		var goal := 1.0 if near_d < DOOR_TRIGGER else 0.0
+		var goal := 1.0 if near_d < DOOR_TRIGGER and not d.has("locked") else 0.0
 		if goal > 0.5 and absf(side) > 0.05:
 			d["side"] = signf(side)
 		var o: float = lerpf(d["open"], goal, k)
@@ -142,6 +144,51 @@ func tick_doors(delta: float, actors: Array[Vector2], cam_dir: Vector2) -> void:
 			ck = goal_k
 		d["k"] = ck
 		piv.scale = Vector3(1, ck, 1)
+
+
+func fx_label(i: int) -> String:
+	var f := fx[i]
+	var on: bool = f["on"]
+	match f["type"]:
+		"tv":
+			return "[F] Turn the TV off" if on else "[F] Turn the TV on"
+		"radio":
+			return "[F] Turn the radio off" if on else "[F] Turn the radio on"
+	return "[F] Use the tap"
+
+
+func toggle_fx(i: int) -> void:
+	var f := fx[i]
+	var on: bool = not f["on"]
+	if f["type"] == "tap" and not on:
+		return
+	f["on"] = on
+	f["t"] = 0.0
+	if f["type"] == "tv":
+		(f["quad"] as Node3D).visible = on
+	var pl := f["audio"] as AudioStreamPlayer3D
+	if pl != null:
+		if on:
+			pl.play()
+		else:
+			pl.stop()
+
+
+func tick_fx(delta: float) -> void:
+	_clock += delta
+	for f in fx:
+		var light: OmniLight3D = f["light"]
+		if f["type"] == "tap":
+			if f["on"]:
+				f["t"] = float(f["t"]) + delta
+				if float(f["t"]) > 6.0:
+					f["on"] = false
+					(f["audio"] as AudioStreamPlayer3D).stop()
+			continue
+		if light != null:
+			var a: float = rooms[f["room"]]["alpha"]
+			var flick := 0.72 + 0.28 * sin(_clock * 23.0 + float(f["seed"])) * sin(_clock * 7.3)
+			light.light_energy = 1.3 * flick * a if f["on"] else 0.0
 
 
 func set_lit(room: int, on: bool) -> void:

@@ -86,19 +86,32 @@ func use() -> void:
 	player.body.hold(CharBody.Gesture.SIT)
 
 
-func sit_at(at: Vector2, yaw: float) -> void:
+func lie_at(at: Vector2, yaw: float) -> void:
+	sit_at(at, yaw, 0.0, true)
+
+
+func sit_at(at: Vector2, yaw: float, lift := 0.0, lie := false) -> void:
 	if _state != State.NONE or not player.can_interact():
 		return
 	_seat_custom = true
 	_seat_at = at
 	_seat_yaw = yaw
 	_state = State.SIT
-	player.body.hold(CharBody.Gesture.SIT)
+	if lie:
+		player.body.lying = true
+		player.body.rotation.x = PI * 0.5
+		player.body.position.y = InteriorLayout.LIE_LIFT
+	else:
+		player.body.hold(CharBody.Gesture.SIT)
+		player.body.position.y = lift
 
 
 func stand() -> void:
 	match _state:
 		State.SIT:
+			player.body.lying = false
+			player.body.rotation.x = 0.0
+			player.body.position.y = 0.0
 			player.body.stop_gesture(CharBody.Gesture.SIT)
 			if peds != null and not _seat_custom:
 				peds.release_seat(_seat_key)

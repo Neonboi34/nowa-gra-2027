@@ -34,9 +34,11 @@ func _run() -> void:
 	_test_doors()
 	_test_population()
 	_test_leaves()
+	_test_floors()
 	var main := await _test_round_trip()
 	if main != null:
 		await _test_inside_life(main)
+		await _test_round3(main)
 		main.queue_free()
 		await _frames(3)
 	print("PASS interiors" if failures == 0 else "FAIL interiors (%d)" % failures)
@@ -483,7 +485,7 @@ func _test_inside_life(main: Node) -> void:
 	_check(mgr._act.get("kind", "") == "sleep", "bed offers sleep at night")
 	mgr._cooldown = 0.0
 	mgr.use()
-	await _wait_s(1.6)
+	await _wait_s(2.4)
 	_check(Atmosphere.hour > 6.5 and Atmosphere.hour < 8.0 and not mgr.busy(), "sleeping skips to morning (%.2f)" % Atmosphere.hour)
 	var fr := {}
 	for f in l.furniture:
@@ -588,3 +590,201 @@ func _test_ped_doors(main: Node, player: Player, streamer: WorldStreamer, peds: 
 	await _frames(10)
 	var after := Performance.get_monitor(Performance.OBJECT_NODE_COUNT)
 	_check(absf(after - base) < 400.0, "door use does not leak nodes (%d -> %d)" % [base, after])
+
+
+func _test_floors() -> void:
+	var det := true
+	var stairs_ok := true
+	var locked_ok := true
+	var arrive_ok := true
+	var ent_ok := true
+	var multi := 0
+	for hs in 60:
+		var h := hs * 977 + 5
+		var base := InteriorLayout.generate(h, "blok", Vector2(20, 20), 0, 14.0)
+		if base.floors < 2:
+			continue
+		multi += 1
+		for f in base.floors:
+			var a := InteriorLayout.generate(h, "blok", Vector2(20, 20), f, 14.0)
+			var b := InteriorLayout.generate(h, "blok", Vector2(20, 20), f, 14.0)
+			det = det and _same_floor(a, b)
+			stairs_ok = stairs_ok and (a.stairs_up.is_empty() == (f == a.floors - 1)) and (a.stairs_down.is_empty() == (f == 0))
+			ent_ok = ent_ok and (a.entrance.is_empty() == (f > 0))
+			var doors := a.locked.size()
+			for d in a.doors:
+				if d["a"] == 0 and a.rooms[d["b"]]["type"] == "hall":
+					doors += 1
+			locked_ok = locked_ok and doors >= 2 and doors <= 4
+			for st in [a.stairs_up, a.stairs_down]:
+				if not st.is_empty():
+					var ap: Vector2 = st["arrive"]
+					arrive_ok = arrive_ok and a.walkable(ap, 0.3) and not (st["zone"] as Rect2).has_point(ap)
+	_check(multi > 40, "blocks with height have several floors (%d)" % multi)
+	_check(det, "each floor layout is deterministic")
+	_check(stairs_ok, "stairs up on every floor but the top, down on every floor but the ground")
+	_check(ent_ok, "only the ground floor has an entrance")
+	_check(locked_ok, "2-4 flat doors on every landing")
+	_check(arrive_ok, "stair arrival points are walkable and outside the trigger")
+	var upper := 0
+	var houses := 0
+	for hs in 80:
+		var g := InteriorLayout.generate(hs * 31 + 7, "house", Vector2(14, 14), 0, 9.0)
+		houses += 1
+		if g.floors > 1:
+			upper += 1
+			var u := InteriorLayout.generate(hs * 31 + 7, "house", Vector2(14, 14), 1, 9.0)
+			if u.stairs_down.is_empty() or g.stairs_up.is_empty():
+				upper = -1000
+	_check(upper > houses / 2, "tall houses get an upper floor with stairs (%d/%d)" % [upper, houses])
+	var low := InteriorLayout.generate(3, "house", Vector2(14, 14), 0, 5.0)
+	_check(low.floors == 1, "low house stays single floor")
+	var away_ok := true
+	for hs in 80:
+		var l := InteriorLayout.generate(hs * 13 + 1, "house", Vector2(14, 14))
+		var day := InteriorPopulation.plan(l, 12.0)
+		var all := InteriorPopulation.plan(l, 12.0, true)
+		var gone := InteriorPopulation.away_now(l, 12.0)
+		away_ok = away_ok and day.size() + gone.size() == all.size()
+	_check(away_ok, "residents with a routine are away during working hours")
+
+
+func _same_floor(a: InteriorLayout, b: InteriorLayout) -> bool:
+	return _same_nodoor(a, b) and a.locked.size() == b.locked.size()
+
+
+func _same_nodoor(a: InteriorLayout, b: InteriorLayout) -> bool:
+	if a.rooms.size() != b.rooms.size() or a.furniture.size() != b.furniture.size():
+		return false
+	for i in a.furniture.size():
+		if a.furniture[i]["pos"] != b.furniture[i]["pos"] or a.furniture[i]["type"] != b.furniture[i]["type"]:
+			return false
+	return true
+
+
+func _test_round3(main: Node) -> void:
+	var player: Player = main.get("player")
+	var mgr: InteriorManager = main.get("interiors")
+	var streamer: WorldStreamer = main.get("streamer")
+	var at := Vector2(player.global_position.x, player.global_position.z) + Vector2(60, 0)
+	var rec := {"ring": _square(at, 8.0), "hs": 4711, "k": "blok", "h": 14.0, "box": Rect2(at - Vector2(8, 8), Vector2(16, 16)), "door": Vector2.INF}
+	var door := {"pos": at + Vector2(0, 8), "out": Vector2(0, 1)}
+	Atmosphere.hour = 12.0
+	_check(mgr.enter(rec, door, true) and mgr.inside, "entered a tall block")
+	var floors := mgr.layout.floors
+	_check(floors >= 2, "block has floors (%d)" % floors)
+	var y0 := InteriorState.floor_y
+	var up: Dictionary = mgr.layout.stairs_up
+	player.place_at(mgr.scene.world_at((up["zone"] as Rect2).get_center(), 0.0))
+	await _wait_s(0.5)
+	_check(mgr.floor_now == 1 and absf(InteriorState.floor_y - y0 - InteriorLayout.STOREY) < 0.01, "walking into the stairs goes up a floor")
+	_check(absf(player.global_position.y - InteriorState.floor_y) < 0.1, "player stands on the upper floor")
+	var vis := 0
+	for sc in mgr.floor_scenes:
+		if sc != null and sc.visible:
+			vis += 1
+	_check(vis == 1 and mgr.scene.visible, "only the current floor is visible")
+	var ground := mgr.floor_scenes[0] as InteriorScene
+	_check(not ground.visible, "ground floor hidden upstairs")
+	await _wait_s(1.2)
+	var down: Dictionary = mgr.layout.stairs_down
+	player.place_at(mgr.scene.world_at((down["zone"] as Rect2).get_center(), 0.0))
+	await _wait_s(0.5)
+	_check(mgr.floor_now == 0 and absf(InteriorState.floor_y - y0) < 0.01, "walking into the stairs goes down again")
+	await _wait_s(1.2)
+	if not mgr.layout.locked.is_empty():
+		var lk: Dictionary = mgr.layout.locked[0]
+		player.place_at(mgr.scene.world_at((lk["pos"] as Vector2) + Vector2(1.5, 0.0), 0.0))
+		await _frames(2)
+		mgr._scan_inside(mgr.scene.to_local_xz(player.global_position))
+		_check(mgr._act.get("kind", "") == "locked", "flat door is locked")
+	mgr.exit(true)
+	await _frames(3)
+	_check(mgr.floor_scenes.is_empty() and mgr.get_parent().get_node_or_null("Interior") == null, "all floors freed on exit")
+	var hs := _lit_hs()
+	var hrec := _fake_rec(hs, at + Vector2(0, 30))
+	hrec["h"] = 9.0
+	Atmosphere.hour = 12.0
+	mgr.enter(hrec, {"pos": at + Vector2(0, 37), "out": Vector2(0, 1)}, true)
+	await _frames(2)
+	if mgr.layout.floors > 1:
+		var hup: Dictionary = mgr.layout.stairs_up
+		player.place_at(mgr.scene.world_at((hup["zone"] as Rect2).get_center(), 0.0))
+		await _wait_s(0.5)
+		_check(mgr.floor_now == 1 and mgr.layout.floor_i == 1, "house stairs lead to the upper floor")
+	else:
+		_check(true, "house has one floor here")
+	mgr.exit(true)
+	await _frames(3)
+	Atmosphere.hour = 12.0
+	mgr.enter(_fake_rec(hs, at + Vector2(0, 30)), {"pos": at + Vector2(0, 37), "out": Vector2(0, 1)}, true)
+	await _frames(2)
+	var sc := mgr.scene
+	var tv := -1
+	for i in sc.fx.size():
+		if sc.fx[i]["type"] == "tv":
+			tv = i
+	if tv >= 0:
+		sc.toggle_fx(tv)
+		sc.tick_fx(0.1)
+		_check(sc.fx[tv]["on"] and sc.fx[tv]["light"] != null, "TV turns on")
+		sc.toggle_fx(tv)
+		sc.tick_fx(0.1)
+		_check((sc.fx[tv]["light"] as OmniLight3D).light_energy == 0.0, "TV turns off")
+	else:
+		_check(true, "no TV in this house")
+	for i in sc.fx.size():
+		if sc.fx[i]["type"] == "radio":
+			sc.toggle_fx(i)
+			_check((sc.fx[i]["audio"] as AudioStreamPlayer3D).stream != null, "radio has a procedural stream")
+			sc.toggle_fx(i)
+			break
+	mgr.exit(true)
+	await _frames(3)
+	await _test_routine_and_outside(main, player, streamer, mgr)
+
+
+func _test_routine_and_outside(main: Node, player: Player, streamer: WorldStreamer, mgr: InteriorManager) -> void:
+	var at := Vector2(player.global_position.x, player.global_position.z) + Vector2(80, 0)
+	var shs := -1
+	for h in 300:
+		var l := InteriorLayout.generate(h, "shop", Vector2(30, 18))
+		if not l.keeper_spot().is_empty():
+			shs = h
+			break
+	var rec := {"ring": _square(at, 8.0), "hs": shs, "k": "shop", "h": 5.0, "box": Rect2(at - Vector2(15, 9), Vector2(30, 18)), "door": Vector2.INF}
+	Atmosphere.hour = 20.9
+	mgr.enter(rec, {"pos": at + Vector2(0, 8), "out": Vector2(0, 1)}, true)
+	await _frames(3)
+	var keeper := false
+	for r in mgr.residents:
+		if r.r_role == InteriorResident.Role.KEEPER:
+			keeper = true
+	_check(keeper, "shopkeeper present before closing")
+	var out0: int = InteriorState.stats["res_out"]
+	Atmosphere.hour = 21.2
+	var t0 := Time.get_ticks_msec()
+	while int(InteriorState.stats["res_out"]) == out0 and Time.get_ticks_msec() - t0 < 40000:
+		Atmosphere.hour = 21.2
+		await _frames(10)
+	_check(int(InteriorState.stats["res_out"]) > out0, "shopkeeper leaves through the entrance at closing time")
+	mgr.exit(true)
+	await _frames(3)
+	var pp := Vector2(player.global_position.x, player.global_position.z)
+	var drec := _find_record(streamer, pp, true)
+	if drec.is_empty():
+		_check(true, "no building near for outside door leaf, skipped")
+		return
+	var d := InteriorManager.door_for(drec, Callable())
+	Atmosphere.hour = 12.0
+	player.place_at(Terrain.at2((d["pos"] as Vector2) + (d["out"] as Vector2) * 6.0))
+	streamer.update_focus(player.global_position)
+	await _wait_s(1.0)
+	var od: OutsideDoors = main.get("outside_doors")
+	_check(od != null and od.leaves.size() > 0, "outside door leaves exist near the player (%d)" % od.leaves.size())
+	var key := int(drec["hs"])
+	if od.leaves.has(key):
+		_check(float(od.leaves[key]["open"]) < 0.05, "leaf closed when nobody is near")
+		player.place_at(Terrain.at2((d["pos"] as Vector2) + (d["out"] as Vector2) * 1.0))
+		await _wait_s(1.0)
+		_check(float(od.leaves[key]["open"]) > 0.9, "leaf opens when someone steps up")

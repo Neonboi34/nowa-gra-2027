@@ -166,6 +166,7 @@ var _kick := PackedVector3Array()
 var _gs := 1.0
 var _hips_cur := Vector3.ZERO
 var _pose_snap := true
+var lying := false
 var _vis_yaw := 0.0
 var _vis_init := false
 var _vis_w := 0.0
@@ -1462,7 +1463,7 @@ func _animate(dt: float) -> void:
 			_g_out = true
 	if _entry_active:
 		_animate_entry_pose()
-	var plant := not _entry_active and _getup_t < 0.0 and _stag_t < 0.0 and _crouch < 0.05 and _g != Gesture.ROLL and spd < 0.12 and _gw < 0.1 and _g != Gesture.SIT and WaterState.depth_at(global_position.x, global_position.z) <= WaterState.SWIM_OUT
+	var plant := not _entry_active and _getup_t < 0.0 and _stag_t < 0.0 and _crouch < 0.05 and _g != Gesture.ROLL and spd < 0.12 and _gw < 0.1 and _g != Gesture.SIT and not lying and WaterState.depth_at(global_position.x, global_position.z) <= WaterState.SWIM_OUT
 	_write(dt)
 	if aim_left_ik > 0.01:
 		_aim_support_ik(aim_left_ik)

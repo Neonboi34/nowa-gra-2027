@@ -4,6 +4,10 @@ extends RefCounted
 const OPEN_FROM := 7.0
 const OPEN_TO := 21.0
 const ENTRANCE_CLEAR := 3.4
+const AWAY_FROM := 8.5
+const AWAY_TO := 17.5
+const LEAVE_FROM := 8.0
+const RETURN_AT := 17.5
 
 
 static func shop_open(hour: float) -> bool:
@@ -34,13 +38,15 @@ static func _count(l: InteriorLayout, hour: float, rng: RandomNumberGenerator) -
 	return table[rng.randi() % table.size()]
 
 
-static func plan(l: InteriorLayout, hour: float) -> Array[Dictionary]:
+static func plan(l: InteriorLayout, hour: float, include_away := false) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	if closed(l, hour):
 		return out
 	var rng := RandomNumberGenerator.new()
-	rng.seed = l.hs * 40503 + int(hour / 3.0) * 7919 + 11
-	var ent: Vector2 = l.entrance["pos"]
+	rng.seed = l.hs * 40503 + int(hour / 3.0) * 7919 + 11 + l.floor_i * 131
+	var ent := Vector2(-99, -99)
+	if not l.entrance.is_empty():
+		ent = l.entrance["pos"]
 	var taken := {}
 	if l.kind == "shop":
 		var ks := l.keeper_spot()
@@ -73,6 +79,10 @@ static func plan(l: InteriorLayout, hour: float) -> Array[Dictionary]:
 				info["yaw"] = s["yaw"]
 				info["seat"] = true
 				info["seat_type"] = s["type"]
+				info["lift"] = s["lift"]
+				if s["type"] == "bed" and (hour >= 23.0 or hour < 5.0) and rng.randf() < 0.6:
+					info["lie"] = true
+					info["pos"] = s["lie"]
 				spot_done = true
 		if not spot_done:
 			var rooms_ok: Array[int] = []
@@ -88,5 +98,22 @@ static func plan(l: InteriorLayout, hour: float) -> Array[Dictionary]:
 			info["room"] = room
 			info["pos"] = p
 			info["yaw"] = rng.randf() * TAU
+		if info["role"] == "resident":
+			info["out"] = int(info["seed"]) % 3 == 0
 		out.append(info)
+	var kept: Array[Dictionary] = []
+	for info in out:
+		if not include_away and info.get("out", false) and hour >= AWAY_FROM and hour < AWAY_TO:
+			continue
+		kept.append(info)
+	return kept
+
+
+static func away_now(l: InteriorLayout, hour: float) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if hour < AWAY_FROM or hour >= AWAY_TO or l.kind == "shop":
+		return out
+	for info in plan(l, hour, true):
+		if info.get("out", false):
+			out.append(info)
 	return out

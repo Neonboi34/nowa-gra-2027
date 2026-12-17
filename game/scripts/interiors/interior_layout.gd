@@ -26,6 +26,9 @@ const SIZES := {
 }
 const FLAT := ["rug", "mat"]
 const KEEPER_GAP := 1.7
+const STOREY := 5.0
+const SEAT_LIFT := {"chair": 0.15, "sofa": 0.2, "bench": 0.0, "bed": 0.1}
+const LIE_LIFT := 1.1
 
 const WALL_COLORS: Array[Color] = [
 	Color(0.86, 0.8, 0.66), Color(0.74, 0.82, 0.78), Color(0.84, 0.7, 0.66), Color(0.7, 0.76, 0.86),
@@ -49,6 +52,11 @@ var doors: Array[Dictionary] = []
 var entrance := {}
 var furniture: Array[Dictionary] = []
 var bounds := Rect2()
+var floor_i := 0
+var floors := 1
+var stairs_up := {}
+var stairs_down := {}
+var locked: Array[Dictionary] = []
 var _rng := RandomNumberGenerator.new()
 var _reserved: Array[Rect2] = []
 
@@ -70,16 +78,33 @@ static func kind_for(building_kind: String) -> String:
 	return "generic"
 
 
-static func generate(hash_seed: int, building_kind: String, footprint := Vector2(12, 12)) -> InteriorLayout:
+static func floors_for(building_kind: String, h: float) -> int:
+	match kind_for(building_kind):
+		"apartment":
+			return clampi(roundi(h / 3.2), 1, 8)
+		"house":
+			return 2 if h > 7.0 and building_kind != "farm" else 1
+	return 1
+
+
+static func generate(hash_seed: int, building_kind: String, footprint := Vector2(12, 12), floor_index := 0, height := 0.0) -> InteriorLayout:
 	var l := InteriorLayout.new()
 	l.hs = hash_seed
-	l._rng.seed = hash_seed * 2654435761 + 977
+	l._rng.seed = hash_seed * 2654435761 + 977 + floor_index * 104729
 	l.kind = kind_for(building_kind)
+	l.floor_i = floor_index
+	l.floors = floors_for(building_kind, height)
 	match l.kind:
 		"house":
-			l._house(building_kind == "farm", footprint)
+			if floor_index > 0:
+				l._house_upper()
+			else:
+				l._house(building_kind == "farm", footprint)
 		"apartment":
-			l._apartment(building_kind == "kamienica")
+			if l.floors > 1:
+				l._tower(building_kind == "kamienica")
+			else:
+				l._apartment(building_kind == "kamienica")
 		"shop":
 			l._shop(footprint)
 		"warehouse":
@@ -178,6 +203,47 @@ func _apartment(old: bool) -> void:
 	title = "Tenement" if old else "Apartment Block"
 
 
+func _house_upper() -> void:
+	var land := _room("hall", 0, 0, 7.0, 9.6)
+	var a := _room("bedroom", 7.0, 0, 14.0, 4.8)
+	var b := _room("bedroom", 7.0, 4.8, 14.0, 9.6)
+	var bath := _room("bath", 14.0, 0, 19.0, 4.8)
+	var c := _room("bedroom", 14.0, 4.8, 20.0, 9.6)
+	_link(land, a)
+	_link(land, b)
+	_link(a, bath)
+	_link(b, c)
+	title = "House"
+
+
+func _tower(old: bool) -> void:
+	var nflat := 1 + (_rng.randi() % 2)
+	var depth := 11.0 * float(nflat)
+	var st := _room("stair", 0, 0, 5.2, depth + 5.4)
+	for k in nflat:
+		var dz := 11.0 * float(k)
+		var kit := _room("kitchen", 5.2, dz, 11.4, dz + 6)
+		var hall := _room("hall", 5.2, dz + 6, 9.6, dz + 11)
+		var bed := _room("bedroom", 11.4, dz, 17.4, dz + 6)
+		var bath := _room("bath", 17.4, dz, 22.4, dz + 6)
+		var liv := _room("living", 9.6, dz + 6, 22.4, dz + 11)
+		_link(st, hall)
+		_link(hall, kit)
+		_link(hall, liv)
+		_link(liv, bed)
+		_link(liv, bath)
+	if floor_i == 0:
+		_enter_at(st, 2.6)
+	var extra := _rng.randi_range(1 if nflat == 1 else 0, 4 - nflat)
+	var z := 7.5
+	for k in extra:
+		if z > depth + 0.2:
+			break
+		locked.append({"room": st, "pos": Vector2(0.0, z)})
+		z += 4.8
+	title = "Tenement" if old else "Apartment Block"
+
+
 func _shop(fp: Vector2) -> void:
 	var area := fp.x * fp.y
 	var sub := hs % 7
@@ -242,8 +308,49 @@ func _finish() -> void:
 		lo = Vector2(minf(lo.x, rc.position.x), minf(lo.y, rc.position.y))
 		hi = Vector2(maxf(hi.x, rc.end.x), maxf(hi.y, rc.end.y))
 	bounds = Rect2(lo, hi - lo)
+	_place_stairs()
 	for i in rooms.size():
 		_furnish(i)
+
+
+func _place_stairs() -> void:
+	var all_walls := [SIDE_N, SIDE_E, SIDE_W, SIDE_S]
+	match kind:
+		"house":
+			if floors < 2:
+				return
+			if floor_i == 0:
+				var ok := false
+				for i in rooms.size():
+					if not ok and rooms[i]["type"] == "living":
+						ok = _stairs_put(i, all_walls, [0.0, 1.0, 0.5], "up")
+				if not ok:
+					floors = 1
+			else:
+				_stairs_put(0, [SIDE_N], [0.0], "down")
+		"apartment":
+			if floors < 2:
+				return
+			if floor_i < floors - 1:
+				_stairs_put(0, [SIDE_N], [0.5], "up")
+			if floor_i > 0:
+				_stairs_put(0, [SIDE_S], [0.5], "down")
+
+
+func _stairs_put(room: int, walls: Array, ts: Array, dir: String) -> bool:
+	if not _along(room, "stairs", walls, ts):
+		return false
+	var f := furniture[-1]
+	var s: Vector3 = f["size"]
+	var c := to_world(f, Vector2(0, s.z * 0.5 + 0.45))
+	var turned := absf(sin(f["yaw"])) > 0.5
+	var zs := Vector2(0.9, s.x - 0.4) if turned else Vector2(s.x - 0.4, 0.9)
+	var info := {"zone": Rect2(c - zs * 0.5, zs), "arrive": to_world(f, Vector2(0, s.z * 0.5 + 1.7)), "room": room, "dir": dir}
+	if dir == "up":
+		stairs_up = info
+	else:
+		stairs_down = info
+	return true
 
 
 func inner_rect(room: int) -> Rect2:
@@ -259,6 +366,9 @@ func door_zones(room: int) -> Array[Rect2]:
 		out.append(_zone(d["pos"], d["axis"], r))
 	if not entrance.is_empty() and entrance["room"] == room:
 		out.append(_zone(entrance["pos"], 1, r))
+	for lk in locked:
+		if lk["room"] == room:
+			out.append(_zone(lk["pos"], 0, r))
 	return out
 
 
@@ -495,15 +605,15 @@ func seats() -> Array[Dictionary]:
 		var yaw: float = f["yaw"] + PI
 		match f["type"]:
 			"chair":
-				out.append({"room": f["room"], "pos": to_world(f, Vector2(0, 0.05)), "yaw": yaw, "type": "chair", "furn": i})
+				out.append({"room": f["room"], "pos": to_world(f, Vector2(0, 0.05)), "yaw": yaw, "type": "chair", "furn": i, "lift": SEAT_LIFT["chair"]})
 			"sofa":
 				for sx in [-0.28, 0.28]:
-					out.append({"room": f["room"], "pos": to_world(f, Vector2(s.x * sx, 0.1)), "yaw": yaw, "type": "sofa", "furn": i})
+					out.append({"room": f["room"], "pos": to_world(f, Vector2(s.x * sx, 0.1)), "yaw": yaw, "type": "sofa", "furn": i, "lift": SEAT_LIFT["sofa"]})
 			"bench":
 				for sx in [-0.25, 0.25]:
-					out.append({"room": f["room"], "pos": to_world(f, Vector2(s.x * sx, 0.05)), "yaw": yaw, "type": "bench", "furn": i})
+					out.append({"room": f["room"], "pos": to_world(f, Vector2(s.x * sx, 0.05)), "yaw": yaw, "type": "bench", "furn": i, "lift": SEAT_LIFT["bench"]})
 			"bed":
-				out.append({"room": f["room"], "pos": to_world(f, Vector2(0, s.z * 0.5 - 0.7)), "yaw": yaw, "type": "bed", "furn": i})
+				out.append({"room": f["room"], "pos": to_world(f, Vector2(0, s.z * 0.5 - 0.7)), "yaw": yaw, "type": "bed", "furn": i, "lift": SEAT_LIFT["bed"], "lie": to_world(f, Vector2(0, s.z * 0.5 - 0.5))})
 	return out
 
 
