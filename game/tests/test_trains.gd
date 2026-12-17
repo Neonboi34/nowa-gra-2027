@@ -95,7 +95,7 @@ func _test_run_invariants() -> void:
 	var dwell_start: Array[float] = []
 	var last_phase: Array[int] = []
 	for t in sim.trains:
-		last.append(t.head)
+		last.append(t.head - t.dir * t.length * 0.5)
 		last_v.append(t.v)
 		dwell_start.append(-1.0)
 		last_phase.append(t.phase)
@@ -111,8 +111,8 @@ func _test_run_invariants() -> void:
 		sim.advance(dt, dt)
 		for k in sim.trains.size():
 			var t := sim.trains[k]
-			max_jump = maxf(max_jump, absf(t.head - last[k]) - maxf(t.v, last_v[k]) * dt)
-			last[k] = t.head
+			max_jump = maxf(max_jump, absf(t.head - t.dir * t.length * 0.5 - last[k]) - maxf(t.v, last_v[k]) * dt)
+			last[k] = t.head - t.dir * t.length * 0.5
 			last_v[k] = t.v
 			vmax = maxf(vmax, t.v)
 			if t.door > 0.01 and (t.phase != Train.Phase.DWELL or t.v > 0.01 or t.station < 0):

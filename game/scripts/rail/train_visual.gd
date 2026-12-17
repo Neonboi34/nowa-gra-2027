@@ -69,7 +69,10 @@ func update_pose() -> void:
 		var sp := absf((car.spec["bogies"] as PackedVector3Array)[1].z)
 		var front := line.lane_pos(s + sp, lane)
 		var back := line.lane_pos(s - sp, lane)
-		var dirv := (front - back).normalized()
+		var span := front - back
+		var dirv := span.normalized() if span.length_squared() > 0.0001 else line.tangent(s)
+		if dirv.length_squared() < 0.0001:
+			dirv = Vector3.FORWARD
 		var fwd := -dirv if car.flip else dirv
 		car.global_transform = Transform3D(Basis.looking_at(fwd, Vector3.UP), (front + back) * 0.5)
 

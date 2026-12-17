@@ -276,7 +276,10 @@ func _may_depart(t: Train) -> bool:
 
 func _depart(t: Train) -> void:
 	var next_leg := (t.leg + 1) % LAYOUT.size()
-	t.dir = _next_dir(t)
+	var new_dir := _next_dir(t)
+	if new_dir != t.dir:
+		t.head -= t.dir * t.length
+	t.dir = new_dir
 	t.leg = next_leg
 	t.target = LAYOUT[next_leg]
 	t.phase = Train.Phase.RUN

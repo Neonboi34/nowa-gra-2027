@@ -258,7 +258,7 @@ func _physics_process(delta: float) -> void:
 
 
 func _sync_interpolation() -> void:
-	var want := Node.PHYSICS_INTERPOLATION_MODE_OFF if (vehicle or riding) else Node.PHYSICS_INTERPOLATION_MODE_ON
+	var want := Node.PHYSICS_INTERPOLATION_MODE_OFF if (vehicle or riding or in_train()) else Node.PHYSICS_INTERPOLATION_MODE_ON
 	if physics_interpolation_mode != want:
 		physics_interpolation_mode = want
 		reset_physics_interpolation()
