@@ -1,0 +1,154 @@
+{
+ "spots": [
+  {
+   "name": "walk_y45_before",
+   "x": 286.9,
+   "z": 330.1,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.0,
+   "yaw": 45,
+   "tilt": 0.0,
+   "auto_steep": false,
+   "steep_frames": 300
+  },
+  {
+   "name": "walk_y45_after",
+   "x": 286.9,
+   "z": 330.1,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.0,
+   "yaw": 45,
+   "tilt": 0.0,
+   "auto_steep": true,
+   "steep_frames": 300
+  },
+  {
+   "name": "walk_y135_before",
+   "x": 286.9,
+   "z": 330.1,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.0,
+   "yaw": 135,
+   "tilt": 0.0,
+   "auto_steep": false,
+   "steep_frames": 300
+  },
+  {
+   "name": "walk_y135_after",
+   "x": 286.9,
+   "z": 330.1,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.0,
+   "yaw": 135,
+   "tilt": 0.0,
+   "auto_steep": true,
+   "steep_frames": 300
+  },
+  {
+   "name": "walk_y225_before",
+   "x": 286.9,
+   "z": 330.1,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.0,
+   "yaw": 225,
+   "tilt": 0.0,
+   "auto_steep": false,
+   "steep_frames": 300
+  },
+  {
+   "name": "walk_y225_after",
+   "x": 286.9,
+   "z": 330.1,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.0,
+   "yaw": 225,
+   "tilt": 0.0,
+   "auto_steep": true,
+   "steep_frames": 300
+  },
+  {
+   "name": "drive_before",
+   "x": 286.9,
+   "z": 330.1,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.0,
+   "yaw": 45,
+   "tilt": 0.0,
+   "auto_steep": false,
+   "car": {
+    "model": "sedan",
+    "heading": 0
+   },
+   "actions": [
+    {
+     "hold": "move_up",
+     "frames": 90
+    },
+    {
+     "snap": "a"
+    },
+    {
+     "hold": "move_up",
+     "frames": 90
+    },
+    {
+     "snap": "b"
+    }
+   ]
+  },
+  {
+   "name": "drive_after",
+   "x": 286.9,
+   "z": 330.1,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.0,
+   "yaw": 45,
+   "tilt": 0.0,
+   "auto_steep": true,
+   "car": {
+    "model": "sedan",
+    "heading": 0
+   },
+   "actions": [
+    {
+     "hold": "move_up",
+     "frames": 90
+    },
+    {
+     "snap": "a"
+    },
+    {
+     "hold": "move_up",
+     "frames": 90
+    },
+    {
+     "snap": "b"
+    }
+   ]
+  }
+ ]
+}

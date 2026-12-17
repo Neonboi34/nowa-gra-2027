@@ -32,14 +32,21 @@ const EGG_CHECK := 0.06
 const EGG_CULL_RADIUS := 36.0
 const TILT_SPEED := 0.6
 const TILT_EASE := 3.0
-const AUTO_TILT_MAX := 0.7
-const AUTO_TILT_EASE := 1.1
-const DENSITY_RADIUS := 48.0
-const DENSITY_ON := 0.42
-const DENSITY_OFF := 0.28
-const DENSITY_CHECK := 0.5
-const DENSITY_BLEND := 0.4
-const DENSITY_HOLD := 1.5
+const STEEP_MAX_PITCH := 82.0
+const STEEP_MARGIN := 8.0
+const STEEP_EYE := 1.5
+const STEEP_MIN_H := 8.0
+const STEEP_FULL_H := 18.0
+const STEEP_CHECK := 0.15
+const LIFT_MAX := 1.8
+const LIFT_NEAR := 14.0
+const LIFT_MIN_H := 14.0
+const STEEP_STEP := 0.04
+const STEEP_HOLD := 1.4
+const STEEP_RISE := 1.3
+const STEEP_FALL := 0.7
+const STEEP_DISTS: Array[float] = [2.0, 4.0, 6.0, 9.0, 13.0, 18.0, 25.0, 32.0]
+const STEEP_ANGLES: Array[float] = [-32.0, 0.0, 32.0]
 const AIR_BASE_HEIGHT := 60.0
 const AIR_SPEED_K := 0.7
 const AIR_ALT_K := 0.55
@@ -80,10 +87,14 @@ var _egg_hold := 0.0
 var _egg_blocked := false
 var _egg_extent := 0.0
 var _tilt_dirty := false
-var _density := 0.0
-var _dense := false
-var _dense_t := 0.0
-var _density_t := 0.0
+var _steep := 0.0
+var _steep_raw := 0.0
+var _steep_hold := 0.0
+var _steep_t := 0.0
+var _lift := 0.0
+var _lift_raw := 0.0
+var _lift_hold := 0.0
+var _lift_s := 0.0
 var _rng := RandomNumberGenerator.new()
 var _air_alt := 0.0
 var _flying := false
@@ -144,13 +155,35 @@ func tilt() -> float:
 	return _tilt
 
 
-func is_dense() -> bool:
-	return _dense
+func steep_amount() -> float:
+	return _steep
 
 
 func adjust_tilt(amount: float) -> void:
 	Settings.iso_tilt = clampf(Settings.iso_tilt + amount, 0.0, 1.0)
 	_tilt_dirty = true
+
+
+static func occlusion_deg(height: float, dist: float) -> float:
+	var f := clampf((height - STEEP_MIN_H) / (STEEP_FULL_H - STEEP_MIN_H), 0.0, 1.0)
+	return rad_to_deg(atan2(maxf(height - STEEP_EYE, 0.0), maxf(dist, 0.1))) * f
+
+
+static func steep_for(elev_deg: float, base_pitch: float) -> float:
+	var b := absf(base_pitch)
+	var want := minf(elev_deg + STEEP_MARGIN, STEEP_MAX_PITCH)
+	return clampf((want - b) / (90.0 - b), 0.0, 1.0)
+
+
+static func steep_goal_step(goal: float, raw: float, hold: float, delta: float) -> Vector2:
+	if raw > goal + STEEP_STEP * 0.5:
+		return Vector2(raw, 0.0)
+	if raw < goal - STEEP_STEP:
+		hold += delta
+		if hold >= STEEP_HOLD:
+			return Vector2(raw, 0.0)
+		return Vector2(goal, hold)
+	return Vector2(goal, 0.0)
 
 
 static func pitch_for(tilt_amount: float, base_pitch: float) -> float:
@@ -260,6 +293,9 @@ func _place(shake_off: Vector2) -> void:
 	rotation_degrees = Vector3(pitch, yaw, 0.0)
 	fov = lerpf(TOP_FOV, lerpf(iso_fov, TOP_FOV, _tilt), e)
 	_dist = _height * _zoom_s * lerpf(1.0, lerpf(iso_dist, 1.0, _tilt), e)
+	if _lift_s > 0.0 and e > 0.0:
+		var alt := maxf(_dist * sin(deg_to_rad(-pitch)), 1.0)
+		_dist *= lerpf(1.0, clampf(_lift_s / alt, 1.0, LIFT_MAX), e)
 	var f := Vector3(_fxz.x + shake_off.x, _ground, _fxz.y + shake_off.y)
 	global_position = f + global_basis.z * _dist
 
@@ -444,8 +480,8 @@ func _camera_step(delta: float) -> void:
 
 func _tilt_goal() -> float:
 	var g := Settings.iso_tilt
-	if Settings.iso_auto_tilt and _dense:
-		g = maxf(g, AUTO_TILT_MAX)
+	if Settings.iso_auto_tilt:
+		g = maxf(g, _steep)
 	return g
 
 
@@ -457,38 +493,61 @@ func _tilt_step(delta: float) -> void:
 	elif _tilt_dirty and not up and not down:
 		_tilt_dirty = false
 		Settings.save_all()
-	_density_step(delta)
+	if not (up or down):
+		_steep_step(delta)
 	var goal := _tilt_goal()
-	var rate := TILT_EASE if (up or down) else AUTO_TILT_EASE
+	var rate := TILT_EASE if (up or down) else (STEEP_RISE if goal > _tilt else STEEP_FALL)
 	_tilt = lerpf(_tilt, goal, 1.0 - exp(-rate * delta))
+	_lift_s = lerpf(_lift_s, _lift if Settings.iso_auto_tilt else 0.0, 1.0 - exp(-(STEEP_RISE if _lift > _lift_s else STEEP_FALL) * delta))
 	if absf(_tilt - goal) < 0.0005:
 		_tilt = goal
 
 
-func _density_step(delta: float) -> void:
-	if not Settings.iso_auto_tilt or not is_iso() or _flying or interior:
-		_dense = false
-		_dense_t = 0.0
+func _steep_step(delta: float) -> void:
+	if not Settings.iso_auto_tilt or not is_iso() or _flying or interior or target == null:
+		_steep = 0.0
+		_steep_raw = 0.0
+		_steep_hold = 0.0
+		_lift = 0.0
+		_lift_hold = 0.0
 		return
-	_density_t -= delta
-	if _density_t > 0.0:
+	_steep_t -= delta
+	if _steep_t > 0.0:
 		return
-	_density_t = DENSITY_CHECK
-	var p := _tpos()
-	var raw := Sight.density(Vector2(p.x, p.z), DENSITY_RADIUS)
-	_density = lerpf(_density, raw, DENSITY_BLEND)
-	var want := _dense
-	if not _dense and _density > DENSITY_ON:
-		want = true
-	elif _dense and _density < DENSITY_OFF:
-		want = false
-	if want != _dense:
-		_dense_t += DENSITY_CHECK
-		if _dense_t >= DENSITY_HOLD:
-			_dense = want
-			_dense_t = 0.0
-	else:
-		_dense_t = 0.0
+	_steep_t = STEEP_CHECK
+	var scan := _scan_occluders()
+	_steep_raw = steep_for(scan.x, iso_pitch)
+	_lift_raw = scan.y
+	var r := steep_goal_step(_steep, _steep_raw, _steep_hold, STEEP_CHECK)
+	_steep = r.x
+	_steep_hold = r.y
+	var l := steep_goal_step(_lift * 0.01, _lift_raw * 0.01, _lift_hold, STEEP_CHECK)
+	_lift = l.x * 100.0
+	_lift_hold = l.y
+
+
+func _scan_occluders() -> Vector2:
+	var tp := _tpos()
+	var p := Vector2(tp.x, tp.z)
+	var yaw := deg_to_rad(_yaw_goal)
+	var back := Vector2(sin(yaw), cos(yaw))
+	var motion := _motion()
+	var speed := motion.length()
+	var origins: Array[Vector2] = [p]
+	if speed > 1.0:
+		origins.append(p + motion.normalized() * clampf(3.0 + speed * 1.2, 0.0, 40.0))
+	var worst := 0.0
+	var lift := 0.0
+	for o in origins:
+		for ang in STEEP_ANGLES:
+			var dir := back.rotated(deg_to_rad(ang))
+			for d in STEEP_DISTS:
+				var h := Sight.height_at(o + dir * d)
+				if h > 0.0:
+					worst = maxf(worst, occlusion_deg(h, d))
+					if d <= LIFT_NEAR and h >= LIFT_MIN_H:
+						lift = maxf(lift, h * 1.1 + 4.0)
+	return Vector2(worst, lift)
 
 
 func _auto_step(delta: float) -> void:

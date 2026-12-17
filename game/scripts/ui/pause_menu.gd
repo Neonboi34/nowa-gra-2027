@@ -129,7 +129,7 @@ func _settings() -> void:
 	at.toggled.connect(func(on: bool) -> void:
 		Settings.iso_auto_tilt = on
 		Settings.save_all())
-	UiKit.row(box, "Auto-tilt in dense areas", at)
+	UiKit.row(box, "Steeper view near tall buildings", at)
 	var difficulty := OptionButton.new()
 	difficulty.add_item("Easy", Settings.Difficulty.EASY)
 	difficulty.add_item("Normal", Settings.Difficulty.NORMAL)
