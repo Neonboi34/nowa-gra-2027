@@ -201,7 +201,22 @@ func _scan_seats() -> void:
 			near_seat = i
 
 
+func eject() -> void:
+	if not active or train == null:
+		return
+	for dz: Dictionary in car.door_zones():
+		var side := float(dz["side"])
+		if car.door_open_side(side) > 0.8:
+			var out := car.global_transform * Vector3(side * (TrainMeshes.HALF_WIDTH + 0.55), FLOOR, float(dz["z"]))
+			system.eject_done()
+			leave(out)
+			return
+
+
 func use() -> void:
+	if system.asking:
+		system.answer_fine()
+		return
 	if seated:
 		stand()
 	elif near_seat >= 0:
@@ -235,6 +250,8 @@ func stand() -> void:
 
 func prompt() -> String:
 	var parts: PackedStringArray = []
+	if system.asking:
+		parts.append("Ticket check: [F] Pay fine (%d zł)  [Space] Refuse" % TrainSystem.FINE)
 	if seated:
 		parts.append("[F] Stand up")
 	elif near_seat >= 0:

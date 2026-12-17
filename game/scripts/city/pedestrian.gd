@@ -916,6 +916,8 @@ func _tick_move(delta: float) -> void:
 		want = minf(walk_speed() * _pace_now() * buddy_k, cap)
 		if backing:
 			want = minf(want, 0.5 + _back_left * 1.2)
+	if RailNetwork.inst != null and want > 0.0:
+		want = minf(want, RailNetwork.ped_limit(_pos, _dir))
 	var rate := CROSS_ACCEL if hurry_now else (DECEL if want < _vel_s else ACCEL)
 	_vel_s = move_toward(_vel_s, want, rate * delta)
 	var dist := _vel_s * delta

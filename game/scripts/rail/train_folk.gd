@@ -16,6 +16,7 @@ var fade_out := false
 var train_id := -1
 var car_index := -1
 var wait_station := -1
+var face_yaw := 0.0
 
 
 static func make(rng: RandomNumberGenerator) -> TrainFolk:

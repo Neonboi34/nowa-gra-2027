@@ -13,6 +13,8 @@ var line: RailLine
 var crossing_nodes: Array[Dictionary] = []
 var signal_nodes: Array[Dictionary] = []
 var lights: Array[OmniLight3D] = []
+var boards: Array[Dictionary] = []
+var machines: Array[Dictionary] = []
 var _blink := 0.0
 var _lights_on := false
 
@@ -176,6 +178,68 @@ func _build_station(i: int) -> void:
 			light.visible = false
 			add_child(light)
 			lights.append(light)
+	_build_board(i, pf0, base_s, top_y, island, len)
+	_build_machine(i, pf0, base_s, top_y, island, len)
+
+
+func _build_board(i: int, pf0: Dictionary, base_s: Vector2, top_y: float, island: bool, len: float) -> void:
+	var o0: Vector2 = pf0["o"]
+	var t0: Vector2 = pf0["t"]
+	var out3 := Vector3(o0.x, 0.0, o0.y)
+	var p := base_s + o0 * (float(pf0["l0"]) + 2.4) + t0 * (len * (0.3 if island else 0.4))
+	var node := Node3D.new()
+	node.transform = frame(Vector3(p.x, top_y, p.y), out3)
+	add_child(node)
+	var b := TrainMeshes.Builder.new()
+	b.box(Vector3(0.0, 1.1, 0.0), Vector3(0.12, 2.2, 0.12), Color("#3a4350"))
+	b.box(Vector3(0.0, 2.55, 0.0), Vector3(3.3, 1.5, 0.14), Color("#10151c"))
+	b.box(Vector3(0.0, 3.34, 0.0), Vector3(3.3, 0.08, 0.2), Color("#c9922e"))
+	_add_mesh(b.finish(PropMeshes.material(PropMeshes.BENCH)), Transform3D.IDENTITY, node)
+	var labels: Array[Label3D] = []
+	for face in [1.0, -1.0]:
+		var label := Label3D.new()
+		label.font = ThemeDB.fallback_font
+		label.font_size = 40
+		label.pixel_size = 0.0049
+		label.outline_size = 0
+		label.modulate = Color("#ffcf6b")
+		label.shaded = false
+		label.double_sided = false
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		label.alpha_cut = Label3D.ALPHA_CUT_DISCARD
+		label.width = 3000.0
+		label.position = Vector3(-1.5 if face > 0.0 else 1.5, 2.55, 0.085 * face)
+		if face < 0.0:
+			label.rotation = Vector3(0.0, PI, 0.0)
+		node.add_child(label)
+		labels.append(label)
+	_add_box_body(Vector3(p.x, top_y + 1.1, p.y), Vector3(0.3, 2.2, 0.3), Basis.IDENTITY)
+	boards.append({"station": i, "labels": labels, "pos": Vector3(p.x, top_y, p.y)})
+
+
+func _build_machine(i: int, pf0: Dictionary, base_s: Vector2, top_y: float, island: bool, len: float) -> void:
+	var o0: Vector2 = pf0["o"]
+	var t0: Vector2 = pf0["t"]
+	var out3 := Vector3(o0.x, 0.0, o0.y)
+	var l := (float(pf0["l0"]) + float(pf0["l1"])) * 0.5 if island else float(pf0["l1"]) - 0.7
+	var p := base_s + o0 * l + t0 * (len * (-0.3 if island else -0.12))
+	var xf := frame(Vector3(p.x, top_y, p.y), -out3)
+	var b := TrainMeshes.Builder.new()
+	b.box(Vector3(0.0, 0.8, 0.0), Vector3(0.74, 1.6, 0.46), Color("#2d5f8a"))
+	b.box(Vector3(0.0, 1.62, 0.0), Vector3(0.8, 0.1, 0.52), Color("#1d3d58"))
+	b.box(Vector3(0.0, 1.15, 0.24), Vector3(0.5, 0.3, 0.02), Color("#a8dcff"))
+	b.box(Vector3(0.0, 0.7, 0.24), Vector3(0.42, 0.16, 0.02), Color("#e9c24a"))
+	_add_mesh(b.finish(PropMeshes.material(PropMeshes.BENCH)), xf)
+	_add_box_body(Vector3(p.x, top_y + 0.8, p.y), Vector3(0.8, 1.6, 0.8), xf.basis)
+	machines.append({"station": i, "pos": Vector3(p.x, top_y, p.y)})
+
+
+func set_board(i: int, text: String) -> void:
+	for bd: Dictionary in boards:
+		if int(bd["station"]) == i:
+			for l: Label3D in bd["labels"]:
+				if l.text != text:
+					l.text = text
 
 
 func _build_crossings() -> void:
@@ -285,9 +349,10 @@ func update_state(delta: float, lights_on: bool) -> void:
 	for sn: Dictionary in signal_nodes:
 		var sg: Dictionary = sn["sig"]
 		var lamps: Array[MeshInstance3D] = sn["lamps"]
-		var red := int(sg["state"]) == 2
-		lamps[0].visible = not red
-		lamps[2].visible = red
+		var aspect := int(sg["state"])
+		lamps[0].visible = aspect == 0
+		lamps[1].visible = aspect == 1
+		lamps[2].visible = aspect == 2
 	if lights_on != _lights_on:
 		_lights_on = lights_on
 		for l in lights:
