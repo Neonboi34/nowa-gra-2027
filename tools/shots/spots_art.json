@@ -1,0 +1,112 @@
+{
+"spots": [
+{
+"name": "chairs",
+"x": 445.3,
+"z": 636.7,
+"mode": "iso",
+"hour": 13.7,
+"zoom": 0.75,
+"yaw": 45
+},
+{
+"name": "doghouse_a",
+"x": 340.2,
+"z": 628.7,
+"mode": "iso",
+"hour": 12,
+"zoom": 0.5,
+"yaw": 45
+},
+{
+"name": "doghouse_b",
+"x": 342.2,
+"z": 628.7,
+"mode": "iso",
+"hour": 12,
+"zoom": 0.5,
+"yaw": -45
+},
+{
+"name": "swing",
+"x": 419.8,
+"z": 629.5,
+"mode": "iso",
+"hour": 13.6,
+"zoom": 0.53,
+"yaw": 45
+},
+{
+"name": "manhole",
+"x": 320.7,
+"z": 341.1,
+"mode": "iso",
+"hour": 9.4,
+"zoom": 0.45,
+"yaw": 45
+},
+{
+"name": "fence_far",
+"x": 351,
+"z": 485.2,
+"mode": "iso",
+"hour": 14.6,
+"zoom": 2.6,
+"yaw": -135
+},
+{
+"name": "grass_mid",
+"x": 450.1,
+"z": 141.2,
+"mode": "iso",
+"hour": 16.6,
+"zoom": 1.4,
+"yaw": 45
+},
+{
+"name": "grass_far",
+"x": 323.5,
+"z": 281.7,
+"mode": "iso",
+"hour": 17.8,
+"zoom": 2.32,
+"yaw": -135
+},
+{
+"name": "tall_bldg",
+"x": 323.2,
+"z": 308.1,
+"mode": "iso",
+"hour": 17.5,
+"zoom": 2.32,
+"yaw": -135
+},
+{
+"name": "manhole_c",
+"x": 320.7,
+"z": 338.0,
+"mode": "iso",
+"hour": 9.4,
+"zoom": 0.3,
+"yaw": 45
+},
+{
+"name": "meadow_c",
+"x": 450.1,
+"z": 141.2,
+"mode": "iso",
+"hour": 12,
+"zoom": 2.6,
+"yaw": 45
+},
+{
+"name": "fence_far_z",
+"x": 351,
+"z": 485.2,
+"mode": "iso",
+"hour": 12,
+"zoom": 2.6,
+"yaw": -135
+}
+]
+}

@@ -744,7 +744,7 @@ func _process(delta: float) -> void:
 		return
 	Vehicle.focus = player.global_position
 	_plant_bend.update(player, delta)
-	grass.update(player.global_position, _plant_bend, delta)
+	grass.update(player.global_position, _plant_bend, delta, cam.zoom if cam else 1.0)
 	if _respawn_t > 0.0:
 		_respawn_t -= delta
 		if _respawn_t <= 0.0:

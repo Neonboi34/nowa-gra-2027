@@ -106,10 +106,24 @@ static func mesh(kind: int) -> Mesh:
 		_meshes[kind] = street_mesh
 		return street_mesh
 	if not (kind in FLAT_UP):
+		st = _flipped(st)
 		st.generate_normals()
 	var m := st.commit()
 	_meshes[kind] = m
 	return m
+
+
+static func _flipped(source: SurfaceTool) -> SurfaceTool:
+	var arrays := source.commit_to_arrays()
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(0, vertices.size(), 3):
+		for j: int in [i, i + 2, i + 1]:
+			st.set_color(colors[j])
+			st.add_vertex(vertices[j])
+	return st
 
 
 static func material(kind: int) -> Material:
