@@ -439,7 +439,7 @@ func _spawn_dog(key: Vector2i, hp: Vector2, yaw: float, house: bool) -> void:
 
 func _spawn_fence_cat(key: Vector2i, fp: Vector2, yaw: float) -> void:
 	var a := _new_cat(key, fp)
-	a.perch = 1.18
+	a.perch = 1.75
 	a.yaw = yaw + (0.0 if _hash(fp.x, fp.y, 9.0) < 0.5 else PI)
 	a.pos = Vector3(fp.x, _ground(fp) + a.perch, fp.y)
 	_known[key] = true

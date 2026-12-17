@@ -2863,15 +2863,15 @@ static func _fence_run(runs: BoxRuns, kind: int, x: float, z: float, yaw: float,
 	var hc := _h(floorf(hp.x / 14.0), floorf(hp.y / 14.0), 21.0)
 	match kind:
 		12:
-			runs.add(12, x, z, yaw, 1.25, 0.2, 1.3)
+			runs.add(12, x, z, yaw, 1.25, 0.2, 1.8)
 		36:
-			runs.add(36, x, z, yaw, 1.25, 0.15, 1.1)
+			runs.add(36, x, z, yaw, 1.25, 0.15, 1.5)
 		37:
-			runs.add(37, x, z, yaw, 1.25, 0.15, 1.05)
+			runs.add(37, x, z, yaw, 1.25, 0.15, 1.4)
 		13:
-			runs.add(13 if hc < 0.6 else 113, x, z, yaw, 1.25, 0.4, 1.25 if hc < 0.6 else 1.5)
+			runs.add(13 if hc < 0.6 else 113, x, z, yaw, 1.25, 0.4, 1.8 if hc < 0.6 else 1.95)
 		_:
-			runs.add(26, x, z, yaw, 1.0, 0.7, 1.0)
+			runs.add(26, x, z, yaw, 1.0, 0.7, 1.4)
 
 
 static func _culvert_run(runs: BoxRuns, x: float, z: float, yaw: float, width: float) -> void:
