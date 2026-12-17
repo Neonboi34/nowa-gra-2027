@@ -277,9 +277,15 @@ static func _extra_mat(key: String) -> Material:
 
 
 func _apply_faces(built: Dictionary) -> void:
-	var faces: PackedVector3Array = built["faces"]
+	_add_faces(built["faces"], false)
+	_add_faces(built.get("rail_faces", PackedVector3Array()), true)
+
+
+func _add_faces(faces: PackedVector3Array, rail: bool) -> void:
 	if faces.size() > 0:
 		var body := StaticBody3D.new()
+		if rail:
+			body.add_to_group(&"thin_rails")
 		body.collision_layer = 1
 		body.collision_mask = 0
 		var shape := ConcavePolygonShape3D.new()

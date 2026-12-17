@@ -75,7 +75,7 @@ func setup(v: Vehicle) -> void:
 		var pair: int = ax["pair"]
 		var wk := "wheel_%.2f_%.2f" % [r, float(ax["w"]) * (2.2 if ax["dual"] else 1.0)]
 		if v.two_wheel:
-			wk = "cycle_" + wk
+			wk = "cycle_%.6f_%.6f" % [r, float(ax["w"])]
 			if not _cache.has(wk):
 				_cache[wk] = TwoWheelMesh.new().wheel(r, ax["w"], v.kind == "bike")
 		if not _cache.has(wk):
@@ -92,7 +92,7 @@ func setup(v: Vehicle) -> void:
 			if pair < 0:
 				extras.append(mi)
 				continue
-			parts.append({"kind": WHEEL, "node": mi, "pos": mi.position, "hp": PART_HP[WHEEL] * hpk, "index": pair * 2 + si, "lie": r * 0.35, "single": hx == 0.0, "r": r, "spin": 0.0})
+			parts.append({"kind": WHEEL, "node": mi, "pos": mi.position, "hp": PART_HP[WHEEL] * hpk, "index": pair * 2 + si, "lie": r * 0.35, "single": hx == 0.0, "half_width": float(ax["w"]) * 0.5, "r": r, "spin": 0.0})
 	var bs: Dictionary = sp["bumpers"]
 	if bs["style"] != "none":
 		var bk := "bumper_%.2f" % float(bs["w"])
@@ -275,7 +275,7 @@ func steer_wheels(angle: float, roll_dist := 0.0) -> void:
 			var index: int = p["index"]
 			var axle := index >> 1
 			var wheel := p["node"] as Node3D
-			_spin[axle] = fposmod(_spin[axle] - roll_dist / wheel.position.y, TAU)
+			_spin[axle] = fposmod(_spin[axle] - roll_dist / float(p["r"]), TAU)
 			wheel.rotation = Vector3(_spin[axle], bend[index] - (angle if axle == 0 else 0.0), 0)
 		return
 	for p in parts:
@@ -289,6 +289,28 @@ func set_far(far: bool) -> void:
 	for p in parts:
 		if p.has("node") and (p["kind"] == MIRROR or p["kind"] == BUMPER):
 			(p["node"] as Node3D).visible = not far
+
+
+func seat_cycle(tilt: Transform3D, sink: float, upright: bool) -> float:
+	var lift := 0.0
+	for p: Dictionary in parts:
+		if p["kind"] != WHEEL or not p.has("node"):
+			continue
+		var wheel := p["node"] as Node3D
+		wheel.position = p["pos"]
+		if not upright:
+			continue
+		var center := tilt * wheel.position
+		var axle_y := (tilt.basis * wheel.basis.x).y
+		var extent := float(p["r"]) * sqrt(maxf(0.0, 1.0 - axle_y * axle_y)) + float(p["half_width"]) * absf(axle_y)
+		var dy := WorldChunk.ground_height(center.x, center.z) + sink + extent - center.y
+		travel[int(p["index"])] = dy
+		lift += dy * 0.5
+	if upright:
+		for p: Dictionary in parts:
+			if p["kind"] == WHEEL and p.has("node"):
+				(p["node"] as Node3D).position.y += (travel[int(p["index"])] - lift) / tilt.basis.y.y
+	return lift
 
 
 func suspend(tilt: Transform3D, dt: float, snap: bool) -> bool:

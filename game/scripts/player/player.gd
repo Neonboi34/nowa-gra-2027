@@ -1095,6 +1095,8 @@ func _finish_enter(best: Vehicle) -> void:
 	var alarm := best.get_node_or_null("Alarm") as CarAlarm
 	if alarm and not _entry_taken and best.driver == null and alarm.on_entry():
 		Wanted.crime_at(0.35, best.global_position)
+	if best.two_wheel:
+		best.clear_mount()
 	best.driver = self
 	best.auto_reverse = true
 	best.freeze = false

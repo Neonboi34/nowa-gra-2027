@@ -332,11 +332,13 @@ func _update_tilt(force := false, delta := 0.0) -> void:
 	var moved := _ground_tilt()
 	var key := Vector4(roll.phi, roll.lean, roll.pitch, roll.cg_now)
 	var same := not force and not moved and key.is_equal_approx(_tilt_key) and is_equal_approx(_sink_dy, _tilt_sink)
-	if not same:
+	if not same or two_wheel:
 		_tilt_key = key
 		_tilt_sink = _sink_dy
 		var b := roll.visual_basis()
 		_tilt.transform = Transform3D(_ground_b * b, _ground_b * roll.visual_origin(b) + Vector3(0.0, _ground_dy + _sink_dy, 0.0))
+		if two_wheel and parts:
+			_tilt.position.y += parts.seat_cycle(_tilt.global_transform, _sink_dy, roll.wheels_down == 2)
 	if parts and not two_wheel and (force or not same or _susp_moving) and (force or _lod_k <= 2):
 		_susp_moving = parts.suspend(_tilt.global_transform, delta, force or not _susp_ready)
 		_susp_ready = true
@@ -352,6 +354,39 @@ func lamp_tails() -> Array[MeshInstance3D]:
 
 func set_collision_hull(shape: Shape3D) -> void:
 	_col.shape = shape
+
+
+func clear_mount() -> void:
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = _col.shape
+	query.collision_mask = 1
+	query.transform = _col.global_transform
+	query.margin = 0.06
+	var space := get_world_3d().direct_space_state
+	var hit := space.get_rest_info(query)
+	if hit.is_empty():
+		return
+	var normal: Vector3 = hit["normal"]
+	normal.y = 0.0
+	normal = normal.normalized()
+	var start := query.transform
+	var directions: Array[Vector3] = [normal, -normal, global_basis.x, -global_basis.x, global_basis.z, -global_basis.z]
+	for step in range(1, 26):
+		for dir in directions:
+			var shift := dir * (0.05 * step)
+			query.transform = start.translated(shift)
+			if space.intersect_shape(query, 1).is_empty():
+				if absf(dir.dot(global_basis.x)) > 0.7:
+					for extra in 7:
+						query.transform = query.transform.translated(dir * 0.05)
+						if not space.intersect_shape(query, 1).is_empty():
+							break
+						shift += dir * 0.05
+				global_position += shift
+				linear_velocity = Vector3.ZERO
+				angular_velocity = Vector3.ZERO
+				reset_physics_interpolation()
+				return
 
 
 func restore_collision() -> void:
@@ -1486,6 +1521,9 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 	if kind == "bike":
 		drive = _pedal_drive(throttle_eff, vlong_body, gear < 0)
 
+	if human and two_wheel and gear < 0 and roll.wheels_down == 2 and not wrecked and not flooded and brake > 0.1 and throttle < 0.1 and not handbrake:
+		drive = -vehicle_mass * brake * clampf((1.6 + vlong_body) * 3.0, 0.0, 2.2)
+
 	var transfer := vehicle_mass * clampf(_accel_long + _scrub_long, -10.0, 10.0) * cg_height / wb
 	var fz_front := maxf(vehicle_mass * g * cg_to_rear / wb - transfer, vehicle_mass * g * 0.1)
 	var fz_rear := maxf(vehicle_mass * g * cg_to_front / wb + transfer, vehicle_mass * g * 0.1)
@@ -1594,6 +1632,10 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 			cv.y = 0.0
 			if cv.length() > 0.3:
 				state.apply_force((-cv.normalized() * vehicle_mass * 9.81 * (0.025 if two_wheel else 0.22)) * fk, corner)
+	if human and two_wheel and not tipped and spd < 2.0 and not handbrake:
+		var walking := maxf(absf(vlong_body), 0.65 * throttle_eff) * (-1.0 if gear < 0 else 1.0)
+		var yaw := -walking * tan(steer) / wb
+		state.apply_torque(Vector3.UP * (yaw - state.angular_velocity.y) * inertia.y * 8.0 * (1.0 - smoothstep(1.0, 2.0, spd)) * fk)
 	if stability > 0.0 and not handbrake and absf(vlong_body) > 4.0 and not tipped:
 		var yaw_cap := tire_mu * grip * g / absf(vlong_body)
 		var yaw_ref := clampf(-vlong_body * tan(steer) / wb, -yaw_cap, yaw_cap)
