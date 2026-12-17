@@ -6,6 +6,11 @@ signal settled
 const LAYER := 16
 const GROUND_LAYER := 32
 const MAX_ACTIVE := 10
+const FLEX_PAIRS := [[P_ULEG_L, P_LLEG_L, 0.8, 1.0], [P_ULEG_R, P_LLEG_R, 0.7, 1.0], [P_UARM_L, P_LARM_L, 0.5, -1.0], [P_UARM_R, P_LARM_R, 0.6, -1.0]]
+const SPLAY_PAIRS := [[P_CHEST, P_UARM_L, -1.0, 0.8], [P_CHEST, P_UARM_R, 1.0, 0.8], [P_PELVIS, P_ULEG_L, -1.0, 0.18], [P_PELVIS, P_ULEG_R, 1.0, 0.18]]
+const MAX_SPIN := 12.0
+const MAX_SPEED := 22.0
+const PART_DAMP := [2.0, 2.0, 3.0, 3.5, 4.0, 3.5, 4.0, 3.0, 3.5, 3.0, 3.5]
 const GRID := 17
 const BEND_SIGN := 1.0
 
@@ -20,13 +25,13 @@ const JOINTS := [
 	[P_PELVIS, P_CHEST, CharMesh.CHEST, -0.9, 0.3, -0.5, 0.5, -0.4, 0.4],
 	[P_CHEST, P_HEAD, CharMesh.NECK, -0.8, 0.6, -1.1, 1.1, -0.5, 0.5],
 	[P_CHEST, P_UARM_L, CharMesh.UARM_L, -0.9, 2.8, -0.9, 0.9, -2.6, 0.3],
-	[P_UARM_L, P_LARM_L, CharMesh.LARM_L, 0.0, 2.5, -0.05, 0.05, -0.05, 0.05],
+	[P_UARM_L, P_LARM_L, CharMesh.LARM_L, 0.0, 2.4, -0.03, 0.03, -0.03, 0.03],
 	[P_CHEST, P_UARM_R, CharMesh.UARM_R, -0.9, 2.8, -0.9, 0.9, -0.3, 2.6],
-	[P_UARM_R, P_LARM_R, CharMesh.LARM_R, 0.0, 2.5, -0.05, 0.05, -0.05, 0.05],
-	[P_PELVIS, P_ULEG_L, CharMesh.ULEG_L, -0.5, 1.8, -0.5, 0.5, -0.9, 0.2],
-	[P_ULEG_L, P_LLEG_L, CharMesh.LLEG_L, -2.4, 0.0, -0.05, 0.05, -0.05, 0.05],
-	[P_PELVIS, P_ULEG_R, CharMesh.ULEG_R, -0.5, 1.8, -0.5, 0.5, -0.2, 0.9],
-	[P_ULEG_R, P_LLEG_R, CharMesh.LLEG_R, -2.4, 0.0, -0.05, 0.05, -0.05, 0.05],
+	[P_UARM_R, P_LARM_R, CharMesh.LARM_R, 0.0, 2.4, -0.03, 0.03, -0.03, 0.03],
+	[P_PELVIS, P_ULEG_L, CharMesh.ULEG_L, -0.4, 1.7, -0.35, 0.35, -0.8, 0.15],
+	[P_ULEG_L, P_LLEG_L, CharMesh.LLEG_L, -2.3, 0.0, -0.03, 0.03, -0.03, 0.03],
+	[P_PELVIS, P_ULEG_R, CharMesh.ULEG_R, -0.4, 1.7, -0.35, 0.35, -0.15, 0.8],
+	[P_ULEG_R, P_LLEG_R, CharMesh.LLEG_R, -2.3, 0.0, -0.03, 0.03, -0.03, 0.03],
 ]
 
 static var active: Array = []
@@ -65,8 +70,8 @@ static func create(body: CharBody, vel: Vector3, push: Vector3, hit_y: float, li
 static func _mat() -> PhysicsMaterial:
 	if _pmat == null:
 		_pmat = PhysicsMaterial.new()
-		_pmat.friction = 0.9
-		_pmat.bounce = 0.05
+		_pmat.friction = 1.2
+		_pmat.bounce = 0.0
 	return _pmat
 
 
@@ -162,9 +167,14 @@ func _build(body: CharBody, vel: Vector3, push: Vector3, hit_y: float, lift: flo
 		rb.global_transform = cur[bone]
 		var h := cur[bone].origin.y - foot_y
 		var w := clampf(1.0 - absf(h / CharLook.VIS - hit_y) / 0.9, 0.3, 1.0)
+		if p == P_PELVIS or p == P_CHEST:
+			w = maxf(w, 0.85)
+		elif p == P_HEAD or p >= P_ULEG_L:
+			w *= 0.8
 		var up := lift * clampf(1.15 - h / (1.8 * s), 0.2, 1.0)
 		rb.linear_velocity = vel + push * w + Vector3.UP * up
-		rb.angular_velocity = Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)) * 1.5
+		var tumble := Vector3.UP.cross(push) * (0.5 if p == P_CHEST else 0.3) * (1.0 if hit_y > 0.45 else -0.6)
+		rb.angular_velocity = tumble + Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)) * 0.5
 	_off.resize(CharMesh.COUNT)
 	for b in CharMesh.COUNT:
 		var p: int = BONE_PART[b]
@@ -262,9 +272,35 @@ func _physics_process(delta: float) -> void:
 				for rb in parts:
 					rb.remove_collision_exception_with(rail)
 		_rails.clear()
+	if age > 0.25:
+		for fp in FLEX_PAIRS:
+			var up_p := parts[int(fp[0])]
+			var lo_p := parts[int(fp[1])]
+			var flex := up_p.global_basis.y.angle_to(lo_p.global_basis.y)
+			var tq: Vector3 = up_p.global_basis.x * (float(fp[3]) * clampf(float(fp[2]) - flex, -0.5, 0.5) * lo_p.mass * (14.0 if fp[3] > 0.0 else 8.0))
+			lo_p.apply_torque(tq)
+			up_p.apply_torque(-tq)
+		for sp in SPLAY_PAIRS:
+			var par := parts[int(sp[0])]
+			var ch := parts[int(sp[1])]
+			var ang := float(sp[3])
+			var want_dir: Vector3 = par.global_basis * Vector3(float(sp[2]) * sin(ang), -cos(ang), 0.0)
+			var tq2: Vector3 = (-ch.global_basis.y).cross(want_dir) * ch.mass * 12.0
+			ch.apply_torque(tq2)
+			par.apply_torque(-tq2)
 	var vmax := 0.0
+	var late := age > 1.0
 	for rb in parts:
-		vmax = maxf(vmax, rb.linear_velocity.length())
+		var lv := rb.linear_velocity
+		if lv.length() > MAX_SPEED:
+			rb.linear_velocity = lv.limit_length(MAX_SPEED)
+		var av := rb.angular_velocity
+		if av.length() > MAX_SPIN:
+			rb.angular_velocity = av.limit_length(MAX_SPIN)
+		if late and lv.length() < 1.2:
+			rb.angular_velocity = rb.angular_velocity * (1.0 - minf(delta * 3.0, 0.5))
+			rb.linear_velocity = rb.linear_velocity * (1.0 - minf(delta * 1.5, 0.5))
+		vmax = maxf(vmax, lv.length() + rb.angular_velocity.length() * 0.1)
 	_calm = _calm + delta if vmax < 0.3 else 0.0
 	var pp := pelvis_pos()
 	if pp.y < InteriorState.ground(pp.x, pp.z) - 1.5:
