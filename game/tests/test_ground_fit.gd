@@ -277,7 +277,7 @@ func _trees(name: String, origin: Vector2) -> void:
 func _run() -> void:
 	_unit()
 	var info: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(REGION + "region.json"))
-	_check(float(info["terrain"]["cell"]) == 4.0, "test terrain uses 4 m cells")
+	_check(float(info["terrain"]["cell"]) == 2.0, "test terrain uses 2 m cells")
 	_check(Terrain.load_region(REGION, info["terrain"]), "test terrain loads")
 	var hills := [Terrain.height(1348.0, 230.0), Terrain.height(1345.0, 435.0), Terrain.height(700.0, 700.0), Terrain.height(300.0, 300.0)]
 	_check(hills[0] > 12.0 and hills[1] > 9.0 and hills[2] == 0.0 and hills[3] == 0.0, "hills rise and the rest of the test world stays flat")
