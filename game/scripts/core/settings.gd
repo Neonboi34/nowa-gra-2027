@@ -9,7 +9,7 @@ const PIXEL_PRESETS: Array[int] = [0, 480, 360, 270]
 enum Difficulty { EASY, NORMAL, HARD }
 enum CamMode { TOP, ISO, CHASE, COUNT }
 
-const CAM_REV := 2
+const CAM_REV := 3
 
 static var pixel := 360
 static var style := 2
@@ -47,16 +47,14 @@ static func load_all() -> void:
 		look = bool(cf.get_value("video", "look", look))
 		grass_quality = clampi(int(cf.get_value("video", "grass", grass_quality)), 0, 3)
 		sight = bool(cf.get_value("video", "sight", sight))
-		iso_view = bool(cf.get_value("video", "iso_view", iso_view))
-		cam_mode = clampi(int(cf.get_value("video", "cam_mode", CamMode.ISO if iso_view else CamMode.TOP)), 0, CamMode.COUNT - 1)
 		iso_auto_rotate = bool(cf.get_value("video", "iso_auto_rotate", iso_auto_rotate))
 		iso_tilt = clampf(float(cf.get_value("video", "iso_tilt", iso_tilt)), 0.0, 1.0)
 		iso_auto_tilt = bool(cf.get_value("video", "iso_auto_tilt", iso_auto_tilt))
 		if int(cf.get_value("video", "cam_rev", 0)) < 1:
 			iso_auto_rotate = false
 			iso_auto_tilt = true
-		cam_mode = migrated_cam_mode(int(cf.get_value("video", "cam_rev", 0)), cam_mode)
-		iso_view = cam_mode != CamMode.TOP
+		cam_mode = CamMode.CHASE
+		iso_view = true
 		volume = clampf(float(cf.get_value("audio", "volume", volume)), 0.0, 1.0)
 		radio_volume = clampf(float(cf.get_value("audio", "radio_volume", radio_volume)), 0.0, 1.0)
 		ambient_volume = clampf(float(cf.get_value("audio", "ambient_volume", ambient_volume)), 0.0, 1.0)
@@ -67,10 +65,6 @@ static func load_all() -> void:
 	if not PIXEL_PRESETS.has(pixel):
 		pixel = 360
 	apply()
-
-
-static func migrated_cam_mode(rev: int, mode: int) -> int:
-	return CamMode.CHASE if rev < CAM_REV else mode
 
 
 static func cam_mode_label(m: int) -> String:
@@ -90,8 +84,6 @@ static func save_all() -> void:
 	cf.set_value("video", "look", look)
 	cf.set_value("video", "grass", grass_quality)
 	cf.set_value("video", "sight", sight)
-	cf.set_value("video", "iso_view", iso_view)
-	cf.set_value("video", "cam_mode", cam_mode)
 	cf.set_value("video", "iso_auto_rotate", iso_auto_rotate)
 	cf.set_value("video", "iso_tilt", iso_tilt)
 	cf.set_value("video", "iso_auto_tilt", iso_auto_tilt)

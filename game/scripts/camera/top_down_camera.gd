@@ -24,12 +24,10 @@ const CHASE_FOV := 42.0
 const CHASE_DIST := 0.72
 const CHASE_AHEAD := 0.13
 const CHASE_MAX_PITCH := 70.0
-const CHASE_OMEGA_FOOT := 2.6
+const CHASE_OMEGA_FOOT := 3.4
 const CHASE_OMEGA_VEH := 2.2
 const CHASE_FOOT_SPEED := 1.2
 const CHASE_VEH_SPEED := 1.5
-const CHASE_REL_MAX := 30.0
-const CHASE_REL_FULL := 12.0
 const CHASE_TIME := 0.6
 const MIN_RAY_Y := -0.14
 const ROT_TIME := 0.45
@@ -566,14 +564,7 @@ static func chase_goal_for(vel: Vector2, fwd: Vector2, cur_deg: float, goal_deg:
 		return rad_to_deg(atan2(-fwd.x, -fwd.y))
 	if speed < CHASE_FOOT_SPEED:
 		return goal_deg
-	var cy := deg_to_rad(cur_deg)
-	var cf := Vector2(-sin(cy), -cos(cy))
-	var rel := rad_to_deg(absf(cf.angle_to(vel)))
-	if rel > CHASE_REL_MAX:
-		return goal_deg
-	var w := 1.0 - smoothstep(CHASE_REL_FULL, CHASE_REL_MAX, rel)
-	var heading := rad_to_deg(atan2(-vel.x, -vel.y))
-	return cur_deg + wrapf(heading - cur_deg, -180.0, 180.0) * w
+	return rad_to_deg(atan2(-vel.x, -vel.y))
 
 
 static func spring_angle(cur: float, vel: float, goal: float, omega: float, delta: float) -> Vector2:

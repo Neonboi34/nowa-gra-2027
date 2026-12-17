@@ -554,7 +554,6 @@ func _set_cam_mode(m: int) -> void:
 	cam.set_mode(m)
 	Settings.cam_mode = m
 	Settings.iso_view = m != Settings.CamMode.TOP
-	Settings.save_all()
 	if hud:
 		hud.toast("View: " + Settings.cam_mode_label(m))
 
