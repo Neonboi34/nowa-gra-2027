@@ -33,6 +33,7 @@ static var _ink_px := 2.0
 static var _hl_px := 0.0
 static var _fill := 0.0
 static var _rim := 0.0
+static var _vivid := 0.0
 
 var _v := PackedVector3Array()
 var _n := PackedVector3Array()
@@ -57,11 +58,13 @@ static func material() -> ShaderMaterial:
 static func _push_fill(m: ShaderMaterial) -> void:
 	m.set_shader_parameter("fill", _fill)
 	m.set_shader_parameter("rim", _rim)
+	m.set_shader_parameter("vivid", _vivid)
 
 
-static func set_fill(fill: float, rim: float) -> void:
+static func set_fill(fill: float, rim: float, vivid := 0.0) -> void:
 	_fill = fill
 	_rim = rim
+	_vivid = vivid
 	for m in [_mat, _outline_mat, _entry_mat]:
 		if m != null:
 			_push_fill(m)

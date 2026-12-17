@@ -49,8 +49,9 @@ void fragment() {
 	vec3 p = wpos * tex_scale;
 	float n = texture(tex, p.yz).r * w.x + texture(tex, p.xz).r * w.y + texture(tex, p.xy).r * w.z;
 	float up = smoothstep(-0.75, 0.85, wnrm.y);
-	float light = bend_bush ? mix(0.71, 1.15, up) : mix(0.67, 0.94, up);
-	ALBEDO = COLOR.rgb * n * light * lobe_tint;
+	float light = bend_bush ? mix(0.71, 1.15, up) : mix(0.5, 1.0, up * up * (3.0 - 2.0 * up));
+	light *= bend_bush ? 1.0 : mix(0.68, 1.0, smoothstep(0.0, 0.7, abs(dot(normalize(NORMAL), normalize(VIEW)))));
+	ALBEDO = COLOR.rgb * mix(1.0, n, 1.25) * light * lobe_tint;
 	EMISSION = ALBEDO * (bend_bush ? 0.0 : mix(0.05, 0.10, up) * (1.0 - night));
 	ROUGHNESS = 1.0;
 }

@@ -62,9 +62,9 @@ void fragment() {
 	float mown = smoothstep(0.56, 0.76, n1);
 	vec3 grass = mix(mix(grass_a, grass_a_b, look), mix(grass_d, grass_d_b, look), lush * 0.9);
 	grass = mix(grass, mix(grass_b, grass_b_b, look), mown * 0.85);
-	float dry = smoothstep(0.52, 0.73, n1 - 0.25 * (n3 - 0.5));
+	float dry = smoothstep(0.66, 0.82, n1 - 0.25 * (n3 - 0.5));
 	float clover = smoothstep(0.52, 0.70, n3 + 0.32 * (n2 - 0.5)) * (1.0 - dry);
-	grass = mix(grass, vec3(0.5, 0.45, 0.25), dry * 0.78);
+	grass = mix(grass, vec3(0.5, 0.45, 0.25), dry * 0.5);
 	grass = mix(grass, vec3(0.085, 0.27, 0.10), clover * 0.78);
 	float moss = smoothstep(0.06, 0.46, sp.g) * smoothstep(0.38, 0.66, n2);
 	grass = mix(grass, vec3(0.16, 0.25, 0.08), moss * 0.88);
@@ -72,11 +72,11 @@ void fragment() {
 	float big = texture(detail, wpos.xz * 0.0042 + vec2(0.17, 0.43)).r;
 	float reg = texture(detail, wpos.xz * 0.0019 + vec2(0.63, 0.27)).r;
 	float zone = smoothstep(0.3, 0.7, reg * 0.65 + big * 0.35);
-	grass *= mix(vec3(0.74, 0.95, 0.84), vec3(1.3, 1.04, 0.62), zone);
+	grass *= mix(vec3(0.74, 0.95, 0.84), vec3(1.1, 1.03, 0.84), zone);
 	grass *= 0.8 + 0.38 * smoothstep(0.25, 0.75, big);
 	float fw_g = fwidth(wpos.x) + fwidth(wpos.z);
 	float fine_fade = clamp(1.0 - fw_g * 0.8, 0.0, 1.0);
-	grass = mix(grass, vec3(dot(grass, vec3(0.34, 0.5, 0.16))), 0.2);
+	grass = mix(grass, vec3(dot(grass, vec3(0.34, 0.5, 0.16))), 0.12);
 	if (nature_season == 0) {
 		grass *= vec3(0.98, 1.04, 0.94);
 	} else if (nature_season == 2) {
@@ -90,8 +90,8 @@ void fragment() {
 	float soil = max(verge * smoothstep(0.40, 0.66, n2), worn_track * dry * 0.78);
 	grass = mix(grass, vec3(0.29, 0.22, 0.14) * (0.78 + 0.42 * n4), soil);
 	float bare_n = texture(detail, wpos.xz * 0.027 + vec2(0.31, 0.88)).r * 0.7 + n4 * 0.3;
-	float bare_spot = smoothstep(0.66, 0.74, bare_n) * (0.5 + 0.5 * zone);
-	float bare_rim = smoothstep(0.6, 0.66, bare_n) * (1.0 - bare_spot);
+	float bare_spot = smoothstep(0.76, 0.82, bare_n) * (0.4 + 0.4 * zone);
+	float bare_rim = smoothstep(0.7, 0.76, bare_n) * (1.0 - bare_spot);
 	grass = mix(grass, grass * vec3(1.1, 1.04, 0.86), bare_rim * 0.5);
 	grass = mix(grass, vec3(0.36, 0.27, 0.17) * (0.75 + 0.5 * n2), bare_spot * 0.8);
 	soil = max(soil, bare_spot);

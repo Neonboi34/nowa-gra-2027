@@ -43,7 +43,7 @@ func set_style(id: int) -> void:
 	LookStyle.set_current(style)
 	for k in SHADER_KEYS:
 		_mat.set_shader_parameter(k, style_params[k])
-	CharMesh.set_fill(float(style_params["char_fill"]), float(style_params["char_rim"]))
+	CharMesh.set_fill(float(style_params["char_fill"]), float(style_params["char_rim"]), float(style_params.get("char_vivid", 0.0)))
 	_resize()
 
 

@@ -20,14 +20,14 @@ const HAIRS := [
 	Color(0.85, 0.75, 0.5), Color(0.5, 0.22, 0.1), Color(0.55, 0.55, 0.55), Color(0.85, 0.85, 0.83),
 ]
 const JACKETS := [
-	Color(0.22, 0.26, 0.32), Color(0.45, 0.16, 0.14), Color(0.2, 0.34, 0.24), Color(0.52, 0.46, 0.36),
-	Color(0.15, 0.15, 0.17), Color(0.6, 0.58, 0.55), Color(0.3, 0.22, 0.38), Color(0.62, 0.46, 0.16),
-	Color(0.18, 0.3, 0.48), Color(0.55, 0.3, 0.32), Color(0.75, 0.72, 0.62), Color(0.36, 0.4, 0.22),
-	Color(0.68, 0.2, 0.3), Color(0.2, 0.45, 0.5),
+	Color(0.26, 0.34, 0.5), Color(0.62, 0.2, 0.16), Color(0.2, 0.46, 0.28), Color(0.7, 0.58, 0.38),
+	Color(0.2, 0.2, 0.24), Color(0.68, 0.64, 0.58), Color(0.44, 0.26, 0.56), Color(0.82, 0.58, 0.14),
+	Color(0.14, 0.38, 0.7), Color(0.72, 0.34, 0.38), Color(0.8, 0.76, 0.6), Color(0.48, 0.54, 0.2),
+	Color(0.8, 0.18, 0.3), Color(0.12, 0.56, 0.6),
 ]
 const TROUSERS := [
-	Color(0.16, 0.18, 0.24), Color(0.12, 0.12, 0.13), Color(0.3, 0.32, 0.36), Color(0.4, 0.34, 0.24),
-	Color(0.22, 0.28, 0.4), Color(0.45, 0.42, 0.38), Color(0.28, 0.22, 0.18),
+	Color(0.2, 0.24, 0.36), Color(0.15, 0.15, 0.17), Color(0.36, 0.4, 0.46), Color(0.5, 0.4, 0.24),
+	Color(0.24, 0.36, 0.56), Color(0.52, 0.48, 0.42), Color(0.36, 0.26, 0.18),
 ]
 const SHOES := [Color(0.08, 0.07, 0.07), Color(0.3, 0.2, 0.12), Color(0.85, 0.85, 0.82), Color(0.2, 0.2, 0.24)]
 const VIS := 1.6
@@ -281,8 +281,8 @@ static func hero() -> CharLook:
 	l.hair = HAIRS[0]
 	l.hair_style = Hair.SHORT
 	l.lower = Lower.COAT
-	l.jacket = Color(0.22, 0.26, 0.32)
-	l.trousers = Color(0.12, 0.12, 0.14)
+	l.jacket = Color(0.74, 0.3, 0.16)
+	l.trousers = Color(0.2, 0.24, 0.36)
 	l.shoes = SHOES[1]
 	l.stride = 1.05
 	l.bounce = 0.9

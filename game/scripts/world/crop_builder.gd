@@ -9,11 +9,11 @@ const COLORS := [
 	Color(0.28, 0.45, 0.18), Color(0.55, 0.55, 0.45), Color(0.18, 0.34, 0.14), Color(0.38, 0.46, 0.2),
 ]
 
-const MAX_PLANTS := 6000
+const MAX_PLANTS := 9000
 const ROW_SPACE := 0.85
 const STRIDE := 16
 const HEIGHTS := [0.76, 0.82, 0.73, 2.0, 0.4, 0.86, 0.0, 0.16, 0.38, 0.65, 0.42, 0.49]
-const WIDTHS := [0.56, 0.58, 0.56, 0.48, 0.48, 0.5, 0.0, 0.19, 0.38, 0.32, 0.49, 0.35]
+const WIDTHS := [0.95, 0.98, 0.92, 0.78, 0.66, 0.95, 0.0, 0.19, 0.38, 0.32, 0.49, 0.35]
 const PLANT_COLORS := [
 	Color(0.65, 0.46, 0.14), Color(0.48, 0.47, 0.19), Color(0.70, 0.52, 0.21), Color(0.21, 0.42, 0.09),
 	Color(0.20, 0.39, 0.10), Color(0.27, 0.46, 0.12), Color.BLACK, Color(0.55, 0.36, 0.15),
@@ -73,7 +73,7 @@ static func _plant_rows(crops: Array, origin: Vector2) -> PackedFloat32Array:
 			var a := Vector2(float(strip[i]), float(strip[i + 1]))
 			var b := Vector2(float(strip[i + 2]), float(strip[i + 3]))
 			var c := Vector2(float(strip[i + 4]), float(strip[i + 5]))
-			area += absf((b - a).cross(c - a)) * 0.5 * (1.0 / 0.6 if int(strip[0]) <= 2 or int(strip[0]) == 5 else 1.0)
+			area += absf((b - a).cross(c - a)) * 0.5 * (1.0 / 0.42 if int(strip[0]) <= 2 or int(strip[0]) == 5 else 1.0)
 	var spacing := maxf(0.72, area / (ROW_SPACE * MAX_PLANTS))
 	for strip: Array in crops:
 		var id := clampi(int(strip[0]), 0, HEIGHTS.size() - 1)
@@ -128,7 +128,7 @@ static func _row_spans(strip: Array, angle: float, phase: float) -> Dictionary:
 
 
 static func _plant_span(buffer: PackedFloat32Array, span: Vector2, y: float, angle: float, id: int, spacing: float, origin: Vector2) -> void:
-	var along := spacing * (1.55 if id == 7 else (0.6 if id <= 2 or id == 5 else 1.0))
+	var along := spacing * (1.55 if id == 7 else (0.42 if id <= 2 or id == 5 else (0.7 if id == 3 or id == 4 else 1.0)))
 	var phase := fposmod(origin.rotated(-angle).x, along)
 	var first := ceili((span.x + phase) / along)
 	var last := mini(first + 1024, floori((span.y + phase) / along) + 1)
@@ -140,7 +140,7 @@ static func _plant_span(buffer: PackedFloat32Array, span: Vector2, y: float, ang
 		var h := hash(Vector2i(roundi(cell.x * 64.0), roundi(cell.y * 64.0))) & 0x7fffffff
 		x += (float(h % 101) / 100.0 - 0.5) * 0.24
 		var edge := minf(x - span.x, span.y - x)
-		if edge < 0.16 or h % 23 < (8 if edge < 0.75 else 2):
+		if edge < 0.16 or h % 23 < (6 if edge < 0.75 else 0):
 			continue
 		var p := Vector2(x, y).rotated(angle)
 		var height: float = HEIGHTS[id] * lerpf(0.90, 1.10, float((h >> 8) % 91) / 90.0)
@@ -183,7 +183,7 @@ static func plant_mesh() -> Mesh:
 			for index: int in [0, 1, 2, 0, 2, 3]:
 				var offset: Vector3 = [-side, dir, side, -dir][index]
 				st.set_uv(Vector2(float(blade), float(index + 4)))
-				st.add_vertex(tip + offset * 0.19)
+				st.add_vertex(tip + offset * 0.12)
 		_plant_mesh = st.commit()
 		_plant_mesh.custom_aabb = AABB(Vector3(-1.0, -0.05, -1.0), Vector3(2.0, 1.2, 2.0))
 	return _plant_mesh
