@@ -48,7 +48,7 @@ var _fade_a := 0.0
 var _fade_goal := 0.0
 var _after: Callable
 var _busy := false
-var _saved_iso := true
+var _saved_iso := 1
 var _saved_vis: Array = []
 var _env: Environment
 var _cooldown := 0.0
@@ -302,7 +302,7 @@ func _do_enter() -> void:
 	floor_now = 0
 	InteriorState.active = true
 	InteriorState.floor_y = origin.y
-	_saved_iso = cam.is_iso() if cam != null else true
+	_saved_iso = cam.mode() if cam != null else Settings.CamMode.ISO
 	_saved_vis.clear()
 	for n in outside:
 		if is_instance_valid(n) and "visible" in n:
@@ -440,7 +440,7 @@ func _do_exit() -> void:
 	if cam != null:
 		cam.interior = false
 		cam.environment = null
-		cam.set_iso(_saved_iso, true)
+		cam.set_mode(_saved_iso, true)
 		cam.snap()
 	for sc in floor_scenes:
 		if sc != null and is_instance_valid(sc):

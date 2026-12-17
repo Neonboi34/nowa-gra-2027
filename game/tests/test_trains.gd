@@ -185,7 +185,7 @@ func _test_crossings() -> void:
 
 func _test_boarding() -> void:
 	InputSetup.ensure()
-	Settings.iso_view = false
+	Settings.cam_mode = Settings.CamMode.TOP
 	var packed := load("res://scenes/testmap.tscn") as PackedScene
 	var main := packed.instantiate()
 	root.add_child(main)

@@ -132,7 +132,7 @@ func _ready() -> void:
 	cam = TopDownCamera.new()
 	cam.target = player
 	add_child(cam)
-	cam.set_iso(Settings.iso_view, true)
+	cam.set_mode(Settings.cam_mode, true)
 	cam.snap()
 	pixel = PixelFilter.new()
 	pixel.name = "PixelFilter"
@@ -156,7 +156,7 @@ func _ready() -> void:
 	add_child(pause_menu)
 	pause_menu.pixel_changed.connect(pixel.set_height)
 	pause_menu.outline_changed.connect(outline.set_enabled)
-	pause_menu.iso_changed.connect(_set_iso)
+	pause_menu.cam_mode_changed.connect(_set_cam_mode)
 	atmosphere.camera = cam
 	atmosphere.setup_places(streamer.region)
 	player.camera = cam
@@ -526,7 +526,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if hud:
 			hud.toast("Look: Readable" if Settings.look else "Look: Classic")
 	elif event.is_action_pressed("toggle_view") and cam:
-		_set_iso(not cam.is_iso())
+		_set_cam_mode((cam.mode() + 1) % Settings.CamMode.COUNT)
 	elif event.is_action_pressed("rotate_view_left") and cam:
 		cam.rotate_view(-1)
 	elif event.is_action_pressed("rotate_view_right") and cam:
@@ -547,14 +547,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		_quick_load()
 
 
-func _set_iso(on: bool) -> void:
+func _set_cam_mode(m: int) -> void:
 	if interiors != null and interiors.is_inside():
 		return
-	cam.set_iso(on)
-	Settings.iso_view = on
+	cam.set_mode(m)
+	Settings.cam_mode = m
+	Settings.iso_view = m != Settings.CamMode.TOP
 	Settings.save_all()
 	if hud:
-		hud.toast("View: Isometric" if on else "View: Top-down")
+		hud.toast("View: " + Settings.cam_mode_label(m))
 
 
 func _on_player_downed(was_busted: bool) -> void:

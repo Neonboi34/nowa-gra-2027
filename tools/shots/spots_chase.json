@@ -1,0 +1,16 @@
+{
+ "spots": [
+  {"name": "main_street_walk", "x": 323.0, "z": 384.0, "mode": "chase", "hour": 12, "weather": "clear", "player": true, "zoom": 1.0, "yaw": 0, "tilt": 0.0, "auto_steep": true, "steep_frames": 90,
+   "actions": [{"hold": "move_up", "frames": 120}, {"snap": "fwd"}]},
+  {"name": "ring_drive", "x": 1015.0, "z": 1470.0, "mode": "chase", "hour": 12, "weather": "clear", "player": true, "zoom": 1.0, "yaw": 0, "tilt": 0.0, "auto_steep": true, "steep_frames": 60,
+   "car": {"model": "sedan", "heading": 0},
+   "actions": [
+    {"hold": "move_up", "frames": 180},
+    {"snap": "fwd"},
+    {"hold": ["move_up", "move_left"], "frames": 120},
+    {"snap": "turn"}
+   ]},
+  {"name": "town_between", "x": 402.0, "z": 325.0, "mode": "chase", "hour": 12, "weather": "clear", "player": true, "zoom": 1.0, "yaw": 0, "tilt": 0.0, "auto_steep": true, "steep_frames": 90,
+   "actions": [{"hold": "move_up", "frames": 60}, {"snap": "walk"}]}
+ ]
+}

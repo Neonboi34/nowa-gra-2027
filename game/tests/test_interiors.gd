@@ -309,7 +309,7 @@ func _find_record(streamer: WorldStreamer, p: Vector2, want_door: bool) -> Dicti
 
 
 func _test_round_trip() -> Node:
-	Settings.iso_view = false
+	Settings.cam_mode = Settings.CamMode.TOP
 	Settings.iso_auto_rotate = false
 	Settings.sight = true
 	var packed := load("res://scenes/testmap.tscn") as PackedScene
