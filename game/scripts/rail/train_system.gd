@@ -15,6 +15,9 @@ const ENTRANCE_DIST := 34.0
 const HULL_HALF := 1.5
 const ARRIVAL_WINDOW := 75.0
 const ARRIVAL_SPAWN_MIN := 42.0
+const SEEN_HOLD := 5.0
+const VIEW_MARGIN := 6.0
+const FOLK_GAP := 0.6
 
 var net: RailNetwork
 var sim: TrainSim
@@ -35,6 +38,10 @@ var _wait_t := 0.0
 var _board_queue: Array[Dictionary] = []
 var hits := 0
 var wanted: Wanted
+var peds: PedestrianManager
+var wait_goal: Array[int] = []
+var last_seen: Array[float] = []
+var _clock := 0.0
 var ticket := false
 var asking := false
 var ask_t := 0.0
@@ -70,6 +77,8 @@ func setup(n: RailNetwork, p: Player, c: TopDownCamera, h: Hud, a: Atmosphere) -
 	visuals.build(net)
 	for pf in net.platforms:
 		waiting.append([])
+		wait_goal.append(-1)
+		last_seen.append(-100.0)
 	rider.player = player
 	rider.system = self
 	rider.cam = cam
@@ -103,6 +112,7 @@ func _spawn_ok(p: Vector3) -> bool:
 
 
 func _physics_process(delta: float) -> void:
+	_clock += delta
 	_sync_clock(delta)
 	sim.advance(delta)
 	_handle_events()
@@ -373,7 +383,26 @@ func _alight_folk(cv: TrainVisual, ci: int, seat_i: int) -> void:
 		pts.append(out)
 	f.train_id = cv.train.id
 	walkers.append(f)
+	if peds != null and pts.size() > 4:
+		var route := PackedVector2Array()
+		for k in range(4, pts.size()):
+			route.append(Vector2(pts[k].x, pts[k].z))
+		var head: Array[Vector3] = []
+		head.assign(pts.slice(0, 4))
+		f.walk_path(head, func(fo: TrainFolk) -> void: _hand_over(fo, route))
+		return
 	f.walk_path(pts, _on_walker_done)
+
+
+func _hand_over(f: TrainFolk, route: PackedVector2Array) -> void:
+	walkers.erase(f)
+	if not is_instance_valid(f):
+		return
+	if peds == null or not is_instance_valid(peds):
+		f.queue_free()
+		return
+	peds.adopt_walker(f.body, Vector2(f.global_position.x, f.global_position.z), route, true)
+	f.queue_free()
 
 
 func train_o(t: Train) -> Vector2:
@@ -401,7 +430,32 @@ func _wait_target(pi: int) -> int:
 	return 2
 
 
+func _separate_walkers() -> void:
+	var n := walkers.size()
+	for f: TrainFolk in walkers:
+		if is_instance_valid(f):
+			f.blocked = false
+	for i in n:
+		var a := walkers[i]
+		if not is_instance_valid(a) or a.mode != TrainFolk.Mode.WALK:
+			continue
+		for j in range(i + 1, n):
+			var b := walkers[j]
+			if not is_instance_valid(b) or b.mode != TrainFolk.Mode.WALK:
+				continue
+			var rel := Vector2(b.global_position.x - a.global_position.x, b.global_position.z - a.global_position.z)
+			if rel.length_squared() > FOLK_GAP * FOLK_GAP:
+				continue
+			if absf(a.global_position.y - b.global_position.y) > 1.2:
+				continue
+			if a.remaining() > b.remaining():
+				a.blocked = true
+			else:
+				b.blocked = true
+
+
 func _update_folk(delta: float) -> void:
+	_separate_walkers()
 	_wait_t -= delta
 	if _wait_t <= 0.0:
 		_wait_t = 0.5
@@ -414,6 +468,24 @@ func _update_folk(delta: float) -> void:
 			_start_boarding(q["folk"], q["pi"], q["train"])
 
 
+func _in_view(p: Vector3) -> bool:
+	if player != null and Vector2(p.x - player.global_position.x, p.z - player.global_position.z).length() < ARRIVAL_SPAWN_MIN * 0.5:
+		return true
+	if cam == null or not is_instance_valid(cam) or not cam.is_inside_tree():
+		return false
+	for o: Vector3 in [Vector3.ZERO, Vector3(VIEW_MARGIN, 0, 0), Vector3(-VIEW_MARGIN, 0, 0), Vector3(0, 0, VIEW_MARGIN), Vector3(0, 0, -VIEW_MARGIN), Vector3(0, 2.0, 0)]:
+		if cam.is_position_in_frustum(p + o):
+			return true
+	return false
+
+
+func _spot_for(pf: Dictionary) -> Vector3:
+	var a := (float(pf["len"]) - 6.0) * rng.randf() + 3.0
+	var l := float(pf["l0"]) + 1.2 + rng.randf() * (float(pf["l1"]) - float(pf["l0"]) - 2.0)
+	var q := (pf["origin"] as Vector2) + (pf["t"] as Vector2) * a + (pf["o"] as Vector2) * l
+	return Vector3(q.x, float(pf["y"]) + FLOOR, q.y)
+
+
 func _refresh_waiting() -> void:
 	var pp := player.global_position if player != null else Vector3.ZERO
 	for pi in net.platforms.size():
@@ -423,39 +495,56 @@ func _refresh_waiting() -> void:
 			if not is_instance_valid(arr[k]):
 				arr.remove_at(k)
 		var c := _platform_center(pf)
+		var gate := _entrance(pf)
 		var d := Vector2(c.x - pp.x, c.z - pp.z).length()
-		if d > WAIT_FREE:
+		if _in_view(c) or _in_view(gate):
+			last_seen[pi] = _clock
+		var docked := _docked_train(pi)
+		if d > WAIT_FREE and _clock - last_seen[pi] >= SEEN_HOLD:
 			for f: TrainFolk in arr:
 				f.queue_free()
 			arr.clear()
 			continue
-		var docked := _docked_train(pi)
 		if docked != null and docked.door > 0.5:
+			if wait_goal[pi] >= 0:
+				wait_goal[pi] = -2
 			for f: TrainFolk in arr:
 				if not f.has_meta("boarding"):
 					f.set_meta("boarding", true)
 					_board_queue.append({"t": 0.4 + rng.randf() * 5.0, "folk": f, "pi": pi, "train": docked.id})
 			continue
-		if d < WAIT_FAR and arr.size() < _wait_target(pi) and docked == null and rng.randf() < 0.5:
-			var rows := sim.departures(int(pf["station"]), 1)
-			if rows.is_empty() or float(rows[0]["time"]) > ARRIVAL_WINDOW or int(rows[0]["lane"]) != int(pf["lane"]):
-				continue
-			var gate := _entrance(pf)
-			if Vector2(gate.x - pp.x, gate.z - pp.z).length() < ARRIVAL_SPAWN_MIN:
-				continue
-			var f := TrainFolk.make(rng)
+		if docked == null and wait_goal[pi] == -2:
+			wait_goal[pi] = -1
+		if d >= WAIT_FAR or docked != null:
+			continue
+		var rows := sim.departures(int(pf["station"]), 1)
+		if rows.is_empty() or float(rows[0]["time"]) > ARRIVAL_WINDOW or int(rows[0]["lane"]) != int(pf["lane"]):
+			continue
+		if wait_goal[pi] < 0:
+			wait_goal[pi] = rng.randi_range(1, _wait_target(pi))
+		if arr.size() >= wait_goal[pi] or _clock - last_seen[pi] < SEEN_HOLD:
+			continue
+		var gate_seen := _in_view(gate)
+		var gate_far := Vector2(gate.x - pp.x, gate.z - pp.z).length() >= ARRIVAL_SPAWN_MIN
+		var spot := _spot_for(pf)
+		var face := -(pf["o"] as Vector2)
+		var f := TrainFolk.make(rng)
+		if not gate_seen and gate_far and rng.randf() < 0.5:
 			add_child(f)
-			var a := (float(pf["len"]) - 6.0) * rng.randf() + 3.0
-			var l := float(pf["l0"]) + 1.2 + rng.randf() * (float(pf["l1"]) - float(pf["l0"]) - 2.0)
-			var q := (pf["origin"] as Vector2) + (pf["t"] as Vector2) * a + (pf["o"] as Vector2) * l
-			var face := -(pf["o"] as Vector2)
 			f.stand_at(gate, 0.0)
 			f.wait_station = int(pf["station"])
 			f.face_yaw = atan2(-face.x, -face.y)
 			arr.append(f)
-			var spot := Vector3(q.x, float(pf["y"]) + FLOOR, q.y)
 			var on_the_way: Array[Vector3] = [Vector3(gate.x, spot.y, gate.z), spot]
 			f.walk_path(on_the_way, _on_arrived)
+		elif not _in_view(spot):
+			add_child(f)
+			f.stand_at(spot, atan2(-face.x, -face.y))
+			f.wait_station = int(pf["station"])
+			f.face_yaw = atan2(-face.x, -face.y)
+			arr.append(f)
+		else:
+			f.free()
 
 
 func _entrance(pf: Dictionary) -> Vector3:

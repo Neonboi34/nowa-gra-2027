@@ -12,6 +12,7 @@ const FRONT_SPEED := 0.7
 const REF_HEIGHT := 10.0
 const ROUGHNESS := 0.3
 const MAX_PROFILE := 1.6
+const WALK_PUSH_MAX := 0.9
 
 static var _dir := Vector2(0.83, 0.56).normalized()
 static var _speed := 3.5
@@ -105,11 +106,12 @@ static func loose_count() -> int:
 
 
 static func walk_push(p: Vector3) -> Vector3:
-	var k := clampf((_speed - 8.0) / 12.0, 0.0, 1.0)
+	var k := clampf((_speed - 13.0) / 8.0, 0.0, 1.0)
 	if k <= 0.0:
 		return Vector3.ZERO
 	var v := velocity_at(p)
-	return Vector3(v.x, 0.0, v.z) * 0.07 * k
+	var push := Vector3(v.x, 0.0, v.z) * 0.05 * k
+	return push.limit_length(WALK_PUSH_MAX)
 
 
 static func crosswind_accel(p: Vector3, right: Vector3, mass: float, side_area: float) -> float:

@@ -60,6 +60,8 @@ var _exit: VehicleExit
 var _seat_time := 0.0
 var _exit_hit := {}
 const DOOR_SWING := 1.16
+const BODY_MASK := 1 | 2 | WindProps.PROP_LAYER
+const PROP_PUSH := 0.35
 var _shape: CollisionShape3D
 var _facing := Vector2(0, -1)
 var _loco := CharLoco.player()
@@ -74,6 +76,7 @@ var _combo := 0
 var _roll_t := 0.0
 var _roll_cd := 0.0
 var _roll_dir := Vector2.ZERO
+var _roll_safe := Vector3.ZERO
 var _exhausted := false
 var _knock := Vector3.ZERO
 var _tumble_t := 0.0
@@ -89,7 +92,7 @@ func _ready() -> void:
 	add_to_group("traffic_obstacles")
 	motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
 	collision_layer = 4
-	collision_mask = 1 | 2
+	collision_mask = BODY_MASK
 	_shape = CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
 	cap.radius = 0.35
@@ -531,6 +534,13 @@ func _move_on_foot(delta: float) -> void:
 		_loco_frame = Engine.get_physics_frames()
 		move_and_slide()
 		_snap_ground(delta)
+		if _body_embedded():
+			global_position = _roll_safe
+			_roll_t = 0.0
+			velocity = Vector3.ZERO
+			_loco.vel = Vector2.ZERO
+		else:
+			_roll_safe = global_position
 		return
 	if duel.stun > 0.0:
 		velocity = _knock
@@ -547,6 +557,7 @@ func _move_on_foot(delta: float) -> void:
 		_roll_t = 0.35
 		_roll_cd = 0.7
 		_roll_dir = dir.normalized()
+		_roll_safe = global_position
 		stamina -= 25.0
 		rotation.y = atan2(-_roll_dir.x, -_roll_dir.y)
 		body.play(CharBody.Gesture.ROLL, 0.35)
@@ -578,6 +589,7 @@ func _move_on_foot(delta: float) -> void:
 	var knock := _knock + wind_push
 	_knock = _knock.move_toward(Vector3.ZERO, 18.0 * delta)
 	move_and_slide()
+	_push_props(Vector3(flow.x, 0.0, flow.y))
 	var actual := get_real_velocity()
 	var held := Vector2(actual.x - knock.x, actual.z - knock.z)
 	if held.length_squared() < flow.length_squared():
@@ -1162,7 +1174,7 @@ func _alight() -> void:
 func _set_collisions(on: bool) -> void:
 	_shape.disabled = not on
 	collision_layer = 4 if on else 0
-	collision_mask = (1 | 2) if on else 0
+	collision_mask = BODY_MASK if on else 0
 
 
 func _dist_to_vehicle(v: Vehicle) -> float:
@@ -1284,6 +1296,32 @@ func _on_exit_finished(mode: int) -> void:
 		_exit_hit = {}
 		if float(hit["dmg"]) > 0.0:
 			take_damage(float(hit["dmg"]), {"kind": "fall", "push": hit["push"]})
+
+
+func _push_props(motion: Vector3) -> void:
+	var speed := motion.length()
+	if speed < 0.3:
+		return
+	for i in get_slide_collision_count():
+		var rb := get_slide_collision(i).get_collider() as RigidBody3D
+		if rb == null:
+			continue
+		var n := get_slide_collision(i).get_normal()
+		var dir := Vector3(-n.x, 0.0, -n.z)
+		if dir.length_squared() < 0.0001:
+			continue
+		rb.apply_central_impulse(dir.normalized() * minf(speed, 6.0) * rb.mass * PROP_PUSH + Vector3(0.0, rb.mass * 0.3, 0.0))
+
+
+func _body_embedded() -> bool:
+	var q := PhysicsShapeQueryParameters3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.3
+	cap.height = 1.5
+	q.shape = cap
+	q.transform = Transform3D(Basis(), global_position + Vector3(0.0, 0.95, 0.0))
+	q.collision_mask = 1
+	return not get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
 
 
 func _blocked(p: Vector3) -> bool:

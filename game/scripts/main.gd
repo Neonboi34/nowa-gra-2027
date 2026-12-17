@@ -321,6 +321,7 @@ func _ready() -> void:
 		add_child(trains)
 		trains.setup(rail_net, player, cam, hud, atmosphere)
 		trains.wanted = wanted
+		trains.peds = pedestrians
 		hud.minimap.rail = trains
 	if OS.is_debug_build():
 		hud.minimap.debug_teleport = true

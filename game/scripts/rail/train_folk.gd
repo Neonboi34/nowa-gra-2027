@@ -17,6 +17,7 @@ var train_id := -1
 var car_index := -1
 var wait_station := -1
 var face_yaw := 0.0
+var blocked := false
 
 
 static func make(rng: RandomNumberGenerator) -> TrainFolk:
@@ -58,6 +59,15 @@ func sit_in(target: TrainCar, seat_i: int) -> void:
 	target.folk[seat_i] = self
 
 
+func remaining() -> float:
+	if path.is_empty():
+		return 0.0
+	var d := Vector2(path[0].x - global_position.x, path[0].z - global_position.z).length()
+	for i in range(1, path.size()):
+		d += Vector2(path[i].x - path[i - 1].x, path[i].z - path[i - 1].z).length()
+	return d
+
+
 func release_seat() -> void:
 	if car != null and is_instance_valid(car):
 		car.folk.erase(seat_index)
@@ -76,6 +86,8 @@ func _physics_process(delta: float) -> void:
 		mode = Mode.STAND
 		if on_arrive.is_valid():
 			on_arrive.call(self)
+		return
+	if blocked:
 		return
 	var target := path[0]
 	var flat := Vector3(target.x - global_position.x, 0.0, target.z - global_position.z)
