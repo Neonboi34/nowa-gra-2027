@@ -57,10 +57,18 @@ func setup(m: Node, p: Player, s: WorldStreamer, c: TopDownCamera, a: Atmosphere
 	_run.call_deferred()
 
 
+var _gpus: Array[float] = []
+var _cpus: Array[float] = []
+
+
 func _process(delta: float) -> void:
 	_dts.append(delta)
+	_gpus.append(_gpu_now())
+	_cpus.append(_cpu_now())
 	if _dts.size() > 30:
 		_dts.remove_at(0)
+		_gpus.remove_at(0)
+		_cpus.remove_at(0)
 
 
 func _frame_ms() -> float:
@@ -70,6 +78,31 @@ func _frame_ms() -> float:
 	for d in _dts:
 		t += d
 	return t / _dts.size() * 1000.0
+
+
+func _gpu_now() -> float:
+	return RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid())
+
+
+func _cpu_now() -> float:
+	return RenderingServer.viewport_get_measured_render_time_cpu(get_viewport().get_viewport_rid())
+
+
+func _avg(a: Array[float]) -> float:
+	if a.is_empty():
+		return 0.0
+	var t := 0.0
+	for v in a:
+		t += v
+	return t / a.size()
+
+
+func _gpu_ms() -> float:
+	return _avg(_gpus)
+
+
+func _cpu_ms() -> float:
+	return _avg(_cpus)
 
 
 func _fail(msg: String) -> void:
@@ -83,6 +116,7 @@ func _run() -> void:
 		_fail("no output dir")
 		return
 	DirAccess.make_dir_recursive_absolute(out_dir)
+	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 	_apply_style_arg()
 	var f := FileAccess.open(spots_path, FileAccess.READ)
 	if f == null:
@@ -109,7 +143,7 @@ func _run() -> void:
 	add_child(_dummy)
 	if hud:
 		hud.visible = false
-	var lines: PackedStringArray = PackedStringArray(["name\tx\tz\tmode\thour\tweather\tplayer\tframe_ms\tchunks\tfile"])
+	var lines: PackedStringArray = PackedStringArray(["name\tx\tz\tmode\thour\tweather\tplayer\tframe_ms\tchunks\tdraws\tprims\tgpu_ms\tcpu_ms\tfile"])
 	var failed := 0
 	for s: Variant in spots:
 		var spot: Dictionary = s
@@ -362,9 +396,13 @@ func _shoot(nm: String, spot: Dictionary) -> String:
 		player.visible = true
 		car.queue_free()
 		await get_tree().physics_frame
+	for i in int(spot.get("perf_frames", 0)):
+		await get_tree().process_frame
 	print("SHOTS ", nm, " ", snappedf(_frame_ms(), 0.1), " ms")
-	return "%s\t%.1f\t%.1f\t%s\t%.2f\t%s\t%s\t%.1f\t%d\t%s" % [nm, x, z, mode, hour, weather,
-		str(with_player), _frame_ms(), streamer.loaded_count(), path]
+	return "%s\t%.1f\t%.1f\t%s\t%.2f\t%s\t%s\t%.1f\t%d\t%d\t%d\t%.2f\t%.2f\t%s" % [nm, x, z, mode, hour, weather,
+		str(with_player), _frame_ms(), streamer.loaded_count(),
+		int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),
+		int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)), _gpu_ms(), _cpu_ms(), path]
 
 
 func _spawn_car(cfg: Dictionary, pos: Vector3) -> Vehicle:

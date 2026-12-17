@@ -1,0 +1,64 @@
+{
+ "spots": [
+  {
+   "name": "veg_z0_45",
+   "x": 392.0,
+   "z": 386.0,
+   "mode": "chase",
+   "hour": 16,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.45,
+   "yaw": 40,
+   "tilt": 0.0,
+   "auto_steep": false,
+   "steep_frames": 30,
+   "perf_frames": 60
+  },
+  {
+   "name": "veg_z1_0",
+   "x": 392.0,
+   "z": 386.0,
+   "mode": "chase",
+   "hour": 16,
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.0,
+   "yaw": 40,
+   "tilt": 0.0,
+   "auto_steep": false,
+   "steep_frames": 30,
+   "perf_frames": 60
+  },
+  {
+   "name": "veg_z1_8",
+   "x": 392.0,
+   "z": 386.0,
+   "mode": "chase",
+   "hour": 16,
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.8,
+   "yaw": 40,
+   "tilt": 0.0,
+   "auto_steep": false,
+   "steep_frames": 30,
+   "perf_frames": 60
+  },
+  {
+   "name": "veg_z2_6",
+   "x": 392.0,
+   "z": 386.0,
+   "mode": "chase",
+   "hour": 16,
+   "weather": "clear",
+   "player": true,
+   "zoom": 2.6,
+   "yaw": 40,
+   "tilt": 0.0,
+   "auto_steep": false,
+   "steep_frames": 30,
+   "perf_frames": 60
+  }
+ ]
+}

@@ -17,6 +17,8 @@ static var fields: Dictionary[Vector2i, Dictionary] = {}
 
 var quality := -1
 var reach_scale := 1.0
+var near_fraction := GrassBuilder.NEAR_FRACTION
+var density_mul := 1.0
 var cell_count := 0
 var instance_total := 0
 var build_us := 0
@@ -65,12 +67,16 @@ func update(focus: Vector3, bend: PlantBend, delta: float, zoom: float = 1.0) ->
 	_clock += delta
 	_focus = focus
 	reach_scale = move_toward(reach_scale, GrassBuilder.reach_scale_for(zoom), delta * REACH_RATE)
+	density_mul = move_toward(density_mul, GrassBuilder.density_for(zoom), delta * REACH_RATE)
+	near_fraction = move_toward(near_fraction, GrassBuilder.near_fraction_for(zoom), delta * REACH_RATE * 0.5)
 	var q := Settings.grass_quality
 	if q != quality:
 		_reset(q)
+	_update_green(zoom)
 	var end: float = GrassBuilder.RADIUS[quality]
-	RenderingServer.global_shader_parameter_set(&"grass_focus", Vector4(focus.x, focus.z, end * GrassBuilder.NEAR_FRACTION, end * reach_scale))
+	RenderingServer.global_shader_parameter_set(&"grass_focus", Vector4(focus.x, focus.z, end * near_fraction, end * reach_scale))
 	RenderingServer.global_shader_parameter_set(&"grass_clock", _clock)
+	RenderingServer.global_shader_parameter_set(&"grass_density", density_mul)
 	if quality <= 0:
 		return
 	if bend != null:
@@ -90,6 +96,16 @@ func update(focus: Vector3, bend: PlantBend, delta: float, zoom: float = 1.0) ->
 	if _lod_t <= 0.0:
 		_lod_t = 0.06
 		_apply_lod()
+
+
+func _update_green(zoom: float) -> void:
+	var want := GreeneryBuilder.frac_for_zoom(zoom)
+	var gap := absf(want - GreeneryBuilder.zoom_frac)
+	if gap == 0.0 or (gap < 0.02 and want > GreeneryBuilder.FAR_FRAC and want < 1.0):
+		return
+	GreeneryBuilder.zoom_frac = want
+	for node in get_tree().get_nodes_in_group(&"green_mm"):
+		GreeneryBuilder.apply_frac((node as MultiMeshInstance3D).multimesh)
 
 
 func stamp_discs(bend: PlantBend, now: float) -> void:
@@ -214,7 +230,7 @@ func _refresh() -> void:
 		if _jobs.has(key):
 			continue
 		var d: float = wanted_d[key]
-		var need := GrassBuilder.tier_for(GrassBuilder.thin_at(maxf(d - 10.0, 0.0), quality, reach_scale))
+		var need := GrassBuilder.tier_for(GrassBuilder.thin_at(maxf(d - 10.0, 0.0), quality, reach_scale, near_fraction, density_mul))
 		if d > GrassBuilder.RADIUS[quality] * reach_scale:
 			continue
 		if _cells.has(key) and int(_cells[key]["tier"]) >= need:
@@ -312,14 +328,14 @@ func _apply_cell(cell: Dictionary) -> void:
 		return
 	var rect: Rect2 = cell["rect"]
 	var d := _near_dist(rect)
-	var thin := GrassBuilder.thin_at(d, quality, reach_scale)
+	var thin := GrassBuilder.thin_at(d, quality, reach_scale, near_fraction, density_mul)
 	var mm := node.multimesh
 	var visible_n := GrassBuilder.visible_count(cell["ranks"], thin)
 	if mm.visible_instance_count != visible_n:
 		mm.visible_instance_count = visible_n
 	node.visible = visible_n > 0
 	var mid := rect.get_center().distance_to(Vector2(_focus.x, _focus.z))
-	var half: float = GrassBuilder.RADIUS[quality] * 0.5 * reach_scale
+	var half: float = GrassBuilder.RADIUS[quality] * lerpf(0.5, 0.36, inverse_lerp(1.0, GrassBuilder.MAX_REACH_SCALE, reach_scale)) * reach_scale
 	var far: bool = cell["far"]
 	if far and mid < half - 6.0:
 		far = false

@@ -327,11 +327,15 @@ func _apply_greenery(built: Dictionary, group: int) -> void:
 		return
 	var groups: Array = built["greenery"]["groups"]
 	for tile: Dictionary in groups[group]:
-		var mmi := _multi(tile["mm"], GreenMeshes.mesh(int(tile["type"])), GreenMeshes.material())
+		var variant := int(tile["variant"])
+		var gmesh: Mesh = GreenMeshes.mesh(int(tile["type"])) if variant < 0 else GreenMeshes.variant_mesh(int(tile["type"]), variant)
+		var mmi := _multi(tile["mm"], gmesh, GreenMeshes.material())
 		mmi.extra_cull_margin = 0.5
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mmi.visibility_range_end = GreeneryBuilder.VIS_END
+		mmi.add_to_group(&"green_mm")
+		GreeneryBuilder.apply_frac(mmi.multimesh)
 		mmi.visibility_range_end_margin = GreeneryBuilder.VIS_FADE
 		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 
