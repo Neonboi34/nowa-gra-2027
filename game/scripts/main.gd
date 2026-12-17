@@ -57,6 +57,7 @@ const BUS_COLOR := Color(1.0, 0.85, 0.1)
 
 
 func _ready() -> void:
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	if OS.get_cmdline_user_args().has("--editor"):
 		get_tree().change_scene_to_file.call_deferred("res://scenes/map_editor.tscn")
 		return
@@ -329,6 +330,11 @@ func _ready() -> void:
 		b.name = "Bench"
 		add_child(b)
 		b.setup(player, streamer)
+	if JitterProbe.wanted():
+		var jp := JitterProbe.new()
+		jp.name = "JitterProbe"
+		add_child(jp)
+		jp.setup(player, streamer, cam)
 	if ShotTour.wanted():
 		var st := ShotTour.new()
 		st.name = "ShotTour"

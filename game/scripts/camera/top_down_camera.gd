@@ -100,6 +100,7 @@ func _ready() -> void:
 	near = 0.5
 	far = 900.0
 	current = true
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	cull_mask &= ~Hud.LABEL_LAYER
 
 
@@ -241,10 +242,14 @@ func ground_rect(ground_y: float) -> Rect2:
 	return Rect2(lo, hi - lo)
 
 
+func _tpos() -> Vector3:
+	return target.get_global_transform_interpolated().origin
+
+
 func snap() -> void:
 	if target:
-		_ground = target.global_position.y
-		_fxz = Vector2(target.global_position.x, target.global_position.z)
+		_ground = _tpos().y
+		_fxz = Vector2(_tpos().x, _tpos().z)
 		_place(Vector2.ZERO)
 
 
@@ -346,7 +351,7 @@ func _egg_actor() -> Dictionary:
 				pts.append(vp + vb.x * (hw * sx) + vb.z * (hl * sz) + Vector3(0.0, top, 0.0))
 		_egg_extent = maxf(v.length, v.width) * 0.5
 	else:
-		var tp := target.global_position
+		var tp := _tpos()
 		foot = tp.y
 		chest = tp + Vector3(0.0, 0.9, 0.0)
 		pts.append(tp + Vector3(0.0, 1.65, 0.0))
@@ -421,13 +426,13 @@ func _camera_step(delta: float) -> void:
 	want_h = minf(want_h, cap)
 	_height = lerpf(_height, want_h, 1.0 - exp(-(height_sharpness * (0.8 if ac else 1.0)) * delta))
 	_lead = _lead.lerp(Vector3(vel.x, 0, vel.z) * lead_k, 1.0 - exp(-2.0 * delta))
-	var goal := target.global_position + _lead
+	var goal := _tpos() + _lead
 	var k := 1.0 - exp(-follow_sharpness * delta)
 	var shake_off := Vector2.ZERO
 	if _shake > 0.01:
 		shake_off = Vector2(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1)) * _shake * 0.6
 		_shake = maxf(0.0, _shake - delta * 2.5)
-	_ground = lerpf(_ground, target.global_position.y, 1.0 - exp(-(6.0 if ac else 3.0) * delta))
+	_ground = lerpf(_ground, _tpos().y, 1.0 - exp(-(6.0 if ac else 3.0) * delta))
 	_fxz = Vector2(lerpf(_fxz.x, goal.x, k), lerpf(_fxz.y, goal.z, k))
 	_place(shake_off)
 	_fxz += shake_off
@@ -469,7 +474,7 @@ func _density_step(delta: float) -> void:
 	if _density_t > 0.0:
 		return
 	_density_t = DENSITY_CHECK
-	var p := target.global_position
+	var p := _tpos()
 	var raw := Sight.density(Vector2(p.x, p.z), DENSITY_RADIUS)
 	_density = lerpf(_density, raw, DENSITY_BLEND)
 	var want := _dense
@@ -544,7 +549,7 @@ func _best_turn_deg() -> float:
 		var f := -target.global_basis.z
 		dir = Vector2(f.x, f.z).normalized()
 	var look := clampf(6.0 + speed * 1.6, 6.0, 45.0)
-	var tp := target.global_position
+	var tp := _tpos()
 	var points: Array[Vector3] = []
 	for fr in SAMPLE_FRACS:
 		var x := tp.x + dir.x * look * fr

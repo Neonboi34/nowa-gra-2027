@@ -83,6 +83,7 @@ var _bob_t := 0.0
 
 
 func _ready() -> void:
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON
 	add_to_group("traffic_obstacles")
 	motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
 	collision_layer = 4
@@ -240,7 +241,15 @@ func _physics_process(delta: float) -> void:
 	Prof.add(&"player", t0)
 
 
+func _sync_interpolation() -> void:
+	var want := Node.PHYSICS_INTERPOLATION_MODE_OFF if (vehicle or riding) else Node.PHYSICS_INTERPOLATION_MODE_ON
+	if physics_interpolation_mode != want:
+		physics_interpolation_mode = want
+		reset_physics_interpolation()
+
+
 func _player_step(delta: float) -> void:
+	_sync_interpolation()
 	if dead:
 		duel.interrupt()
 		return
@@ -425,6 +434,7 @@ func _snap_ground(delta: float) -> void:
 func _place_on_surface(pos: Vector3) -> void:
 	global_position = pos
 	_snap_ground(0.0)
+	reset_physics_interpolation()
 
 
 func is_swimming() -> bool:
