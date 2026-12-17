@@ -6,6 +6,7 @@ enum { WHEEL, MIRROR, BUMPER, HEAD, TAIL }
 const PART_HP := {WHEEL: 11.0, MIRROR: 3.0, BUMPER: 6.0, HEAD: 4.0, TAIL: 4.0}
 const REACH := 1.6
 
+static var _cycle_material: StandardMaterial3D
 static var _rubber: StandardMaterial3D
 static var _trim: StandardMaterial3D
 static var _chrome: StandardMaterial3D
@@ -23,6 +24,8 @@ var _paint: StandardMaterial3D
 var _sparks: Array = []
 var extras: Array = []
 var _bars: MeshInstance3D
+var _arms: Array[MeshInstance3D] = []
+var _spin := Vector2.ZERO
 var _pedals: Array[MeshInstance3D] = []
 
 
@@ -41,13 +44,21 @@ func setup(v: Vehicle) -> void:
 	if v.two_wheel:
 		var ride: Dictionary = sp["ride"]
 		var bars: Array = ride["bars"]
-		var handle := BoxMesh.new()
-		handle.size = Vector3(2.0 * float(bars[2]) + 0.06, 0.065, 0.065)
-		_bars = _mesh(handle, _trim, Vector3(0, bars[0], bars[1]))
+		var k: float = sp["visual_scale"]
+		if _cycle_material == null:
+			_cycle_material = StandardMaterial3D.new()
+			_cycle_material.vertex_color_use_as_albedo = true
+		var key := "bars_" + v.model
+		if not _cache.has(key):
+			_cache[key] = TwoWheelMesh.new().bars(float(bars[2]) / k, k)
+		_bars = _mesh(_cache[key], _cycle_material, Vector3(0, bars[0], bars[1]))
 		if ride.has("crank"):
 			var pedal := BoxMesh.new()
-			pedal.size = Vector3(0.16, 0.04, 0.11)
+			pedal.size = Vector3(0.094, 0.025, 0.081) * k
+			var arm := BoxMesh.new()
+			arm.size = Vector3(0.018 * k, 0.024 * k, ride["crank"])
 			for i in 2:
+				_arms.append(_mesh(arm, _chrome, Vector3.ZERO))
 				_pedals.append(_mesh(pedal, _trim, Vector3.ZERO))
 			set_crank(0.0)
 	for ax in sp["axles"]:
@@ -55,14 +66,21 @@ func setup(v: Vehicle) -> void:
 		var hx: float = ax["x"]
 		var pair: int = ax["pair"]
 		var wk := "wheel_%.2f_%.2f" % [r, float(ax["w"]) * (2.2 if ax["dual"] else 1.0)]
+		if v.two_wheel:
+			wk = "cycle_" + wk
+			if not _cache.has(wk):
+				_cache[wk] = TwoWheelMesh.new().wheel(r, ax["w"], v.kind == "bike")
 		if not _cache.has(wk):
 			_cache[wk] = _wheel_mesh(r, float(ax["w"]) * (2.2 if ax["dual"] else 1.0))
 		var wheel: Mesh = _cache[wk]
 		var sides: Array = [0.0] if hx == 0.0 else [-1.0, 1.0]
 		for si in sides.size():
 			var sx: float = sides[si]
-			var mi := _mesh(wheel, _rubber, Vector3(sx * hx, r, ax["z"]))
-			mi.rotation = Vector3(0, 0, PI * 0.5)
+			var mi := _mesh(wheel, _cycle_material if v.two_wheel else _rubber, Vector3(sx * hx, r, ax["z"]))
+			if v.two_wheel:
+				mi.name = "wheel_front" if pair == 0 else "wheel_rear"
+			else:
+				mi.rotation = Vector3(0, 0, PI * 0.5)
 			if pair < 0:
 				extras.append(mi)
 				continue
@@ -208,12 +226,27 @@ func set_crank(angle: float) -> void:
 	var radius: float = ride["crank"]
 	for i in 2:
 		var phase := angle + (PI if i == 0 else 0.0)
-		_pedals[i].position = Vector3((-1.0 if i == 0 else 1.0) * float(feet[2]), float(feet[0]) - sin(phase) * radius - 0.02, float(feet[1]) - cos(phase) * radius)
+		var side := -1.0 if i == 0 else 1.0
+		var center := Vector3(0, feet[0], feet[1])
+		var offset := Vector3(0, -sin(phase), -cos(phase)) * radius
+		_arms[i].rotation.x = -phase
+		_arms[i].position = center + offset * 0.5 + Vector3.RIGHT * side * 0.086 * CharLook.VIS
+		_pedals[i].position = center + offset + Vector3(side * float(feet[2]), -0.0125 * CharLook.VIS, 0)
 
 
 func steer_wheels(angle: float) -> void:
 	if _bars:
 		_bars.rotation.y = -angle * 0.45 / vehicle.steer_max
+		var distance := vehicle.speed() * get_process_delta_time()
+		for p in parts:
+			if p["kind"] != WHEEL or not p.has("node"):
+				continue
+			var index: int = p["index"]
+			var axle := index >> 1
+			var wheel := p["node"] as Node3D
+			_spin[axle] = fposmod(_spin[axle] - distance / wheel.position.y, TAU)
+			wheel.rotation = Vector3(_spin[axle], bend[index] - (angle if axle == 0 else 0.0), 0)
+		return
 	for p in parts:
 		if p["kind"] == WHEEL and int(p["index"]) < 2 and p.has("node"):
 			var n := p["node"] as Node3D
@@ -224,6 +257,8 @@ func bend_wheel(i: int, amount: float) -> void:
 	if missing_wheels[i] == 1:
 		return
 	bend[i] = clampf(bend[i] + amount, -0.4, 0.4)
+	if vehicle.two_wheel:
+		return
 	for p in parts:
 		if p["kind"] == WHEEL and int(p["index"]) == i and p.has("node"):
 			var n := p["node"] as Node3D
@@ -246,9 +281,18 @@ func detach(p: Dictionary, dv: float) -> void:
 
 
 func rebuild() -> void:
+	if _bars:
+		_bars.queue_free()
+		for node: MeshInstance3D in _arms + _pedals:
+			node.queue_free()
+		_arms.clear()
+		_pedals.clear()
 	for p in parts:
 		if p.has("node") and p["kind"] != HEAD and p["kind"] != TAIL:
-			(p["node"] as Node).queue_free()
+			var old := p["node"] as Node
+			if vehicle.two_wheel and p["kind"] == WHEEL:
+				old.name = "retired_" + String(old.name)
+			old.queue_free()
 	for fx in _sparks:
 		(fx as Node).queue_free()
 	_sparks.clear()
