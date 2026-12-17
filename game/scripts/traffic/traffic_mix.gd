@@ -120,6 +120,23 @@ func _reach(c: Dictionary) -> float:
 	return maxf(core * 1.9, core + 100.0)
 
 
+func glow_at(p: Vector2) -> float:
+	var g := 0.0
+	for c in _centers:
+		var t := (c["pos"] as Vector2).distance_to(p) / _reach(c)
+		g = maxf(g, (1.0 if c["city"] else 0.78) * (1.0 - smoothstep(0.55, 1.35, t)))
+	if g >= 0.99:
+		return g
+	var cx := floori(p.x / GRID)
+	var cz := floori(p.y / GRID)
+	for ix in range(cx - 1, cx + 2):
+		for iz in range(cz - 1, cz + 2):
+			for v in _villages.get(Vector2i(ix, iz), []):
+				var t := (v[0] as Vector2).distance_to(p) / float(v[1])
+				g = maxf(g, 0.3 * (1.0 - smoothstep(0.6, 1.5, t)))
+	return g
+
+
 func town_at(p: Vector2) -> String:
 	var best := ""
 	var best_t := INF

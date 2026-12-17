@@ -8,6 +8,7 @@ static var rain := 0.0
 static var gloom := 0.0
 static var hour := 9.0
 static var lights_on := false
+static var pollution := 0.0
 
 @export var day_minutes := 24.0
 @export var start_hour := 9.0
@@ -19,6 +20,9 @@ var raining := false
 var gloomy := false
 
 var _weather_t := 0.0
+var _places: TrafficMix
+var _poll_t := 0.0
+var _poll_goal := 0.0
 var _rng := RandomNumberGenerator.new()
 var _rain_fx: GPUParticles3D
 var _rain_mat: ParticleProcessMaterial
@@ -85,6 +89,26 @@ func _ready() -> void:
 	_apply(0.0)
 
 
+func setup_places(region: Dictionary) -> void:
+	_places = TrafficMix.new()
+	_places.setup(region)
+	snap_pollution()
+
+
+func pollution_target() -> float:
+	if _places == null or camera == null:
+		return 0.0
+	var p := camera.global_position
+	if camera is TopDownCamera:
+		p = (camera as TopDownCamera).focus_point()
+	return _places.glow_at(Vector2(p.x, p.z))
+
+
+func snap_pollution() -> void:
+	pollution = pollution_target()
+	_poll_t = 0.0
+
+
 func skip_hours(h: float) -> void:
 	var total := hour + h
 	GameDate.advance(int(floorf(total / 24.0)))
@@ -123,6 +147,11 @@ func _atmosphere_step(delta: float) -> void:
 	hour = fposmod(hour + delta * 24.0 / (day_minutes * 60.0), 24.0)
 	if hour < prev_hour:
 		GameDate.advance()
+	_poll_t -= delta
+	if _poll_t <= 0.0:
+		_poll_t = 0.3
+		_poll_goal = pollution_target()
+	pollution = move_toward(pollution, _poll_goal, delta * 0.35)
 	_weather_t -= delta
 	if _weather_t <= 0.0:
 		raining = _rng.randf() < (0.35 if not raining else 0.45)
@@ -161,11 +190,14 @@ func _apply(_delta: float) -> void:
 	var overcast := maxf(rain * 0.7, gloom * 0.75)
 	var lk := 1.0 if Settings.look else 0.0
 	var g := AtmosphereGrade.sample(hour)
+	var depth := AtmosphereGrade.night_depth(hour)
+	var warm := AtmosphereGrade.sun_warm(hour)
+	g = AtmosphereGrade.place_glow(g, depth, pollution * night)
 	var sun_e := float(g[AtmosphereGrade.K.SUN_ENERGY]) * lerpf(0.72, 1.0, lk) * (1.0 - overcast * 0.9) * CloudLayer.sun_factor()
-	var moon_e := MOON_ENERGY * night * (1.0 - overcast * 0.7)
+	var moon_e := MOON_ENERGY * night * (1.0 - overcast * 0.7) * (1.0 - warm) * lerpf(1.0, 0.55, depth * (1.0 - pollution))
 	if sun_e >= moon_e:
 		var az := lerpf(-100.0, 100.0, clampf(day_t, 0.0, 1.0))
-		sun.rotation_degrees = Vector3(-lerpf(9.0, 62.0, clampf(elev, 0.0, 1.0)), az, 0.0)
+		sun.rotation_degrees = Vector3(-AtmosphereGrade.sun_pitch(hour, elev), az, 0.0)
 		sun.light_color = g[AtmosphereGrade.K.SUN_COLOR]
 		sun.light_energy = sun_e
 	else:
@@ -206,6 +238,10 @@ func _apply(_delta: float) -> void:
 		_window_pools_on = window_pools_on
 		for pool: MeshInstance3D in get_tree().get_nodes_in_group("window_light_pools"):
 			pool.visible = window_pools_on
+	var glow_a := warm * (1.0 - overcast * 0.85) * clampf(sun_e * 1.2, 0.0, 1.0)
+	var glow_c: Color = g[AtmosphereGrade.K.SUN_COLOR]
+	RenderingServer.global_shader_parameter_set("sun_glow", Vector4(glow_c.r, glow_c.g, glow_c.b, glow_a))
+	RenderingServer.global_shader_parameter_set("sun_dir", sun.global_transform.basis.z)
 	RenderingServer.global_shader_parameter_set("night", night)
 	RenderingServer.global_shader_parameter_set("wetness", wetness)
 	RenderingServer.global_shader_parameter_set("rain", rain)
