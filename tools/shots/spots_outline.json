@@ -1,0 +1,314 @@
+{
+ "spots": [
+  {
+   "name": "day_close",
+   "x": 264.0,
+   "z": 1193.0,
+   "mode": "chase",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.45,
+   "yaw": 0,
+   "tilt": 0.0,
+   "auto_steep": false,
+   "steep_frames": 20,
+   "actions": [
+    {
+     "hold": "move_up",
+     "frames": 50
+    },
+    {
+     "snap": "day_close_f0"
+    },
+    {
+     "hold": "move_up",
+     "frames": 7
+    },
+    {
+     "snap": "day_close_f1"
+    },
+    {
+     "hold": "move_up",
+     "frames": 7
+    },
+    {
+     "snap": "day_close_f2"
+    },
+    {
+     "hold": "move_up",
+     "frames": 7
+    },
+    {
+     "snap": "day_close_f3"
+    },
+    {
+     "hold": "move_up",
+     "frames": 7
+    },
+    {
+     "snap": "day_close_f4"
+    },
+    {
+     "hold": "move_up",
+     "frames": 7
+    },
+    {
+     "snap": "day_close_f5"
+    },
+    {
+     "hold": "move_up",
+     "frames": 7
+    }
+   ]
+  },
+  {
+   "name": "day_mid",
+   "x": 264.0,
+   "z": 1193.0,
+   "mode": "chase",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.0,
+   "yaw": 0,
+   "tilt": 0.0,
+   "auto_steep": false,
+   "steep_frames": 20,
+   "actions": [
+    {
+     "hold": "move_up",
+     "frames": 50
+    },
+    {
+     "snap": "day_mid_f0"
+    },
+    {
+     "hold": "move_up",
+     "frames": 7
+    },
+    {
+     "snap": "day_mid_f1"
+    },
+    {
+     "hold": "move_up",
+     "frames": 7
+    },
+    {
+     "snap": "day_mid_f2"
+    },
+    {
+     "hold": "move_up",
+     "frames": 7
+    },
+    {
+     "snap": "day_mid_f3"
+    },
+    {
+     "hold": "move_up",
+     "frames": 7
+    },
+    {
+     "snap": "day_mid_f4"
+    },
+    {
+     "hold": "move_up",
+     "frames": 7
+    },
+    {
+     "snap": "day_mid_f5"
+    },
+    {
+     "hold": "move_up",
+     "frames": 7
+    }
+   ]
+  },
+  {
+   "name": "day_far",
+   "x": 264.0,
+   "z": 1193.0,
+   "mode": "chase",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 2.4,
+   "yaw": 0,
+   "tilt": 0.0,
+   "auto_steep": false,
+   "steep_frames": 20,
+   "actions": [
+    {
+     "hold": "move_up",
+     "frames": 50
+    },
+    {
+     "snap": "day_far_f0"
+    },
+    {
+     "hold": "move_up",
+     "frames": 7
+    },
+    {
+     "snap": "day_far_f1"
+    },
+    {
+     "hold": "move_up",
+     "frames": 7
+    },
+    {
+     "snap": "day_far_f2"
+    },
+    {
+     "hold": "move_up",
+     "frames": 7
+    },
+    {
+     "snap": "day_far_f3"
+    },
+    {
+     "hold": "move_up",
+     "frames": 7
+    },
+    {
+     "snap": "day_far_f4"
+    },
+    {
+     "hold": "move_up",
+     "frames": 7
+    },
+    {
+     "snap": "day_far_f5"
+    },
+    {
+     "hold": "move_up",
+     "frames": 7
+    }
+   ]
+  },
+  {
+   "name": "night_mid",
+   "x": 264.0,
+   "z": 1193.0,
+   "mode": "chase",
+   "hour": 21.08,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.67,
+   "yaw": 0,
+   "tilt": 0.0,
+   "auto_steep": false,
+   "steep_frames": 20,
+   "actions": [
+    {
+     "hold": "move_up",
+     "frames": 50
+    },
+    {
+     "snap": "night_mid_f0"
+    },
+    {
+     "hold": "move_up",
+     "frames": 7
+    },
+    {
+     "snap": "night_mid_f1"
+    },
+    {
+     "hold": "move_up",
+     "frames": 7
+    },
+    {
+     "snap": "night_mid_f2"
+    },
+    {
+     "hold": "move_up",
+     "frames": 7
+    },
+    {
+     "snap": "night_mid_f3"
+    },
+    {
+     "hold": "move_up",
+     "frames": 7
+    },
+    {
+     "snap": "night_mid_f4"
+    },
+    {
+     "hold": "move_up",
+     "frames": 7
+    },
+    {
+     "snap": "night_mid_f5"
+    },
+    {
+     "hold": "move_up",
+     "frames": 7
+    }
+   ]
+  },
+  {
+   "name": "night_far",
+   "x": 264.0,
+   "z": 1193.0,
+   "mode": "chase",
+   "hour": 21.08,
+   "weather": "clear",
+   "player": true,
+   "zoom": 2.0,
+   "yaw": 0,
+   "tilt": 0.0,
+   "auto_steep": false,
+   "steep_frames": 20,
+   "actions": [
+    {
+     "hold": "move_up",
+     "frames": 50
+    },
+    {
+     "snap": "night_far_f0"
+    },
+    {
+     "hold": "move_up",
+     "frames": 7
+    },
+    {
+     "snap": "night_far_f1"
+    },
+    {
+     "hold": "move_up",
+     "frames": 7
+    },
+    {
+     "snap": "night_far_f2"
+    },
+    {
+     "hold": "move_up",
+     "frames": 7
+    },
+    {
+     "snap": "night_far_f3"
+    },
+    {
+     "hold": "move_up",
+     "frames": 7
+    },
+    {
+     "snap": "night_far_f4"
+    },
+    {
+     "hold": "move_up",
+     "frames": 7
+    },
+    {
+     "snap": "night_far_f5"
+    },
+    {
+     "hold": "move_up",
+     "frames": 7
+    }
+   ]
+  }
+ ]
+}

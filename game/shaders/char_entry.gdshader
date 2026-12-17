@@ -3,6 +3,7 @@ render_mode cull_disabled;
 
 global uniform float night;
 
+instance uniform float outline_a : instance_index(0) = 0.0;
 instance uniform vec4 entry_plane : instance_index(1) = vec4(0.0, 0.0, 0.0, 1.0);
 instance uniform float tint_a : instance_index(2) = 0.0;
 uniform float glow_mix = 0.45;
@@ -37,7 +38,7 @@ void fragment() {
 	EMISSION += mix(ground_fill, sky_fill, wn.y * 0.5 + 0.5) * fill * day * (0.35 + ALBEDO * 4.0);
 	float fres = pow(1.0 - clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0), 6.0);
 	EMISSION += mix(sky_fill, vec3(1.0), 0.5) * rim * fres * 0.5 * day;
-	ROUGHNESS = 0.88;
+	ROUGHNESS = outline_a > 0.35 ? 0.4314 : 0.88;
 }
 
 void light() {

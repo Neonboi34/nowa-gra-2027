@@ -9,6 +9,7 @@ global uniform vec4 plant_disc_bounds;
 global uniform sampler2D grass_trail : filter_nearest, repeat_disable;
 global uniform vec4 grass_focus;
 global uniform float grass_clock;
+global uniform float grass_density;
 global uniform int nature_season;
 global uniform float wetness;
 
@@ -87,7 +88,7 @@ void vertex() {
 		VERTEX = vec3(0.0);
 	} else {
 		float dist = distance(root.xz, grass_focus.xy);
-		float k = 1.0 - smoothstep(grass_focus.z, grass_focus.w, dist);
+		float k = (1.0 - smoothstep(grass_focus.z, grass_focus.w, dist)) * grass_density;
 		float s = clamp((k - rank) * 14.0, 0.0, 1.0);
 		float season_h = nature_season == 3 ? 0.6 : (nature_season == 2 ? 0.88 : 1.0);
 		VERTEX.y *= s * season_h;

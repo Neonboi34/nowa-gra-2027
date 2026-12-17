@@ -25,12 +25,11 @@ static var _cache: Dictionary = {}
 static var _mat: ShaderMaterial
 static var _outline_mat: ShaderMaterial
 static var _entry_mat: ShaderMaterial
-static var _hl_mat: ShaderMaterial
 static var _ink_plain_mat: ShaderMaterial
-static var _ink_chain_mat: ShaderMaterial
 static var _ink_on := false
+static var ringed: Array[Skeleton3D] = []
 static var _ink_px := 2.0
-static var _hl_px := 0.0
+static var _ring_px := 0.0
 static var _fill := 0.0
 static var _rim := 0.0
 static var _vivid := 0.0
@@ -50,7 +49,7 @@ static func material() -> ShaderMaterial:
 	if _mat == null:
 		_mat = ShaderMaterial.new()
 		_mat.shader = preload("res://shaders/char_entry.gdshader")
-		_mat.next_pass = _ink(false) if _ink_on else null
+		_mat.next_pass = _ink() if _ink_on else null
 		_push_fill(_mat)
 	return _mat
 
@@ -88,57 +87,52 @@ static func entry_material() -> ShaderMaterial:
 	return _entry_mat
 
 
-static func _highlight() -> ShaderMaterial:
-	if _hl_mat == null:
-		_hl_mat = ShaderMaterial.new()
-		_hl_mat.shader = load("res://shaders/char_outline.gdshader") as Shader
-		_hl_mat.set_shader_parameter("px_width", _hl_px)
-	return _hl_mat
-
-
-static func _ink(chained: bool) -> ShaderMaterial:
-	var cur := _ink_chain_mat if chained else _ink_plain_mat
-	if cur == null:
-		cur = ShaderMaterial.new()
-		cur.shader = load("res://shaders/char_ink.gdshader") as Shader
-		cur.set_shader_parameter("px_width", _ink_px)
-		if chained:
-			cur.next_pass = _highlight()
-			_ink_chain_mat = cur
-		else:
-			_ink_plain_mat = cur
-	return cur
+static func _ink() -> ShaderMaterial:
+	if _ink_plain_mat == null:
+		_ink_plain_mat = ShaderMaterial.new()
+		_ink_plain_mat.shader = load("res://shaders/char_ink.gdshader") as Shader
+		_ink_plain_mat.set_shader_parameter("px_width", _ink_px)
+	return _ink_plain_mat
 
 
 static func _tail() -> Material:
-	return _ink(true) if _ink_on else _highlight()
+	return _ink() if _ink_on else null
 
 
 static func apply_ink(on: bool) -> void:
 	_ink_on = on
 	if _mat != null:
-		_mat.next_pass = _ink(false) if on else null
+		_mat.next_pass = _ink() if on else null
 	if _outline_mat != null:
 		_outline_mat.next_pass = _tail()
 	if _entry_mat != null:
 		_entry_mat.next_pass = _tail()
 
 
-static func set_ink_px(px: float, highlight_px: float) -> void:
+static func set_ink_px(px: float, ring_px: float) -> void:
 	_ink_px = px
-	_hl_px = highlight_px
-	if _hl_mat != null:
-		_hl_mat.set_shader_parameter("px_width", highlight_px)
+	_ring_px = ring_px
 	if _ink_plain_mat != null:
 		_ink_plain_mat.set_shader_parameter("px_width", px)
-	if _ink_chain_mat != null:
-		_ink_chain_mat.set_shader_parameter("px_width", px)
+
+
+static func ink_px() -> float:
+	return _ink_px
+
+
+static func ring_px() -> float:
+	return _ring_px
 
 
 static func set_outline(sk: Skeleton3D, a: float, tint := 0.0) -> void:
 	var mi := sk.get_node_or_null("Mesh") as MeshInstance3D
 	if mi == null:
 		return
+	if a > 0.35:
+		if not ringed.has(sk):
+			ringed.append(sk)
+	else:
+		ringed.erase(sk)
 	if a <= 0.0:
 		mi.material_override = material()
 		return

@@ -16,6 +16,7 @@ const P_DAISY := 14
 const P_JUNIPER := 15
 
 static var _meshes: Dictionary = {}
+static var _vmeshes: Dictionary = {}
 static var _mat: ShaderMaterial
 static var _cv := 0.0
 static var _cp := -1.0
@@ -24,6 +25,8 @@ static var _cp := -1.0
 static func prewarm() -> void:
 	for t in COUNT:
 		mesh(t)
+		for v in VARIANTS[t]:
+			variant_mesh(t, v)
 	material()
 
 
@@ -32,6 +35,24 @@ static func material() -> ShaderMaterial:
 		_mat = ShaderMaterial.new()
 		_mat.shader = load("res://shaders/greenery.gdshader")
 	return _mat
+
+
+static func variant_mesh(kind: int, v: int) -> Mesh:
+	var key := kind * 16 + v
+	if _vmeshes.has(key):
+		return _vmeshes[key]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rng := RandomNumberGenerator.new()
+	_cv = float(v)
+	_cp = -1.0
+	rng.seed = 7001 + kind * 101 + v * 13
+	_variant(st, kind, v, rng)
+	_cv = 0.0
+	_cp = -1.0
+	var m := st.commit()
+	_vmeshes[key] = m
+	return m
 
 
 static func mesh(kind: int) -> Mesh:

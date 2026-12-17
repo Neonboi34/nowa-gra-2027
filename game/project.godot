@@ -60,6 +60,10 @@ grass_clock={
 "type": "float",
 "value": 0.0
 }
+grass_density={
+"type": "float",
+"value": 1.0
+}
 
 night={
 "type": "float",

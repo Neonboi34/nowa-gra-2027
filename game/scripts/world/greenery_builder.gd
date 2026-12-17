@@ -2,6 +2,7 @@ class_name GreeneryBuilder
 extends RefCounted
 
 static var density := 1.0
+static var zoom_frac := 1.0
 
 const TILE := 64.0
 const TILES := 4
@@ -10,6 +11,8 @@ const MACRO := 4.0
 const VIS_END := 190.0
 const VIS_FADE := 24.0
 const PROBE := 3
+const SPLIT_MIN := 100
+const FAR_FRAC := 0.4
 const TAB_YAW := 64
 const TAB_PAL := 128
 const PAL_N := 16
@@ -42,6 +45,16 @@ const MEADOW := [2, 3, 0, 1, 4, 6]
 const FLOATS := 20
 
 static var _tab := PackedFloat32Array()
+
+
+static func frac_for_zoom(zoom: float) -> float:
+	return lerpf(1.0, FAR_FRAC, smoothstep(1.0, 2.6, zoom))
+
+
+static func apply_frac(mm: MultiMesh) -> void:
+	var want := -1 if zoom_frac >= 0.999 else maxi(1, ceili(float(mm.instance_count) * zoom_frac))
+	if mm.visible_instance_count != want:
+		mm.visible_instance_count = want
 
 
 static func active() -> bool:
@@ -174,6 +187,8 @@ static func build(data: Dictionary, splat: Image, origin: Array) -> Dictionary:
 	var totals := PackedInt32Array()
 	totals.resize(GreenMeshes.COUNT)
 	var tiles: Array = []
+	var shuffle_rng := RandomNumberGenerator.new()
+	shuffle_rng.seed = (cx * 668265263) ^ (cz * 374761393) ^ 0x2545f491
 	var pmax := mn - 1 - PROBE
 	var patch_rng := RandomNumberGenerator.new()
 	patch_rng.seed = hash(Vector2(ox, oz)) ^ 0x34ea9
@@ -347,8 +362,28 @@ static func build(data: Dictionary, splat: Image, origin: Array) -> Dictionary:
 			for t in GreenMeshes.COUNT:
 				var n := counts[t]
 				if n > 0:
-					tiles.append({"type": t, "tx": tx, "tz": tz, "buf": bufs[t].slice(0, n * FLOATS)})
 					totals[t] += n
+					var nvar: int = GreenMeshes.VARIANTS[t]
+					var src_buf := bufs[t]
+					var perm := PackedInt32Array()
+					perm.resize(n)
+					for i in n:
+						perm[i] = i
+					for i in range(n - 1, 0, -1):
+						var j := int(shuffle_rng.randi() % (i + 1))
+						var tmp := perm[i]
+						perm[i] = perm[j]
+						perm[j] = tmp
+					var split := nvar > 1 and n >= SPLIT_MIN
+					var parts: Array[PackedFloat32Array] = []
+					parts.resize(nvar if split else 1)
+					for i in perm:
+						var o := i * FLOATS
+						var vi := clampi(int(src_buf[o + 16]), 0, nvar - 1) if split else 0
+						parts[vi].append_array(src_buf.slice(o, o + FLOATS))
+					for vi in parts.size():
+						if not parts[vi].is_empty():
+							tiles.append({"type": t, "variant": vi if split else -1, "tx": tx, "tz": tz, "buf": parts[vi]})
 	var total := 0
 	for n in totals:
 		total += n
