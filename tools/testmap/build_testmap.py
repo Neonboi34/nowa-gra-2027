@@ -122,7 +122,7 @@ LAMP_SPACING = 70.0
 LAMP_HOME_REACH = 45.0
 SPLIT_EDGE = 24.0
 ISOLATED = [
-    {"x": 822.0, "z": 92.0, "front": -1, "frontage": 76.0, "fence": "front", "garage": True, "car": False},
+    {"x": 822.0, "z": 82.0, "front": -1, "frontage": 76.0, "fence": "full", "garage": True, "car": False},
     {"x": 1195.0, "z": 26.0, "front": 1, "frontage": 57.0, "fence": "full", "garage": False, "car": True},
     {"x": 980.0, "z": 1420.0, "front": 1, "frontage": 1460.0, "fence": "none", "garage": True, "car": True},
 ]
@@ -589,7 +589,40 @@ def pick_plot(plot, house, rail_clip):
     return max(parts, key=lambda g: g.area)
 
 
+def plan_town_plots(buildings):
+    rng = random.Random(5127)
+    shape = {}
+    rows = {}
+    for b in buildings:
+        if b["k"] == "house" and not b.get("isolated"):
+            rows.setdefault((b["box"][1], b["front"]), []).append(b)
+    for key in sorted(rows):
+        row = sorted(rows[key], key=lambda b: b["box"][0])
+        for b in row:
+            shape[id(b)] = {"west": rng.uniform(3.0, 5.5), "east": rng.uniform(4.5, 5.8), "depth": rng.uniform(8.0, 13.0),
+                            "notch": None, "wshared": False, "eshared": False}
+        for a, c in zip(row, row[1:]):
+            gap = c["box"][0] - a["box"][2]
+            if gap > 16.0:
+                continue
+            if rng.random() < 0.55:
+                shape[id(a)]["east"] = rng.uniform(7.6, 8.4)
+                shape[id(c)]["west"] = gap - shape[id(a)]["east"]
+                shape[id(a)]["eshared"] = True
+                shape[id(c)]["wshared"] = True
+        for b in row:
+            sh = shape[id(b)]
+            if rng.random() < 0.4:
+                sides = [side for side, flag in (("w", sh["wshared"]), ("e", sh["eshared"])) if not flag]
+                if "w" in sides and "e" in sides:
+                    sides = [rng.choice(("w", "e"))]
+                if sides:
+                    sh["notch"] = (sides[0], rng.uniform(2.5, 4.5), rng.uniform(2.0, 4.5))
+    return shape
+
+
 def house_plots(buildings, road_zone, hidden, rail_clip=None):
+    shapes = plan_town_plots(buildings)
     yards, drives, plots, entrances, recs, walks_poly, parking = [], [], [], [], [], [], []
     prng = random.Random(8641)
     drive_cycle = list(pk.DRIVE_KINDS)
@@ -603,19 +636,27 @@ def house_plots(buildings, road_zone, hidden, rail_clip=None):
         x0, z0, x1, z1 = b["box"]
         front = b["front"]
         isolated = b.get("isolated", False)
-        depth = 22 if isolated else 10
-        west, east = x0 - (14 if isolated else 5.5), x1 + (13 if isolated else 5.5)
+        sh = shapes.get(id(b))
+        depth = 22 if isolated else sh["depth"]
+        west, east = (x0 - 14, x1 + 13) if isolated else (x0 - sh["west"], x1 + sh["east"])
         frontage = b["frontage"]
         rear = z1 + depth if front == -1 else z0 - depth
         house = box(*b["box"])
         plot = pick_plot(box(west, min(frontage, rear), east, max(frontage, rear)), house, rail_clip if isolated else None)
-        assert not any(plot.intersects(other) for other in plots)
+        if sh is not None and sh["notch"] is not None:
+            side, nw, nd = sh["notch"]
+            nx0, nx1 = (west, west + nw) if side == "w" else (east - nw, east)
+            nz0, nz1 = (rear - nd, rear) if front == -1 else (rear, rear + nd)
+            cut = plot.difference(box(nx0, nz0, nx1, nz1))
+            if cut.geom_type == "Polygon" and cut.contains(house):
+                plot = cut
+        assert not any(plot.intersection(other).area > 0.01 for other in plots)
         plots.append(plot)
         door = (r2((x0 + x1) * 0.5), z0 if front == -1 else z1)
         gate = (door[0], frontage)
         assert plot.buffer(0.05).contains(Point(gate)), "gate outside the plot"
         fence_mode = b.get("fence", "full")
-        dx = x1 + 2.65 if isolated else east - GATE_POST
+        dx = x1 + 2.65 if isolated else east - GATE_POST - (2.5 if sh["eshared"] else 0.0)
         tier = prng.randrange(0, 5)
         drive_kind = drive_cycle[house_i % len(drive_cycle)]
         garden_kind = garden_cycle[house_i % len(garden_cycle)]
@@ -640,6 +681,10 @@ def house_plots(buildings, road_zone, hidden, rail_clip=None):
         walk_poly = LineString([door, gate]).buffer(0.75 + gw * 0.5)
         boundary = LinearRing(plot.exterior.coords)
         gaps = [Point(gate).buffer(GATE_POST), Point(dx, frontage).buffer(GATE_POST)]
+        for other in plots[:-1]:
+            common = boundary.intersection(other.boundary)
+            parts = list(common.geoms) if hasattr(common, "geoms") else [common]
+            gaps.extend(g.buffer(0.05) for g in parts if g.geom_type == "LineString" and g.length > 0.1)
         entrances.extend([door, gate, (dx, frontage)])
         rail_edge = rail_clip.boundary if rail_clip is not None else None
         garage = None
@@ -653,7 +698,8 @@ def house_plots(buildings, road_zone, hidden, rail_clip=None):
             assert plot.buffer(0.01).contains(garage_poly), "garage outside the plot"
             assert not garage_poly.intersects(house.buffer(0.3)), "garage on the house"
         if fence_mode != "none":
-            for section in boundary.difference(unary_union(gaps)).geoms:
+            left = boundary.difference(unary_union(gaps))
+            for section in (list(left.geoms) if hasattr(left, "geoms") else [left]):
                 samples = sections_flush(section, [gate, (dx, frontage)])
                 if samples is None:
                     continue
@@ -666,8 +712,10 @@ def house_plots(buildings, road_zone, hidden, rail_clip=None):
         if b.get("car"):
             at = pts[min(len(pts) - 1, max(2, int(len(pts) * 0.45)))]
             parking.append([r2(at[0]), r2(at[1]), 0.0, float(inward), "drive"])
-        verge = nearest_points(Point(gate), road_zone)[1]
-        verge_pt = (r2(gate[0]), r2(verge.y + (0.25 if verge.y < gate[1] else -0.25)))
+        edge = nearest_points(Point(gate), hidden)[1]
+        eu = (edge.x - gate[0], edge.y - gate[1])
+        el = math.hypot(*eu)
+        reach = (r2(edge.x + eu[0] / el * 0.35), r2(edge.y + eu[1] / el * 0.35)) if el > 0.01 else (r2(edge.x), r2(edge.y))
         blocks = [walk_poly, drive_poly] + ([garage_poly] if garage else [])
         yard_bias = {"w": {}, "max": {}, "n": 1.25, "cap": 5, "block": unary_union(blocks).buffer(0.1)}
         if isolated:
@@ -678,14 +726,11 @@ def house_plots(buildings, road_zone, hidden, rail_clip=None):
         yards.extend(items)
         hseed = prng.randrange(1, 65535)
         recs.append(pk.record(drive_kind, hseed, dw, pts, w0=pk.flare_width(drive_kind, dw), tier=tier))
-        if fence_mode == "none":
-            recs.append(pk.record(garden_kind, prng.randrange(1, 65535), gw, [(door[0], door[1] + front * 0.25), (door[0], verge_pt[1])], tier=tier))
-            walk_poly = LineString([door, verge_pt]).buffer(0.75 + gw * 0.5)
-        else:
-            recs.append(pk.record(garden_kind, prng.randrange(1, 65535), gw, [(door[0], door[1] + front * 0.25), gate], tier=tier))
-            if isolated:
-                recs.append(pk.record(garden_kind, prng.randrange(1, 65535), gw, [gate, verge_pt], tier=tier))
-                walk_poly = unary_union([walk_poly, LineString([gate, verge_pt]).buffer(0.75 + gw * 0.5)])
+        apron = gw + (1.2 if garden_kind in (pk.G_PAVER, pk.G_BRICK, pk.G_STEP) else 1.7)
+        start = (door[0], door[1] + front * 0.25)
+        route = [start, reach] if fence_mode == "none" else [start, gate, reach]
+        recs.append(pk.record(garden_kind, prng.randrange(1, 65535), gw, route, w1=apron, tier=tier))
+        walk_poly = LineString([door, gate, reach]).buffer(0.75 + gw * 0.5)
         if garage:
             yards.append(garage)
         drives.append(drive_poly)
