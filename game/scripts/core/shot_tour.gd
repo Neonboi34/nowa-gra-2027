@@ -249,6 +249,7 @@ func _shoot(nm: String, spot: Dictionary) -> String:
 	_dummy.global_position = pos
 	cam.iso_pitch = _saved["iso_pitch"]
 	Settings.iso_tilt = tilt
+	Settings.iso_auto_tilt = bool(spot.get("auto_steep", false))
 	cam.zoom = clampf(zoom, cam.zoom_min, cam.zoom_max)
 	cam._zoom_s = cam.zoom
 	cam._yaw = yaw
@@ -266,6 +267,9 @@ func _shoot(nm: String, spot: Dictionary) -> String:
 	cam._fxz = Vector2(pos.x, pos.z)
 	cam._ground = pos.y
 	cam.snap()
+	var car: Vehicle = null
+	if spot.has("car"):
+		car = _spawn_car(spot["car"], pos)
 	var rail_stage: Variant = spot.get("train", {})
 	if rail_stage is Array:
 		for one: Variant in rail_stage:
@@ -288,6 +292,10 @@ func _shoot(nm: String, spot: Dictionary) -> String:
 		if settled >= SETTLE_FRAMES or waited > MAX_WAIT:
 			break
 	_set_time_weather(hour, weather)
+	for i in int(spot.get("steep_frames", 0)):
+		await get_tree().process_frame
+		if car == null:
+			cam.snap()
 	var indoors := bool(spot.get("interior", false))
 	if indoors:
 		await _enter_interior(spot, x, z, yaw)
@@ -306,9 +314,27 @@ func _shoot(nm: String, spot: Dictionary) -> String:
 		return ""
 	for act: Variant in spot.get("actions", []):
 		await _action(nm, act)
+	if car != null:
+		player.place_at(car.global_position + Vector3(0.0, 1.0, 0.0))
+		player.vehicle = null
+		player.visible = true
+		car.queue_free()
+		await get_tree().physics_frame
 	print("SHOTS ", nm, " ", snappedf(_frame_ms(), 0.1), " ms")
 	return "%s\t%.1f\t%.1f\t%s\t%.2f\t%s\t%s\t%.1f\t%d\t%s" % [nm, x, z, mode, hour, weather,
 		str(with_player), _frame_ms(), streamer.loaded_count(), path]
+
+
+func _spawn_car(cfg: Dictionary, pos: Vector3) -> Vehicle:
+	var rng := RandomNumberGenerator.new()
+	var v := VehicleFactory.make(String(cfg.get("model", "sedan")), rng, "", Color.CORAL, 0)
+	main.add_child(v)
+	v.global_position = pos + Vector3(0.0, 0.8, 0.0)
+	v.rotation.y = deg_to_rad(float(cfg.get("heading", 0.0)))
+	player._finish_enter(v)
+	player.visible = false
+	cam.target = player
+	return v
 
 
 func _enter_interior(spot: Dictionary, x: float, z: float, yaw: float) -> void:

@@ -221,6 +221,25 @@ static func density(p: Vector2, radius: float) -> float:
 	return score / maxf(total, 1.0)
 
 
+static func height_at(p: Vector2) -> float:
+	var ent: Dictionary = chunks.get(Vector2i(floori(p.x / CHUNK), floori(p.y / CHUNK)), {})
+	if ent.is_empty():
+		return 0.0
+	var org: Vector2 = ent["org"]
+	var gx := clampi(floori((p.x - org.x) / CELL), 0, CELLS - 1)
+	var gz := clampi(floori((p.y - org.y) / CELL), 0, CELLS - 1)
+	var list: PackedInt32Array = (ent["rcells"] as Array)[gz * CELLS + gx]
+	if list.is_empty():
+		return 0.0
+	var rings: Array = ent["rings"]
+	var hts: PackedFloat32Array = ent["hts"]
+	var best := 0.0
+	for bid in list:
+		if bid < hts.size() and hts[bid] > best and Geometry2D.is_point_in_polygon(p, rings[bid]):
+			best = hts[bid]
+	return best
+
+
 static func inside_building(p: Vector2) -> bool:
 	var ent: Dictionary = chunks.get(Vector2i(floori(p.x / CHUNK), floori(p.y / CHUNK)), {})
 	if ent.is_empty():

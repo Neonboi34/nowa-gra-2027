@@ -14,7 +14,9 @@ func _initialize() -> void:
 	_test_egg_topdown()
 	_test_gate_math()
 	_test_latch()
+	_test_steep()
 	_test_pitch()
+	_test_migration()
 	print("PASS cam input" if failures == 0 else "FAIL cam input (%d)" % failures)
 	quit(0 if failures == 0 else 1)
 
@@ -128,6 +130,51 @@ func _test_latch() -> void:
 	l3.map(fwd, 0.0, 1000)
 	var d5 := l3.map(fwd, PI * 0.5, 2000)
 	_check(d5.is_equal_approx(fwd.rotated(-PI * 0.5)), "stale latch re-maps")
+
+
+func _test_steep() -> void:
+	_check(TopDownCamera.occlusion_deg(4.0, 3.0) == 0.0, "low houses never steepen the view")
+	var tall := TopDownCamera.occlusion_deg(40.0, 6.0)
+	var far := TopDownCamera.occlusion_deg(40.0, 30.0)
+	_check(tall > 75.0 and far < tall and far > 40.0, "tall near blocks need a steeper view (%.0f, %.0f)" % [tall, far])
+	_check(TopDownCamera.steep_for(0.0, -38.0) == 0.0 and TopDownCamera.steep_for(20.0, -38.0) == 0.0, "open ground keeps the iso pitch")
+	var s := TopDownCamera.steep_for(80.0, -38.0)
+	_check(is_equal_approx(TopDownCamera.pitch_for(s, -38.0), -TopDownCamera.STEEP_MAX_PITCH), "steepening is capped below straight down (%.2f)" % s)
+	var r := TopDownCamera.steep_goal_step(0.2, 0.6, 0.0, 0.15)
+	_check(r.x == 0.6 and r.y == 0.0, "goal rises at once")
+	r = TopDownCamera.steep_goal_step(0.6, 0.2, 0.0, 0.15)
+	_check(r.x == 0.6 and r.y > 0.0, "goal holds when the block clears")
+	r = TopDownCamera.steep_goal_step(0.6, 0.2, TopDownCamera.STEEP_HOLD, 0.15)
+	_check(r.x == 0.2, "goal falls after the hold")
+	r = TopDownCamera.steep_goal_step(0.6, 0.58, 1.0, 0.15)
+	_check(r.x == 0.6 and r.y == 0.0, "small jitter is ignored and resets the hold")
+	_check(not Settings.iso_auto_rotate and Settings.iso_auto_tilt, "defaults: no auto rotate, steeper view on")
+
+
+func _test_migration() -> void:
+	var had := FileAccess.file_exists(Settings.PATH)
+	var backup := FileAccess.get_file_as_bytes(Settings.PATH) if had else PackedByteArray()
+	var old_rot := Settings.iso_auto_rotate
+	var old_auto := Settings.iso_auto_tilt
+	var cf := ConfigFile.new()
+	cf.set_value("video", "iso_auto_rotate", true)
+	cf.set_value("video", "iso_auto_tilt", false)
+	cf.save(Settings.PATH)
+	Settings.load_all()
+	_check(not Settings.iso_auto_rotate and Settings.iso_auto_tilt, "old saves lose auto rotate and gain the steeper view")
+	Settings.iso_auto_rotate = true
+	Settings.iso_auto_tilt = false
+	Settings.save_all()
+	Settings.load_all()
+	_check(Settings.iso_auto_rotate and not Settings.iso_auto_tilt, "migration runs once")
+	Settings.iso_auto_rotate = old_rot
+	Settings.iso_auto_tilt = old_auto
+	if had:
+		var f := FileAccess.open(Settings.PATH, FileAccess.WRITE)
+		f.store_buffer(backup)
+		f.close()
+	else:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(Settings.PATH))
 
 
 func _test_pitch() -> void:

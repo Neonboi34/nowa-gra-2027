@@ -230,6 +230,84 @@ func _test_rotation(main: Node, player: Player, cam: TopDownCamera) -> void:
 	_check(absf(angle_difference(deg_to_rad(cam.yaw_deg()), deg_to_rad(base))) < 0.01, "yaw restored to the base (%.1f)" % cam.yaw_deg())
 
 
+func _block_index(player: Player, cam: TopDownCamera, height: float) -> Dictionary:
+	var key := Vector2i(floori(player.global_position.x / Sight.CHUNK), floori(player.global_position.z / Sight.CHUNK))
+	var org := Vector2(key.x, key.y) * Sight.CHUNK
+	var yaw := deg_to_rad(cam.yaw_goal_deg())
+	var back := Vector2(sin(yaw), cos(yaw))
+	var side := Vector2(back.y, -back.x)
+	var c := Vector2(player.global_position.x, player.global_position.z) + back * 9.0 - org
+	var pts := [c - side * 20.0, c + side * 20.0, c + side * 20.0 + back * 10.0, c - side * 20.0 + back * 10.0]
+	var flat: Array = []
+	for q: Vector2 in pts:
+		flat.append(q.x)
+		flat.append(q.y)
+	var idx := Sight.build_index([{"r": flat, "h": height, "k": ""}], [org.x, org.y])
+	return {"key": key, "index": idx}
+
+
+func _test_steepen(main: Node, player: Player, cam: TopDownCamera) -> void:
+	var old_rot := Settings.iso_auto_rotate
+	var old_auto := Settings.iso_auto_tilt
+	var old_tilt := Settings.iso_tilt
+	Settings.iso_auto_rotate = false
+	Settings.iso_auto_tilt = true
+	Settings.iso_tilt = 0.0
+	await _wait_s(1.5)
+	var base := cam.yaw_goal_deg()
+	var open_tilt := cam.tilt()
+	_check(open_tilt < 0.05, "open ground keeps normal iso tilt (%.2f)" % open_tilt)
+	var blk := _block_index(player, cam, 45.0)
+	var key: Vector2i = blk["key"]
+	var saved: Dictionary = Sight.chunks.get(key, {})
+	Sight.chunks.erase(key)
+	Sight.register(key, 987654, blk["index"])
+	var last := cam.tilt()
+	var flips := 0
+	var dir := 0
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 5000:
+		await process_frame
+		var d := cam.tilt() - last
+		if absf(d) > 0.002:
+			var nd := 1 if d > 0.0 else -1
+			if dir != 0 and nd != dir:
+				flips += 1
+			dir = nd
+			last = cam.tilt()
+	var steep_tilt := cam.tilt()
+	_check(steep_tilt > 0.6 and steep_tilt < 0.95, "view steepens next to a tall block (tilt %.2f, pitch %.0f)" % [steep_tilt, cam.rotation_degrees.x])
+	_check(absf(cam.yaw_goal_deg() - base) < 0.01 and absf(cam.yaw_deg() - base) < 0.01, "no yaw change next to a tall block")
+	_check(flips == 0, "steepening does not oscillate (%d reversals)" % flips)
+	Settings.iso_tilt = 0.3
+	cam._steep_t = 0.0
+	await _wait_s(0.5)
+	_check(cam.tilt() >= steep_tilt - 0.02, "manual tilt below the auto value does not lower it")
+	Settings.iso_tilt = 0.0
+	Sight.unregister(key, 987654)
+	if not saved.is_empty():
+		Sight.chunks[key] = saved
+		Sight.by_uid[saved["uid"]] = saved
+	last = cam.tilt()
+	flips = 0
+	dir = 0
+	t0 = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 7000:
+		await process_frame
+		var d2 := cam.tilt() - last
+		if absf(d2) > 0.002:
+			var nd2 := 1 if d2 > 0.0 else -1
+			if dir != 0 and nd2 != dir:
+				flips += 1
+			dir = nd2
+			last = cam.tilt()
+	_check(cam.tilt() < 0.1, "view returns to normal iso in the open (tilt %.2f)" % cam.tilt())
+	_check(flips == 0 and absf(cam.yaw_goal_deg() - base) < 0.01, "return is monotone and keeps the yaw (%d)" % flips)
+	Settings.iso_auto_rotate = old_rot
+	Settings.iso_auto_tilt = old_auto
+	Settings.iso_tilt = old_tilt
+
+
 func _test_topdown_keys(main: Node, player: Player, cam: TopDownCamera) -> void:
 	Settings.iso_auto_rotate = true
 	var goal := cam.yaw_goal_deg()
@@ -312,6 +390,7 @@ func _test_boot() -> void:
 	await _frames(120)
 	await _test_rotation(main, player, cam)
 	await _test_egg_gate(main, player, cam)
+	await _test_steepen(main, player, cam)
 
 	cam.set_iso(false)
 	await _frames(TWEEN_FRAMES + 120)

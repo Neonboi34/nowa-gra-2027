@@ -22,9 +22,9 @@ static var look := true
 static var grass_quality := 2
 static var sight := true
 static var iso_view := false
-static var iso_auto_rotate := true
+static var iso_auto_rotate := false
 static var iso_tilt := 0.0
-static var iso_auto_tilt := false
+static var iso_auto_tilt := true
 static var adaptive_difficulty := true
 static var difficulty := Difficulty.NORMAL
 
@@ -47,6 +47,9 @@ static func load_all() -> void:
 		iso_auto_rotate = bool(cf.get_value("video", "iso_auto_rotate", iso_auto_rotate))
 		iso_tilt = clampf(float(cf.get_value("video", "iso_tilt", iso_tilt)), 0.0, 1.0)
 		iso_auto_tilt = bool(cf.get_value("video", "iso_auto_tilt", iso_auto_tilt))
+		if int(cf.get_value("video", "cam_rev", 0)) < 1:
+			iso_auto_rotate = false
+			iso_auto_tilt = true
 		volume = clampf(float(cf.get_value("audio", "volume", volume)), 0.0, 1.0)
 		radio_volume = clampf(float(cf.get_value("audio", "radio_volume", radio_volume)), 0.0, 1.0)
 		ambient_volume = clampf(float(cf.get_value("audio", "ambient_volume", ambient_volume)), 0.0, 1.0)
@@ -66,6 +69,7 @@ static func save_all() -> void:
 	cf.set_value("video", "vsync", vsync)
 	cf.set_value("video", "style", style)
 	cf.set_value("video", "style_rev", 1)
+	cf.set_value("video", "cam_rev", 1)
 	cf.set_value("video", "outline", outline)
 	cf.set_value("video", "char_read", char_read)
 	cf.set_value("video", "look", look)
