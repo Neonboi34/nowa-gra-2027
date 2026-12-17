@@ -18,6 +18,7 @@ uniform float min_thick = 0.0;
 global uniform float rain;
 global uniform float night;
 global uniform vec2 wind_dir;
+global uniform vec2 wind_offset;
 global uniform float wind_speed;
 global uniform float wind_gust;
 global uniform vec2 cloud_offset;
@@ -64,13 +65,10 @@ vec3 waves(vec2 p, vec2 drift, float tm, float wind) {
 }
 
 vec2 wind_grad(vec2 p, float tm, float wind) {
-	vec2 wd = normalize(wind_dir + vec2(0.0001));
-	vec2 side = vec2(-wd.y, wd.x);
-	vec2 q = vec2(dot(p, wd) - tm * (0.22 + 0.4 * wind), dot(p, side));
-	vec3 a = vnoise(vec2(q.x * 0.9, q.y * 2.6));
-	vec3 b = vnoise(vec2(q.x * 1.7 + 4.0, q.y * 4.8 - tm * 0.12));
-	vec2 g = vec2(a.y * 0.9 + b.y * 1.6, a.z * 2.6 * 0.9 + b.z * 4.8 * 0.6);
-	return (wd * g.x + side * g.y) * 0.05 * wind;
+	vec2 q = p - wind_offset * 0.12;
+	vec3 a = vnoise(q * vec2(1.3, 1.9));
+	vec3 b = vnoise(q * vec2(2.9, 3.7) + vec2(4.0, -tm * 0.05));
+	return vec2(a.y * 1.3 * 0.9 + b.y * 2.9 * 0.6, a.z * 1.9 * 0.9 + b.z * 3.7 * 0.6) * 0.05 * wind;
 }
 
 vec2 rain_grad(vec2 p, float tm) {
