@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "osm"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import numpy as np
 import path_kinds as pk
+import rail_zone
 import water_zone
 from build_region import GARDEN_KINDS, GATE_POST, TOWN_FENCE_INSET, remote_bias, sections_flush, yard_items
 from street_clearance import EntranceGuard, clear_street_trees, prop_footprint, relocate
@@ -1087,7 +1088,9 @@ def main():
     curb_zone = road_zone.buffer(0.3).difference(road_zone).intersection(sidewalk_zone)
     air_zone = airstrip_zone()
     pad_poly = unary_union([box(*PAD), box(*AIR_APRON), box(*AIR_STRIP)])
-    avoid = unary_union([road_zone.buffer(SIDEWALK + 1.0), pad_poly.buffer(2.0), air_zone])
+    rail_data, rail_area = rail_zone.build([(rd, road_path(rd)) for rd in ROADS], terrain_height)
+    rail_keep = rail_area.buffer(1.5)
+    avoid = unary_union([road_zone.buffer(SIDEWALK + 1.0), pad_poly.buffer(2.0), air_zone, rail_area])
 
     buildings, town_props, town_trees = make_town(avoid, rng)
     for x, z, front in [(770, 111, -1), (1195, 116, -1), (980, 1420, 1)]:
@@ -1139,7 +1142,7 @@ def main():
             raise SystemExit("building near the water")
     meadow_trees, meadow_bushes, meadow_layers = make_meadow(random.Random(77), wz, water_poly)
     props += meadow_bushes
-    props = [p for p in props if not wet_zone.contains(Point(p[:2]))]
+    props = [p for p in props if not wet_zone.contains(Point(p[:2])) and not rail_keep.contains(Point(p[:2]))]
     for p0, p1 in wz.rail_lines():
         props += line_props(p0, p1, 36)
     props += wz.headwalls()
@@ -1148,7 +1151,7 @@ def main():
     props += slope_props
     trees = clear_street_trees([t for t in town_trees + street_trees if not plot_zone.covers(Point(t[:2]))]
                                + arboretum_trees, props, blockers=[paths, drives]) + meadow_trees + slope_trees
-    trees = [t for t in trees if not wet_zone.contains(Point(t[:2]))]
+    trees = [t for t in trees if not wet_zone.contains(Point(t[:2])) and not rail_keep.contains(Point(t[:2]))]
     for p in props:
         if not (0 < p[0] < SIZE and 0 < p[1] < SIZE):
             raise SystemExit("prop out of bounds %s" % p)
@@ -1256,6 +1259,7 @@ def main():
         "chunks": chunks, "spawn": list(SPAWN),
         "places": [{"name": TOWN["name"], "type": TOWN["kind"], "pos": list(TOWN["pos"])}],
         "centers": [{"name": TOWN["name"], "kind": TOWN["kind"], "pos": list(TOWN["pos"]), "core": TOWN["core"]}],
+        "rail": rail_data,
         "bus_stops": [], "stations": [], "bus_routes": [], "landmarks": [], "plazas": [], "pins": [],
         "minimap": mm, "attribution": "", "sandbox": True, "surfaces": SURFACES, "airstrips": airstrip_region(),
         "terrain": {"file": "height.bin", "origin": list(TERRAIN_ORIGIN), "cell": TERRAIN_CELL, "w": tw, "h": th,

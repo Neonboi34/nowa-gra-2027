@@ -1,0 +1,98 @@
+{
+ "spots": [
+  {
+   "name": "ride",
+   "x": 364.6,
+   "z": 395.2,
+   "mode": "top",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.9,
+   "yaw": 0,
+   "tilt": 0.0,
+   "train": {
+    "id": 0,
+    "station": 0,
+    "dir": -1,
+    "open": true
+   },
+   "actions": [
+    {
+     "teleport": [
+      365.05,
+      395.2
+     ]
+    },
+    {
+     "wait": 20
+    },
+    {
+     "snap": "0_platform"
+    },
+    {
+     "hud": true
+    },
+    {
+     "hold": "move_down",
+     "frames": 170
+    },
+    {
+     "print": true
+    },
+    {
+     "wait": 20
+    },
+    {
+     "print": true
+    },
+    {
+     "snap": "1_inside"
+    },
+    {
+     "hold": "move_left",
+     "frames": 20
+    },
+    {
+     "print": true
+    },
+    {
+     "press": "enter_vehicle"
+    },
+    {
+     "wait": 40
+    },
+    {
+     "print": true
+    },
+    {
+     "snap": "2_seated"
+    },
+    {
+     "depart": 0
+    },
+    {
+     "wait": 1500
+    },
+    {
+     "wait": 150
+    },
+    {
+     "print": true
+    },
+    {
+     "snap": "3_moving"
+    },
+    {
+     "wait": 200
+    },
+    {
+     "print": true
+    },
+    {
+     "snap": "4_moving_later"
+    }
+   ]
+  }
+ ]
+}

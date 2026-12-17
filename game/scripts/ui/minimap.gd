@@ -12,6 +12,7 @@ var big := false
 var view_m := 420.0
 var font: Font
 var overlay_roads: Array = []
+var rail: TrainSystem
 var debug_teleport := false
 
 var _pieces: Array[MapPiece] = []
@@ -175,6 +176,8 @@ func _minimap_draw() -> void:
 			var s1: Vector2 = to_screen.call(pl[i + 1])
 			if big or (area.has_point(s0) and area.has_point(s1)):
 				draw_line(s0, s1, Color(0.97, 0.95, 0.85, 0.95), 3.0 if big else 2.0)
+	if rail != null and rail.net != null:
+		_draw_rail(to_screen, area)
 	if big:
 		for l in labels:
 			var sp: Vector2 = to_screen.call(l[1])
@@ -242,6 +245,36 @@ func _minimap_draw() -> void:
 		draw_string(font, Vector2(size.x * 0.5 - 4, 14), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 1, 1, 0.8))
 		draw_string_outline(font, Vector2(4, size.y + 18), "M: map", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.8))
 		draw_string(font, Vector2(4, size.y + 18), "M: map", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1, 1, 1, 0.75))
+
+
+func _draw_rail(to_screen: Callable, area: Rect2) -> void:
+	var line := rail.net.line
+	var prev := Vector2.INF
+	var count := line.points.size()
+	for i in range(0, count, 3):
+		var p3 := line.points[i]
+		var sp: Vector2 = to_screen.call(Vector2(p3.x, p3.z))
+		if prev != Vector2.INF and (big or area.has_point(sp) or area.has_point(prev)):
+			draw_line(prev, sp, Color(0.12, 0.12, 0.14, 0.95), 4.0 if big else 3.0)
+			draw_line(prev, sp, Color(0.92, 0.9, 0.82, 0.95) if (i / 3) % 2 == 0 else Color(0.2, 0.2, 0.24, 0.95), 2.0 if big else 1.4)
+		prev = sp
+	for st: Dictionary in rail.net.stations:
+		var q := line.pos(float(st["s"]))
+		var sp: Vector2 = to_screen.call(Vector2(q.x, q.z))
+		if not big and not area.has_point(sp):
+			continue
+		draw_rect(Rect2(sp - Vector2(4, 4), Vector2(8, 8)), Color(0.05, 0.1, 0.2, 0.95))
+		draw_rect(Rect2(sp - Vector2(3, 3), Vector2(6, 6)), Color(0.95, 0.95, 0.9))
+		if big:
+			var nm: String = st["name"]
+			draw_string_outline(font, sp + Vector2(8, -6), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 5, Color(0, 0, 0, 0.85))
+			draw_string(font, sp + Vector2(8, -6), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.85, 0.95, 1.0))
+	for m in rail.train_marks():
+		var sp: Vector2 = to_screen.call(m)
+		if not big and not area.has_point(sp):
+			continue
+		draw_rect(Rect2(sp - Vector2(5, 5), Vector2(10, 10)), Color(0, 0, 0, 0.85))
+		draw_rect(Rect2(sp - Vector2(3.5, 3.5), Vector2(7, 7)), Color(1.0, 0.62, 0.15))
 
 
 class MapPiece:

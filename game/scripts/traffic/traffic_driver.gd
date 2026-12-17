@@ -490,6 +490,7 @@ func _traffic_ai_step(delta: float) -> void:
 	hold_red = false
 	_hold_blk = null
 	var ev := _event_limit(spd, front_off, delta)
+	ev = minf(ev, RailNetwork.hold_limit(Vector2(vehicle.global_position.x, vehicle.global_position.z) + fwd * front_off, fwd, spd))
 	reason = "free"
 	if ev < want:
 		reason = "event"

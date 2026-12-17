@@ -130,6 +130,84 @@ func _run() -> void:
 	get_tree().quit(1 if failed > 0 else 0)
 
 
+func _action(nm: String, a: Dictionary) -> void:
+	if a.has("hold"):
+		Input.action_press(String(a["hold"]))
+		for i in int(a.get("frames", 30)):
+			await get_tree().physics_frame
+		Input.action_release(String(a["hold"]))
+	elif a.has("wait"):
+		for i in int(a["wait"]):
+			await get_tree().physics_frame
+	elif a.has("press"):
+		for pressed in [true, false]:
+			var ev := InputEventAction.new()
+			ev.action = String(a["press"])
+			ev.pressed = pressed
+			Input.parse_input_event(ev)
+			await get_tree().physics_frame
+	elif a.has("stage"):
+		await _stage_train(a["stage"])
+	elif a.has("depart"):
+		var tsd: Variant = main.get("trains")
+		if tsd is TrainSystem:
+			var tt := (tsd as TrainSystem).sim.trains[int(a["depart"])]
+			tt.depart_at = (tsd as TrainSystem).sim.clock + 1.0
+	elif a.has("teleport"):
+		var at: Array = a["teleport"]
+		player.place_at(Terrain.at2(Vector2(float(at[0]), float(at[1]))))
+	elif a.has("print"):
+		var ts: Variant = main.get("trains")
+		var info := "SHOTS pos %s riding %s" % [str(player.global_position), str(player.in_train())]
+		if ts is TrainSystem:
+			var t0 := (ts as TrainSystem).sim.trains[0]
+			info += " train0 head %.1f door %.2f phase %d" % [t0.head, t0.door, t0.phase]
+			var cvs: Dictionary = (ts as TrainSystem).consists
+			if cvs.has(0):
+				for car: TrainCar in (cvs[0] as TrainVisual).cars:
+					var zones := ""
+					for dz: Dictionary in car.door_zones():
+						var w := car.global_transform * Vector3(float(dz["side"]) * 1.66, 1.15, float(dz["z"]))
+						zones += " (%.2f,%.2f)s%d" % [w.x, w.z, int(dz["side"])]
+					var dis := 0
+					for b: Dictionary in car.blockers:
+						if (b["shape"] as CollisionShape3D).disabled:
+							dis += 1
+					info += "\n  car%d at %s doors%s open_state %s blockers_disabled %d" % [car.index, str(car.global_position), zones, str(car.door_state), dis]
+		for k in player.get_slide_collision_count():
+			var col := player.get_slide_collision(k)
+			var who := col.get_collider()
+			info += "\n  hit %s at %s n %s" % [str(who), str(col.get_position()), str(col.get_normal())]
+		print(info)
+	elif a.has("hud"):
+		hud.visible = bool(a["hud"])
+	elif a.has("snap"):
+		await RenderingServer.frame_post_draw
+		var img := get_viewport().get_texture().get_image()
+		if img != null and not img.is_empty():
+			img.save_png(out_dir.path_join(nm + "_" + String(a["snap"]) + ".png"))
+
+
+func _stage_train(stage: Dictionary) -> void:
+	var ts: Variant = main.get("trains")
+	if not (ts is TrainSystem):
+		return
+	var system := ts as TrainSystem
+	if player.rider != null and player.rider.active:
+		player.rider.force_exit()
+	var id := int(stage.get("id", 0))
+	if stage.has("station"):
+		system.debug_stage(id, int(stage["station"]), float(stage.get("dir", 1.0)), bool(stage.get("open", true)), float(stage.get("depart", 1.0e6)))
+	else:
+		system.debug_run(id, float(stage["s"]), float(stage.get("dir", 1.0)), float(stage.get("speed", 12.0)))
+	for i in 6:
+		await get_tree().physics_frame
+	if stage.has("ride"):
+		system.debug_ride(id, int(stage["ride"]))
+		for i in 4:
+			await get_tree().physics_frame
+
+
 func _apply_style_arg() -> void:
 	if style_arg.is_empty():
 		return
@@ -180,6 +258,12 @@ func _shoot(nm: String, spot: Dictionary) -> String:
 	cam._fxz = Vector2(pos.x, pos.z)
 	cam._ground = pos.y
 	cam.snap()
+	var rail_stage: Variant = spot.get("train", {})
+	if rail_stage is Array:
+		for one: Variant in rail_stage:
+			await _stage_train(one)
+	elif not (rail_stage as Dictionary).is_empty():
+		await _stage_train(rail_stage)
 	var t0 := Time.get_ticks_msec()
 	var settled := 0
 	while true:
@@ -212,6 +296,8 @@ func _shoot(nm: String, spot: Dictionary) -> String:
 	if img.save_png(path) != OK:
 		push_error("SHOTS cannot save " + path)
 		return ""
+	for act: Variant in spot.get("actions", []):
+		await _action(nm, act)
 	print("SHOTS ", nm, " ", snappedf(_frame_ms(), 0.1), " ms")
 	return "%s\t%.1f\t%.1f\t%s\t%.2f\t%s\t%s\t%.1f\t%d\t%s" % [nm, x, z, mode, hour, weather,
 		str(with_player), _frame_ms(), streamer.loaded_count(), path]

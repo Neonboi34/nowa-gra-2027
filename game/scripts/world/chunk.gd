@@ -422,7 +422,7 @@ static func _ground_offset(x: float, z: float) -> float:
 		var chunk: WorldChunk = chunks.get(Vector2i(floori(x / chunk_size), floori(z / chunk_size)))
 		if chunk != null:
 			offset = maxf(offset, chunk._surface_offset(x, z))
-	return offset
+	return maxf(offset, RailNetwork.surface_offset(x, z))
 
 
 func _surface_offset(x: float, z: float) -> float:

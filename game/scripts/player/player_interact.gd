@@ -172,3 +172,6 @@ func _process(delta: float) -> void:
 	if interiors != null and not interiors.prompt_text.is_empty() and _state == State.NONE:
 		parts.insert(0, interiors.prompt_text)
 	hud.prompt = "   ".join(parts) if player.can_interact() or _state != State.NONE else ""
+	var train_text := player.train_prompt()
+	if not train_text.is_empty():
+		hud.prompt = train_text
