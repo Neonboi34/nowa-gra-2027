@@ -77,7 +77,8 @@ static func mesh(model_id: String, livery: String = "", variant: int = 0) -> Arr
 	if _cache.has(key):
 		return _cache[key]
 	var parts := VehicleModels.assemble(model_id, livery, variant)
-	var m := build(parts["blocks"], parts["decals"])
+	var spec := VehicleModels.spec(model_id)
+	var m := TwoWheelMesh.new().body(spec, parts["blocks"], variant) if spec["two_wheel"] else build(parts["blocks"], parts["decals"])
 	_cache[key] = m
 	return m
 

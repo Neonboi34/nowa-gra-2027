@@ -69,11 +69,15 @@ var radio_station := -1
 @export var beam_width := 9.0
 @export var beam_reach := 18.0
 @export var bottom := 0.26
+const PEDAL_POWER := 420.0
+const SPRINT_POWER := 900.0
 
 var throttle := 0.0
 var brake := 0.0
 var steer_input := 0.0
 var handbrake := false
+var sprint_want := false
+var sprint := 0.0
 var auto_reverse := true
 var driver: Node = null
 var entry_user: Node
@@ -124,6 +128,9 @@ var _ind_armed := false
 var _ind_yaw0 := 0.0
 var _spot: SpotLight3D
 var _lamp_state := -1
+var _was_lying := false
+var _scrape_t := 0.0
+var _scorch := 0
 static var _cone_mat: ShaderMaterial
 var _cone: MeshInstance3D
 var _cone_reach := 18.0
@@ -489,6 +496,7 @@ func repair() -> void:
 	hp = max_hp
 	_burn_t = 0.0
 	_explode_pending = false
+	_scorch = 0
 	if deform:
 		deform.reset()
 	if systems:
@@ -597,8 +605,9 @@ func _update_damage(delta: float) -> void:
 	if wrecked:
 		_wreck_t -= delta
 	var r := health_ratio()
+	_update_scorch(r)
 	var eng := 1.0 if systems == null else minf(systems.hp[CarSystems.ENGINE], 1.0 if not systems.steaming() else 0.45)
-	var smoking := (((r < 0.4 or eng < 0.5) and not wrecked) or (wrecked and _wreck_t > -60.0)) and not flooded
+	var smoking := (((r < 0.4 or eng < 0.5) and not wrecked and uses_fuel) or (wrecked and _wreck_t > -60.0)) and not flooded
 	var burning := (_burn_t > 0.0 and not wrecked) or (wrecked and _wreck_t > 0.0)
 	if smoking and _dmg_smoke == null:
 		_dmg_smoke = _make_fx(false)
@@ -609,6 +618,39 @@ func _update_damage(delta: float) -> void:
 		_dmg_fire = _make_fx(true)
 	if _dmg_fire:
 		_dmg_fire.emitting = burning
+
+
+func _bike_fall_damage(delta: float) -> void:
+	var lying := roll.wheels_down == 0 and not wrecked
+	var s := speed()
+	var side := signf(roll.phi)
+	if lying and not _was_lying and s > 1.2:
+		_bike_scrape(side, s, 1.0)
+	elif lying and s > 2.0:
+		_scrape_t -= delta
+		if _scrape_t <= 0.0:
+			_scrape_t = 0.25
+			_bike_scrape(side, s, 0.25)
+	_was_lying = lying
+
+
+func _bike_scrape(side: float, s: float, k: float) -> void:
+	var amt := clampf(s / 9.0, 0.12, 1.0) * k
+	if deform:
+		deform.scrape(side, amt)
+	if parts:
+		parts.hit(Vector3(side * width * 0.5, 0.0, 0.0), s * 0.5 * k, true)
+		parts.bend_bars(side * 0.1 * amt)
+	_crash_dmg += minf(s * 1.1 * k * crash_k, max_hp * 0.07)
+
+
+func _update_scorch(r: float) -> void:
+	if deform == null or not two_wheel:
+		return
+	var level := 0 if r > 0.6 else (1 if r > 0.35 else 2)
+	if level > _scorch:
+		deform.blacken(0.18 * float(level - _scorch))
+		_scorch = level
 
 
 func _water_step(delta: float) -> void:
@@ -845,7 +887,7 @@ func _make_lights() -> void:
 		var t := MeshInstance3D.new()
 		t.mesh = lq
 		t.material_override = _lamp_mat
-		t.position = Vector3(lp[0], lp[1], lp[2])
+		t.position = LampSeat.seat(_entry_geometry["body"], Vector3(lp[0], lp[1], lp[2]), lq.size * 0.5)
 		t.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_tilt.add_child(t)
 		_tails.append(t)
@@ -854,7 +896,7 @@ func _make_lights() -> void:
 		var h := MeshInstance3D.new()
 		h.mesh = lq
 		h.material_override = _lamp_mat
-		h.position = Vector3(lp[0], lp[1], lp[2])
+		h.position = LampSeat.seat(_entry_geometry["body"], Vector3(lp[0], lp[1], lp[2]), lq.size * 0.5)
 		h.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		h.set_instance_shader_parameter("lamp_col", Vector3(1.0, 0.95, 0.8))
 		_tilt.add_child(h)
@@ -880,7 +922,7 @@ func _make_lights() -> void:
 			var il := MeshInstance3D.new()
 			il.mesh = iq
 			il.material_override = _lamp_mat
-			il.position = Vector3(lp[0], float(lp[1]) + 0.015, float(lp[2]) + inward)
+			il.position = LampSeat.seat(_entry_geometry["body"], Vector3(lp[0], float(lp[1]) + 0.015, float(lp[2]) + inward), iq.size * 0.5)
 			il.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			_tilt.add_child(il)
 			if float(lp[0]) > 0.0:
@@ -1060,6 +1102,7 @@ func set_controls(t: float, b: float, s: float, hb: bool) -> void:
 
 
 func clear_controls() -> void:
+	sprint_want = false
 	set_controls(0, 0, 0, false)
 
 
@@ -1178,6 +1221,15 @@ func _engine_k() -> float:
 	return k * systems.power() if systems else k
 
 
+func _pedal_drive(t: float, v: float, reverse: bool) -> float:
+	if t <= 0.0 or not engine_running() or roll.wheels_down < 2:
+		return 0.0
+	if reverse:
+		return -70.0 * t if v > -1.5 else 0.0
+	var power := lerpf(PEDAL_POWER, SPRINT_POWER, sprint) * _engine_k()
+	return minf(lerpf(170.0, 300.0, sprint), power / maxf(v, 1.2)) * t
+
+
 func _tire_curve(alpha: float) -> float:
 	var b := tan(PI / (2.0 * tire_shape)) / slip_peak
 	return sin(tire_shape * atan(b * alpha))
@@ -1216,7 +1268,12 @@ func _process(delta: float) -> void:
 
 func _vehicle_visuals(delta: float) -> void:
 	if parts:
-		parts.steer_wheels(steer)
+		var rolled := 0.0
+		if not freeze and not (two_wheel and roll.wheels_down == 0):
+			rolled = linear_velocity.dot(forward()) * delta
+			if absf(rolled) < 0.0005:
+				rolled = 0.0
+		parts.steer_wheels(steer, rolled)
 		parts.update_sparks(linear_velocity.length() if parts.axle_missing(true) + parts.axle_missing(false) > 0 else 0.0)
 	_update_lightbar(delta)
 	_update_indicators(delta)
@@ -1266,6 +1323,8 @@ func _vehicle_step(delta: float) -> void:
 		for h in _part_hits:
 			parts.hit(h[0], h[1], keep_wheels)
 	_part_hits.clear()
+	if two_wheel:
+		_bike_fall_damage(delta)
 	if deform and not _dent_hit.is_empty():
 		deform.dent(_dent_hit[0], _dent_hit[1], _body)
 	_dent_hit.clear()
@@ -1320,6 +1379,9 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 	var steer_lim := minf(steer_max, atan(wb * tire_mu * grip * g / v2) + slip_peak * 1.6)
 	if handbrake:
 		steer_lim = minf(steer_max, steer_lim * 1.7 + 0.06)
+	if kind == "bike":
+		sprint = move_toward(sprint, 1.0 if sprint_want and throttle > 0.1 and not wrecked else 0.0, dt * 2.2)
+		steer_lim *= lerpf(1.0, 0.62, sprint)
 	steer_cap = steer_lim
 	var target_steer := steer_input * steer_lim
 	if systems:
@@ -1341,6 +1403,8 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 	var rate := steer_rate if absf(target_steer) > absf(steer) else steer_return
 	if human:
 		rate /= 1.0 + absf(vlong_body) / 50.0
+	if kind == "bike":
+		rate *= 1.0 + 0.7 * sprint
 	if systems:
 		rate *= systems.steer_rate_k()
 	steer = move_toward(steer, target_steer, rate * dt)
@@ -1388,6 +1452,9 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 		elif throttle_eff <= 0.0 and absf(vlong_body) > 1.0:
 			drive = -signf(vlong_body) * _torque_at(rpm) * 0.18 * (rpm / redline) * ratio / wheel_radius
 
+	if kind == "bike":
+		drive = _pedal_drive(throttle_eff, vlong_body, gear < 0)
+
 	var transfer := vehicle_mass * clampf(_accel_long + _scrub_long, -10.0, 10.0) * cg_height / wb
 	var fz_front := maxf(vehicle_mass * g * cg_to_rear / wb - transfer, vehicle_mass * g * 0.1)
 	var fz_rear := maxf(vehicle_mass * g * cg_to_front / wb + transfer, vehicle_mass * g * 0.1)
@@ -1395,7 +1462,7 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 
 	var total_slide := 0.0
 	var drive_slide := 0.0
-	var tipped := roll.tipped
+	var tipped := roll.tipped or (two_wheel and roll.wheels_down == 0)
 	var f_side := 0.0
 	var f_fwd := 0.0
 	for axle in 2:
@@ -1462,6 +1529,8 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 		f_fwd += tf.dot(fwd)
 		state.apply_force(tf * fk, r)
 	sliding = total_slide
+	if two_wheel and driver == null and not tipped and spd > 0.5 and not is_instance_valid(entry_user):
+		state.apply_central_force((-v / spd * vehicle_mass * 1.8) * fk)
 	if tipped and spd > 0.2:
 		var fr := -v / spd * vehicle_mass * g * (0.48 if surface_name == "asphalt" else 0.62)
 		state.apply_central_force(fr * fk)
@@ -1498,7 +1567,7 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 		var yaw_cap := tire_mu * grip * g / absf(vlong_body)
 		var yaw_ref := clampf(-vlong_body * tan(steer) / wb, -yaw_cap, yaw_cap)
 		var err := state.angular_velocity.y - yaw_ref
-		var stab := stability
+		var stab := stability * (1.0 - 0.55 * sprint)
 		if driver is Player and throttle_eff > 0.5:
 			stab *= 1.0 - drift_stability_cut * clampf(absf(_beta) / 0.35, 0.0, 1.0)
 		state.apply_torque((Vector3(0, -err * inertia.y * stab, 0)) * fk)

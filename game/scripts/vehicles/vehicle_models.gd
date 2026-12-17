@@ -1205,92 +1205,82 @@ static func _m_tractor_big() -> Dictionary:
 
 
 static func _m_moto_sport() -> Dictionary:
-	var bl := []
-	bl.append(_b(0.14, -0.35, 0.35, 0.22, 0.55, {"side": "dark", "top": "dark"}))
-	bl.append(_b(0.18, -1.0, 0.1, 0.48, 0.88, {"r": 0.08, "in": [0.5, 0.0, 0.03]}))
-	bl.append(_b(0.12, -0.55, -0.3, 0.88, 1.08, {"side": "glass", "front": "glass", "back": "glass", "top": "", "in": [0.0, 0.2, 0.0]}))
-	bl.append(_b(0.13, 0.1, 0.65, 0.72, 0.80, {"side": "dark", "top": "dark"}))
-	bl.append(_b(0.12, 0.65, 1.0, 0.72, 0.9, {"r": 0.04, "in": [0.0, 0.3, 0.04]}))
-	bl.append(_b(0.025, -0.4, -0.35, 0.86, 1.0, {"side": "dark", "top": "dark"}))
-	bl.append(_bx(0.1, 0.17, 0.3, 0.95, 0.3, 0.38, {"side": "chrome", "top": "chrome"}))
+	var bl := [
+		_b(0.137, 0.105, 0.43, 0.74, 0.8, {"side": "dark", "top": "dark", "r": 0.035}),
+		_b(0.126, -0.834, -0.65, 0.78, 0.86, {"side": "trim", "top": "trim", "front": "light"}),
+		_b(0.086, 0.79, 0.94, 0.815, 0.87, {"side": "red", "top": "red", "back": "#b72222"}),
+	]
 	return {"cat": "moto", "kind": "moto", "two_wheel": true, "palette": "moto", "roof": 1.08, "L": 2.05, "W": 0.72,
 		"body_h": 1.1, "track": 0.8, "cgf": 0.72, "cgr": 0.68, "cgh": 0.5, "wr": 0.31, "belt": 0.88, "roof_w": 0.15,
-		"bottom": 0.0, "vmax_kmh": 260.0, "blocks": bl, "decals": [_dr(-0.12, -0.4, 0.12, 0.05, 0.88, "paint", {"shade": 0.92})],
+		"bottom": 0.0, "vmax_kmh": 260.0, "blocks": bl, "decals": [],
 		"opts": [], "liv": [], "anchors": {},
 		"engine": {"cyl": 4, "sound": "petrol"}, "stiff_k": 0.5, "part_hp_k": 0.6, "crash_k": 1.5, "beam": [5.0, 15.0],
 		"phys": _ph("moto", 270.0, {"drag_coef": 0.22}),
-		"lamps": {"head": [[0.0, 0.89, -0.8]], "tail": [[0.0, 0.91, 0.92]], "size": [0.16, 0.08]},
+		"lamps": {"head": [[0.0, 0.86, -0.76]], "tail": [[0.0, 0.87, 0.895]], "size": [0.15, 0.075]},
 		"bumpers": {"style": "none"}, "mirrors": [[0.26, 0.98, -0.4], [-0.26, 0.98, -0.4]],
 		"eject_dv": 6.0,
-		"ride": {"kind": "moto", "stem": -0.4, "seat": [0.8, 0.22], "bars": [1.0, -0.29, 0.26], "feet": [0.3, 0.2, 0.2], "lean": 0.61},
+		"ride": {"kind": "moto", "stem": -0.43, "seat": [0.8, 0.21], "bars": [0.96, -0.263, 0.27], "feet": [0.31, 0.24, 0.2], "lean": 0.79},
 		"axles": [_ax(-0.72, 0.30, 0.12, 0.0, 0), _ax(0.68, 0.31, 0.18, 0.0, 1)]}
 
 
 static func _m_moto_old() -> Dictionary:
-	var bl := []
-	bl.append(_b(0.15, -0.3, 0.3, 0.25, 0.55, {"side": "dark", "top": "dark"}))
-	bl.append(_b(0.15, -0.5, 0.0, 0.62, 0.86, {"r": 0.1, "in": [0.1, 0.05, 0.03]}))
-	bl.append(_b(0.12, 0.0, 0.8, 0.68, 0.78, {"r": 0.05, "side": "dark", "top": "dark"}))
-	bl.append(_b(0.025, -0.55, -0.50, 0.66, 1.0, {"side": "chrome", "top": "chrome"}))
-	bl.append(_b(0.07, -0.9, -0.5, 0.62, 0.68, {"side": "chrome", "top": "chrome"}))
-	bl.append(_b(0.07, 0.6, 0.98, 0.7, 0.76, {"side": "chrome", "top": "chrome"}))
-	bl.append(_bx(0.12, 0.2, 0.2, 0.9, 0.3, 0.4, {"side": "chrome", "top": "chrome"}))
+	var bl := [
+		_b(0.144, 0.015, 0.73, 0.697, 0.78, {"side": "dark", "top": "dark", "r": 0.035}),
+		_b(0.092, -0.715, -0.53, 0.76, 0.9, {"side": "trim", "top": "trim", "front": "light"}),
+		_b(0.085, 0.76, 0.88, 0.68, 0.74, {"side": "red", "top": "red", "back": "#b72222"}),
+	]
 	return {"cat": "moto", "kind": "moto", "two_wheel": true, "era": "old", "palette": "moto", "roof": 1.0, "L": 2.0, "W": 0.78,
 		"body_h": 1.05, "track": 0.8, "cgf": 0.7, "cgr": 0.68, "cgh": 0.5, "wr": 0.31, "belt": 0.86, "roof_w": 0.15,
 		"bottom": 0.0, "vmax_kmh": 95.0, "ai_vmax": 22.0, "blocks": bl, "decals": [], "opts": [], "liv": [], "anchors": {},
 		"engine": {"cyl": 1, "sound": "two_stroke"}, "stiff_k": 0.5, "part_hp_k": 0.6, "crash_k": 1.5, "beam": [5.0, 14.0],
 		"phys": _ph("moto", 210.0, {"drag_coef": 0.25, "gears": PackedFloat32Array([2.8, 1.9, 1.4, 1.0]), "redline": 6500.0, "peak_rpm": 4500.0, "max_hp": 200.0}),
-		"lamps": {"head": [[0.0, 0.88, -0.45]], "tail": [[0.0, 0.82, 0.9]], "size": [0.16, 0.08]},
-		"bumpers": {"style": "none"}, "mirrors": [[0.3, 1.0, -0.55], [-0.3, 1.0, -0.55]],
+		"lamps": {"head": [[0.0, 0.9, -0.665]], "tail": [[0.0, 0.74, 0.835]], "size": [0.15, 0.075]},
+		"bumpers": {"style": "none"}, "mirrors": [[0.3, 1.09, -0.43], [-0.3, 1.09, -0.43]],
 		"eject_dv": 5.0,
-		"ride": {"kind": "moto", "stem": -0.55, "seat": [0.78, 0.14], "bars": [1.0, -0.28, 0.3], "feet": [0.3, 0.05, 0.2], "lean": 0.39},
+		"ride": {"kind": "moto", "stem": -0.49, "seat": [0.78, 0.16], "bars": [1.01, -0.23, 0.289], "feet": [0.3, 0.035, 0.2], "lean": 0.5},
 		"axles": [_ax(-0.7, 0.31, 0.1, 0.0, 0), _ax(0.68, 0.31, 0.12, 0.0, 1)]}
 
 
 static func _m_scooter() -> Dictionary:
-	var bl := []
-	bl.append(_b(0.15, -0.5, 0.1, 0.18, 0.26, {"r": 0.04}))
-	bl.append(_b(0.2, 0.1, 0.85, 0.25, 0.62, {"r": 0.08, "in": [0.0, 0.1, 0.02]}))
-	bl.append(_b(0.18, -0.65, -0.45, 0.26, 0.85, {"r": 0.06, "in": [0.0, 0.05, 0.03]}))
-	bl.append(_b(0.15, 0.1, 0.7, 0.62, 0.7, {"side": "dark", "top": "dark"}))
-	bl.append(_b(0.025, -0.6, -0.55, 0.85, 0.94, {"side": "dark", "top": "dark"}))
-	var opts := [_opt("box", 0.5, [_b(0.28, 0.45, 0.85, 0.7, 1.05, {"r": 0.05, "side": "paint2", "top": "paint2", "shade": 1.0})])]
+	var bl := [
+		_b(0.159, 0.06, 0.705, 0.64, 0.72, {"side": "dark", "top": "dark", "r": 0.035}),
+		_b(0.11, -0.63, -0.47, 0.895, 0.99, {"side": "trim", "top": "trim", "front": "light"}),
+		_b(0.103, 0.735, 0.86, 0.54, 0.615, {"side": "red", "top": "red", "back": "#b72222"}),
+	]
+	var opts := [_opt("box", 0.5, [_b(0.225, 0.455, 0.82, 0.72, 1.02, {"r": 0.05, "side": "paint2", "top": "paint2", "shade": 1.0})])]
 	return {"cat": "moto", "kind": "moto", "two_wheel": true, "palette": "moto", "paint2": "scooter_box", "roof": 1.0, "L": 1.85,
 		"W": 0.68, "body_h": 1.05, "track": 0.8, "cgf": 0.65, "cgr": 0.65, "cgh": 0.45, "wr": 0.275, "belt": 0.62, "roof_w": 0.15,
 		"bottom": 0.0, "vmax_kmh": 47.0, "ai_vmax": 12.0, "blocks": bl, "decals": [], "opts": opts, "liv": [], "anchors": {},
 		"engine": {"cyl": 1, "sound": "two_stroke"}, "stiff_k": 0.5, "part_hp_k": 0.6, "crash_k": 1.5, "beam": [4.0, 12.0],
 		"phys": _ph("moto", 165.0, {"drag_coef": 0.22, "gears": PackedFloat32Array([2.2, 1.5, 1.0]), "redline": 7500.0, "peak_rpm": 5000.0, "max_hp": 150.0, "fuel_capacity": 7.0, "tire_mu": 1.23, "steer_rate": 4.4, "steer_return": 4.0}),
-		"lamps": {"head": [[0.0, 0.86, -0.58]], "tail": [[0.0, 0.64, 0.82]], "size": [0.16, 0.08]},
+		"lamps": {"head": [[0.0, 0.99, -0.58]], "tail": [[0.0, 0.615, 0.815]], "size": [0.15, 0.075]},
 		"bumpers": {"style": "none"}, "mirrors": [],
 		"eject_dv": 4.6,
-		"ride": {"kind": "scooter", "stem": -0.6, "seat": [0.7, 0.19], "bars": [0.94, -0.23, 0.25], "feet": [0.26, -0.1, 0.15], "lean": 0.35},
+		"ride": {"kind": "scooter", "stem": -0.48, "seat": [0.72, 0.2], "bars": [0.96, -0.184, 0.256], "feet": [0.235, -0.135, 0.145], "lean": 0.38},
 		"axles": [_ax(-0.65, 0.275, 0.09, 0.0, 0), _ax(0.65, 0.275, 0.1, 0.0, 1)]}
 
 
 static func _m_bicycle() -> Dictionary:
-	var bl := []
-	bl.append(_b(0.02, -0.4, 0.3, 0.62, 0.67, {"side": "paint", "top": "paint", "shade": 1.0}))
-	bl.append(_b(0.02, -0.4, 0.15, 0.38, 0.43, {"side": "paint", "top": "paint", "shade": 1.0}))
-	bl.append(_b(0.02, 0.26, 0.31, 0.3, 0.9, {"side": "paint", "top": "paint", "shade": 1.0}))
-	bl.append(_b(0.02, -0.45, -0.4, 0.34, 0.95, {"side": "paint", "top": "paint", "shade": 1.0}))
-	bl.append(_b(0.02, 0.1, 0.55, 0.3, 0.34, {"side": "paint", "top": "paint", "shade": 1.0}))
-	bl.append(_b(0.025, -0.45, -0.4, 0.95, 1.05, {"side": "dark", "top": "dark"}))
-	bl.append(_b(0.07, 0.18, 0.46, 0.87, 0.92, {"r": 0.03, "side": "dark", "top": "dark"}))
+	var bl := [
+		_b(0.084, 0.175, 0.365, 0.865, 0.91, {"side": "dark", "top": "dark", "r": 0.035}),
+		_b(0.047, -0.565, -0.425, 0.749, 0.814, {"side": "trim", "top": "trim", "front": "light"}),
+		_b(0.045, 0.31, 0.405, 0.793, 0.843, {"side": "red", "top": "red", "back": "#b72222"}),
+	]
 	var opts := [
-		_opt("basket", 0.35, [_b(0.16, -0.78, -0.5, 0.88, 0.98, {"r": 0.02, "side": "#7a6a4a", "top": "#5a4a30", "shade": 1.0})]),
-		_opt("rack", 0.4, [_b(0.1, 0.42, 0.85, 0.7, 0.73, {"side": "dark", "top": "dark"})]),
-		_opt("lamp", 0.5, [_b(0.03, -0.54, -0.48, 0.9, 0.95, {"side": "light", "top": "light"})]),
+		_opt("basket", 0.35, [_b(0.145, -0.72, -0.445, 0.85, 1.0, {"side": "#876746", "top": "#49382b", "r": 0.035})]),
+		_opt("rack", 0.4, [_b(0.078, 0.41, 0.82, 0.725, 0.745, {"side": "trim", "top": "trim"})]),
+		_opt("step_through", 0.5),
 	]
 	return {"cat": "bike", "kind": "bike", "two_wheel": true, "palette": "bike", "roof": 1.0, "L": 1.78, "W": 0.6, "body_h": 1.1,
 		"track": 0.8, "cgf": 0.55, "cgr": 0.55, "cgh": 0.55, "wr": 0.34, "belt": 0.67, "roof_w": 0.1, "bottom": 0.0,
-		"vmax_kmh": 26.0, "ai_vmax": 5.5, "blocks": bl, "decals": [], "opts": opts, "liv": [], "anchors": {},
+		"vmax_kmh": 36.0, "ai_vmax": 5.5, "blocks": bl, "decals": [], "opts": opts, "liv": [], "anchors": {},
 		"engine": {"cyl": 1, "sound": "none"}, "uses_fuel": false, "stiff_k": 0.4, "part_hp_k": 0.5, "crash_k": 1.8,
 		"beam": [3.0, 8.0],
 		"phys": _ph("bike", 92.0, {"drag_coef": 0.3, "tire_mu": 1.28, "steer_rate": 4.3, "steer_return": 4.0}),
-		"lamps": {"head": [], "tail": [], "size": [0.1, 0.06]},
+		"lamps": {"head": [[0.0, 0.814, -0.515]], "tail": [[0.0, 0.843, 0.36]], "size": [0.078, 0.052]},
 		"bumpers": {"style": "none"}, "mirrors": [],
 		"eject_dv": 3.8,
-		"ride": {"kind": "pedal", "stem": -0.45, "seat": [0.92, 0.25], "bars": [1.05, -0.24, 0.2], "feet": [0.34, 0.12, 0.12], "lean": 0.49, "crank": 0.17},
+		"ride": {"kind": "pedal", "stem": -0.38, "seat": [0.91, 0.235], "bars": [1.045, -0.266, 0.234], "feet": [0.295, 0.115, 0.123], "lean": 0.67, "crank": 0.17},
 		"axles": [_ax(-0.55, 0.34, 0.04, 0.0, 0), _ax(0.55, 0.34, 0.04, 0.0, 1)]}
 
 
@@ -1328,18 +1318,11 @@ static func _size_two_wheeler(sp: Dictionary) -> void:
 	var ride: Dictionary = sp["ride"]
 	var pedal: bool = ride["kind"] == "pedal"
 	var k := CharLook.VIS if pedal else 1.8
-	var bars: Array = ride["bars"]
-	var y: float = bars[0]
-	var z: float = bars[1]
-	var blocks: Array = sp["blocks"]
-	var front: float = ride["stem"]
-	ride["stem"] = front * k
-	blocks.append(_b(0.025, front, z, y - 0.025, y + 0.015, {"side": "dark", "top": "dark"}))
-	var feet: Array = ride["feet"]
-	if ride["kind"] == "moto":
-		blocks.append(_b(float(feet[2]) + 0.04, float(feet[1]) - 0.04, float(feet[1]) + 0.04, float(feet[0]) - 0.035, feet[0], {"side": "dark", "top": "dark"}))
+	sp["visual_scale"] = k
+	ride["stem"] = float(ride["stem"]) * k
 	for key in ["L", "W", "body_h", "roof", "track", "cgf", "cgr", "cgh", "wr", "belt", "roof_w"]:
 		sp[key] = float(sp[key]) * k
+	var blocks: Array = sp["blocks"]
 	var all_blocks := blocks.duplicate()
 	for opt: Dictionary in sp["opts"]:
 		all_blocks.append_array(opt["blocks"])

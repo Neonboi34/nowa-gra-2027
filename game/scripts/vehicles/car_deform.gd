@@ -58,9 +58,8 @@ func _stiff(zone: int, d: float, along: float) -> float:
 
 
 func dent(local: Vector3, dv: float, body: MeshInstance3D) -> void:
-	if vehicle.two_wheel:
-		return
-	var energy := (dv - 3.0) * (dv - 3.0) * 0.008
+	var base_dv := 2.0 if vehicle.two_wheel else 3.0
+	var energy := (dv - base_dv) * (dv - base_dv) * (0.012 if vehicle.two_wheel else 0.008)
 	if energy < 0.02:
 		return
 	var hw := vehicle.width * 0.5
@@ -106,7 +105,10 @@ func dent(local: Vector3, dv: float, body: MeshInstance3D) -> void:
 	_dent_mesh(p, dir, prev, target, radius, body)
 	_dent_lamps(p, dir, prev, target, radius)
 	_dent_parts(p, dir, prev, target, radius, dv, side)
-	_dent_collision(p, dir, target, radius)
+	if vehicle.two_wheel:
+		_dent_bike(dir, target - prev, dv, side)
+	else:
+		_dent_collision(p, dir, target, radius)
 	if vehicle.systems:
 		vehicle.systems.crush(p, dir, prev, target, radius)
 
@@ -303,6 +305,12 @@ func _dent_skin(s: Dictionary, p: Vector2, dir: Vector2, prev: float, target: fl
 			cols[i] = cols[i].darkened(0.12 * k)
 	s["verts"] = verts
 	s["cols"] = cols
+	_commit_skin(s)
+
+
+func _commit_skin(s: Dictionary) -> void:
+	var verts: PackedVector3Array = s["verts"]
+	var cols: PackedColorArray = s["cols"]
 	var onrm: PackedVector3Array = s["onrm"]
 	var out_v := verts.duplicate()
 	var out_c := cols.duplicate()
@@ -419,3 +427,48 @@ func _dent_parts(p: Vector2, dir: Vector2, prev: float, target: float, radius: f
 		var rel := Vector2(lamp.position.x, lamp.position.z) - p
 		if target * falloff(absf(rel.dot(perp)), radius) > rel.dot(dir) - 0.05:
 			lamp.visible = false
+
+
+func _dent_bike(dir: Vector2, gain: float, dv: float, side: bool) -> void:
+	var cp := vehicle.parts
+	if cp == null:
+		return
+	if not side:
+		if dir.y > 0.0:
+			cp.bend_bars(clampf(gain * 0.9, 0.0, 0.3) * (1.0 if _seed % 2 == 0 else -1.0))
+	elif dv > 5.0:
+		cp.bend_bars(clampf(dv * 0.01, 0.0, 0.15) * signf(dir.x))
+
+
+func scrape(side_sign: float, amount: float) -> void:
+	var body := vehicle.body_node()
+	if body == null or not _capture(body):
+		return
+	var ss := side_sign if side_sign != 0.0 else 1.0
+	for s: Dictionary in _skins:
+		var verts: PackedVector3Array = s["verts"]
+		var cols: PackedColorArray = s["cols"]
+		var bottom: float = s["bottom"]
+		for i in verts.size():
+			var q := verts[i]
+			if q.x * ss < -0.02:
+				continue
+			var low := clampf(1.0 - (q.y - bottom) / 0.9, 0.0, 1.0)
+			var n := absf(_n(q * 3.1))
+			var k := amount * low * (0.35 + 0.65 * n)
+			if k > 0.02:
+				cols[i] = cols[i].darkened(minf(k, 0.55))
+		s["cols"] = cols
+		_commit_skin(s)
+
+
+func blacken(amount: float) -> void:
+	var body := vehicle.body_node()
+	if body == null or not _capture(body):
+		return
+	for s: Dictionary in _skins:
+		var cols: PackedColorArray = s["cols"]
+		for i in cols.size():
+			cols[i] = cols[i].darkened(amount * (0.6 + 0.4 * absf(_n(Vector3(float(i), 1.0, 2.0)))))
+		s["cols"] = cols
+		_commit_skin(s)

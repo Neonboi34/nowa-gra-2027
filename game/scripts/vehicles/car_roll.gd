@@ -3,6 +3,7 @@ extends RefCounted
 
 const G := 9.81
 const EPS := 0.012
+const REST_ANGLE := 1.46
 
 var phi := 0.0
 var omega := 0.0
@@ -31,14 +32,16 @@ var _lean_offset := 0.0
 var rider := false
 var spd := 0.0
 var _lean_lim := 0.45
-var _fall_side := -1.0
+var _fall_dir := 0.0
+var _half_wb := 0.8
 
 
 func setup(v: Vehicle) -> void:
 	_cg = v.cg_height
 	cg_now = _cg
 	_static = v.two_wheel
-	_lean_offset = v.width * 0.3
+	_lean_offset = v.width * 0.22
+	_half_wb = (v.cg_to_front + v.cg_to_rear) * 0.5
 	_lean_lim = 0.7 if v.model in ["moto_sport", "moto_old"] else 0.45
 	var sp := VehicleModels.spec(v.model)
 	var heavy := v.heavy
@@ -75,6 +78,7 @@ func reset() -> void:
 	_settling = false
 	rider = false
 	spd = 0.0
+	_fall_dir = 0.0
 
 
 func _rot(p: Vector2, a: float) -> Vector2:
@@ -180,34 +184,59 @@ func step(dt: float, a_lat: float, a_long: float, push: float) -> void:
 
 
 func _two_wheel_step(dt: float, a_lat: float) -> void:
-	var target := clampf(atan(a_lat / G), -_lean_lim, _lean_lim)
-	var k := 100.0
-	var c := 16.0
-	var slow := spd < 1.5
+	var a := absf(phi)
 	if rider:
-		_fall_side = -1.0
-		if slow:
+		_fall_dir = 0.0
+		var target := clampf(atan(a_lat / G), -_lean_lim, _lean_lim)
+		if spd < 1.5:
 			target = lerpf(-0.1, target, smoothstep(0.0, 1.5, spd))
-	elif slow:
-		if absf(phi) < 0.2:
-			_fall_side = -1.0 if phi <= 0.0 else 1.0
-		target = _fall_side * 1.4
-		k = 60.0
-		c = 12.4
-	omega += ((target - phi) * k - omega * c) * dt
-	phi = clampf(phi + omega * dt, -1.5, 1.5)
+		var k := 100.0
+		var c := 16.0
+		if a > 0.5:
+			k = 26.0
+			c = 8.0
+		omega += ((target - phi) * k - omega * c) * dt
+		if a > 0.5:
+			omega = clampf(omega, -1.7, 1.7)
+	else:
+		if _fall_dir == 0.0:
+			_fall_dir = signf(phi) if absf(phi) > 0.005 else (1.0 if (get_hash_seed() & 1) == 0 else -1.0)
+		var stable := smoothstep(1.8, 5.0, spd)
+		var h := maxf(_cg, 0.3)
+		var unstable := G / h * 0.9 * sin(phi) - a_lat / h * cos(phi) * 0.6
+		if a < 0.2:
+			unstable += _fall_dir * 1.6
+		var righting := -phi * 9.0 - omega * 3.5
+		omega += lerpf(unstable, righting, stable) * dt
+		omega *= exp(-0.45 * dt)
+		if signf(omega) == signf(phi) and a > REST_ANGLE - 0.45:
+			omega *= exp(-28.0 * smoothstep(REST_ANGLE - 0.45, REST_ANGLE, a) * dt)
+	phi += omega * dt
+	if absf(phi) >= REST_ANGLE:
+		phi = signf(phi) * REST_ANGLE
+		if absf(omega) > 0.9 and signf(omega) == signf(phi):
+			omega = -omega * 0.16
+		else:
+			omega = 0.0
+	elif not rider and absf(phi) > REST_ANGLE - 0.08:
+		omega *= exp(-9.0 * dt)
+	a = absf(phi)
 	lean = 0.0
 	lean_v = 0.0
-	var a := absf(phi)
 	wheels_down = 0 if a > 0.9 else 2
 	tipped = false
 	flipped = false
-	cg_now = _cg * cos(a) + _lean_offset * sin(a)
-	grip_k = 1.0 if wheels_down == 2 else 0.0
+	cg_now = _lean_offset * sin(a) * smoothstep(0.35, 1.1, a)
+	grip_k = clampf((0.95 - a) / 0.45, 0.0, 1.0)
+
+
+func get_hash_seed() -> int:
+	return int(_cg * 1000.0) + int(_lean_offset * 1000.0)
 
 
 func crash(dv_lat: float, contact_h: float) -> void:
 	if _static:
+		omega -= clampf(dv_lat / maxf(_cg, 0.3) * (0.25 if rider else 0.6), -4.0, 4.0)
 		return
 	var lever := (contact_h - _cg) * 0.5
 	omega += clampf(lever * dv_lat / (_i_cg + 0.3), -4.0, 4.0)
@@ -224,4 +253,6 @@ func visual_basis() -> Basis:
 
 
 func visual_origin(b: Basis) -> Vector3:
+	if _static:
+		return Vector3(0.0, cg_now + _half_wb * absf(sin(pitch)), 0.0)
 	return Vector3(0, cg_now, 0) - b * Vector3(0, _cg, 0)

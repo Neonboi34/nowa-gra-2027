@@ -6,6 +6,7 @@ const RAMP := 7.5
 const PED_STOP := 4.6
 const FLOOR := TrainMeshes.FLOOR
 const STOP_MARGIN := 3.2
+const COMMIT := 4.4
 const OPEN := 0
 const WARN := 1
 const LOWERING := 2
@@ -230,7 +231,7 @@ static func hold_limit(front: Vector2, fwd: Vector2, spd: float) -> float:
 		var cp: Vector3 = c["pos"]
 		var rel := Vector2(cp.x, cp.z) - front
 		var ahead := rel.dot(fwd)
-		if ahead < 5.5 or ahead > 70.0:
+		if ahead < COMMIT or ahead > 70.0:
 			continue
 		var track_dir: Vector3 = c["tangent"]
 		var lateral := absf(rel.dot(Vector2(-fwd.y, fwd.x)))
@@ -240,8 +241,6 @@ static func hold_limit(front: Vector2, fwd: Vector2, spd: float) -> float:
 		if absf(fwd.dot(Vector2(track_dir.x, track_dir.z))) > 0.8:
 			continue
 		var room := ahead - 6.5
-		var allowed := 0.0 if room < 0.3 else sqrt(2.0 * 3.5 * room)
-		if room < 0.3 and spd > 1.0:
-			allowed = spd
+		var allowed := 0.0 if room < 0.3 else sqrt(2.0 * 3.0 * room)
 		best = minf(best, allowed)
 	return best

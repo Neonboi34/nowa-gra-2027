@@ -1,0 +1,282 @@
+{
+ "spots": [
+  {
+   "name": "bikes_stand",
+   "x": 321,
+   "z": 516,
+   "mode": "iso",
+   "hour": 14,
+   "weather": "clear",
+   "player": false,
+   "zoom": 0.5,
+   "yaw": 45,
+   "tilt": 0.0,
+   "actions": [
+    {
+     "spawn": "bicycle",
+     "at": [
+      321.0,
+      516
+     ],
+     "yaw": 0,
+     "driven": true
+    },
+    {
+     "spawn": "scooter",
+     "at": [
+      323.2,
+      516
+     ],
+     "yaw": 0,
+     "driven": true
+    },
+    {
+     "spawn": "moto_old",
+     "at": [
+      325.4,
+      516
+     ],
+     "yaw": 0,
+     "driven": true
+    },
+    {
+     "spawn": "moto_sport",
+     "at": [
+      327.6,
+      516
+     ],
+     "yaw": 0,
+     "driven": true
+    },
+    {
+     "wait": 120
+    },
+    {
+     "snap": "iso"
+    }
+   ]
+  },
+  {
+   "name": "bikes_stand_top",
+   "x": 321,
+   "z": 516,
+   "mode": "top",
+   "hour": 14,
+   "weather": "clear",
+   "player": false,
+   "zoom": 0.5,
+   "yaw": 45,
+   "tilt": 0.0,
+   "actions": [
+    {
+     "wait": 20
+    },
+    {
+     "snap": "top"
+    }
+   ]
+  },
+  {
+   "name": "bikes_fallen",
+   "x": 321,
+   "z": 516,
+   "mode": "iso",
+   "hour": 14,
+   "weather": "clear",
+   "player": false,
+   "zoom": 0.5,
+   "yaw": 45,
+   "tilt": 0.0,
+   "actions": [
+    {
+     "clear_spawned": 1
+    },
+    {
+     "spawn": "bicycle",
+     "at": [
+      321.0,
+      516
+     ],
+     "yaw": 0,
+     "driven": false
+    },
+    {
+     "spawn": "scooter",
+     "at": [
+      323.2,
+      516
+     ],
+     "yaw": 0,
+     "driven": false
+    },
+    {
+     "spawn": "moto_old",
+     "at": [
+      325.4,
+      516
+     ],
+     "yaw": 0,
+     "driven": false
+    },
+    {
+     "spawn": "moto_sport",
+     "at": [
+      327.6,
+      516
+     ],
+     "yaw": 0,
+     "driven": false
+    },
+    {
+     "wait": 420
+    },
+    {
+     "snap": "iso"
+    }
+   ]
+  },
+  {
+   "name": "bikes_hurt",
+   "x": 321,
+   "z": 516,
+   "mode": "iso",
+   "hour": 14,
+   "weather": "clear",
+   "player": false,
+   "zoom": 0.5,
+   "yaw": 45,
+   "tilt": 0.0,
+   "actions": [
+    {
+     "clear_spawned": 1
+    },
+    {
+     "spawn": "bicycle",
+     "at": [
+      321.0,
+      516
+     ],
+     "yaw": 0,
+     "driven": false
+    },
+    {
+     "spawn": "scooter",
+     "at": [
+      323.2,
+      516
+     ],
+     "yaw": 0,
+     "driven": false
+    },
+    {
+     "spawn": "moto_old",
+     "at": [
+      325.4,
+      516
+     ],
+     "yaw": 0,
+     "driven": false
+    },
+    {
+     "spawn": "moto_sport",
+     "at": [
+      327.6,
+      516
+     ],
+     "yaw": 0,
+     "driven": false
+    },
+    {
+     "wait": 420
+    },
+    {
+     "hurt": 2,
+     "hz": -0.9
+    },
+    {
+     "hurt": 3,
+     "hx": 0.3,
+     "hz": -0.9
+    },
+    {
+     "wait": 30
+    },
+    {
+     "snap": "iso"
+    }
+   ]
+  },
+  {
+   "name": "bikes_hurt_ride",
+   "x": 321,
+   "z": 516,
+   "mode": "top",
+   "hour": 14,
+   "weather": "clear",
+   "player": false,
+   "zoom": 0.5,
+   "yaw": 45,
+   "tilt": 0.0,
+   "actions": [
+    {
+     "clear_spawned": 1
+    },
+    {
+     "spawn": "bicycle",
+     "at": [
+      321.0,
+      516
+     ],
+     "yaw": 0,
+     "driven": true
+    },
+    {
+     "spawn": "scooter",
+     "at": [
+      323.2,
+      516
+     ],
+     "yaw": 0,
+     "driven": true
+    },
+    {
+     "spawn": "moto_old",
+     "at": [
+      325.4,
+      516
+     ],
+     "yaw": 0,
+     "driven": true
+    },
+    {
+     "spawn": "moto_sport",
+     "at": [
+      327.6,
+      516
+     ],
+     "yaw": 0,
+     "driven": true
+    },
+    {
+     "wait": 120
+    },
+    {
+     "hurt": 0,
+     "hz": -0.9,
+     "scrape": false
+    },
+    {
+     "hurt": 2,
+     "hz": -0.9,
+     "scrape": false
+    },
+    {
+     "wait": 30
+    },
+    {
+     "snap": "top"
+    }
+   ]
+  }
+ ]
+}
