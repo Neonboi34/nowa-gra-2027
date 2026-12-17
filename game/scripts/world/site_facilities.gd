@@ -36,7 +36,7 @@ static func build(batch: Meshes.Batch, kind: String, variant: int) -> void:
 
 
 static func _pad(batch: Meshes.Batch, at: Vector3, size: Vector2, color: Color) -> void:
-	batch.box(at - Vector3.UP * 0.06, Vector3(size.x, 0.12, size.y), color)
+	batch.pad(at, size, color)
 
 
 static func _paint(batch: Meshes.Batch, at: Vector3, size: Vector2, color: Color = WHITE) -> void:

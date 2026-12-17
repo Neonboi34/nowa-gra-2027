@@ -17,6 +17,7 @@ from shapely.ops import substring, unary_union
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "osm"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import numpy as np
+import path_kinds as pk
 import water_zone
 from build_region import GARDEN_KINDS, GATE_POST, TOWN_FENCE_INSET, remote_bias, sections_flush, yard_items
 from street_clearance import EntranceGuard, clear_street_trees, prop_footprint, relocate
@@ -508,8 +509,38 @@ def make_town(road_zone, rng):
     return buildings, props, trees
 
 
-def house_plots(buildings, road_zone):
-    yards, paths, drives, plots, entrances = [], [], [], [], []
+def smoothstep(a, b, x):
+    t = max(0.0, min(1.0, (x - a) / (b - a)))
+    return t * t * (3.0 - 2.0 * t)
+
+
+def drive_points(dx, frontage, inward, length, apron, hidden, bend):
+    start = None
+    far = frontage - inward * apron
+    steps = int(apron / 0.1)
+    for i in range(steps + 1):
+        z = far + inward * i * 0.1
+        if not hidden.contains(Point(dx, z)):
+            start = z
+            break
+    if start is None:
+        return None
+    pts = [(dx, start), (dx, frontage)]
+    n = max(2, int(length / 1.6))
+    for i in range(1, n + 1):
+        u = i / n
+        pts.append((dx + bend * smoothstep(0.3, 1.0, u), frontage + inward * length * u))
+    return pts
+
+
+def house_plots(buildings, road_zone, hidden):
+    yards, drives, plots, entrances, recs, walks_poly = [], [], [], [], [], []
+    prng = random.Random(8641)
+    drive_cycle = list(pk.DRIVE_KINDS)
+    garden_cycle = list(pk.GARDEN_KINDS)
+    prng.shuffle(drive_cycle)
+    prng.shuffle(garden_cycle)
+    house_i = 0
     for b in buildings:
         if b["k"] != "house":
             continue
@@ -525,10 +556,30 @@ def house_plots(buildings, road_zone):
         plots.append(plot)
         door = (r2((x0 + x1) * 0.5), z0 if front == -1 else z1)
         gate = (door[0], frontage)
-        path = LineString([door, gate]).buffer(0.7, cap_style="flat")
         dx = x1 + 2.65 if isolated else east - GATE_POST
-        drive = box(dx - GATE_POST, min(frontage, door[1] - front * 1.8),
-                    dx + GATE_POST, max(frontage, door[1] - front * 1.8))
+        tier = prng.randrange(0, 5)
+        drive_kind = drive_cycle[house_i % len(drive_cycle)]
+        garden_kind = garden_cycle[house_i % len(garden_cycle)]
+        house_i += 1
+        gw = 0.95 + 0.4 * prng.random()
+        dw = pk.drive_width(drive_kind, prng.random())
+        inward = -front
+        length = abs((door[1] - front * 1.8) - frontage)
+        house = box(*b["box"])
+        pts = None
+        for bend in (prng.choice((-1.0, 1.0)) * 1.3, 0.0, -1.3, 1.3, 0.0):
+            if not isolated and bend != 0.0 and abs(bend) > 0.0:
+                continue
+            cand = drive_points(dx, frontage, inward, length, 10 if isolated else 6, hidden, bend)
+            if cand is None:
+                continue
+            ribbon = LineString(cand).buffer(dw * 0.5 + 0.3)
+            if not ribbon.intersects(house.buffer(0.3)):
+                pts = cand
+                break
+        assert pts is not None, "no driveway fits"
+        drive_poly = LineString(pts).buffer(dw * 0.5 + 0.4).difference(road_zone)
+        walk_poly = LineString([door, gate]).buffer(0.75 + gw * 0.5)
         boundary = LinearRing(plot.exterior.coords)
         gaps = [Point(gate).buffer(GATE_POST), Point(dx, frontage).buffer(GATE_POST)]
         entrances.extend([door, gate, (dx, frontage)])
@@ -537,20 +588,55 @@ def house_plots(buildings, road_zone):
             if samples is not None:
                 yards.extend([r2(x), r2(z), r2(yaw), 12] for x, z, yaw in zip(*samples))
         yards.extend([[*gate, 0, 11], [dx, frontage, 0, 11]])
-        house = box(*b["box"])
-        yard_bias = {"w": {}, "max": {}, "n": 1.25, "cap": 5, "block": unary_union([path, drive]).buffer(0.4)}
+        yard_bias = {"w": {}, "max": {}, "n": 1.25, "cap": 5, "block": unary_union([walk_poly, drive_poly]).buffer(0.1)}
         if isolated:
             yard_bias = remote_bias(yard_bias)
         items = yard_items(plot, house, [], gate, [], (0, front), None,
                            (house.centroid.x, house.centroid.y), GARDEN_KINDS, 6 if isolated else 5, yard_bias)
         assert items
         yards.extend(items)
-        paths.append(path)
-        apron = frontage + front * (10 if isolated else 6)
-        drives.append(drive.union(box(dx - GATE_POST, min(frontage, apron),
-                                     dx + GATE_POST, max(frontage, apron))).difference(road_zone))
+        hseed = prng.randrange(1, 65535)
+        recs.append(pk.record(drive_kind, hseed, dw, pts, w0=pk.flare_width(drive_kind, dw), tier=tier))
+        recs.append(pk.record(garden_kind, prng.randrange(1, 65535), gw, [(door[0], door[1] + front * 0.25), gate], tier=tier))
+        drives.append(drive_poly)
+        walks_poly.append(walk_poly)
         b["door"] = door
-    return yards, unary_union(paths), unary_union(drives), plots, entrances
+    return yards, unary_union(walks_poly), unary_union(drives), plots, entrances, recs
+
+
+def path_showcase():
+    recs = []
+    rng = random.Random(3105)
+    x = 1012.0
+    z = 342.0
+    for i, kind in enumerate(pk.DRIVE_KINDS):
+        w = pk.drive_width(kind, 0.4)
+        recs.append(pk.record(kind, 100 + i * 37, w, [(x + i * 27.0, z - 3.0), (x + i * 27.0, z + 3.0), (x + i * 27.0 + 1.0, z + 10.0), (x + i * 27.0 + 1.0, z + 22.0)],
+                              w0=pk.flare_width(kind, w), tier=1 + (i % 3)))
+    z2 = 506.0
+    for i, kind in enumerate(pk.GARDEN_KINDS):
+        recs.append(pk.record(kind, 300 + i * 41, 1.1, [(x + 2 + i * 14.0, z2 - 14.0), (x + 2 + i * 14.0, z2)], tier=2))
+    for i, kind in enumerate(pk.PARK_KINDS):
+        px = 1090.0 + i * 20.0
+        recs.append(pk.record(kind, 500 + i * 29, 2.2, [(px, 522.0), (px + 4.0, 535.0), (px - 2.0, 548.0), (px + 2.0, 562.0), (px, 578.0)], tier=2))
+    for i, kind in enumerate(pk.FOREST_KINDS):
+        fx = 1090.0 + i * 13.0
+        pts = []
+        for k in range(0, 17):
+            zz = 196.0 + k * 8.0
+            pts.append((fx + 2.2 * math.sin(k * 0.8 + i) + 1.0 * math.sin(k * 1.9), zz))
+        recs.append(pk.record(kind, 700 + i * 53, 1.5 + 0.4 * (i % 2), pts, tier=1))
+    for i, kind in enumerate(pk.PARK_KINDS):
+        px = 1156.0 + i * 15.0
+        pts = []
+        for k in range(0, 17):
+            pts.append((px + 3.0 * math.sin(k * 0.55 + i * 2.0), 196.0 + k * 8.0))
+        recs.append(pk.record(kind, 900 + i * 31, 2.0, pts, tier=2))
+    for i, kind in enumerate((pk.F_TWOTRACK, pk.D_DIRT, pk.D_GRAVEL)):
+        px = 1032.0 + i * 13.0
+        pts = [(px + 2.0 * math.sin(k * 0.6 + i), 196.0 + k * 8.0) for k in range(0, 17)]
+        recs.append(pk.record(kind, 1100 + i * 17, 3.0, pts, tier=0))
+    return recs
 
 
 SHOWCASE = [
@@ -1014,7 +1100,8 @@ def main():
     lane_zone = unary_union([LineString(e["pts"]).buffer(e["w"] * 0.5) for e in edges if e["road"] == "hill_lane"])
     check_flat_elsewhere(road_zone, lane_zone)
     buildings += slope_buildings
-    yard_props, paths, drives, plots, entrances = house_plots(buildings, road_zone)
+    yard_props, paths, drives, plots, entrances, path_recs = house_plots(buildings, road_zone, unary_union([road_zone, sidewalk_zone]))
+    path_recs += path_showcase()
     for plot in plots[-len(SLOPE_HOUSES):]:
         if plot.distance(road_zone) < 0.5:
             raise SystemExit("slope plot touches a road")
@@ -1078,7 +1165,6 @@ def main():
     marks = marks.union(unary_union(pad_lines())).union(airstrip_marks())
     geoms = {
         "road": road_zone, "sidewalk": sidewalk_zone, "curb": curb_zone, "marks": marks, "parking_asphalt": pad_poly,
-        "gravel": paths, "parking_concrete": drives,
         "plaza": promenade, "water": water_poly,
     }
     geoms.update(meadow_layers)
@@ -1088,6 +1174,10 @@ def main():
     foot_gravel = wz.foot_path().difference(road_zone)
     splat = splat_b64()
 
+    chunk_paths = {}
+    for rec in path_recs:
+        for key, pieces in pk.split_chunks(rec, CHUNK).items():
+            chunk_paths.setdefault(key, []).extend(pieces)
     chunks = []
     for cx in range(GRID):
         for cz in range(GRID):
@@ -1140,6 +1230,8 @@ def main():
                             if int(w[0] // CHUNK) == cx and int(w[1] // CHUNK) == cz]
             if chunk_wprops:
                 data["wprops"] = chunk_wprops
+            if (cx, cz) in chunk_paths:
+                data["paths"] = chunk_paths[(cx, cz)]
             add_farmland(data, cb, patches)
             write_gz(region_dir / "chunks" / ("c_%d_%d.json.gz" % (cx, cz)), data)
             chunks.append([cx, cz])

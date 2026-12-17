@@ -44,6 +44,7 @@ class Batch:
 	var signs: Array[Dictionary] = []
 	var spots: Array[Transform3D] = []
 	var occluders: Array[Dictionary] = []
+	var pads := PackedFloat32Array()
 	var placement := Transform3D.IDENTITY
 
 	func box(at: Vector3, size: Vector3, color: Color, solid: bool = false, masonry: bool = false) -> void:
@@ -58,6 +59,23 @@ class Batch:
 				Vector3(-size.x, 0, -size.z) * 0.5, Vector3(size.x, 0, -size.z) * 0.5,
 				Vector3(size.x, 0, size.z) * 0.5, Vector3(-size.x, 0, size.z) * 0.5,
 			]))
+
+	func pad(at: Vector3, size: Vector2, color: Color) -> void:
+		var top := Vector3(0.0, 0.05, 0.0)
+		box(at + top - Vector3.UP * 0.45, Vector3(size.x, 0.9, size.y), color)
+		var corners: Array[Vector2] = []
+		for c: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+			var wp := placement * (at + Vector3(c.x * size.x * 0.5, 0.0, c.y * size.y * 0.5))
+			corners.append(Vector2(wp.x, wp.z))
+		for tri: Array in [[0, 1, 2], [0, 2, 3]]:
+			var p0 := corners[tri[0]]
+			var p1 := corners[tri[1]]
+			var p2 := corners[tri[2]]
+			if (p1 - p0).cross(p2 - p0) < 0.0:
+				var sw := p1
+				p1 = p2
+				p2 = sw
+			pads.append_array([p0.x, p0.y, p1.x, p1.y, p2.x, p2.y])
 
 	func led_cross(at: Vector3, size: float) -> void:
 		var transform := placement.translated_local(at)
@@ -119,7 +137,7 @@ class Batch:
 		return points
 
 	func finish() -> Dictionary:
-		return {"walls": shell.arrays(), "details": detail.arrays(), "leds": leds.arrays(), "colliders": colliders, "signs": signs, "spots": spots, "occluders": occluders}
+		return {"walls": shell.arrays(), "details": detail.arrays(), "leds": leds.arrays(), "colliders": colliders, "signs": signs, "spots": spots, "occluders": occluders, "pads": pads}
 
 
 class Buffer:

@@ -68,18 +68,18 @@ void fragment() {
 	float dirt = smoothstep(0.55, 0.8, texture(detail, p * 0.09 + vec2(0.2, 0.7)).r);
 	if (pattern == 11) {
 		float area = texture(detail, p * 0.014 + vec2(0.43, 0.19)).r;
-		col *= (0.87 + 0.23 * n1) * (0.91 + 0.18 * n2);
+		col *= (0.94 + 0.12 * n1) * (0.96 + 0.08 * n2);
 		if (area < 0.43) {
-			float patch = smoothstep(0.58, 0.63, n1 * 0.65 + n2 * 0.35);
-			col *= mix(vec3(0.58, 0.59, 0.62), vec3(0.78, 0.79, 0.80), patch);
+			float patch = smoothstep(0.5, 0.72, n1 * 0.65 + n2 * 0.35);
+			col *= mix(vec3(0.96), vec3(1.0), patch);
 		} else if (area < 0.61) {
 			vec2 slab = p / vec2(3.2, 2.8);
 			vec2 edge = 0.5 - abs(fract(slab) - 0.5);
 			float joint = 1.0 - smoothstep(0.008, 0.035, min(edge.x, edge.y));
-			col *= (0.92 + 0.13 * hash(floor(slab))) * (1.0 - 0.42 * joint * fade);
+			col *= (0.95 + 0.08 * hash(floor(slab))) * (1.0 - 0.34 * joint * fade);
 		} else {
 			float crack = 1.0 - smoothstep(0.006, 0.026, abs(n2 - 0.56));
-			col *= 1.04 - 0.38 * crack * fade * smoothstep(0.39, 0.62, n1);
+			col *= 1.02 - 0.2 * crack * fade * smoothstep(0.39, 0.62, n1);
 		}
 	} else if (pattern == 12) {
 		float grain = hash(floor(p * 21.0));
@@ -264,6 +264,9 @@ void fragment() {
 		col *= 0.95 + 0.1 * n2;
 		col = mix(col, vec3(0.3, 0.26, 0.18) * (0.8 + 0.4 * n2), dirt * 0.4);
 		col = mix(col, vec3(0.14, 0.26, 0.08), moss * 0.25);
+		float gv = hash(floor(p / 41.0) + 5.0);
+		vec3 gtint = gv < 0.25 ? vec3(0.9, 0.9, 0.93) : (gv < 0.5 ? vec3(1.05, 0.98, 0.84) : (gv < 0.75 ? vec3(1.0, 0.9, 0.82) : vec3(0.82, 0.8, 0.76)));
+		col *= gtint;
 		wet_k = 0.7;
 	} else if (pattern == 7) {
 		vec2 g = p * 3.5;

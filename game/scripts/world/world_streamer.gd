@@ -122,6 +122,7 @@ func _prewarm_gfx() -> void:
 	Mats.walls()
 	Mats.roofs()
 	Mats.ground_terrain()
+	Mats.path()
 	for kind in TreeMeshes.COUNT:
 		for variant in TreeMeshes.VARIANT_COUNT if TreeMeshes.is_species(kind) else 1:
 			TreeMeshes.mesh(kind, variant)
