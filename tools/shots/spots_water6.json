@@ -1,0 +1,52 @@
+{
+ "spots": [
+  {
+   "name": "stream",
+   "x": 1396,
+   "z": 1316,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.9,
+   "yaw": -135,
+   "tilt": 0.0
+  },
+  {
+   "name": "roadbridge",
+   "x": 1404,
+   "z": 1052,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.1,
+   "yaw": -135,
+   "tilt": 0.0
+  },
+  {
+   "name": "lake",
+   "x": 1210,
+   "z": 866,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.4,
+   "yaw": -135,
+   "tilt": 0.0
+  },
+  {
+   "name": "foot_a",
+   "x": 1405,
+   "z": 1161,
+   "mode": "iso",
+   "zoom": 1.0,
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "yaw": -135,
+   "tilt": 0.0
+  }
+ ]
+}

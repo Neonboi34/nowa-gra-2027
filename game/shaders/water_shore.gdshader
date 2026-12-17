@@ -6,6 +6,8 @@ render_mode blend_mix, depth_draw_never, cull_disabled, diffuse_burley;
 global uniform float night;
 global uniform float wetness;
 
+uniform int variant = 0;
+
 varying vec3 wpos;
 varying float vfade;
 
@@ -46,29 +48,42 @@ void fragment() {
 	float n2 = vn(p * 3.1 + vec2(7.0, 2.0));
 	float n3 = vn(p * 9.0 + vec2(3.0, 11.0));
 
-	vec4 w = COLOR + (vec4(n1, n2, vn(p * 1.3 + 4.0), vn(p * 1.1 + 9.0)) - 0.5) * 0.55;
-	w.a += smoothstep(0.35, 1.0, t) * 0.6;
-	vec3 sand = mix(vec3(0.7, 0.62, 0.43), vec3(0.8, 0.73, 0.53), n2);
-	vec3 gravel = mix(vec3(0.5, 0.48, 0.44), vec3(0.64, 0.61, 0.56), n2);
-	vec3 mud = mix(vec3(0.32, 0.26, 0.17), vec3(0.42, 0.34, 0.22), n2);
-	vec3 grass = mix(vec3(0.22, 0.33, 0.14), vec3(0.32, 0.42, 0.18), n2);
-	vec4 wk = pow(clamp(w, 0.0, 1.5) + 0.02, vec4(3.0));
-	vec3 col = (sand * wk.r + gravel * wk.g + mud * wk.b + grass * wk.a) / (wk.r + wk.g + wk.b + wk.a);
-
-	float gravel_k = clamp(w.g * 1.5, 0.0, 1.0);
-	float peb = cells(p * 5.5, 0.35);
-	float peb2 = cells(p * 11.0 + 4.0, 0.5);
-	vec3 pc = mix(vec3(0.36, 0.34, 0.31), vec3(0.66, 0.63, 0.58), hash(floor(p * 5.5)));
-	col = mix(col, pc, peb * gravel_k * 0.7);
-	col = mix(col, pc * 0.8, peb2 * gravel_k * 0.35);
-	col *= 0.88 + 0.24 * n3;
-
+	vec3 grass = mix(vec3(0.2, 0.3, 0.13), vec3(0.3, 0.4, 0.17), n2);
+	vec3 col;
+	float fade;
 	float wet_edge = 1.0 - smoothstep(0.0, 0.5 + 0.9 * n1 + 0.8 * clamp(wetness, 0.0, 1.0), d);
+	float nn = (n1 - 0.5) * 0.7 + (n3 - 0.5) * 0.25 + (n2 - 0.5) * 0.3;
+	if (variant == 0) {
+		vec3 soil = mix(vec3(0.27, 0.22, 0.13), vec3(0.36, 0.3, 0.18), n2);
+		float soil_k = 1.0 - smoothstep(0.0, 0.9 + 1.2 * n1, d);
+		float tuft = smoothstep(0.5, 0.8, vn(p * 6.0)) * 0.35;
+		col = mix(grass, soil, clamp(soil_k * 0.85 - tuft * soil_k, 0.0, 1.0));
+		col = mix(col, grass * 0.85, smoothstep(0.2, 0.6, t) * 0.5);
+		fade = 1.0 - smoothstep(0.2, 0.95, t + nn * 0.9);
+	} else if (variant == 1) {
+		vec3 mud = mix(vec3(0.24, 0.19, 0.12), vec3(0.37, 0.3, 0.19), n2);
+		vec3 silt = mix(vec3(0.34, 0.31, 0.2), vec3(0.42, 0.4, 0.24), n3);
+		float mk = 1.0 - smoothstep(0.05, 0.55 + 0.3 * n1, t + nn * 0.5);
+		col = mix(grass * 0.9, silt, 0.55 * smoothstep(0.15, 0.5, vn(p * 2.3)) * (1.0 - smoothstep(0.3, 0.8, t)));
+		col = mix(col, mud, mk);
+		float puddle = smoothstep(0.62, 0.8, vn(p * 4.0 + 3.0)) * (1.0 - smoothstep(0.2, 0.7, t));
+		col = mix(col, vec3(0.18, 0.17, 0.12), puddle * 0.6);
+		wet_edge = max(wet_edge, mk * 0.6);
+		fade = 1.0 - smoothstep(0.4, 1.0, t + nn * 0.8);
+	} else {
+		vec3 gravel = mix(vec3(0.46, 0.44, 0.4), vec3(0.62, 0.59, 0.53), n2);
+		float gk = 1.0 - smoothstep(0.15, 0.75, t + nn * 0.8);
+		col = mix(grass, gravel, gk);
+		float peb = cells(p * 5.5, 0.3);
+		float peb2 = cells(p * 11.0 + 4.0, 0.45);
+		vec3 pc = mix(vec3(0.34, 0.32, 0.3), vec3(0.68, 0.65, 0.6), hash(floor(p * 5.5)));
+		col = mix(col, pc, peb * gk * 0.7);
+		col = mix(col, pc * 0.8, peb2 * gk * 0.35);
+		fade = 1.0 - smoothstep(0.3, 1.0, t + nn);
+	}
+	col *= 0.9 + 0.2 * n3;
 	col *= mix(1.0, 0.68, wet_edge);
-	float drift = 1.0 - smoothstep(0.0, 0.18, abs(d - (0.9 + 0.5 * n1)));
-	col = mix(col, vec3(0.5, 0.45, 0.33) * (0.8 + 0.3 * n3), drift * 0.25 * w.a);
 
-	float fade = 1.0 - smoothstep(0.55, 1.0, t + (n1 - 0.5) * 0.45 + (n3 - 0.5) * 0.15);
 	float inner = smoothstep(-1.4, -0.4, d);
 	float alpha = fade * max(inner, 0.0) * vfade;
 

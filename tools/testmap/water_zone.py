@@ -21,7 +21,7 @@ INLET_CTRL = [(1222, 857), (1214, 852), (1192, 836), (1170, 812), (1152, 782), (
 
 BRIDGES = [
     {"id": "avenue", "a": (1396.0, 1060.0), "b": (1414.0, 1060.0), "w": 8.0, "kind": 0},
-    {"id": "foot", "a": (1397.0, 1161.0), "b": (1413.0, 1161.0), "w": 2.0, "kind": 1},
+    {"id": "foot", "a": (1398.0, 1166.0), "b": (1412.0, 1152.0), "w": 2.0, "kind": 1},
     {"id": "canal", "a": (480.0, 709.0), "b": (480.0, 731.0), "w": 8.0, "kind": 0},
 ]
 CULVERT = {"z": 1300.0, "x": 1402.0, "half": 5.0, "span": 14.0}
@@ -29,9 +29,13 @@ CORRIDOR_PAD = 0.4
 CHANNEL_D = 1.1
 CHANNEL_S = 0.5
 CUT_REACH = 0.3
+FOOT_CUT = 0.6
 WET_STEP = 0.5
 WET_MARGIN = 0.03
-FOOT_PATH = ([(1362.0, 1062.0), (1362.0, 1161.0), (1472.0, 1161.0)], 1.8)
+FOOT_WEST = [(1362.0, 1062.0), (1356.0, 1084.0), (1367.0, 1103.0), (1360.0, 1124.0), (1373.0, 1140.0), (1385.0, 1155.0), (1392.0, 1162.0), (1398.0, 1166.0)]
+FOOT_EAST = [(1412.0, 1152.0), (1421.0, 1157.0), (1432.0, 1165.0), (1445.0, 1161.0), (1459.0, 1170.0), (1473.0, 1162.0)]
+FOOT_LAND = 3.0
+CULVERT_NECK = 2.7
 CROSS_Z = (707.8, 732.2)
 CROSS_X = 480.0
 CROSS_W = 7.0
@@ -62,6 +66,13 @@ def organic_pond():
     return Polygon(pts)
 
 
+def foot_extend(a, b, extra):
+    dx, dz = b[0] - a[0], b[1] - a[1]
+    ln = math.hypot(dx, dz)
+    ux, uz = dx / ln, dz / ln
+    return LineString([(a[0] - ux * extra, a[1] - uz * extra), (b[0] + ux * extra, b[1] + uz * extra)])
+
+
 def variable_buffer(path, widths):
     return unary_union([Point(p).buffer(w, 12) for p, w in zip(path, widths)] +
                        [LineString([path[i], path[i + 1]]).buffer(min(widths[i], widths[i + 1]), cap_style="flat") for i in range(len(path) - 1)])
@@ -76,7 +87,7 @@ def bank_noise(rng, scale):
     return fn
 
 
-def noisy_ribbon(path, widths, seed, scale=1.0, floor=1.3):
+def noisy_ribbon(path, widths, seed, scale=1.0, floor=1.3, gain=None):
     rng = random.Random(seed)
     left_n = bank_noise(rng, scale)
     right_n = bank_noise(rng, scale)
@@ -90,8 +101,9 @@ def noisy_ribbon(path, widths, seed, scale=1.0, floor=1.3):
     right = []
     for i in range(len(pts)):
         w = widths[i]
-        wl = max(floor, w + left_n(arc[i]))
-        wr = max(floor, w + right_n(arc[i]))
+        g = 1.0 if gain is None else gain[i]
+        wl = max(floor, w + left_n(arc[i]) * g)
+        wr = max(floor, w + right_n(arc[i]) * g)
         left.append(tuple(pts[i] + nor[i] * wl))
         right.append(tuple(pts[i] - nor[i] * wr))
     body = Polygon(left + right[::-1]).buffer(0)
@@ -146,8 +158,14 @@ class Water:
         for i, p in enumerate(spath):
             s = i / (len(spath) - 1)
             sw.append(3.1 + 0.45 * math.sin(i * 0.07 + phase) + 0.25 * math.sin(i * 0.19 + 2.0 * phase) + (0.0 if s < 0.9 else (s - 0.9) * 35.0))
+        gain = []
+        for i, p in enumerate(spath):
+            f = min(1.0, max(0.0, (abs(p[1] - CULVERT["z"]) - 9.0) / 14.0))
+            f = f * f * (3.0 - 2.0 * f)
+            sw[i] = CULVERT_NECK + (sw[i] - CULVERT_NECK) * f
+            gain.append(f)
         self.stream_half = sw
-        self.stream = noisy_ribbon(spath, sw, 29, 1.5)
+        self.stream = noisy_ribbon(spath, sw, 29, 1.5, gain=gain)
         self.stream_line = LineString(spath)
         self.stream_len = self.stream_line.length
         self.canal = LineString([(CANAL_X[0], CANAL_Z), (CANAL_X[1], CANAL_Z)]).buffer(CANAL_HALF, cap_style="round")
@@ -158,7 +176,7 @@ class Water:
             {"name": "canal", "poly": self.canal, "D": 1.7, "S": 0.5, "BS": 0.5, "channel": False},
         ]
         cx, cz, half, span = CULVERT["x"], CULVERT["z"], CULVERT["half"], CULVERT["span"]
-        self.culvert_gap = box(cx - 40.0, cz - half - 1.65, cx + 40.0, cz + half + 1.85)
+        self.culvert_gap = box(cx - 40.0, cz - half - 1.1, cx + 40.0, cz + half + 1.3)
         for f in self.features:
             f["bnd"] = f["poly"].boundary
             f["near"] = f["poly"].buffer(7.0)
@@ -168,10 +186,14 @@ class Water:
         self.capsules = []
         for b in BRIDGES:
             hw = b["w"] * 0.5
-            self.capsules.append(LineString([b["a"], b["b"]]).buffer(hw + CORRIDOR_PAD, cap_style="flat"))
-        self.capsules.append(box(cx - span, cz - half + 0.5, cx + span, cz + half - 0.5))
+            line = LineString([b["a"], b["b"]])
+            if b["kind"] == 1:
+                line = foot_extend(b["a"], b["b"], FOOT_LAND)
+            pad = 0.46 if b["kind"] == 1 else CORRIDOR_PAD
+            self.capsules.append(line.buffer(hw + pad, cap_style="flat"))
+        self.capsules.append(box(cx - span, cz - half - 1.05, cx + span, cz + half + 1.25))
         self.corridor = unary_union(self.capsules)
-        self.deck_zone = unary_union([LineString([b["a"], b["b"]]).buffer(b["w"] * 0.5 + CUT_REACH, cap_style="flat") for b in BRIDGES])
+        self.deck_zone = unary_union([LineString([b["a"], b["b"]]).buffer(b["w"] * 0.5 + (FOOT_CUT if b["kind"] == 1 else CUT_REACH), cap_style="flat") for b in BRIDGES])
         self.deck_under = unary_union([LineString([b["a"], b["b"]]).buffer(b["w"] * 0.5 + 0.3, cap_style="flat") for b in BRIDGES])
 
     def level_at(self, feature, x, z):
@@ -245,8 +267,8 @@ class Water:
             wet |= near & (hv < self.level_at(f, gx, gz) - WET_MARGIN)
         h = WET_STEP * 0.5
         squares = shapely.box(gx[wet] - h, gz[wet] - h, gx[wet] + h, gz[wet] + h)
-        raw = unary_union(squares).buffer(0.2, join_style="round")
-        poly = smooth_geom(raw, spacing=0.5, sigma=1.8)
+        raw = unary_union(squares).buffer(0.1, join_style="round")
+        poly = smooth_geom(raw, spacing=0.5, sigma=1.3)
         poly = poly.difference(self.culvert_gap)
         poly = unary_union([poly, self.analytic.intersection(self.deck_under)]).simplify(0.05)
         return poly
@@ -353,8 +375,40 @@ class Water:
         return lines
 
     def foot_path(self):
-        pts, w = FOOT_PATH
-        return LineString(pts).buffer(w * 0.5, cap_style="flat", join_style="round")
+        rng = random.Random(404)
+        parts = []
+        for ctrl in (FOOT_WEST, FOOT_EAST):
+            path = smooth_path(ctrl, 1.5)
+            ph = [rng.uniform(0, math.tau) for _ in range(3)]
+            half = [0.82 + 0.2 * math.sin(i * 0.11 + ph[0]) + 0.14 * math.sin(i * 0.31 + ph[1]) + 0.08 * math.sin(i * 0.77 + ph[2]) for i in range(len(path))]
+            parts.append(smooth_geom(variable_buffer(path, half), spacing=0.6, sigma=0.9))
+        return unary_union(parts)
+
+    def crossing_plants(self, water_poly, rng):
+        trees = []
+        bushes = []
+        keep = unary_union([water_poly.buffer(3.4), self.foot_path().buffer(1.8), self.corridor.buffer(2.0)])
+        cx = (BRIDGES[1]["a"][0] + BRIDGES[1]["b"][0]) * 0.5
+        cz = (BRIDGES[1]["a"][1] + BRIDGES[1]["b"][1]) * 0.5
+        tries = 0
+        while len(trees) < 9 and tries < 400:
+            tries += 1
+            a = rng.uniform(0, math.tau)
+            d = rng.uniform(7.0, 24.0)
+            x, z = cx + math.cos(a) * d, cz + math.sin(a) * d * 0.9
+            if keep.contains(Point(x, z)) or any(math.hypot(x - t[0], z - t[1]) < 5.0 for t in trees):
+                continue
+            trees.append([x, z, rng.uniform(2.0, 2.9), rng.choice([2, 8, 3, 12])])
+        tries = 0
+        while len(bushes) < 12 and tries < 400:
+            tries += 1
+            a = rng.uniform(0, math.tau)
+            d = rng.uniform(4.5, 20.0)
+            x, z = cx + math.cos(a) * d, cz + math.sin(a) * d * 0.9
+            if keep.contains(Point(x, z)):
+                continue
+            bushes.append([x, z, rng.uniform(0, math.tau), 3])
+        return trees, bushes
 
     def promenade_zebras(self):
         bars = []
@@ -370,4 +424,4 @@ class Water:
         return [[cx + 1.0, cz - half - 0.8, math.pi, 35, 6.0], [cx + 1.0, cz + half + 1.0, 0.0, 35, 6.0]]
 
     def bridge_records(self, origin_fn):
-        return [[b["a"][0], b["a"][1], b["b"][0], b["b"][1], b["w"], b["kind"], 1, CUT_REACH] for b in BRIDGES]
+        return [[b["a"][0], b["a"][1], b["b"][0], b["b"][1], b["w"], b["kind"], 1, FOOT_CUT if b["kind"] == 1 else CUT_REACH] for b in BRIDGES]

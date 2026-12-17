@@ -1294,7 +1294,9 @@ def main():
         if box(*b["box"]).intersects(wet_zone.buffer(8.0)):
             raise SystemExit("building near the water")
     meadow_trees, meadow_bushes, meadow_layers = make_meadow(random.Random(77), wz, water_poly)
-    props += meadow_bushes
+    foot_trees, foot_bushes = wz.crossing_plants(water_poly, random.Random(55))
+    meadow_trees += foot_trees
+    props += meadow_bushes + foot_bushes
     props = [p for p in props if not wet_zone.contains(Point(p[:2])) and not rail_keep.contains(Point(p[:2]))]
     for p0, p1 in wz.rail_lines():
         props += line_props(p0, p1, 36)
