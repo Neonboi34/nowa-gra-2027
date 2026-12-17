@@ -691,7 +691,7 @@ func _begin_getup() -> void:
 		fwd = Vector3.FORWARD
 	fwd = fwd.normalized()
 	if rig_owner:
-		rig_owner.global_position = Terrain.at(hips_w.origin)
+		rig_owner.global_position = InteriorState.ground_at(hips_w.origin)
 		rig_owner.rotation.y = atan2(-fwd.x, -fwd.z)
 	rotation.y = 0.0
 	_vis_init = false

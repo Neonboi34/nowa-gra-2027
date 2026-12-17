@@ -3,7 +3,7 @@ extends Node3D
 
 enum State { WALK, DODGE, FLEE, DOWN, CALL, KNOCKED, REACT }
 enum Reaction { NONE, AIM, WATCH, MEET, SHELTER }
-enum Mode { MOVE, WAIT, IDLE, WORK, SEEK, SIT, CHAT }
+enum Mode { MOVE, WAIT, IDLE, WORK, SEEK, SIT, CHAT, DOOR }
 enum Work { NONE, SWEEP, LITTER }
 
 const NO_SEAT := Vector3i(2147483647, 0, 0)
@@ -155,6 +155,7 @@ var _c_p1 := Vector2.ZERO
 var _c_p2 := Vector2.ZERO
 var _carry := 0.0
 var _fade_in := false
+var _door_at := Vector2.ZERO
 var _peek := PackedVector2Array()
 var _peek_step := -1
 
@@ -762,7 +763,7 @@ func tick(delta: float) -> void:
 		panic_delay -= delta
 		if panic_delay <= 0.0 and state == State.WALK:
 			panic(panic_origin, 5.0 / generation, generation)
-	if state != State.DOWN and state != State.KNOCKED and mode != Mode.SIT and _recover_building(delta):
+	if state != State.DOWN and state != State.KNOCKED and mode != Mode.SIT and mode != Mode.DOOR and _recover_building(delta):
 		_snap_feet(delta)
 		return
 	if state != State.DOWN and state != State.KNOCKED and not crossing() and _recover_road(delta):
@@ -883,6 +884,8 @@ func _tick_walk(delta: float) -> void:
 			_tick_sit(delta)
 		Mode.CHAT:
 			_tick_chat(delta)
+		Mode.DOOR:
+			_tick_door(delta)
 		_:
 			_tick_move(delta)
 
@@ -1204,6 +1207,34 @@ func _tick_seek(delta: float) -> void:
 		_sit_t = _rng.randf_range(15.0, 60.0)
 		_soc_t = _rng.randf_range(1.0, 3.0)
 		body.hold(CharBody.Gesture.SIT)
+
+
+func go_door(at: Vector2) -> void:
+	_end_idle()
+	_door_at = at
+	_pos = pos2()
+	path = PackedVector2Array()
+	path_len = 0.0
+	steps = PackedInt32Array()
+	step_i = -1
+	goal = -1
+	mode = Mode.DOOR
+	wait_t = 20.0
+
+
+func _tick_door(delta: float) -> void:
+	wait_t -= delta
+	if wait_t <= 0.0:
+		manager.rejoin(self)
+		return
+	var next := _pos.move_toward(_door_at, walk_speed() * delta)
+	var mv := next - _pos
+	_pos = next
+	global_position = Vector3(_pos.x, global_position.y, _pos.y)
+	if mv.length_squared() > 0.000004:
+		_face(mv.normalized(), delta)
+	if _pos.distance_to(_door_at) < 0.05:
+		manager.door_enter(self)
 
 
 func _tick_sit(delta: float) -> void:

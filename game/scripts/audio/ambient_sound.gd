@@ -18,7 +18,10 @@ var _crickets := AudioStreamPlayer.new()
 var _chirps: Array[AudioStreamWAV] = []
 var _hoot: AudioStreamWAV
 var _voices: Array[AudioStreamPlayer] = []
-var _gain := {"wind": 0.0, "rain": 0.0, "traffic": 0.0, "crickets": 0.0}
+var _room := AudioStreamPlayer.new()
+var _muffle := 0.0
+var _lowpass: AudioEffectLowPassFilter
+var _gain := {"wind": 0.0, "rain": 0.0, "traffic": 0.0, "crickets": 0.0, "room": 0.0}
 var _urban := 0.0
 var _urban_timer := 0.0
 var _chirp_timer := 2.0
@@ -31,7 +34,8 @@ func _ready() -> void:
 	_rain.stream = _loop_noise(3.0, 0.75, 0.35, 0.0, 0.0)
 	_traffic.stream = _loop_noise(4.0, 0.025, 0.0, 0.5, 4.0)
 	_crickets.stream = _make_crickets()
-	for p: AudioStreamPlayer in [_wind, _rain, _traffic, _crickets]:
+	_room.stream = _loop_noise(4.0, 0.03, 0.0, 0.35, 50.0)
+	for p: AudioStreamPlayer in [_wind, _rain, _traffic, _crickets, _room]:
 		p.bus = Settings.AMBIENT_BUS
 		p.volume_db = -80.0
 		add_child(p)
@@ -54,7 +58,10 @@ func _process(delta: float) -> void:
 	var night := clampf(Atmosphere.night, 0.0, 1.0)
 	var rain := clampf(Atmosphere.rain, 0.0, 1.0)
 	var in_car := player != null and is_instance_valid(player.vehicle)
-	var carry := 0.55 if in_car else 1.0
+	var indoor_goal := 1.0 if InteriorState.active else 0.0
+	_muffle = move_toward(_muffle, indoor_goal, delta * 2.5)
+	_update_lowpass()
+	var carry := (0.55 if in_car else 1.0) * lerpf(1.0, 0.3, _muffle)
 	var wn := sqrt(WindField.shader_norm())
 	var gust := 0.7 + 0.5 * WindField.gust()
 	var calm := 1.0 - rain
@@ -63,6 +70,7 @@ func _process(delta: float) -> void:
 		"rain": rain * 0.6 * carry,
 		"traffic": _urban * lerpf(0.5, 0.3, night) * carry,
 		"crickets": night * calm * (1.0 - _urban) * (1.0 - _urban) * 0.3 * carry,
+		"room": 0.05 * _muffle,
 	}
 	var k := 1.0 - exp(-delta * 1.5)
 	_wind.pitch_scale = 0.85 + 0.5 * wn * wn + 0.2 * WindField.gust() * wn
@@ -70,6 +78,7 @@ func _process(delta: float) -> void:
 	_apply("rain", _rain, target, k)
 	_apply("traffic", _traffic, target, k)
 	_apply("crickets", _crickets, target, k)
+	_apply("room", _room, target, k)
 	var birds := (1.0 - night) * calm * (1.0 - 0.7 * _urban)
 	_chirp_timer -= delta
 	if _chirp_timer <= 0.0:
@@ -82,6 +91,26 @@ func _process(delta: float) -> void:
 		_hoot_timer = _rng.randf_range(20.0, 50.0)
 		if owl > 0.5:
 			_play_one(_hoot, _rng.randf_range(0.9, 1.1), 0.5 * carry)
+
+
+func _update_lowpass() -> void:
+	var bus := AudioServer.get_bus_index(Settings.AMBIENT_BUS)
+	if bus < 0:
+		return
+	if _lowpass == null:
+		_lowpass = AudioEffectLowPassFilter.new()
+		_lowpass.cutoff_hz = 20000.0
+		AudioServer.add_bus_effect(bus, _lowpass)
+	_lowpass.cutoff_hz = lerpf(20000.0, 700.0, _muffle)
+
+
+func _exit_tree() -> void:
+	if _lowpass != null:
+		var bus := AudioServer.get_bus_index(Settings.AMBIENT_BUS)
+		for i in AudioServer.get_bus_effect_count(bus) if bus >= 0 else 0:
+			if AudioServer.get_bus_effect(bus, i) == _lowpass:
+				AudioServer.remove_bus_effect(bus, i)
+				break
 
 
 func _apply(key: String, p: AudioStreamPlayer, target: Dictionary, k: float) -> void:

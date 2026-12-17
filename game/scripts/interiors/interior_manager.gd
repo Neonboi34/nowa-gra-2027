@@ -13,6 +13,16 @@ const MIN_AREA := 24.0
 const MIN_EDGE := 3.0
 const INSIDE_STEP := 2.2
 const CAM_HEIGHT := 19.0
+const ACT_REACH := 2.3
+const AMBIENT_ON := 0.75
+const AMBIENT_OFF := 0.2
+const FRIDGE_LINES: Array[String] = [
+	"Half a sausage, pickles and a lonely egg.",
+	"Cold soup in a jar. You leave it alone.",
+	"Milk, still fine. Probably.",
+	"Beer, mustard and a suspicious container.",
+	"Empty except for the light and a magnet.",
+]
 
 var player: Player
 var streamer: WorldStreamer
@@ -42,6 +52,9 @@ var _saved_iso := true
 var _saved_vis: Array = []
 var _env: Environment
 var _cooldown := 0.0
+var residents: Array[InteriorResident] = []
+var _act := {}
+var _act_t := 0.0
 
 
 func _ready() -> void:
@@ -85,6 +98,7 @@ func debug() -> Dictionary:
 	d["inside"] = true
 	d["door"] = [snappedf(door_world.x, 0.1), snappedf(door_world.y, 0.1)]
 	d["kind"] = String(_rec.get("k", ""))
+	d["residents"] = residents.size()
 	return d
 
 
@@ -162,6 +176,14 @@ func _door_of(rec: Dictionary) -> Dictionary:
 	return d
 
 
+func door_info(rec: Dictionary) -> Dictionary:
+	return _door_of(rec)
+
+
+func open_now(rec: Dictionary) -> bool:
+	return not (InteriorLayout.kind_for(String(rec["k"])) == "shop" and not InteriorPopulation.shop_open(Atmosphere.hour))
+
+
 func enterable(rec: Dictionary) -> bool:
 	var pts: PackedVector2Array = rec["ring"]
 	return pts.size() >= 3 and polygon_area(pts) >= MIN_AREA
@@ -189,7 +211,11 @@ func _scan() -> void:
 		var rec: Dictionary = _near["rec"]
 		var lay := InteriorLayout.generate(int(rec["hs"]), String(rec["k"]), _footprint_size(rec))
 		_near["title"] = lay.title
-		prompt_text = "[F] Enter %s" % lay.title
+		if InteriorPopulation.closed(lay, Atmosphere.hour):
+			_near = {}
+			prompt_text = "Closed"
+		else:
+			prompt_text = "[F] Enter %s" % lay.title
 
 
 static func _footprint_size(rec: Dictionary) -> Vector2:
@@ -201,7 +227,9 @@ func use() -> bool:
 	if _busy or _cooldown > 0.0:
 		return inside or not _near.is_empty()
 	if inside:
-		if _near_exit():
+		if not _act.is_empty():
+			_do_act()
+		elif _near_exit():
 			exit()
 		return true
 	if _near.is_empty():
@@ -274,6 +302,7 @@ func _do_enter() -> void:
 		cam.interior_height = CAM_HEIGHT
 		cam.environment = _env
 		cam.set_iso(true, true)
+	_spawn_residents()
 	var local: Vector2 = (layout.entrance["pos"] as Vector2) + Vector2(0, -INSIDE_STEP)
 	player.place_at(scene.world_at(local, 0.0))
 	player.rotation.y = 0.0
@@ -291,7 +320,21 @@ func _do_enter() -> void:
 		hud.toast(layout.title)
 
 
+func _spawn_residents() -> void:
+	residents.clear()
+	for info in InteriorPopulation.plan(layout, Atmosphere.hour):
+		var r := InteriorResident.new()
+		scene.add_child(r)
+		r.begin(info, layout, scene, player)
+		residents.append(r)
+
+
 func _do_exit() -> void:
+	if player.interact != null and player.interact.holding():
+		player.interact.stand()
+	residents.clear()
+	_act = {}
+	_env.ambient_light_energy = AMBIENT_ON
 	var outpos := exit_xz()
 	InteriorState.active = false
 	player.place_at(Terrain.at2(outpos))
@@ -336,6 +379,14 @@ func _refresh_view(delta: float) -> void:
 	var local := scene.to_local_xz(player.global_position)
 	scene.update(delta, local, _cam_dir())
 	scene.set_night(Atmosphere.night)
+	var actors: Array[Vector2] = [local]
+	for r in residents:
+		if is_instance_valid(r) and r.is_alive():
+			actors.append(r.local2())
+	scene.tick_doors(delta, actors, _cam_dir())
+	if scene.current >= 0:
+		var goal := AMBIENT_ON if scene.lit[scene.current] else AMBIENT_OFF
+		_env.ambient_light_energy = lerpf(_env.ambient_light_energy, goal, 1.0 - exp(-6.0 * delta))
 
 
 func _process(delta: float) -> void:
@@ -358,7 +409,14 @@ func _process(delta: float) -> void:
 			return
 		var local := scene.to_local_xz(player.global_position)
 		var ex: Vector2 = layout.entrance["pos"]
-		prompt_text = "[F] Exit" if local.distance_to(ex) < EXIT_RANGE else ""
+		_act_t -= delta
+		if _act_t <= 0.0:
+			_act_t = 0.12
+			_scan_inside(local)
+		if not _act.is_empty():
+			prompt_text = _act["label"]
+		else:
+			prompt_text = "[F] Exit" if local.distance_to(ex) < EXIT_RANGE else ""
 		if not _busy and _cooldown <= 0.0 and local.y > ex.y - InteriorLayout.WALL_T * 0.5 - 0.1 and absf(local.x - ex.x) < InteriorLayout.DOOR_W * 0.5 + 0.3:
 			exit()
 		return
@@ -368,6 +426,82 @@ func _process(delta: float) -> void:
 		_scan()
 	if _busy:
 		prompt_text = ""
+
+
+func _seat_taken(p: Vector2) -> bool:
+	for r in residents:
+		if is_instance_valid(r) and r.r_seat and r.r_mode == InteriorResident.RMode.SIT and r.r_seat_pos.distance_to(p) < 0.9:
+			return true
+	return false
+
+
+func _night_now() -> bool:
+	return Atmosphere.hour >= 21.0 or Atmosphere.hour < 5.0
+
+
+func _scan_inside(local: Vector2) -> void:
+	_act = {}
+	if _busy or player.interact == null or player.interact.holding() or not player.can_interact():
+		return
+	var cur := scene.room_at(local)
+	var best := ACT_REACH
+	for s in layout.seats():
+		if s["room"] != cur:
+			continue
+		var d := local.distance_to(s["pos"])
+		if d >= best or _seat_taken(s["pos"]):
+			continue
+		best = d
+		if s["type"] == "bed" and _night_now():
+			_act = {"kind": "sleep", "label": "[F] Sleep until morning"}
+		else:
+			_act = {"kind": "sit", "pos": s["pos"], "yaw": s["yaw"], "label": "[F] Sit"}
+	for f in layout.furniture:
+		if f["room"] != cur:
+			continue
+		var d2 := local.distance_to(f["pos"])
+		if f["type"] == "fridge" and d2 < best:
+			best = d2
+			_act = {"kind": "fridge", "label": "[F] Open the fridge", "at": f["pos"]}
+		elif f["type"] == "lamp" and d2 < best:
+			best = d2
+			_act = {"kind": "light", "room": cur, "label": "[F] Switch the light"}
+	for dr in layout.doors:
+		if dr["a"] != cur and dr["b"] != cur:
+			continue
+		var d3 := local.distance_to(dr["pos"])
+		if d3 < minf(best, 1.6):
+			best = d3
+			_act = {"kind": "light", "room": cur, "label": "[F] Switch the light"}
+
+
+func _do_act() -> void:
+	var kind: String = _act["kind"]
+	match kind:
+		"sit":
+			player.interact.sit_at(_act["pos"], _act["yaw"])
+		"sleep":
+			_sleep()
+		"fridge":
+			var h := int(layout.hs) + int((_act["at"] as Vector2).x * 7.0)
+			if hud != null:
+				hud.toast(FRIDGE_LINES[absi(h) % FRIDGE_LINES.size()])
+		"light":
+			var rm: int = _act["room"]
+			scene.set_lit(rm, not scene.lit[rm])
+	_act = {}
+
+
+func _sleep() -> void:
+	_busy = true
+	_fade_to(1.0, func() -> void:
+		var dt := fposmod(7.0 - Atmosphere.hour, 24.0)
+		if atmosphere != null:
+			atmosphere.skip_hours(dt)
+		if hud != null:
+			hud.toast("You slept until morning.")
+		_busy = false
+		_fade_to(0.0))
 
 
 func force_exit() -> void:

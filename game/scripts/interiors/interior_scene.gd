@@ -5,12 +5,17 @@ const FADE_RATE := 7.0
 const LOWER_DOT := 0.3
 const LOW_SCALE := 0.08
 const NEAR_DOOR := 0.7
+const DOOR_TRIGGER := 2.6
+const DOOR_ANGLE := 1.4
+const DOOR_SPEED := 5.0
 
 var layout: InteriorLayout
 var rooms: Array[Dictionary] = []
 var window_mat: StandardMaterial3D
 var collider_count := 0
 var current := -1
+var doors: Array[Dictionary] = []
+var lit: Array[bool] = []
 var _night := -1.0
 
 
@@ -77,7 +82,7 @@ func update(delta: float, local: Vector2, cam_dir: Vector2) -> void:
 		var tr := 1.0 - a
 		for g: GeometryInstance3D in r["geo"]:
 			g.transparency = tr
-		(r["light"] as OmniLight3D).light_energy = float(r["energy"]) * a
+		(r["light"] as OmniLight3D).light_energy = float(r["energy"]) * a * (1.0 if lit[i] else 0.0)
 		for w: Dictionary in r["walls"]:
 			var n: Vector2 = w["normal"]
 			var goal := LOW_SCALE if n.dot(cam_dir) > LOWER_DOT else 1.0
@@ -92,6 +97,56 @@ func update(delta: float, local: Vector2, cam_dir: Vector2) -> void:
 				wn.visible = lk > 0.03
 			else:
 				wn.scale = Vector3(1, cur, 1)
+
+
+func door_open_amount(i: int) -> float:
+	return doors[i]["open"]
+
+
+func tick_doors(delta: float, actors: Array[Vector2], cam_dir: Vector2) -> void:
+	var k := 1.0 - exp(-DOOR_SPEED * delta)
+	for d in doors:
+		var pos: Vector2 = d["pos"]
+		var near_d := DOOR_TRIGGER
+		var side := 0.0
+		for a in actors:
+			var dist := a.distance_to(pos)
+			if dist < near_d:
+				near_d = dist
+				side = (a.y - pos.y) if d["axis"] == 1 else (a.x - pos.x)
+		var goal := 1.0 if near_d < DOOR_TRIGGER else 0.0
+		if goal > 0.5 and absf(side) > 0.05:
+			d["side"] = signf(side)
+		var o: float = lerpf(d["open"], goal, k)
+		if absf(o - goal) < 0.005:
+			o = goal
+		d["open"] = o
+		var piv: Node3D = d["pivot"]
+		var sgn: float = d["side"]
+		var ang := o * DOOR_ANGLE * (sgn if d["axis"] == 1 else -sgn)
+		piv.rotation.y = float(d["base"]) + ang
+		var vis_a := false
+		var tr := 1.0
+		for ri: int in d["rooms"]:
+			if ri >= 0 and ri < rooms.size() and (rooms[ri]["node"] as Node3D).visible:
+				vis_a = true
+				tr = minf(tr, 1.0 - float(rooms[ri]["alpha"]))
+		piv.visible = vis_a
+		(d["mesh"] as GeometryInstance3D).transparency = tr
+		var n: Vector2 = d["normal"]
+		if (d["rooms"] as Array).size() > 1 and current == int(d["rooms"][1]):
+			n = -n
+		var goal_k := LOW_SCALE if n.dot(cam_dir) > LOWER_DOT and current >= 0 and d["rooms"].has(current) else 1.0
+		var ck: float = lerpf(d["k"], goal_k, k)
+		if absf(ck - goal_k) < 0.005:
+			ck = goal_k
+		d["k"] = ck
+		piv.scale = Vector3(1, ck, 1)
+
+
+func set_lit(room: int, on: bool) -> void:
+	if room >= 0 and room < lit.size():
+		lit[room] = on
 
 
 func set_night(night: float) -> void:

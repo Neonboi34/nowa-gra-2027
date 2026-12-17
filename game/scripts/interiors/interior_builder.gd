@@ -25,6 +25,8 @@ static func build(layout: InteriorLayout) -> InteriorScene:
 	scene.window_mat = win
 	for i in layout.rooms.size():
 		scene.rooms.append(_room(scene, layout, i))
+		scene.lit.append(true)
+	_leaves(scene, layout)
 	scene.set_night(0.0)
 	return scene
 
@@ -83,6 +85,66 @@ static func _room(scene: InteriorScene, l: InteriorLayout, i: int) -> Dictionary
 	if wins != null:
 		geo.append(wins)
 	return {"node": node, "geo": geo, "bodies": bodies, "walls": walls, "light": light, "energy": energy, "alpha": 0.0, "goal": 0.0}
+
+
+static func _leaves(scene: InteriorScene, l: InteriorLayout) -> void:
+	var root := Node3D.new()
+	root.name = "Doors"
+	scene.add_child(root)
+	for d in l.doors:
+		var pos: Vector2 = d["pos"]
+		var ca := (l.rooms[d["a"]]["rect"] as Rect2).get_center()
+		var n := Vector2.ZERO
+		if d["axis"] == 1:
+			n = Vector2(0, signf(ca.y - pos.y)) * -1.0
+		else:
+			n = Vector2(signf(ca.x - pos.x), 0) * -1.0
+		var col: Color = l.rooms[d["a"]]["wall"]
+		scene.doors.append(_leaf(scene, root, pos, int(d["axis"]), [int(d["a"]), int(d["b"])], n, col.darkened(0.45)))
+	if not l.entrance.is_empty():
+		var ep: Vector2 = l.entrance["pos"]
+		ep.y -= InteriorLayout.WALL_T * 0.5
+		var col2: Color = l.rooms[l.entrance["room"]]["wall"]
+		scene.doors.append(_leaf(scene, root, ep, 1, [int(l.entrance["room"])], Vector2(0, 1), col2.darkened(0.55)))
+
+
+static func _leaf(scene: InteriorScene, root: Node3D, pos: Vector2, axis: int, rooms: Array, normal: Vector2, col: Color) -> Dictionary:
+	var hw := InteriorLayout.DOOR_W * 0.5
+	var w := InteriorLayout.DOOR_W - 0.06
+	var h := InteriorLayout.DOOR_H - 0.04
+	var piv := Node3D.new()
+	piv.name = "Leaf"
+	var base := 0.0
+	if axis == 1:
+		piv.position = Vector3(pos.x - hw + 0.03, 0.0, pos.y)
+	else:
+		piv.position = Vector3(pos.x, 0.0, pos.y - hw + 0.03)
+		base = -PI * 0.5
+	piv.rotation.y = base
+	root.add_child(piv)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_box(st, Vector3(w * 0.5, h * 0.5, 0), Vector3(w, h, 0.12), col, 0.0, col.darkened(0.2))
+	_box(st, Vector3(w - 0.28, h * 0.46, 0), Vector3(0.1, 0.1, 0.22), Color(0.82, 0.74, 0.4))
+	_box(st, Vector3(w * 0.5, h * 0.75, 0.065), Vector3(w * 0.7, h * 0.28, 0.02), col.lightened(0.12))
+	_box(st, Vector3(w * 0.5, h * 0.3, 0.065), Vector3(w * 0.7, h * 0.4, 0.02), col.lightened(0.12))
+	var mi := MeshInstance3D.new()
+	mi.name = "LeafMesh"
+	mi.mesh = st.commit()
+	mi.material_override = material()
+	piv.add_child(mi)
+	var b := StaticBody3D.new()
+	b.set_meta("part", "Door")
+	b.collision_layer = PLAYER_LAYER
+	b.collision_mask = 0
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(w, h, 0.14)
+	cs.shape = bs
+	b.add_child(cs)
+	b.position = Vector3(w * 0.5, h * 0.5, 0)
+	piv.add_child(b)
+	return {"pivot": piv, "mesh": mi, "body": b, "pos": pos, "axis": axis, "rooms": rooms, "normal": normal, "open": 0.0, "side": 1.0, "base": base, "k": 1.0}
 
 
 static func _body(parent: Node3D, bodies: Array[StaticBody3D], center: Vector3, size: Vector3, scene: InteriorScene, yaw := 0.0, nm := "Col") -> void:

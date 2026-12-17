@@ -22,6 +22,7 @@ var _state := State.NONE
 var _seat_key := Vector3i.ZERO
 var _seat_at := Vector2.ZERO
 var _seat_yaw := 0.0
+var _seat_custom := false
 var _pet_t := 0.0
 var _pet_dir := Vector2.ZERO
 var _crumb_cd := 0.0
@@ -77,9 +78,20 @@ func use() -> void:
 	var seat := peds.find_free_seat(pp, SEAT_REACH)
 	if seat.is_empty() or not peds.take_seat(seat[0]):
 		return
+	_seat_custom = false
 	_seat_key = seat[0]
 	_seat_at = seat[1]
 	_seat_yaw = seat[2]
+	_state = State.SIT
+	player.body.hold(CharBody.Gesture.SIT)
+
+
+func sit_at(at: Vector2, yaw: float) -> void:
+	if _state != State.NONE or not player.can_interact():
+		return
+	_seat_custom = true
+	_seat_at = at
+	_seat_yaw = yaw
 	_state = State.SIT
 	player.body.hold(CharBody.Gesture.SIT)
 
@@ -88,7 +100,7 @@ func stand() -> void:
 	match _state:
 		State.SIT:
 			player.body.stop_gesture(CharBody.Gesture.SIT)
-			if peds != null:
+			if peds != null and not _seat_custom:
 				peds.release_seat(_seat_key)
 		State.PET:
 			player.body.stop_gesture(CharBody.Gesture.PET)
@@ -96,7 +108,7 @@ func stand() -> void:
 
 
 func _exit_tree() -> void:
-	if _state == State.SIT and is_instance_valid(peds):
+	if _state == State.SIT and not _seat_custom and is_instance_valid(peds):
 		peds.release_seat(_seat_key)
 	_state = State.NONE
 
