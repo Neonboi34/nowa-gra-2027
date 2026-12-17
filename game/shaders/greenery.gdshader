@@ -7,7 +7,7 @@ render_mode cull_disabled;
 uniform float step_rate = 7.0;
 uniform vec3 stem_col = vec3(0.3, 0.44, 0.19);
 uniform float sway = 0.1;
-uniform float base_dark = 0.45;
+uniform float base_dark = 0.68;
 uniform float tip_light = 1.4;
 
 global uniform float wetness;
@@ -61,7 +61,7 @@ void fragment() {
 		col = COLOR.rgb * mix(0.7, 1.05, clamp(vh * 2.0, 0.0, 1.0));
 	}
 	ALBEDO = col * (1.0 - 0.2 * clamp(wetness, 0.0, 1.0));
-	ROUGHNESS = 1.0;
+	ROUGHNESS = rigid > 0.5 ? 1.0 : 0.0;
 	SPECULAR = 0.05;
 	vec3 up = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
 	NORMAL = normalize(mix(up, NORMAL, clamp(max(COLOR.a, rigid), 0.0, 1.0)));

@@ -26,13 +26,13 @@ const BLOCK_PROPS := {
 const PALETTES := {
 	GreenMeshes.SHORT: [Color(0.07, 0.22, 0.08), Color(0.14, 0.31, 0.1), Color(0.28, 0.4, 0.14)],
 	GreenMeshes.TALL: [Color(0.1, 0.27, 0.08), Color(0.2, 0.35, 0.11), Color(0.44, 0.42, 0.2)],
-	GreenMeshes.WEED: [Color(0.05, 0.25, 0.07), Color(0.1, 0.34, 0.08), Color(0.2, 0.44, 0.1)],
-	GreenMeshes.FERN: [Color(0.04, 0.22, 0.06), Color(0.08, 0.3, 0.07), Color(0.16, 0.42, 0.1)],
+	GreenMeshes.WEED: [Color(0.14, 0.34, 0.1), Color(0.2, 0.42, 0.11), Color(0.2, 0.44, 0.1)],
+	GreenMeshes.FERN: [Color(0.12, 0.3, 0.09), Color(0.17, 0.4, 0.1), Color(0.24, 0.5, 0.14)],
 	GreenMeshes.SHRUB: [Color(0.05, 0.2, 0.07), Color(0.1, 0.3, 0.08), Color(0.2, 0.4, 0.1)],
 	GreenMeshes.SEDGE: [Color(0.1, 0.3, 0.08), Color(0.2, 0.42, 0.1), Color(0.5, 0.5, 0.2)],
-	GreenMeshes.BRAMBLE: [Color(0.06, 0.22, 0.06), Color(0.12, 0.32, 0.07), Color(0.2, 0.42, 0.09)],
+	GreenMeshes.BRAMBLE: [Color(0.12, 0.28, 0.08), Color(0.17, 0.38, 0.09), Color(0.2, 0.42, 0.09)],
 	GreenMeshes.SAPLING: [Color(0.1, 0.3, 0.06), Color(0.2, 0.44, 0.08), Color(0.35, 0.52, 0.1)],
-	GreenMeshes.THISTLE: [Color(0.10, 0.26, 0.08), Color(0.18, 0.37, 0.12), Color(0.32, 0.45, 0.18)],
+	GreenMeshes.THISTLE: [Color(0.16, 0.34, 0.1), Color(0.22, 0.42, 0.14), Color(0.32, 0.45, 0.18)],
 	GreenMeshes.MEADOW_DEBRIS: [Color(0.25, 0.15, 0.08), Color(0.34, 0.22, 0.13), Color(0.44, 0.45, 0.41)],
 	GreenMeshes.MOSS: [Color(0.04, 0.2, 0.07), Color(0.08, 0.3, 0.08), Color(0.14, 0.4, 0.1)],
 }
@@ -277,12 +277,12 @@ static func build(data: Dictionary, splat: Image, origin: Array) -> Dictionary:
 							elif k3 < 0.06 + 0.55 * clump + (0.2 if near else 0.0):
 								_add(bufs, counts, tab, short_t, k2, x, y, z, yi, 0.65 + 0.7 * k1, 0.6 + 0.8 * k2, k4 * 0.5 + 0.5 * clump * k1)
 							if near:
-								if k3 < 0.45:
+								if k3 < 0.16:
 									var wv := wf
 									if near_wall and k4 > 0.45:
 										wv = 0.8 + 0.19 * k1
 									_add(bufs, counts, tab, weed_t, k2, x, y, z, yi + 11, 0.9 + 0.5 * k1, 0.9 + 0.5 * k4, wv)
-								elif bank and k3 < 0.75:
+								elif bank and k3 < 0.7:
 									_add(bufs, counts, tab, sedge_t, k2, x, y, z, yi + 5, 0.9 + 0.5 * k1, 0.9 + 0.5 * k4, k4)
 								elif bank and k3 < 0.82:
 									_add(bufs, counts, tab, sapling_t, k4, x, y, z, yi, 0.8 + 0.5 * k1, 0.8 + 0.5 * k2, 0.7 + 0.3 * k1)
@@ -301,7 +301,7 @@ static func build(data: Dictionary, splat: Image, origin: Array) -> Dictionary:
 									_add(bufs, counts, tab, tall_t, clampf(w * 0.7 + k2 * 0.4, 0.0, 1.0), x, y1, z, yi, 0.8 + 0.5 * k1, 0.8 + 0.5 * k2, k4)
 								else:
 									_add(bufs, counts, tab, short_t, k2, x, y1, z, yi, big, 0.8 + 0.5 * k2, k4)
-								if k3 < 0.3:
+								if k3 < 0.1:
 									_add(bufs, counts, tab, weed_t, k2, x, y1, z, yi + 11, 0.9 + 0.5 * k1, 0.9 + 0.5 * k4, wf)
 								if pf > 0.15 and k4 < 0.3:
 									_flower(bufs, counts, tab, x, y1, z, yi, k1, k2, k3)
@@ -323,7 +323,7 @@ static func build(data: Dictionary, splat: Image, origin: Array) -> Dictionary:
 								var y5 := Terrain.height(ox + x, oz + z) - 0.02
 								if roll < 0.6:
 									_add(bufs, counts, tab, short_t, k2, x, y5, z, yi, 0.7 + 0.5 * k1, 0.7 + 0.5 * k2, k4)
-								if k3 < 0.3:
+								if k3 < 0.1:
 									_add(bufs, counts, tab, weed_t, k2, x, y5, z, yi + 11, 0.8 + 0.4 * k1, 0.8 + 0.4 * k4, wf)
 						elif cls == 4:
 							var y6 := Terrain.height(ox + x, oz + z) - 0.02

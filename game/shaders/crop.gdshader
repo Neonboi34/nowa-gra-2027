@@ -19,6 +19,7 @@ varying vec3 wnrm;
 varying vec2 ids;
 varying vec3 plant_color;
 varying float plant_height;
+varying float plant_soft;
 
 float hash(vec2 p) {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -64,9 +65,16 @@ void vertex() {
 		bool leafy = kind == 4 || kind == 8 || kind == 10 || kind == 11;
 		vec3 dir = vec3(cos(blade * 1.047198), 0.0, sin(blade * 1.047198));
 		float height = 0.78 + 0.22 * sin(blade * 2.4 + 1.0);
-		vec3 anchor = dir * 0.66 + vec3(0.0, 1.0, 0.0);
+		bool stalk = kind <= 2 || kind == 5;
+		vec3 anchor = dir * (stalk ? 0.625 : 0.66) + vec3(0.0, 1.0, 0.0);
 		vec3 wiggle = VERTEX - anchor;
-		if (kind == 3) {
+		plant_soft = stalk ? 1.0 : 0.0;
+		if (stalk && !head) {
+			float st = point == 0.0 ? 0.0 : (point == 3.0 ? 1.0 : 0.55);
+			float sx = point == 1.0 ? -1.0 : (point == 2.0 ? 1.0 : 0.0);
+			vec3 sd = vec3(-dir.z, 0.0, dir.x);
+			VERTEX = dir * (0.08 + 0.42 * st) + sd * sx * (kind == 5 ? 0.09 : 0.07) + vec3(0.0, st * height, 0.0);
+		} else if (kind == 3) {
 			if (blade < 2.0) {
 				VERTEX.xz = (VERTEX.xz - dir.xz * (point == 0.0 ? 0.08 : (point == 3.0 ? 0.66 : 0.38))) * 0.43;
 			} else {
@@ -79,7 +87,12 @@ void vertex() {
 		} else if (head) {
 			bool flowering = (kind == 5 && nature_season <= 1) || (kind == 9 && nature_season == 1);
 			bool grain = kind <= 2 && blade < 4.0;
-			VERTEX = flowering || grain ? anchor * vec3(0.8, height, 0.8) + wiggle : vec3(0.0);
+			vec3 hs = kind == 5 ? vec3(1.5, 1.0, 1.5) : vec3(1.0);
+			vec3 sdh = vec3(-dir.z, 0.0, dir.x);
+			if (grain) {
+				wiggle = vec3(0.0, 1.1 * dot(wiggle, dir), 0.0) + sdh * dot(wiggle, sdh) * 0.45;
+			}
+			VERTEX = flowering || grain ? anchor * vec3(0.8, height, 0.8) + wiggle * hs : vec3(0.0);
 		} else {
 			VERTEX.y *= height;
 			VERTEX.xz *= leafy ? 1.25 : 0.8;
@@ -113,8 +126,8 @@ void vertex() {
 
 void fragment() {
 	if (plants) {
-		ALBEDO = plant_color * mix(0.72, 1.14, smoothstep(0.0, 0.9, plant_height));
-		ROUGHNESS = 1.0;
+		ALBEDO = plant_color * mix(plant_soft > 0.5 ? 0.92 : 0.72, 1.14, smoothstep(0.0, 0.9, plant_height));
+		ROUGHNESS = plant_soft > 0.5 ? 0.0 : 1.0;
 		SPECULAR = 0.08;
 	} else {
 	int crop = int(ids.x + 0.5);
