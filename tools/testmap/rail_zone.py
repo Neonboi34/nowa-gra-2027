@@ -3,8 +3,8 @@ import math
 from shapely.geometry import LineString, Point, box
 from shapely.ops import unary_union
 
-PTS = [(338.0, 400.0), (760.0, 400.0), (1050.0, 680.0), (1235.0, 680.0)]
-RADIUS = 220.0
+PTS = [(338.0, 400.0), (770.0, 400.0), (776.0, 105.0), (1235.0, 105.0)]
+RADIUS = 120.0
 STEP = 2.0
 LIFT = 0.30
 CROSS_LIFT = 0.015
@@ -100,10 +100,16 @@ def build(roads, terrain_height):
             start = i - 1
         last = h
     runs.append((start, len(pts) - 1, last))
-    inclined = [r for r in runs if abs(math.remainder(r[2], math.pi / 2.0)) > 0.1 and r[1] - r[0] > 40]
-    if not inclined:
+    crossing_s = [c["s"] for c in crossings]
+    free = []
+    for r in runs:
+        lo = r[0] * length / (len(pts) - 1)
+        hi = r[1] * length / (len(pts) - 1)
+        if r[1] - r[0] > 40 and not any(lo - 30.0 < cs < hi + 30.0 for cs in crossing_s):
+            free.append(r)
+    if not free:
         raise SystemExit("rail has no straight section for the passing loop")
-    run = max(inclined, key=lambda r: r[1] - r[0])
+    run = max(free, key=lambda r: r[1] - r[0])
     s_lo = run[0] * length / (len(pts) - 1)
     s_hi = run[1] * length / (len(pts) - 1)
     center_b = _r((s_lo + s_hi) * 0.5)

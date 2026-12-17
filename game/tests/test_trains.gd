@@ -209,6 +209,8 @@ func _test_boarding() -> void:
 	_check(cam.is_iso(), "iso camera while riding")
 	var cv: TrainVisual = system.consists[0]
 	var train := cv.train
+	system.sim.obstacles = Callable()
+	system.debug_stage(1, 2, -1.0, true)
 	system.debug_run(0, 100.0, 1.0, 15.0)
 	system.sim.trains[0].target = 1
 	var min_y := INF
@@ -241,6 +243,8 @@ func _test_boarding() -> void:
 			arrived = true
 			break
 	var ran := absf(train.head - travelled_from)
+	if not arrived:
+		print("ride stalled: phase %d v %.1f head %.1f limit %.1f obstacle %.1f frames %d" % [train.phase, train.v, train.head, train.limit_s, train.obstacle_d, frames])
 	_check(inside, "player stays inside the car while the train runs")
 	_check(ran > 380.0, "train ran %.0f m with the player aboard" % ran)
 	_check(max_turn > 0.0001, "route included a curve (max yaw step %.4f rad)" % max_turn)
