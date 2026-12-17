@@ -840,6 +840,7 @@ class BldCtx:
 	var main_i := 0
 	var door_i := -1
 	var door_pos := Vector2.ZERO
+	var enter := false
 	var short_i := 0
 	var budget := 0
 	var i := 0
@@ -1601,17 +1602,14 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 			short = l
 			cx.short_i = i
 	var door: Array = info.get("door", [])
-	if kid == 0 and door.size() == 2:
+	cx.enter = bool(info.get("enter", false))
+	if (kid == 0 or cx.enter) and door.size() == 2:
 		cx.door_pos = Vector2(float(door[0]), float(door[1]))
 		for i in n:
 			var on_wall := Geometry2D.get_closest_point_to_segment(cx.door_pos, pts[i], pts[(i + 1) % n])
 			if on_wall.distance_squared_to(cx.door_pos) < 0.0001:
 				cx.door_i = i
 				break
-	if kid == 0 and rect:
-		var dwall := cx.door_i if cx.door_i >= 0 else cx.main_i
-		var de := pts[(dwall + 1) % n] - pts[dwall]
-		cx.door_out = Vector2(de.y, -de.x).normalized() * osign
 	if kid == 0 and rect:
 		var dwall := cx.door_i if cx.door_i >= 0 else cx.main_i
 		var de := pts[(dwall + 1) % n] - pts[dwall]
@@ -1850,7 +1848,10 @@ static func _deco_blok(acc: BldAcc, cx: BldCtx) -> void:
 			if cells >= 3 and cx.ln >= 9.0:
 				var bi := 1 if cells < 7 else cells / 2
 				acc.w_quad(_wp(cx, float(bi) + 0.25) + off, _wp(cx, float(bi) + 0.75) + off, cx.base_y, cx.wall_top, cx.nrm, 0.0, 1.0, ac, ac2, true, false)
-	if cx.budget > 0 and cells >= 4 and cx.ln >= 10.0 and (cx.i == cx.main_i or cx.ln >= 16.0):
+	if cx.enter:
+		if cx.i == cx.door_i:
+			_enter_door(acc, cx, cx.door_pos)
+	elif cx.budget > 0 and cells >= 4 and cx.ln >= 10.0 and (cx.i == cx.main_i or cx.ln >= 16.0):
 		var cnt := mini(mini(cells / 4, 2), cx.budget)
 		for k in cnt:
 			var ci := (cells * (2 * k + 1)) / (2 * cnt)
@@ -1927,10 +1928,13 @@ static func _deco_house(acc: BldAcc, cx: BldCtx) -> void:
 		var t_door := 0.5 + (-1.0 if _bh(hs, 83) < 0.5 else 1.0) * (0.2 + 0.1 * _bh(hs, 86))
 		var mid := cx.door_pos if cx.door_i >= 0 else cx.p0 + cx.dir * (cx.ln * t_door)
 		if cx.door_i >= 0 or _bh(hs, 87) < 0.85:
-			var dcol := _shade(_pick(DOOR_COLS, hs >> 6), cx.shade, 1.0)
-			var doff := cx.nrm2 * 0.04
-			acc.w_quad(mid - cx.dir * 0.5 + doff, mid + cx.dir * 0.5 + doff, cx.lo, cx.lo + 2.1, cx.nrm, 0.0, 1.0, dcol, dcol, true, false)
-			_door_steps(acc, cx, mid, 0.85)
+			if cx.enter:
+				_enter_door(acc, cx, mid)
+			else:
+				var dcol := _shade(_pick(DOOR_COLS, hs >> 6), cx.shade, 1.0)
+				var doff := cx.nrm2 * 0.04
+				acc.w_quad(mid - cx.dir * 0.5 + doff, mid + cx.dir * 0.5 + doff, cx.lo, cx.lo + 2.1, cx.nrm, 0.0, 1.0, dcol, dcol, true, false)
+				_door_steps(acc, cx, mid, 0.85)
 			if cx.door_i < 0:
 				acc.doors.append([mid, cx.nrm2])
 			var pside := 1.0 if _bh(hs, 305) < 0.5 else -1.0
@@ -2195,6 +2199,13 @@ static func _balcony(acc: BldAcc, mid: Vector2, dir: Vector2, out: Vector2, y: f
 			acc.r_side(a1, f3, y + 0.04, y + 1.95, nr, front)
 		_:
 			acc.r_side(f2, f3, y + 0.04, y + 0.85, nrm, front)
+
+
+static func _enter_door(acc: BldAcc, cx: BldCtx, mid: Vector2) -> void:
+	var dark := _shade(Color(0.1, 0.09, 0.09), cx.shade, 1.0)
+	var doff := cx.nrm2 * 0.03
+	acc.w_quad(mid - cx.dir * 0.5 + doff, mid + cx.dir * 0.5 + doff, cx.lo, cx.lo + 2.1, cx.nrm, 0.0, 1.0, dark, dark, true, false)
+	_door_steps(acc, cx, mid, 0.85)
 
 
 static func _door_steps(acc: BldAcc, cx: BldCtx, mid: Vector2, half: float) -> void:
@@ -3202,6 +3213,7 @@ static func _tint(list: Array, v: float) -> Color:
 	return list[int(v * list.size()) % list.size()]
 
 
+const FURN_SCALE := 1.7
 const DECOR_EMPTY := 0.22
 const DECOR_BY_SEASON := {
 	"spring": [PropMeshes.DECO_POTS],
@@ -3362,9 +3374,9 @@ static func _extra_prop(ex: Dictionary, cols: PackedVector3Array, kind: int, yaw
 			cols.append(Vector3(x, z, 0.45))
 		29:
 			var ci := clampi(int(rad), 0, CAFE_TINTS.size() - 1)
-			_push(ex, PropMeshes.CAFE_TOP, _xf(yaw + h2 * 0.4, 1.0, 1.0, pos, CAFE_TINTS[ci]))
-			_push(ex, PropMeshes.CAFE_BASE, _xf(yaw + h2 * 0.4, 1.0, 1.0, pos, white.darkened(0.1 * h3)))
-			cols.append(Vector3(x, z, 0.4))
+			_push(ex, PropMeshes.CAFE_TOP, _xf(yaw + h2 * 0.4, FURN_SCALE, FURN_SCALE, pos, CAFE_TINTS[ci]))
+			_push(ex, PropMeshes.CAFE_BASE, _xf(yaw + h2 * 0.4, FURN_SCALE, FURN_SCALE, pos, white.darkened(0.1 * h3)))
+			cols.append(Vector3(x, z, 0.4 * FURN_SCALE))
 		30:
 			var side := clampf(rad, 1.0, 2.5)
 			_push(ex, PropMeshes.PLANTER, _xf(yaw, side, 1.0, pos, white.darkened(0.12 * h3)))
@@ -3435,15 +3447,15 @@ static func _extra_prop(ex: Dictionary, cols: PackedVector3Array, kind: int, yaw
 			var variant := int(rad) % 6
 			var nch := 2 + variant % 3
 			var furn := _tint(FURN_TINTS, h2)
-			_push(ex, PropMeshes.GARDEN_TABLE, _xf(yaw, 1.0, 1.0, pos, furn))
+			_push(ex, PropMeshes.GARDEN_TABLE, _xf(yaw, FURN_SCALE, FURN_SCALE, pos, furn))
 			for i in nch:
 				var ca := h3 * TAU + TAU * float(i) / float(nch)
-				var cx := x + cos(ca) * 0.8
-				var cz := z + sin(ca) * 0.8
-				_push(ex, PropMeshes.GARDEN_CHAIR, _xf(atan2(-cos(ca), -sin(ca)), 1.0, 1.0, Vector3(cx, _ground_y(cx, cz, origin), cz), furn))
+				var cx := x + cos(ca) * 0.8 * FURN_SCALE
+				var cz := z + sin(ca) * 0.8 * FURN_SCALE
+				_push(ex, PropMeshes.GARDEN_CHAIR, _xf(atan2(-cos(ca), -sin(ca)), FURN_SCALE, FURN_SCALE, Vector3(cx, _ground_y(cx, cz, origin), cz), furn))
 			if variant >= 3:
-				_push(ex, PropMeshes.GARDEN_PARASOL, _xf(yaw, 1.0, 1.0, pos, _tint(PARASOL_TINTS, h1)))
-			cols.append(Vector3(x, z, 0.72))
+				_push(ex, PropMeshes.GARDEN_PARASOL, _xf(yaw, FURN_SCALE, FURN_SCALE, pos, _tint(PARASOL_TINTS, h1)))
+			cols.append(Vector3(x, z, 0.72 * FURN_SCALE))
 		45:
 			_push(ex, PropMeshes.BARREL, _xf(yaw, 1.0, 0.9 + 0.2 * h3, pos, _tint(BARREL_TINTS, h2)))
 			cols.append(Vector3(x, z, 0.42))

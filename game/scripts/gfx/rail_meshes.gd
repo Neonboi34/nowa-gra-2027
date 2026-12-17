@@ -150,6 +150,20 @@ static func platform(length: float = 32.0, width: float = 4.8, ramp_length: floa
 	return _finish(b)
 
 
+static func rear_ramp(width: float, length: float, foot: float) -> ArrayMesh:
+	var b := Builder.new()
+	var y := TrainMeshes.FLOOR
+	var a := Vector3(-width*0.5, y, 0)
+	var c := Vector3(-width*0.5, -foot, length)
+	var dx := Vector3.RIGHT*width
+	b.quad(a, c, c+dx, a+dx, CONCRETE, Vector3.UP)
+	b.tri(a, c, Vector3(-width*0.5, -foot, 0), GRAVEL, Vector3.LEFT)
+	b.tri(a+dx, c+dx, Vector3(width*0.5, -foot, 0), GRAVEL, Vector3.RIGHT)
+	for x: float in [-width*0.5+0.1, width*0.5-0.1]:
+		b.beam(a+Vector3(x+width*0.5, 0.04, 0), c+Vector3(x+width*0.5, 0.04, 0), 0.12, YELLOW, 0.03)
+	return _finish(b)
+
+
 static func station_shelter() -> ArrayMesh:
 	var b := Builder.new()
 	for x: float in [-3.1, 0.0, 3.1]:
@@ -237,9 +251,9 @@ static func station_building() -> ArrayMesh:
 
 static func level_crossing() -> ArrayMesh:
 	var b := Builder.new()
-	b.box(Vector3(0, -0.105, 0), Vector3(GAUGE-0.16, 0.18, 8.0), IRON)
+	b.box(Vector3(0, -0.095, 0), Vector3(GAUGE-0.16, 0.18, 12.0), IRON)
 	for s: float in [-1.0, 1.0]:
-		b.box(Vector3(2.84*s, -0.105, 0), Vector3(3.99, 0.18, 8.0), GRAVEL)
+		b.box(Vector3(2.84*s, -0.095, 0), Vector3(3.99, 0.18, 12.0), GRAVEL)
 		var pivot := BARRIER_PIVOT*Vector3(s, 1, s)
 		b.box(Vector3(pivot.x, 0.62, pivot.z), Vector3(0.61, 1.24, 0.61), RED)
 		b.cylinder(pivot-Vector3.RIGHT*0.39, pivot+Vector3.RIGHT*0.39, 0.24, IRON)

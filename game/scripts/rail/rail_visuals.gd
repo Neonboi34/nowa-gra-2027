@@ -7,6 +7,8 @@ const MAST_CURVE := 24.0
 const LOOP_MAST := 20.0
 const ARM_UP := 1.3
 const SIGN_Y := 3.08
+const REAR_PATH := 22.0
+const PROP_SCALE := 1.5
 
 var net: RailNetwork
 var line: RailLine
@@ -131,6 +133,10 @@ func _build_station(i: int) -> void:
 	sign_node.transform = sign_xf
 	add_child(sign_node)
 	_add_mesh(RailMeshes.station_sign(), Transform3D.IDENTITY, sign_node)
+	for sx: float in [-2.11, 0.0, 2.11]:
+		var sh := Vector3(0.3, 3.0, 0.3) if sx != 0.0 else Vector3(5.5, 1.1, 0.3)
+		var sy := 1.5 if sx != 0.0 else SIGN_Y
+		_add_box_body(sign_xf * Vector3(sx, sy, 0.1), sh, sign_xf.basis)
 	var caption: String = st["name"]
 	for face in [1.0, -1.0]:
 		var label := Label3D.new()
@@ -178,8 +184,89 @@ func _build_station(i: int) -> void:
 			light.visible = false
 			add_child(light)
 			lights.append(light)
+	for pf: Dictionary in st["platforms"]:
+		if bool(pf["rear"]):
+			_build_rear(pf, bool(st.get("building", false)))
 	_build_board(i, pf0, base_s, top_y, island, len)
 	_build_machine(i, pf0, base_s, top_y, island, len)
+
+
+func _gy(p: Vector2) -> float:
+	return Terrain.height(p.x, p.y) if Terrain.loaded() else 0.0
+
+
+func _prop(kind: int, pos: Vector3, back: Vector3) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = PropMeshes.mesh(kind)
+	mi.material_override = PropMeshes.material(kind)
+	var fr := frame(pos, back)
+	mi.transform = Transform3D(fr.basis.scaled(Vector3.ONE * PROP_SCALE), pos)
+	add_child(mi)
+	return mi
+
+
+func _build_rear(pf: Dictionary, full: bool) -> void:
+	var o: Vector2 = pf["o"]
+	var t: Vector2 = pf["t"]
+	var out3 := Vector3(o.x, 0.0, o.y)
+	var across := Vector3.UP.cross(out3).normalized()
+	var o2 := Vector2(across.x, across.z)
+	var base: Vector2 = (pf["origin"] as Vector2) + t * float(pf["rear_a"]) + o * float(pf["l1"])
+	var ramp_xf := frame(Vector3(base.x, float(pf["y"]), base.y), out3)
+	_add_mesh(RailMeshes.rear_ramp(RailNetwork.REAR_HALF * 2.0, RailNetwork.REAR_RAMP, float(pf["foot"])), ramp_xf)
+	var d0 := RailNetwork.REAR_RAMP - 0.4
+	var d1 := RailNetwork.REAR_RAMP + (REAR_PATH if full else 6.0)
+	var b := TrainMeshes.Builder.new()
+	var basis := Basis(across, Vector3.UP, out3)
+	var d := d0
+	while d < d1:
+		var step := minf(4.0, d1 - d)
+		var c := base + o * (d + step * 0.5)
+		b.box(Vector3(c.x, _gy(c) + 0.02, c.y), Vector3(RailNetwork.REAR_HALF * 2.0, 0.1, step + 0.05), RailMeshes.CONCRETE, basis)
+		d += step
+	if full:
+		var pc := base + o * (d1 + 3.0)
+		b.box(Vector3(pc.x, _gy(pc) + 0.02, pc.y), Vector3(10.0, 0.1, 8.0), RailMeshes.CONCRETE.darkened(0.06), basis)
+		var hedge := Color("#2f5a2a")
+		for sgn: float in [-1.0, 1.0]:
+			var hc := base + o * (RailNetwork.REAR_RAMP + 8.0) + o2 * (sgn * 4.6)
+			var hs := Vector3(0.8, 1.0, 14.0)
+			var hp := Vector3(hc.x, _gy(hc) + 0.5, hc.y)
+			b.box(hp, hs, hedge, basis)
+			_add_box_body(hp, hs, basis)
+	_add_mesh(b.finish(PropMeshes.material(PropMeshes.BENCH)), Transform3D.IDENTITY)
+	if not full:
+		return
+	var spots: Array[Array] = [
+		[RailNetwork.REAR_RAMP + 4.0, 2.7, "lamp"], [RailNetwork.REAR_RAMP + 14.0, 2.7, "lamp"],
+		[RailNetwork.REAR_RAMP + 8.0, 2.8, "bench"], [RailNetwork.REAR_RAMP + 9.8, 2.8, "bin"],
+		[d1 + 3.0, 4.3, "lamp"], [d1 + 1.0, 3.6, "bench"], [d1 + 5.0, 3.6, "bench"], [d1 + 6.6, 4.3, "bin"],
+	]
+	for sgn: float in [-1.0, 1.0]:
+		for sp: Array in spots:
+			var c := base + o * float(sp[0]) + o2 * (sgn * float(sp[1]))
+			var pos := Vector3(c.x, _gy(c), c.y)
+			var back := across * sgn
+			match String(sp[2]):
+				"lamp":
+					_prop(PropMeshes.PARK_LAMP, pos, back)
+					_prop(PropMeshes.PARK_HEAD, pos, back)
+					_add_box_body(pos + Vector3.UP * 2.5, Vector3(0.3, 5.0, 0.3), basis)
+					var light := OmniLight3D.new()
+					light.position = pos + Vector3.UP * 5.6
+					light.omni_range = 14.0
+					light.light_energy = 0.0
+					light.light_color = Color(1.0, 0.86, 0.6)
+					light.shadow_enabled = false
+					light.visible = false
+					add_child(light)
+					lights.append(light)
+				"bench":
+					_prop(PropMeshes.BENCH, pos, back)
+					_add_box_body(pos + Vector3.UP * 0.7, Vector3(0.9, 1.4, 2.5), basis)
+				"bin":
+					_prop(PropMeshes.BIN, pos, back)
+					_add_box_body(pos + Vector3.UP * 0.8, Vector3(0.9, 1.6, 0.9), basis)
 
 
 func _build_board(i: int, pf0: Dictionary, base_s: Vector2, top_y: float, island: bool, len: float) -> void:
@@ -214,6 +301,7 @@ func _build_board(i: int, pf0: Dictionary, base_s: Vector2, top_y: float, island
 		node.add_child(label)
 		labels.append(label)
 	_add_box_body(Vector3(p.x, top_y + 1.1, p.y), Vector3(0.3, 2.2, 0.3), Basis.IDENTITY)
+	_add_box_body(Vector3(p.x, top_y + 2.55, p.y), Vector3(3.3, 1.5, 0.3), node.transform.basis)
 	boards.append({"station": i, "labels": labels, "pos": Vector3(p.x, top_y, p.y)})
 
 
@@ -249,6 +337,9 @@ func _build_crossings() -> void:
 		var p: Vector3 = c["pos"]
 		var xf := frame(p, c["tangent"])
 		_add_mesh(deck, xf)
+		for sgn in [1.0, -1.0]:
+			_add_box_body(xf * Vector3(3.17 * sgn, 2.3, -4.74 * sgn), Vector3(0.4, 4.6, 0.4), xf.basis)
+			_add_box_body(xf * (RailMeshes.BARRIER_PIVOT * Vector3(sgn, 1.0, sgn) + Vector3(0, -0.6, 0)), Vector3(0.7, 1.2, 0.7), xf.basis)
 		var arms: Array[Node3D] = []
 		var bases: Array[Basis] = []
 		for sgn in [1.0, -1.0]:
@@ -289,6 +380,7 @@ func _build_signals() -> void:
 		root.transform = xf
 		add_child(root)
 		_add_mesh(body, Transform3D.IDENTITY, root)
+		_add_box_body(pos + right * 3.1 + Vector3.UP * 2.8, Vector3(0.7, 5.6, 0.7), xf.basis)
 		var lamps: Array[MeshInstance3D] = []
 		for i in 3:
 			lamps.append(_add_mesh(RailMeshes.signal_lamp(i, lamp_colors[i]), Transform3D.IDENTITY, root))
@@ -308,7 +400,9 @@ func _build_catenary() -> void:
 	main_nodes.append(line.length - 4.0)
 	for i in main_nodes.size():
 		var ms := main_nodes[i]
-		_add_mesh(mast_main, frame(line.pos(ms), line.flat_tangent(ms)))
+		var mxf := frame(line.pos(ms), line.flat_tangent(ms))
+		_add_mesh(mast_main, mxf)
+		_add_box_body(mxf * Vector3(3.36, 4.0, 0.0), Vector3(0.7, 8.0, 0.7), mxf.basis)
 		if i > 0:
 			_add_mesh(RailMeshes.catenary_wire(line.pos(main_nodes[i - 1]), line.pos(ms)), Transform3D.IDENTITY)
 	if line.has_loop:
@@ -319,7 +413,9 @@ func _build_catenary() -> void:
 		for i in count:
 			var ls := lerpf(a, b, float(i) / float(count - 1))
 			var p := line.lane_pos(ls, 1)
-			_add_mesh(mast_loop, frame(p, line.flat_tangent(ls)))
+			var lxf := frame(p, line.flat_tangent(ls))
+			_add_mesh(mast_loop, lxf)
+			_add_box_body(lxf * Vector3(-3.36, 4.0, 0.0), Vector3(0.7, 8.0, 0.7), lxf.basis)
 			if last != Vector3.INF:
 				_add_mesh(RailMeshes.catenary_wire(last, p), Transform3D.IDENTITY)
 			last = p

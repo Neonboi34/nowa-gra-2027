@@ -24,6 +24,7 @@ var _rerun: Dictionary = {}
 var _src: Dictionary = {}
 var _yard_anim: Dictionary = {}
 var _bld: Dictionary = {}
+var _bld_enter: Dictionary = {}
 var _available: Dictionary = {}
 var _loaded: Dictionary = {}
 var _pending: Dictionary = {}
@@ -293,6 +294,7 @@ func _update_focus_step(pos: Vector3) -> void:
 			_src.erase(k)
 			_yard_anim.erase(k)
 			_bld.erase(k)
+			_bld_enter.erase(k)
 			Prof.event("unload chunk %d,%d" % [k.x, k.y])
 
 
@@ -506,7 +508,16 @@ func _begin_next() -> bool:
 	if built.has("src"):
 		_src[k] = built["src"]
 	_yard_anim[k] = built.get("yard_anim", [])
-	_bld[k] = built.get("bld", [])
+	var recs: Array = built.get("bld", [])
+	_bld[k] = recs
+	var ent: Array = []
+	for rec: Dictionary in recs:
+		if rec["enter"]:
+			ent.append(rec)
+	if ent.is_empty():
+		_bld_enter.erase(k)
+	else:
+		_bld_enter[k] = ent
 	_stage_queue.push_front([chunk, built, 1, Time.get_ticks_usec() - ta])
 	return true
 
@@ -584,7 +595,7 @@ static func _building_records(data: Dictionary) -> Array:
 			lo = Vector2(minf(lo.x, p.x), minf(lo.y, p.y))
 			hi = Vector2(maxf(hi.x, p.x), maxf(hi.y, p.y))
 		var hs := int(b["hs"]) if b.has("hs") else int(float(ring[0]) * 13.0) * 31 + int(float(ring[1]) * 7.0)
-		var rec := {"ring": pts, "k": String(b["k"]), "hs": hs, "h": float(b["h"]), "box": Rect2(lo, hi - lo), "door": Vector2.INF}
+		var rec := {"ring": pts, "k": String(b["k"]), "hs": hs, "h": float(b["h"]), "box": Rect2(lo, hi - lo), "door": Vector2.INF, "enter": bool(b.get("enter", false))}
 		var door: Array = b.get("door", [])
 		if door.size() == 2:
 			rec["door"] = Vector2(ox + float(door[0]), oz + float(door[1]))
@@ -599,6 +610,20 @@ func buildings_near(p: Vector2, radius: float) -> Array:
 	for cx in range(c0.x, c1.x + 1):
 		for cz in range(c0.y, c1.y + 1):
 			for rec: Dictionary in _bld.get(Vector2i(cx, cz), []):
+				if (rec["box"] as Rect2).grow(radius).has_point(p):
+					out.append(rec)
+	return out
+
+
+func enterable_near(p: Vector2, radius: float) -> Array:
+	var out: Array = []
+	if _bld_enter.is_empty():
+		return out
+	var c0 := Vector2i(floori((p.x - radius) / chunk_size), floori((p.y - radius) / chunk_size))
+	var c1 := Vector2i(floori((p.x + radius) / chunk_size), floori((p.y + radius) / chunk_size))
+	for cx in range(c0.x, c1.x + 1):
+		for cz in range(c0.y, c1.y + 1):
+			for rec: Dictionary in _bld_enter.get(Vector2i(cx, cz), []):
 				if (rec["box"] as Rect2).grow(radius).has_point(p):
 					out.append(rec)
 	return out

@@ -2,6 +2,7 @@ class_name Hud
 extends CanvasLayer
 
 const LABEL_LAYER := 1 << 19
+const NOTE_TOP := 124.0
 
 static var inst: Hud
 
@@ -43,6 +44,7 @@ var objective := ""
 var mission_time := -1.0
 var hint := ""
 var prompt := ""
+var _ny := 0.0
 
 
 func _enter_tree() -> void:
@@ -318,6 +320,7 @@ func _draw_overlay() -> void:
 		var a := player.hurt_t / 0.35 * 0.35
 		c.draw_rect(Rect2(Vector2.ZERO, vp), Color(0.7, 0.0, 0.0, a * 0.5))
 	_draw_world_labels(vp)
+	_ny = NOTE_TOP
 	var x := 24.0
 	var y := vp.y - 150.0
 	c.draw_rect(Rect2(x - 10, y - 12, 300, 132), Color(0, 0, 0, 0.45))
@@ -340,22 +343,17 @@ func _draw_overlay() -> void:
 	_draw_stars(vp)
 	_draw_vehicle_bars(vp)
 	_draw_mission(vp)
-	if not job_status.is_empty():
-		_text_center(Vector2(vp.x * 0.5, 78), job_status, 20, Color(0.55, 0.9, 1.0))
+	_draw_notices(vp)
 	if phone_unread > 0:
 		c.draw_rect(Rect2(x - 10, y - 42, 168, 26), Color(0, 0, 0, 0.65))
 		_text(Vector2(x, y - 23), "[P] Messages (%d)" % phone_unread, 16, Color(0.55, 0.9, 1.0))
-	var ty := vp.y * 0.72
 	for t in _toasts:
 		var a2 := clampf(float(t[1]) / 0.5, 0.0, 1.0)
-		_text_center(Vector2(vp.x * 0.5, ty), String(t[0]), 20, Color(1, 1, 0.9, a2))
-		ty += 28.0
+		_note(String(t[0]), 20, Color(1, 1, 0.9, a2))
 	if _big_t > 0.0:
 		var a3 := clampf(_big_t / 0.6, 0.0, 1.0)
-		c.draw_rect(Rect2(0, vp.y * 0.38, vp.x, 140), Color(0, 0, 0, 0.55 * a3))
-		var col := Color(_big_col, a3)
-		_text_center(Vector2(vp.x * 0.5, vp.y * 0.38 + 78), _big, 72, col)
-		_text_center(Vector2(vp.x * 0.5, vp.y * 0.38 + 118), _big_sub, 20, Color(1, 1, 1, a3))
+		_note(_big, 34, Color(_big_col, a3))
+		_note(_big_sub, 18, Color(1, 1, 1, a3))
 	if not player.dead and not player.phone_input_locked and _crosshair_on():
 		var mp := c.get_local_mouse_position()
 		var col2 := Color(1, 1, 1, 0.85)
@@ -414,11 +412,11 @@ func _draw_vehicle_bars(vp: Vector2) -> void:
 		if not warn.is_empty():
 			_text(Vector2(x, y + 41), warn, 11, Color(1.0, 0.55, 0.3, 0.9))
 	if v.uses_fuel and v.fuel <= 0.0:
-		_text_center(Vector2(vp.x * 0.5, vp.y * 0.64), "Out of fuel", 22, Color(1.0, 0.5, 0.3))
+		_text(Vector2(x, y - 14), "Out of fuel", 20, Color(1.0, 0.5, 0.3))
 	elif v.systems and not v.systems.alive():
-		_text_center(Vector2(vp.x * 0.5, vp.y * 0.64), "Engine destroyed", 22, Color(1.0, 0.5, 0.3))
+		_text(Vector2(x, y - 14), "Engine destroyed", 20, Color(1.0, 0.5, 0.3))
 	elif v.systems and v.systems.hp[CarSystems.GEARBOX] <= 0.0:
-		_text_center(Vector2(vp.x * 0.5, vp.y * 0.64), "Gearbox destroyed", 22, Color(1.0, 0.5, 0.3))
+		_text(Vector2(x, y - 14), "Gearbox destroyed", 20, Color(1.0, 0.5, 0.3))
 
 
 func _horizon_poly(radius: float, off: float, bank: float, centre: Vector2) -> PackedVector2Array:
@@ -468,24 +466,29 @@ func _draw_flight(vp: Vector2, ac: Aircraft) -> void:
 	_overlay.draw_rect(Rect2(vp.x - 292.0, vp.y - 278.0, 12.0, 70.0), Color(0, 0, 0, 0.6))
 	_overlay.draw_rect(Rect2(vp.x - 292.0, vp.y - 208.0 - 70.0 * ac.lever, 12.0, 70.0 * ac.lever), Color(0.95, 0.75, 0.2))
 	if ac.stall_warn and fmod(_star_blink, 0.4) < 0.24:
-		_text_center(Vector2(vp.x * 0.5, vp.y * 0.62), "STALL", 30, Color(1.0, 0.3, 0.2))
+		_text(Vector2(tx, ty - 22.0), "STALL", 22, Color(1.0, 0.3, 0.2))
 	if ac.flight.is_grounded() and ac.ground_speed() < 1.0 and ac.lever < 0.02:
-		_text_center(Vector2(vp.x * 0.5, vp.y * 0.66), "W: throttle   Space: pull up   Shift: push down   A/D: bank", 15, Color(1, 1, 0.85, 0.8))
+		_text(Vector2(tx, ty - 44.0), "W: throttle  Space: pull up  Shift: push down  A/D: bank", 12, Color(1, 1, 0.85, 0.8))
+
+
+func _note(t: String, size: int, col: Color) -> void:
+	if t.is_empty():
+		return
+	_text(Vector2(24.0, _ny + float(size)), t, size, col)
+	_ny += float(size) + 8.0
+
+
+func _draw_notices(_vp: Vector2) -> void:
+	_note(prompt, 22, Color(1.0, 1.0, 0.85))
+	_note(hint, 20, Color(0.8, 1.0, 1.0))
+	_note(objective, 20, Color(1.0, 0.92, 0.6))
+	if mission_time >= 0.0:
+		var s := int(ceil(mission_time))
+		_note("%d:%02d" % [s / 60, s % 60], 26, Color(1, 1, 1) if mission_time > 15.0 else Color(1.0, 0.35, 0.3))
+	_note(job_status, 20, Color(0.55, 0.9, 1.0))
 
 
 func _draw_mission(vp: Vector2) -> void:
-	var y := 78.0
-	if not objective.is_empty():
-		_text_center(Vector2(vp.x * 0.5, y), objective, 20, Color(1.0, 0.92, 0.6))
-		y += 28.0
-	if mission_time >= 0.0:
-		var s := int(ceil(mission_time))
-		var col := Color(1, 1, 1) if mission_time > 15.0 else Color(1.0, 0.35, 0.3)
-		_text_center(Vector2(vp.x * 0.5, y), "%d:%02d" % [s / 60, s % 60], 26, col)
-	if not hint.is_empty():
-		_text_center(Vector2(vp.x * 0.5, vp.y * 0.6), hint, 20, Color(0.8, 1.0, 1.0))
-	if not prompt.is_empty():
-		_text_center(Vector2(vp.x * 0.5, vp.y * 0.68), prompt, 22, Color(1.0, 1.0, 0.85))
 	if _lines.is_empty():
 		return
 	var ln: Array = _lines[0]

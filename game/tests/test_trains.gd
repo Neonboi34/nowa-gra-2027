@@ -276,6 +276,7 @@ func _test_boarding() -> void:
 		_check(cam.is_iso() == was_iso, "camera mode restored after leaving")
 	_check(system.sim.collisions == 0, "no collisions during the ride")
 	await _test_tickets(main, system, player)
+	await _test_extras(main, system, player)
 	main.queue_free()
 	await process_frame
 
@@ -478,3 +479,50 @@ func _test_tickets(main: Node, system: TrainSystem, player: Player) -> void:
 	var gate := system._entrance(pf)
 	var centre := system._platform_center(pf)
 	_check(Vector2(gate.x - centre.x, gate.z - centre.z).length() > 30.0, "platform arrivals come from an entrance away from the platform")
+
+
+func _ray(node: Node, from: Vector3, to: Vector3) -> Dictionary:
+	var space := node.get_viewport().world_3d.direct_space_state
+	var q := PhysicsRayQueryParameters3D.create(from, to, 1)
+	return space.intersect_ray(q)
+
+
+func _test_extras(main: Node, system: TrainSystem, player: Player) -> void:
+	var fresh := Player.new()
+	_check(Player.START_MONEY == 1000 and fresh.money == 1000, "a new player starts with 1000 zl")
+	fresh.free()
+	var pf: Dictionary = system.net.platforms[0]
+	var o: Vector2 = pf["o"]
+	var t: Vector2 = pf["t"]
+	_check(bool(pf["rear"]), "main platform has a rear entrance")
+	var base: Vector2 = (pf["origin"] as Vector2) + t * float(pf["rear_a"]) + o * float(pf["l1"])
+	var top := RailNetwork.surface_offset(base.x + o.x * 0.4, base.y + o.y * 0.4)
+	var low := RailNetwork.surface_offset(base.x + o.x * (RailNetwork.REAR_RAMP - 0.3), base.y + o.y * (RailNetwork.REAR_RAMP - 0.3))
+	var off := RailNetwork.surface_offset(base.x + o.x * 3.0 + t.x * 3.0, base.y + o.y * 3.0 + t.y * 3.0)
+	_check(top > 1.0 and low < 0.25 and top > low, "rear ramp rises from the ground to the platform (%.2f -> %.2f)" % [low, top])
+	_check(off == 0.0, "no ground offset beside the rear ramp")
+	var st: Dictionary = system.net.stations[0]
+	var base_s := Vector2(system.net.line.pos(float(st["s"])).x, system.net.line.pos(float(st["s"])).z)
+	var sign_p := base_s + o * (float(pf["l0"]) + 2.4) + t * (-float(pf["len"]) * 0.28)
+	var top_y := float(pf["y"]) + RailNetwork.FLOOR
+	var out3 := Vector3(o.x, 0.0, o.y)
+	var from := Vector3(sign_p.x, top_y + 3.08, sign_p.y) + out3 * 3.0
+	var hit := _ray(main, from, from - out3 * 6.0)
+	_check(not hit.is_empty(), "station sign board has collision")
+	var post := Vector3(sign_p.x, top_y + 1.5, sign_p.y) + Vector3(t.x, 0.0, t.y) * 2.11 + out3 * 3.0
+	_check(not _ray(main, post, post - out3 * 6.0).is_empty(), "station sign post has collision")
+	player.place_at(Vector3(372.0, 0.0, 402.5))
+	system.debug_stage(0, 0, -1.0, false)
+	for i in 20:
+		await physics_frame
+	var cv: TrainVisual = system.consists[0]
+	var car: TrainCar = cv.cars[0]
+	var inside := car.global_transform * Vector3(0.6, 0.0, 0.0)
+	player.place_at(Vector3(inside.x, 0.0, inside.z))
+	for i in 12:
+		await physics_frame
+	var l := car.global_transform.affine_inverse() * player.global_position
+	_check(absf(l.x) > 1.5 and not player.in_train(), "player inside a closed train is pushed out of the hull (%.2f)" % l.x)
+	var wall := car.global_transform * Vector3(0.0, 2.5, 6.0)
+	var side_hit := _ray(main, wall + car.global_transform.basis.x * 3.0, wall - car.global_transform.basis.x * 3.0)
+	_check(not side_hit.is_empty(), "carriage wall blocks from outside")

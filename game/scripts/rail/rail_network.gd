@@ -3,6 +3,9 @@ extends RefCounted
 
 const EDGE := 1.72
 const RAMP := 7.5
+const REAR_RAMP := 7.0
+const REAR_HALF := 1.6
+const REAR_AT := 0.12
 const PED_STOP := 4.6
 const FLOOR := TrainMeshes.FLOOR
 const STOP_MARGIN := 3.2
@@ -101,6 +104,14 @@ func _build_platforms() -> void:
 			var rec := {"origin": origin, "t": t, "o": o2, "len": len, "l0": h["l0"], "l1": h["l1"],
 				"lane": h["lane"], "mirror": h["mirror"], "ramp_end": h["ramp_end"], "foot": foot,
 				"y": base.y, "box": rect.grow(0.5), "station": i, "s0": s0}
+			var rear := not bool(st["island"])
+			rec["rear"] = rear
+			rec["rear_a"] = len * REAR_AT
+			if rear:
+				var ra: float = rec["rear_a"]
+				for sx: float in [-REAR_HALF, REAR_HALF]:
+					rect = rect.expand(origin + t * (ra + sx) + o2 * (float(h["l1"]) + REAR_RAMP))
+				rec["box"] = rect.grow(0.5)
 			platforms.append(rec)
 			(st["platforms"] as Array).append(rec)
 
@@ -116,6 +127,11 @@ static func surface_offset(x: float, z: float) -> float:
 		var rel := p - (pf["origin"] as Vector2)
 		var a := rel.dot(pf["t"] as Vector2)
 		var l := rel.dot(pf["o"] as Vector2)
+		if bool(pf["rear"]):
+			var back: float = pf["l1"]
+			var ra: float = pf["rear_a"]
+			if l >= back and l <= back + REAR_RAMP and absf(a - ra) <= REAR_HALF:
+				return (float(pf["foot"]) + FLOOR) * (1.0 - (l - back) / REAR_RAMP)
 		var lip := 0.45
 		var lo: float = float(pf["l0"]) - (0.0 if bool(pf["mirror"]) else lip)
 		var hi: float = float(pf["l1"]) + (lip if bool(pf["mirror"]) else 0.0)

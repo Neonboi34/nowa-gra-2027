@@ -12,6 +12,7 @@ const MACHINE_REACH := 2.1
 const ASK_TIME := 14.0
 const ANNOUNCE_RANGE := 70.0
 const ENTRANCE_DIST := 34.0
+const HULL_HALF := 1.5
 const ARRIVAL_WINDOW := 75.0
 const ARRIVAL_SPAWN_MIN := 42.0
 
@@ -240,14 +241,18 @@ func _scan_boarding() -> void:
 	for id in consists:
 		var cv: TrainVisual = consists[id]
 		var t := cv.train
-		if t.phase != Train.Phase.DWELL or t.door < 0.15:
-			continue
 		var car := cv.car_containing(player.global_position, -0.6)
 		if car == null:
 			continue
 		var l := car.global_transform.affine_inverse() * player.global_position
-		if absf(l.x) < 1.45 and l.y > FLOOR - 0.7 and l.y < FLOOR + 1.3:
+		var open := t.phase == Train.Phase.DWELL and t.door >= 0.15
+		if open and absf(l.x) < 1.45 and l.y > FLOOR - 0.7 and l.y < FLOOR + 1.3:
 			rider.enter(car, t)
+			return
+		if absf(l.x) < HULL_HALF:
+			var side := 1.0 if l.x >= 0.0 else -1.0
+			var out := car.global_transform * Vector3(side * (HULL_HALF + 0.45), l.y, l.z)
+			player._place_on_surface(Vector3(out.x, player.global_position.y, out.z))
 			return
 
 

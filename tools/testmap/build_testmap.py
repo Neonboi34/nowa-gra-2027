@@ -534,6 +534,30 @@ def drive_points(dx, frontage, inward, length, apron, hidden, bend):
     return pts
 
 
+def pick_enterable(buildings, road_zone):
+    pool = [b for b in buildings if b["k"] == "kamienica" and "door" not in b]
+    pool.sort(key=lambda b: math.hypot((b["box"][0] + b["box"][2]) / 2 - SPAWN[0], (b["box"][1] + b["box"][3]) / 2 - SPAWN[1]))
+    for b in pool:
+        x0, z0, x1, z1 = b["box"]
+        if x1 - x0 < 18 or z1 - z0 < 14:
+            continue
+        mx, mz = r2((x0 + x1) * 0.5), r2((z0 + z1) * 0.5)
+        sides = [((mx, z0), (0, -1)), ((mx, z1), (0, 1)), ((x0, mz), (-1, 0)), ((x1, mz), (1, 0))]
+        best = None
+        for pos, out in sides:
+            probe = Point(pos[0] + out[0] * 2.0, pos[1] + out[1] * 2.0)
+            if any(o is not b and box(*o["box"]).distance(probe) < 1.0 for o in buildings):
+                continue
+            d = probe.distance(road_zone)
+            if best is None or d < best[0]:
+                best = (d, pos)
+        if best is not None:
+            b["enter"] = True
+            b["door"] = best[1]
+            return b
+    raise SystemExit("no enterable building")
+
+
 def house_plots(buildings, road_zone, hidden):
     yards, drives, plots, entrances, recs, walks_poly = [], [], [], [], [], []
     prng = random.Random(8641)
@@ -1103,6 +1127,7 @@ def main():
     lane_zone = unary_union([LineString(e["pts"]).buffer(e["w"] * 0.5) for e in edges if e["road"] == "hill_lane"])
     check_flat_elsewhere(road_zone, lane_zone)
     buildings += slope_buildings
+    pick_enterable(buildings, road_zone)
     yard_props, paths, drives, plots, entrances, path_recs = house_plots(buildings, road_zone, unary_union([road_zone, sidewalk_zone]))
     path_recs += path_showcase()
     for plot in plots[-len(SLOPE_HOUSES):]:
@@ -1208,6 +1233,8 @@ def main():
                         "h": b["h"], "k": b["k"], "hs": b["hs"]})
                     if "door" in b:
                         blds[-1]["door"] = [r2(b["door"][0] - ox), r2(b["door"][1] - oz)]
+                    if b.get("enter"):
+                        blds[-1]["enter"] = 1
             data = {"cx": cx, "cz": cz, "origin": [ox, oz], "size": CHUNK, "layers": layers, "splat": chunk_splat,
                     "buildings": blds,
                     "props": [[r2(p[0] - ox), r2(p[1] - oz)] + p[2:] for p in props

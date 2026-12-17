@@ -7,7 +7,8 @@ PTS = [(338.0, 400.0), (770.0, 400.0), (776.0, 105.0), (1235.0, 105.0)]
 RADIUS = 120.0
 STEP = 2.0
 LIFT = 0.30
-CROSS_LIFT = 0.015
+CROSS_LIFT = 0.19
+CROSS_SIDEWALK = 2.5
 PLATFORM = 64.0
 PLATFORM_WIDTH = 4.8
 EDGE = 1.72
@@ -121,7 +122,8 @@ def build(roads, terrain_height):
         s = length * i / (len(pts) - 1)
         k = 1.0
         for c in crossings:
-            k = min(k, _smooth((abs(s - c["s"]) - 5.0) / 10.0))
+            flat = c["w"] * 0.5 + CROSS_SIDEWALK + 1.0
+            k = min(k, _smooth((abs(s - c["s"]) - flat) / 10.0))
         lift = CROSS_LIFT + (LIFT - CROSS_LIFT) * k
         h = terrain_height(p[0], p[1])
         if h > 0.06:

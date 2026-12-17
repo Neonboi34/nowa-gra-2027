@@ -301,7 +301,7 @@ func _routine_step(fp: Vector2) -> void:
 		events.append(["home", true])
 	for ev in events:
 		var n := 0
-		for rec: Dictionary in streamer.buildings_near(fp, 60.0):
+		for rec: Dictionary in streamer.enterable_near(fp, 60.0):
 			if n >= 3:
 				break
 			var lk := InteriorLayout.kind_for(String(rec["k"]))
@@ -352,7 +352,7 @@ func _try_door_enter(fp: Vector2) -> void:
 		var p := ped.pos2()
 		if p.distance_to(fp) > DOOR_RANGE:
 			continue
-		var recs := streamer.buildings_near(p, 14.0)
+		var recs := streamer.enterable_near(p, 14.0)
 		if recs.is_empty():
 			continue
 		var rec: Dictionary = recs[_rng.randi() % recs.size()]
@@ -375,7 +375,7 @@ func door_enter(ped: Pedestrian) -> void:
 	var dpos := ped.pos2()
 	if _rng.randf() < 0.7:
 		var dir := Vector2.ZERO
-		for rec: Dictionary in streamer.buildings_near(dpos, 3.0):
+		for rec: Dictionary in streamer.enterable_near(dpos, 3.0):
 			var d := _door_of_rec(rec)
 			if not d.is_empty() and (d["pos"] as Vector2).distance_to(dpos) < 0.3:
 				dir = d["out"]
@@ -388,7 +388,7 @@ func door_enter(ped: Pedestrian) -> void:
 func _try_door_spawn(fp: Vector2) -> void:
 	if not LookPool.available(LookPool.Mode.RANDOM) or peds.size() >= _target + 2:
 		return
-	var recs := streamer.buildings_near(fp, 50.0)
+	var recs := streamer.enterable_near(fp, 50.0)
 	if recs.is_empty():
 		return
 	for attempt in 4:
