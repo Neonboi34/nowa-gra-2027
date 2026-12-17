@@ -14,7 +14,7 @@ const AUTUMN := {
 const CROWNS := {
 	BLOB: Color(0.65, 0.91, 0.89, 1), CONIFER: Color(0.65, 0.87, 0.98, 0),
 	BIRCH: Color(0.19, 0.41, 0.16, 1), OAK: Color(0.13, 0.32, 0.13, 1),
-	PINE: Color(0.14, 0.34, 0.19, 0), SPRUCE: Color(0.11, 0.30, 0.24, 0),
+	PINE: Color(0.15, 0.35, 0.16, 0), SPRUCE: Color(0.11, 0.30, 0.24, 0),
 	LINDEN: Color(0.16, 0.37, 0.13, 1), MAPLE: Color(0.14, 0.33, 0.17, 1),
 	WILLOW: Color(0.37, 0.53, 0.16, 1), POPLAR: Color(0.17, 0.37, 0.19, 1),
 	FRUIT: Color(0.18, 0.38, 0.13, 1), SAPLING: Color(0.20, 0.43, 0.15, 1),
@@ -315,7 +315,7 @@ static func _tone(color: Color, light: float, warmth: float = 0.0) -> Color:
 
 
 static func _pad(st: TreeSurface, center: Vector3, size: Vector3, detail: int, tag: int) -> void:
-	var rounded := st.kind != PINE
+	var rounded := true
 	if detail != SMALL:
 		var azimuth := st.rng.randf_range(0.0, TAU)
 		var offset := _radial(azimuth, 0.79, st.rng.randf_range(-0.49, 0.58))
@@ -677,7 +677,7 @@ static func _pine(st: TreeSurface, variant: int) -> void:
 		var pad := root + _radial(angle, st.rng.randf_range(0.83, 1.18) - 0.23 * t, 0.46)
 		_branch(st, root, knee, 0.048, 0.031, rust)
 		_branch(st, knee, pad, 0.032, 0.012, rust)
-		_clump(st, pad, Vector3(0.67, 0.21, 0.60), LARGE, i + 1)
+		_clump(st, pad, Vector3(0.60, 0.33, 0.56), LARGE, i + 1)
 		var fringe := pad + _radial(angle + 1.57, 0.48, st.rng.randf_range(-0.13, 0.09))
 		_tuft(st, knee, fringe, Vector3(0.40, 0.17, 0.34), SMALL, i + 8, Vector3.ZERO, rust)
 		if i % 2 == 0:
