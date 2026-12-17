@@ -29,6 +29,9 @@ static func wanted() -> bool:
 	return false
 
 
+var _spawned: Array = []
+
+
 func setup(m: Node, p: Player, s: WorldStreamer, c: TopDownCamera, a: Atmosphere, h: Hud) -> void:
 	main = m
 	player = p
@@ -179,6 +182,19 @@ func _action(nm: String, a: Dictionary) -> void:
 			var who := col.get_collider()
 			info += "\n  hit %s at %s n %s" % [str(who), str(col.get_position()), str(col.get_normal())]
 		print(info)
+	elif a.has("spawn"):
+		_spawn_vehicle(a)
+	elif a.has("hurt"):
+		var hv := _spawned[int(a["hurt"])] as Vehicle
+		if is_instance_valid(hv) and hv.deform != null:
+			hv.deform.dent(Vector3(float(a.get("hx", 0.0)), 0.6, float(a.get("hz", -1.0))), float(a.get("dv", 9.0)), hv.body_node())
+			if bool(a.get("scrape", true)):
+				hv._bike_scrape(1.0, 8.0, 1.0)
+	elif a.has("clear_spawned"):
+		for sv in _spawned:
+			if is_instance_valid(sv):
+				sv.queue_free()
+		_spawned.clear()
 	elif a.has("hud"):
 		hud.visible = bool(a["hud"])
 	elif a.has("snap"):
@@ -186,6 +202,22 @@ func _action(nm: String, a: Dictionary) -> void:
 		var img := get_viewport().get_texture().get_image()
 		if img != null and not img.is_empty():
 			img.save_png(out_dir.path_join(nm + "_" + String(a["snap"]) + ".png"))
+
+
+func _spawn_vehicle(a: Dictionary) -> void:
+	var v := VehicleFactory.make(String(a["spawn"]), RandomNumberGenerator.new())
+	main.add_child(v)
+	var at: Array = a["at"]
+	var yaw := deg_to_rad(float(a.get("yaw", 0.0)))
+	v.global_transform = Transform3D(Basis(Vector3.UP, yaw), Terrain.at2(Vector2(float(at[0]), float(at[1]))))
+	v.surface_query = streamer.surface_at
+	v.freeze = false
+	if bool(a.get("driven", false)):
+		var dummy := Node.new()
+		v.add_child(dummy)
+		v.driver = dummy
+	v.linear_velocity = -v.global_transform.basis.z * float(a.get("speed", 0.0))
+	_spawned.append(v)
 
 
 func _stage_train(stage: Dictionary) -> void:

@@ -69,7 +69,7 @@ var radio_station := -1
 @export var beam_width := 9.0
 @export var beam_reach := 18.0
 @export var bottom := 0.26
-const PEDAL_POWER := 350.0
+const PEDAL_POWER := 420.0
 const SPRINT_POWER := 900.0
 
 var throttle := 0.0
@@ -1227,7 +1227,7 @@ func _pedal_drive(t: float, v: float, reverse: bool) -> float:
 	if reverse:
 		return -70.0 * t if v > -1.5 else 0.0
 	var power := lerpf(PEDAL_POWER, SPRINT_POWER, sprint) * _engine_k()
-	return minf(lerpf(140.0, 280.0, sprint), power / maxf(v, 1.2)) * t
+	return minf(lerpf(170.0, 300.0, sprint), power / maxf(v, 1.2)) * t
 
 
 func _tire_curve(alpha: float) -> float:
@@ -1529,6 +1529,8 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 		f_fwd += tf.dot(fwd)
 		state.apply_force(tf * fk, r)
 	sliding = total_slide
+	if two_wheel and driver == null and not tipped and spd > 0.5 and not is_instance_valid(entry_user):
+		state.apply_central_force((-v / spd * vehicle_mass * 1.8) * fk)
 	if tipped and spd > 0.2:
 		var fr := -v / spd * vehicle_mass * g * (0.48 if surface_name == "asphalt" else 0.62)
 		state.apply_central_force(fr * fk)

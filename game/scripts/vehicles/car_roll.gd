@@ -209,6 +209,8 @@ func _two_wheel_step(dt: float, a_lat: float) -> void:
 		var righting := -phi * 9.0 - omega * 3.5
 		omega += lerpf(unstable, righting, stable) * dt
 		omega *= exp(-0.45 * dt)
+		if signf(omega) == signf(phi) and a > REST_ANGLE - 0.45:
+			omega *= exp(-28.0 * smoothstep(REST_ANGLE - 0.45, REST_ANGLE, a) * dt)
 	phi += omega * dt
 	if absf(phi) >= REST_ANGLE:
 		phi = signf(phi) * REST_ANGLE

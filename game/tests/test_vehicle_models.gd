@@ -159,6 +159,10 @@ func _setup_drive() -> void:
 		var v := VehicleFactory.make(ids[i], rng, "", Color(0, 0, 0, 0), 0)
 		root.add_child(v)
 		v.collision_mask = 0
+		if v.two_wheel:
+			var rider_stub := Node.new()
+			root.add_child(rider_stub)
+			v.driver = rider_stub
 		v.position = Vector3(float(i) * 30.0, 0.0, 0.0)
 		cars.append(v)
 		top.append(0.0)

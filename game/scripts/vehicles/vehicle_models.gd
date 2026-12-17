@@ -1273,7 +1273,7 @@ static func _m_bicycle() -> Dictionary:
 	]
 	return {"cat": "bike", "kind": "bike", "two_wheel": true, "palette": "bike", "roof": 1.0, "L": 1.78, "W": 0.6, "body_h": 1.1,
 		"track": 0.8, "cgf": 0.55, "cgr": 0.55, "cgh": 0.55, "wr": 0.34, "belt": 0.67, "roof_w": 0.1, "bottom": 0.0,
-		"vmax_kmh": 26.0, "ai_vmax": 5.5, "blocks": bl, "decals": [], "opts": opts, "liv": [], "anchors": {},
+		"vmax_kmh": 36.0, "ai_vmax": 5.5, "blocks": bl, "decals": [], "opts": opts, "liv": [], "anchors": {},
 		"engine": {"cyl": 1, "sound": "none"}, "uses_fuel": false, "stiff_k": 0.4, "part_hp_k": 0.5, "crash_k": 1.8,
 		"beam": [3.0, 8.0],
 		"phys": _ph("bike", 92.0, {"drag_coef": 0.3, "tire_mu": 1.28, "steer_rate": 4.3, "steer_return": 4.0}),
