@@ -2,9 +2,9 @@ class_name CharActions
 extends RefCounted
 
 const STAGGER_LEN := 1.2
-const GETUP_1 := 0.7
-const GETUP_2 := 0.5
-const GETUP_3 := 0.6
+const GETUP_1 := 0.45
+const GETUP_2 := 0.55
+const GETUP_3 := 0.65
 const PLANK_PITCH := -1.25
 
 

@@ -2042,6 +2042,9 @@ func _write(dt: float) -> void:
 			q = sq.slerp(kq, p2)
 		else:
 			q = kq.slerp(_tq[i], p3)
+		if i == CharMesh.SPINE or i == CharMesh.CHEST:
+			var lean := sin(clampf((_getup_t - t1 * 0.5) / (t2 + CharActions.GETUP_3 - t1 * 0.5), 0.0, 1.0) * PI)
+			q = Quaternion.from_euler(Vector3(0.22 * lean, 0, 0)) * q
 		_q[i] = q
 		skel.set_bone_pose_rotation(i, q)
 	var hp: Vector3
@@ -2051,6 +2054,7 @@ func _write(dt: float) -> void:
 		hp = stage_hips.lerp(kneel_hips, p2)
 	else:
 		hp = kneel_hips.lerp(hips, p3)
+	hp.x += 0.03 * _s * CharActions.hump(_getup_t, t1, t2 + CharActions.GETUP_3) * (1.0 if get_instance_id() % 2 == 0 else -1.0)
 	skel.set_bone_pose_position(CharMesh.HIPS, hp)
 	var lowest := INF
 	for i in CharMesh.COUNT:
