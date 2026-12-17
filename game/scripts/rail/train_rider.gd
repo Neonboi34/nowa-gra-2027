@@ -18,7 +18,7 @@ var local := Vector3.ZERO
 var seated := false
 var seat_i := -1
 var face_local := 0.0
-var prev_iso := false
+var prev_iso := 1
 var near_seat := -1
 
 
@@ -44,7 +44,7 @@ func enter(c: TrainCar, t: Train) -> void:
 	player.velocity = Vector3.ZERO
 	player.body.motion_frame = c
 	if cam != null:
-		prev_iso = cam.is_iso()
+		prev_iso = cam.mode()
 		cam.set_iso(true)
 	system.set_cutaway(t.id, true)
 
@@ -67,8 +67,8 @@ func leave(world_pos: Vector3) -> void:
 	player._set_collisions(true)
 	player._place_on_surface(world_pos)
 	player._loco.snap(player.rotation.y)
-	if cam != null and not prev_iso:
-		cam.set_iso(false)
+	if cam != null and prev_iso != Settings.CamMode.ISO:
+		cam.set_mode(prev_iso)
 	system.set_cutaway(train.id, false)
 	car = null
 	train = null

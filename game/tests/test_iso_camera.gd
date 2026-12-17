@@ -320,7 +320,7 @@ func _test_topdown_keys(main: Node, player: Player, cam: TopDownCamera) -> void:
 
 
 func _test_boot() -> void:
-	Settings.iso_view = false
+	Settings.cam_mode = Settings.CamMode.TOP
 	Settings.iso_auto_rotate = false
 	var packed := load("res://scenes/testmap.tscn") as PackedScene
 	var main := packed.instantiate()
@@ -334,7 +334,10 @@ func _test_boot() -> void:
 	while waited < MAX_WAIT_FRAMES and not streamer.ready_at(Vector2(player.global_position.x, player.global_position.z)):
 		await physics_frame
 		waited += 1
-	cam.set_iso(false, true)
+	cam.set_mode(Settings.CamMode.TOP, true)
+	cam._yaw = cam.iso_yaw
+	cam._yaw_from = cam.iso_yaw
+	cam._yaw_goal = cam.iso_yaw
 	await _frames(60)
 	_check(InputMap.has_action("toggle_view"), "toggle_view action exists")
 	_check(cam != null and not cam.is_iso(), "starts top-down")

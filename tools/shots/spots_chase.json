@@ -1,0 +1,20 @@
+{
+ "spots": [
+  {"name": "chase_foot", "x": 1290.0, "z": 230.0, "mode": "chase", "hour": 12, "weather": "clear", "player": true, "zoom": 1.0, "yaw": 270, "tilt": 0.0, "auto_steep": false, "steep_frames": 120},
+  {"name": "chase_drive", "x": 1290.0, "z": 230.0, "mode": "chase", "hour": 12, "weather": "clear", "player": true, "zoom": 1.0, "yaw": 270, "tilt": 0.0, "auto_steep": false, "steep_frames": 60,
+   "car": {"model": "sedan", "heading": 270},
+   "actions": [
+    {"hold": "move_up", "frames": 150},
+    {"snap": "fwd"},
+    {"hold": ["move_up", "move_left"], "frames": 120},
+    {"snap": "turn"}
+   ]},
+  {"name": "chase_walk", "x": 1290.0, "z": 230.0, "mode": "chase", "hour": 12, "weather": "clear", "player": true, "zoom": 1.0, "yaw": 270, "tilt": 0.0, "auto_steep": false, "steep_frames": 60,
+   "actions": [
+    {"hold": "move_right", "frames": 90},
+    {"snap": "strafe"},
+    {"hold": "move_up", "frames": 90},
+    {"snap": "fwd"}
+   ]}
+ ]
+}

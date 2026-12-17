@@ -135,10 +135,13 @@ func _run() -> void:
 
 func _action(nm: String, a: Dictionary) -> void:
 	if a.has("hold"):
-		Input.action_press(String(a["hold"]))
+		var held: Array = a["hold"] if a["hold"] is Array else [a["hold"]]
+		for h: Variant in held:
+			Input.action_press(String(h))
 		for i in int(a.get("frames", 30)):
 			await get_tree().physics_frame
-		Input.action_release(String(a["hold"]))
+		for h: Variant in held:
+			Input.action_release(String(h))
 	elif a.has("wait"):
 		for i in int(a["wait"]):
 			await get_tree().physics_frame
@@ -290,6 +293,12 @@ func _shoot(nm: String, spot: Dictionary) -> String:
 	cam._yaw_p = 1.0
 	if mode == "top":
 		cam.set_iso(false, true)
+	elif mode == "chase":
+		cam.set_mode(Settings.CamMode.CHASE, true)
+		cam._yaw = yaw
+		cam._yaw_from = yaw
+		cam._yaw_goal = yaw
+		cam._chase_goal = yaw
 	else:
 		if mode == "low":
 			cam.iso_pitch = LOW_PITCH

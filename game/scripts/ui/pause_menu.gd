@@ -3,9 +3,9 @@ extends CanvasLayer
 
 signal pixel_changed(h: int)
 signal outline_changed(on: bool)
-signal iso_changed(on: bool)
+signal cam_mode_changed(mode: int)
 
-const CONTROLS := "WASD / arrows: move, drive (S brakes and reverses)\nShift: run (hold on a bicycle to sprint, less control)   Space: dodge / handbrake\nF / Enter: enter or exit a vehicle (jump out while moving)\nPlane: W / S throttle (S also brakes on the ground), A / D bank or steer, Space pull up, Shift push down, F exit on the ground\nH: horn   G: board or leave the bus\nMouse: aim   LMB / Ctrl: fire   RMB: aim   R: reload\nQ / E or 1-7: switch weapons\nWheel or +/-: zoom   V: isometric view   Z / C: rotate view   U / J: tilt view toward top-down   N: auto tilt   M: map   P: phone\nF5: quick save   F9: quick load   F6: readable look   F7 / L: outlines   F8 / O: pixel filter   F1 / I: visual style   F2 / K: character readability   F10: line of sight\nT: +1 hour   Y: toggle rain   F3: debug\nEsc: this menu"
+const CONTROLS := "WASD / arrows: move, drive (S brakes and reverses)\nShift: run (hold on a bicycle to sprint, less control)   Space: dodge / handbrake\nF / Enter: enter or exit a vehicle (jump out while moving)\nPlane: W / S throttle (S also brakes on the ground), A / D bank or steer, Space pull up, Shift push down, F exit on the ground\nH: horn   G: board or leave the bus\nMouse: aim   LMB / Ctrl: fire   RMB: aim   R: reload\nQ / E or 1-7: switch weapons\nWheel or +/-: zoom   V: cycle camera view (chase / top-down / isometric)   Z / C: rotate view (isometric)   U / J: tilt view toward top-down   N: auto tilt   M: map   P: phone\nF5: quick save   F9: quick load   F6: readable look   F7 / L: outlines   F8 / O: pixel filter   F1 / I: visual style   F2 / K: character readability   F10: line of sight\nT: +1 hour   Y: toggle rain   F3: debug\nEsc: this menu"
 
 var open := false
 var _root: Control
@@ -113,11 +113,13 @@ func _settings() -> void:
 		Settings.sight = on
 		Settings.save_all())
 	UiKit.row(box, "Line of sight", ls)
-	var iv := CheckButton.new()
-	iv.button_pressed = Settings.iso_view
-	iv.toggled.connect(func(on: bool) -> void:
-		iso_changed.emit(on))
-	UiKit.row(box, "Isometric view", iv)
+	var iv := OptionButton.new()
+	for m in Settings.CamMode.COUNT:
+		iv.add_item(Settings.cam_mode_label(m), m)
+	iv.selected = Settings.cam_mode
+	iv.item_selected.connect(func(i: int) -> void:
+		cam_mode_changed.emit(iv.get_item_id(i)))
+	UiKit.row(box, "Camera view", iv)
 	var ar := CheckButton.new()
 	ar.button_pressed = Settings.iso_auto_rotate
 	ar.toggled.connect(func(on: bool) -> void:
