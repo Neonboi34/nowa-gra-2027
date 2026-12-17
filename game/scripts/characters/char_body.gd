@@ -4,16 +4,16 @@ extends Node3D
 signal settled
 signal got_up
 
-enum Gesture { NONE, WAVE, POINT, SHRUG, HANDS_UP, COVER_HEAD, FIST, PHONE, LOOK_AROUND, SCRATCH, STRETCH, WATCH, NOD, CHEER, PUNCH, SWING, THROW, ROLL, CROSS_ARMS, HANDS_HIPS, BROOM_CARRY, SWEEP, GRAB_CARRY, PICKUP, SIT, TALK, PET, KICK, SHOVE, GUARD, RELOAD }
+enum Gesture { NONE, WAVE, POINT, SHRUG, HANDS_UP, COVER_HEAD, FIST, PHONE, LOOK_AROUND, SCRATCH, STRETCH, WATCH, NOD, CHEER, PUNCH, SWING, THROW, ROLL, CROSS_ARMS, HANDS_HIPS, BROOM_CARRY, SWEEP, GRAB_CARRY, PICKUP, SIT, TALK, PET, KICK, SHOVE, GUARD, RELOAD, VAULT, CLIMB }
 
 const GESTURE_LEN := {
 	Gesture.WAVE: 2.6, Gesture.POINT: 1.8, Gesture.SHRUG: 1.6, Gesture.HANDS_UP: 3.0, Gesture.COVER_HEAD: 2.0,
 	Gesture.FIST: 1.8, Gesture.PHONE: 4.0, Gesture.LOOK_AROUND: 3.4, Gesture.SCRATCH: 2.0, Gesture.STRETCH: 3.0,
 	Gesture.WATCH: 2.0, Gesture.NOD: 0.9, Gesture.CHEER: 2.4, Gesture.PUNCH: 0.32, Gesture.SWING: 0.45,
 	Gesture.THROW: 0.55, Gesture.ROLL: 0.35, Gesture.CROSS_ARMS: 8.0, Gesture.HANDS_HIPS: 5.0,
-	Gesture.PET: 2.4, Gesture.RELOAD: 1.1,
+	Gesture.PET: 2.4, Gesture.RELOAD: 1.1, Gesture.VAULT: 0.55, Gesture.CLIMB: 0.9,
 }
-const FAST := [Gesture.PUNCH, Gesture.SWING, Gesture.THROW, Gesture.ROLL, Gesture.KICK, Gesture.SHOVE, Gesture.GUARD]
+const FAST := [Gesture.PUNCH, Gesture.SWING, Gesture.THROW, Gesture.ROLL, Gesture.KICK, Gesture.SHOVE, Gesture.GUARD, Gesture.VAULT, Gesture.CLIMB]
 const BLEND_IN := 0.45
 const RATE := [44.0, 12.0, 10.0, 8.0, 7.0, 8.0, 10.0, 11.0, 12.0, 8.0, 10.0, 11.0, 12.0, 44.0, 44.0, 44.0, 44.0, 44.0, 44.0]
 const FREQ := [0.0, 15.0, 13.0, 12.0, 11.0, 13.0, 11.5, 12.5, 15.0, 13.0, 11.5, 12.5, 15.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
@@ -1006,7 +1006,7 @@ func _gait_legs(direction: Vector3, step: float, weight: float, run: float, prat
 	heights[0] = 0.0
 	heights[1] = 0.0
 	var slow := 2.5 if _thin else 1.0
-	var ground := weight > 0.02 and not _entry_active and _g != Gesture.SIT and _g != Gesture.ROLL
+	var ground := weight > 0.02 and not _entry_active and _g != Gesture.SIT and _g != Gesture.ROLL and _g != Gesture.VAULT and _g != Gesture.CLIMB
 	var flat := -xf.basis.z
 	flat.y = 0.0
 	flat = flat.normalized() if flat.length_squared() > 0.0001 else Vector3.FORWARD
@@ -1477,7 +1477,7 @@ func _animate(dt: float) -> void:
 			_g_out = true
 	if _entry_active:
 		_animate_entry_pose()
-	var plant := not _entry_active and _getup_t < 0.0 and _stag_t < 0.0 and _crouch < 0.05 and _g != Gesture.ROLL and spd < 0.12 and _gw < 0.1 and _g != Gesture.SIT and not lying and WaterState.depth_at(global_position.x, global_position.z) <= WaterState.SWIM_OUT
+	var plant := not _entry_active and _getup_t < 0.0 and _stag_t < 0.0 and _crouch < 0.05 and _g != Gesture.ROLL and _g != Gesture.VAULT and _g != Gesture.CLIMB and spd < 0.12 and _gw < 0.1 and _g != Gesture.SIT and not lying and WaterState.depth_at(global_position.x, global_position.z) <= WaterState.SWIM_OUT
 	_write(dt)
 	if aim_left_ik > 0.01:
 		_aim_support_ik(aim_left_ik)
@@ -1555,6 +1555,8 @@ func _actions(dt: float) -> void:
 	_swim_w = move_toward(_swim_w, 1.0 if _swim_on else 0.0, dt * 4.0)
 	if _swim_w > 0.0:
 		var sw := smoothstep(0.0, 1.0, _swim_w)
+		if _g == Gesture.CLIMB or _g == Gesture.VAULT:
+			sw *= 1.0 - smoothstep(0.0, 1.0, _g_lin)
 		_swim_c = fposmod(_swim_c + dt * 4.2, TAU)
 		_layer(CharMesh.HIPS, Vector3(-1.2, 0, 0), sw)
 		_layer(CharMesh.SPINE, Vector3(0.1, 0, 0), sw)
@@ -1981,6 +1983,33 @@ func _gestures(dt: float) -> void:
 				_layer(b, Vector3(-2.1, 0, 0), e6)
 			_arms2(P_TUCK, e6)
 			_addq(CharMesh.HIPS, Vector3(-TAU * u, 0, 0))
+		Gesture.VAULT:
+			var ev := sin(u * PI)
+			var swing := smoothstep(0.25, 0.75, u)
+			_hip_off.y -= 0.1 * _s * ev
+			_addq(CharMesh.HIPS, Vector3(0, 0, 0.3 * ev * (1.0 - swing * 2.0)))
+			_layer(CharMesh.SPINE, Vector3(-0.35, 0, 0), ev)
+			_layer(CharMesh.CHEST, Vector3(-0.25, 0, 0), ev)
+			_layer(CharMesh.ULEG_R, Vector3(lerpf(1.55, 0.2, swing), 0, 0.15), ev)
+			_layer(CharMesh.LLEG_R, Vector3(lerpf(-0.5, -0.9, swing), 0, 0), ev)
+			_layer(CharMesh.ULEG_L, Vector3(lerpf(0.4, 1.1, swing), 0, -0.1), ev)
+			_layer(CharMesh.LLEG_L, Vector3(lerpf(-1.9, -1.2, swing), 0, 0), ev)
+			_arm(false, [Vector3(1.0, 0.0, -0.1), Vector3(0.25, 0, 0)], ev)
+			_arm(true, [Vector3(lerpf(0.4, 0.9, swing), 0.0, -0.45), Vector3(0.5, 0, 0)], ev)
+		Gesture.CLIMB:
+			var reach := 1.0 - smoothstep(0.0, 0.6, u)
+			var push := smoothstep(0.2, 0.7, u)
+			var ec := smoothstep(0.0, 0.15, u) * (1.0 - smoothstep(0.85, 1.0, u))
+			_hip_off.y -= 0.12 * _s * ec * push
+			_layer(CharMesh.SPINE, Vector3(-0.4 * push, 0, 0), ec)
+			_layer(CharMesh.CHEST, Vector3(-0.3 * push, 0, 0), ec)
+			_layer(CharMesh.ULEG_R, Vector3(lerpf(0.4, 1.7, push), 0, 0.1), ec)
+			_layer(CharMesh.LLEG_R, Vector3(lerpf(-0.4, -1.6, push), 0, 0), ec)
+			_layer(CharMesh.ULEG_L, Vector3(0.2, 0, -0.05), ec)
+			_layer(CharMesh.LLEG_L, Vector3(-0.3, 0, 0), ec)
+			var arm_up := Vector3(lerpf(1.3, 2.9, reach), 0.0, -0.2)
+			_arm(true, [arm_up, Vector3(lerpf(1.2, 0.2, reach), 0, 0)], ec)
+			_arm(false, [arm_up, Vector3(lerpf(1.2, 0.2, reach), 0, 0)], ec)
 
 
 func _kneel(b: int) -> Vector3:

@@ -85,6 +85,16 @@ var _horn_tick := 0.0
 var water_state := WaterState.DRY
 var _splash_t := 0.0
 var _bob_t := 0.0
+const VAULT_PUSH_TIME := 0.2
+const VAULT_RETRY := 0.6
+var _vault_t := -1.0
+var _vault_dur := 0.0
+var _vault_from := Vector3.ZERO
+var _vault_to := Vector3.ZERO
+var _vault_lift := 0.0
+var _vault_climb := false
+var _vault_push := 0.0
+var _vault_wait := 0.0
 
 
 func _ready() -> void:
@@ -159,6 +169,7 @@ func _on_body_settled() -> void:
 
 func _knockdown(push: Vector3, lift: float, ignore: PhysicsBody3D) -> void:
 	_cancel_entry()
+	_cancel_vault()
 	_roll_t = 0.0
 	_knock = Vector3.ZERO
 	velocity = Vector3.ZERO
@@ -193,7 +204,7 @@ func train_prompt() -> String:
 func can_interact() -> bool:
 	if dead or phone_input_locked or _busy or vehicle != null or riding != null or is_instance_valid(_entry_car) or in_train():
 		return false
-	if water_state != WaterState.DRY or _tumble_t > 0.0 or _roll_t > 0.0 or body.is_down() or aiming:
+	if water_state != WaterState.DRY or _tumble_t > 0.0 or _roll_t > 0.0 or _vault_t >= 0.0 or body.is_down() or aiming:
 		return false
 	return Wanted.inst == null or Wanted.inst.stars() == 0
 
@@ -301,7 +312,7 @@ func _player_step(delta: float) -> void:
 			_entry_cancel_requested = true
 		elif interact != null and interact.holding():
 			interact.stand()
-		elif vehicle == null and riding == null:
+		elif vehicle == null and riding == null and _vault_t < 0.0:
 			_try_enter()
 			if not is_instance_valid(_entry_car) and interact != null:
 				interact.use()
@@ -397,7 +408,7 @@ func _update_aim(delta: float) -> void:
 			if d.length() > 0.2:
 				_aim_dir = d.normalized()
 	_aim_hold = maxf(0.0, _aim_hold - delta)
-	aiming = (Input.is_action_pressed("aim") or Input.is_action_pressed("fire") or _aim_hold > 0.0) and water_state != WaterState.SWIM
+	aiming = (Input.is_action_pressed("aim") or Input.is_action_pressed("fire") or _aim_hold > 0.0) and water_state != WaterState.SWIM and _vault_t < 0.0
 
 
 func _update_target(delta: float) -> void:
@@ -517,6 +528,10 @@ func water_eject(v: Vehicle, spot: Vector3) -> void:
 
 func _move_on_foot(delta: float) -> void:
 	_roll_cd = maxf(0.0, _roll_cd - delta)
+	_vault_wait = maxf(0.0, _vault_wait - delta)
+	if _vault_t >= 0.0:
+		_step_vault(delta)
+		return
 	if _tumble_t > 0.0:
 		velocity = Vector3.ZERO
 		_loco.vel = Vector2.ZERO
@@ -601,10 +616,100 @@ func _move_on_foot(delta: float) -> void:
 	elif dir.length() > 0.1:
 		_facing = dir.normalized()
 		rotation.y = _loco.heading
+	_update_vault_push(dir, delta)
+
+
+func _vault_obstacle(dir: Vector2) -> Vector3:
+	if dir.length() < 0.3 or phone_input_locked or body.is_down() or duel.committed() or duel.recovery > 0.0 or _vault_wait > 0.0:
+		return Vector3.ZERO
+	var want := Vector3(dir.x, 0.0, dir.y).normalized()
+	for i in get_slide_collision_count():
+		var c := get_slide_collision(i)
+		if not VaultProbe.solid(c.get_collider()):
+			continue
+		var n := c.get_normal()
+		n.y = 0.0
+		if n.length_squared() < 0.01:
+			continue
+		n = n.normalized()
+		if want.dot(-n) >= 0.55:
+			return -n
+	return Vector3.ZERO
+
+
+func _update_vault_push(dir: Vector2, delta: float) -> void:
+	var fwd := _vault_obstacle(dir)
+	if fwd == Vector3.ZERO:
+		_vault_push = 0.0
+		return
+	_vault_push += delta
+	if _vault_push < VAULT_PUSH_TIME:
+		return
+	_vault_push = 0.0
+	if not _start_vault(fwd):
+		_vault_wait = VAULT_RETRY
+
+
+func _start_vault(fwd: Vector3) -> bool:
+	var swim := is_swimming()
+	var plan := VaultProbe.plan(get_world_3d().direct_space_state, global_position, fwd, swim)
+	if plan.is_empty():
+		return false
+	_vault_from = global_position
+	_vault_to = plan["to"]
+	_vault_dur = plan["dur"]
+	_vault_climb = swim
+	_vault_lift = maxf(0.15, float(plan["top"]) + 0.2 - (_vault_from.y + _vault_to.y) * 0.5)
+	_vault_t = 0.0
+	collision_mask = 0
+	velocity = Vector3.ZERO
+	_loco.vel = Vector2.ZERO
+	_knock = Vector3.ZERO
+	body.play(CharBody.Gesture.CLIMB if swim else CharBody.Gesture.VAULT, _vault_dur)
+	if swim:
+		Splash.burst(global_position.x, global_position.z, Splash.Kind.BIG, 0.5)
+	return true
+
+
+func _step_vault(delta: float) -> void:
+	_vault_t += delta
+	var s := clampf(_vault_t / _vault_dur, 0.0, 1.0)
+	var hs := s
+	var y := 0.0
+	if _vault_climb:
+		hs = smoothstep(0.45, 1.0, s)
+		y = lerpf(_vault_from.y, _vault_to.y, smoothstep(0.0, 0.75, s))
+	else:
+		y = lerpf(_vault_from.y, _vault_to.y, s) + _vault_lift * sin(PI * s)
+	var flat := _vault_from.lerp(_vault_to, hs)
+	global_position = Vector3(flat.x, y, flat.z)
+	var d := _vault_to - _vault_from
+	rotation.y = lerp_angle(rotation.y, atan2(-d.x, -d.z), 1.0 - exp(-18.0 * delta))
+	velocity = Vector3.ZERO
+	if s >= 1.0:
+		_finish_vault()
+
+
+func _finish_vault() -> void:
+	_vault_t = -1.0
+	collision_mask = BODY_MASK
+	global_position = _vault_to
+	if not VaultProbe.is_free(get_world_3d().direct_space_state, _vault_to):
+		global_position = _vault_from
+	_snap_ground(0.0)
+	_vault_wait = 0.3
+	_vault_push = 0.0
+	velocity = Vector3.ZERO
+
+
+func _cancel_vault() -> void:
+	if _vault_t >= 0.0:
+		_vault_t = -1.0
+		collision_mask = BODY_MASK
 
 
 func _attack_on_foot() -> void:
-	if not duel.ready() or rolling() or _tumble_t > 0.0 or water_state == WaterState.SWIM:
+	if not duel.ready() or rolling() or _tumble_t > 0.0 or _vault_t >= 0.0 or water_state == WaterState.SWIM:
 		return
 	var w := inventory.current
 	var def := WeaponDefs.get_def(w)
@@ -727,6 +832,7 @@ func die() -> void:
 		return
 	_leave_vehicle_now()
 	dead = true
+	_vault_t = -1.0
 	_roll_t = 0.0
 	velocity = Vector3.ZERO
 	_set_collisions(false)
@@ -742,6 +848,7 @@ func get_busted() -> void:
 		return
 	_leave_vehicle_now()
 	dead = true
+	_vault_t = -1.0
 	velocity = Vector3.ZERO
 	_gun.visible = false
 	body.set_aim(false)
@@ -778,6 +885,7 @@ func respawn(pos: Vector3, was_busted: bool) -> int:
 func place_at(pos: Vector3) -> void:
 	_leave_vehicle_now()
 	_roll_t = 0.0
+	_vault_t = -1.0
 	_knock = Vector3.ZERO
 	velocity = Vector3.ZERO
 	if body.is_down() and not dead:
