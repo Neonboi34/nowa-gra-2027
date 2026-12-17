@@ -583,3 +583,12 @@ The breakable chunk hooks cover streamed props and tree trunks, including kind 2
 - Anything that tests a Vehicle without a Player in the scene sees it as lod 3/4 and `sight_hidden` (SightSystem). Keep a Player near it (see `test_wheel_ground.gd`) or the suspension and visuals are skipped.
 - Suspension is visual only: `CarParts.suspend` sets each wheel node y from the terrain height under that wheel (travel clamp +0.10 / -0.14 m, spring 260, damper 19), run from `Vehicle._update_tilt` for lod 1-2 cars. Terrain has no kerb geometry, so kerbs are not followed.
 - Ambient helicopters fly 20-32 m AGL, aim within 25 m of the player and orbit the player at 38-62 m for 35-70 s (`orbit_r` on `AmbientAircraft`); audio is panned by the camera right vector. Police helicopter unchanged (12 m, orbit 16 m).
+
+## Peds, wind, station crowds (2026-12-17, feature/peds5)
+- Roll: `Player._body_embedded` checks the capsule against layer 1 after every roll step and restores `_roll_safe` (last free position), so a roll never ends inside geometry. The station building, sign, shelter back wall and bench, departure board (full height) and ticket machine have box bodies in `RailVisuals`.
+- Wind: `WindField.walk_push` is zero below speed 13 (storm only), capped at `WALK_PUSH_MAX` 0.9 m/s. Normal wind never moves the player.
+- Wind props: `Player.BODY_MASK` includes `WindProps.PROP_LAYER`; `Player._push_props` gives a slide-contact impulse to rigid bodies, so props block and get kicked instead of being walked through.
+- Passengers: alighting `TrainFolk` walk the car and the platform edge, then `PedestrianManager.adopt_walker` hands the body to a real `Pedestrian` (`exit_on_arrive`, released at the entrance), so they can be hit, ragdolled and avoided. Waiting and boarding folk are still `TrainFolk` (not hittable). `TrainSystem._separate_walkers` stalls the walker farther from its goal when two are closer than `FOLK_GAP`.
+- Separation: `PedestrianManager._update_crowd` hard-shoves overlapping walkers apart (`PED_GAP` 0.56 via `Pedestrian.shove`).
+- Station crowds: `wait_goal[pi]` (rolled once per train cycle) is the persistent waiting count; despawn only past `WAIT_FREE` and unseen for `SEEN_HOLD` s; spawns only out of the camera frustum (`_in_view`) and after the platform was unseen for `SEEN_HOLD`, at the spot or via the gate.
+- Tests: `test_roll_wall.gd`, `test_peds5.gd`. `test_char_collisions.gd` "pedestrian gets past the standing player" is flaky (about 1 in 4 fails, also without these changes).

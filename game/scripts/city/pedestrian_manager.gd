@@ -11,6 +11,7 @@ const SPAWN_SAMPLE := 12.0
 const WALKER_GAP := 0.72
 const CROWD_R := 4.0
 const PAIR_LEAD_GAP := 1.1
+const PED_GAP := 0.56
 
 var streamer: WorldStreamer
 var traffic: TrafficManager
@@ -578,6 +579,16 @@ func _update_crowd() -> void:
 					if d2 > CROWD_R * CROWD_R:
 						continue
 					var dist := sqrt(d2)
+					if dist < PED_GAP:
+						var apart := rel / dist if dist > 0.01 else Vector2.from_angle(_rng.randf() * TAU)
+						var half := (PED_GAP - dist) * 0.5
+						list[i].shove(-apart * half)
+						list[j].shove(apart * half)
+						pos[i] -= apart * half
+						pos[j] += apart * half
+						rel = pos[j] - pos[i]
+						d2 = rel.length_squared()
+						dist = sqrt(d2)
 					var mates := list[i].leader == list[j] or list[j].leader == list[i]
 					if mates and dist > 0.5:
 						continue
@@ -892,6 +903,42 @@ func spawn_loose(p: Vector2, threat: Vector2, adopt: CharBody = null) -> Pedestr
 	peds.append(ped)
 	ped.panic(threat, 6.0)
 	return ped
+
+
+func adopt_walker(adopt: CharBody, at: Vector2, route: PackedVector2Array, leave: bool) -> Pedestrian:
+	for o in peds:
+		var other := o as Pedestrian
+		if not is_instance_valid(other):
+			continue
+		var rel := at - other.pos2()
+		var d := rel.length()
+		if d < PED_GAP:
+			var apart := rel / d if d > 0.01 else Vector2.from_angle(_rng.randf() * TAU)
+			at = other.pos2() + apart * (PED_GAP + 0.05)
+	var ped := Pedestrian.new()
+	ped.manager = self
+	ped.adopt_body = adopt
+	ped.exit_on_arrive = leave
+	add_child(ped)
+	if adopt.get_parent() != ped:
+		adopt.reparent(ped, false)
+	adopt.transform = Transform3D.IDENTITY
+	adopt.motion_frame = null
+	ped.global_position = Vector3(at.x, 0.0, at.y)
+	ped._snap_feet(0.0)
+	ped.speed = _rng.randf_range(1.05, 1.5)
+	ped.keep = 0.0
+	peds.append(ped)
+	var line := PackedVector2Array([at])
+	line.append_array(route)
+	ped.start_lead(line, PedNetwork.SIDEWALK, -1)
+	ped._fade_in = false
+	return ped
+
+
+func release_ped(ped: Pedestrian) -> void:
+	peds.erase(ped)
+	ped.queue_free()
 
 
 func _panic_around(p: Vector2, r: float, dur: float) -> void:

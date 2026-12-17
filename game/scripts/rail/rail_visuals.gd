@@ -158,7 +158,9 @@ func _build_station(i: int) -> void:
 	if not island:
 		var sp := base_s + o0 * (float(pf0["l0"]) + 2.7) + t0 * (len * 0.2)
 		_add_mesh(RailMeshes.station_shelter(), frame(Vector3(sp.x, top_y, sp.y), out3))
-		_add_box_body(Vector3(sp.x, top_y + 1.5, sp.y) + out3 * 1.06, Vector3(6.2, 3.0, 0.2), Basis(Vector3.UP.cross(out3).normalized(), Vector3.UP, out3))
+		var sh_basis := Basis(Vector3.UP.cross(out3).normalized(), Vector3.UP, out3)
+		_add_box_body(Vector3(sp.x, top_y + 1.5, sp.y) + out3 * 1.06, Vector3(6.2, 3.0, 0.2), sh_basis)
+		_add_box_body(Vector3(sp.x, top_y + 0.6, sp.y) + out3 * 0.3, Vector3(4.7, 1.2, 0.8), sh_basis)
 	if bool(st.get("building", false)):
 		var bp := base_s + o0 * (float(pf0["l1"]) + 4.2) - t0 * 4.0
 		var bpos := Vector3(bp.x, top_y - 0.12, bp.y)
@@ -301,7 +303,7 @@ func _build_board(i: int, pf0: Dictionary, base_s: Vector2, top_y: float, island
 		node.add_child(label)
 		labels.append(label)
 	_add_box_body(Vector3(p.x, top_y + 1.1, p.y), Vector3(0.3, 2.2, 0.3), Basis.IDENTITY)
-	_add_box_body(Vector3(p.x, top_y + 2.55, p.y), Vector3(3.3, 1.5, 0.3), node.transform.basis)
+	_add_box_body(Vector3(p.x, top_y + 1.65, p.y), Vector3(3.3, 3.3, 0.3), node.transform.basis)
 	boards.append({"station": i, "labels": labels, "pos": Vector3(p.x, top_y, p.y)})
 
 

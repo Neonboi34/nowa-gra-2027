@@ -88,6 +88,7 @@ var buddy_k := 1.0
 var body: CharBody
 var _surface := WorldChunk.SurfaceCache.new()
 var adopt_body: CharBody
+var exit_on_arrive := false
 var sight_hidden := false
 var sight_acc := 0.0
 var sight_n := 0
@@ -482,6 +483,9 @@ func _corner_point(d: float) -> Vector2:
 
 
 func _arrive() -> void:
+	if exit_on_arrive:
+		manager.release_ped(self)
+		return
 	mode = Mode.IDLE
 	_anchor = _pos
 	steps = PackedInt32Array()
@@ -819,6 +823,18 @@ func separate_from(p: Vector2, min_d: float) -> void:
 		return
 	if state == State.WALK:
 		_pos = out
+	global_position = Vector3(out.x, global_position.y, out.y)
+
+
+func shove(by: Vector2) -> void:
+	if mode == Mode.SIT or state != State.WALK:
+		return
+	var out := pos2() + by
+	if Sight.inside_building(out):
+		return
+	if manager.on_road(out) and not crossing():
+		return
+	_pos = out
 	global_position = Vector3(out.x, global_position.y, out.y)
 
 
