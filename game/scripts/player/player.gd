@@ -174,6 +174,12 @@ func in_train() -> bool:
 	return rider != null and rider.active
 
 
+func train_use() -> bool:
+	if rider == null or rider.system == null:
+		return false
+	return rider.system.use_outside()
+
+
 func train_prompt() -> String:
 	if rider == null or rider.system == null:
 		return ""

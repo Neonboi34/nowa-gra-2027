@@ -51,7 +51,18 @@ static func _lamp_material(white: bool) -> StandardMaterial3D:
 	return _lamp_red
 
 
+const FREIGHT := ["locomotive", "boxcar", "coal_wagon", "tank_wagon"]
+
+
 static func _make_body(k: String, l: String, v: int, cab: bool) -> Mesh:
+	if k == "locomotive":
+		return TrainMeshes.locomotive("orchard", v)
+	if k == "boxcar":
+		return TrainMeshes.boxcar("oxide", v)
+	if k == "coal_wagon":
+		return TrainMeshes.coal_wagon("baltic", v)
+	if k == "tank_wagon":
+		return TrainMeshes.tank_wagon("lagoon", v)
 	if k == "railbus":
 		return TrainMeshes.railbus(l, v)
 	if k == "coach":
@@ -76,10 +87,11 @@ func setup(car_kind: String, car_livery: String, car_variant: int, is_flipped: b
 	body.mesh = body_mesh
 	add_child(body)
 	roof = MeshInstance3D.new()
-	roof.mesh = _mesh("roof_" + key + str(pantograph), func() -> Mesh: return TrainMeshes.car_roof(kind, variant, pantograph))
-	add_child(roof)
 	interior = MeshInstance3D.new()
-	interior.mesh = _mesh("int_" + key, func() -> Mesh: return TrainMeshes.car_interior(kind, variant))
+	if kind not in FREIGHT:
+		roof.mesh = _mesh("roof_" + key + str(pantograph), func() -> Mesh: return TrainMeshes.car_roof(kind, variant, pantograph))
+		interior.mesh = _mesh("int_" + key, func() -> Mesh: return TrainMeshes.car_interior(kind, variant))
+	add_child(roof)
 	add_child(interior)
 	_build_doors()
 	_build_colliders()
@@ -145,7 +157,7 @@ func _build_colliders() -> void:
 
 func _build_lamps(is_cab: bool) -> void:
 	var ends: Array[float] = []
-	if kind == "railbus":
+	if kind == "railbus" or kind == "locomotive":
 		ends = [-1.0, 1.0]
 	elif kind == "emu" and is_cab:
 		ends = [-1.0]

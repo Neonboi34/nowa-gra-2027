@@ -7,7 +7,7 @@ const BRAKE_MAX := 1.3
 const EMERGENCY_BRAKE := 3.2
 const DOOR_TIME := 2.2
 const MIN_DWELL := 30.0
-const SAFE := 16.0
+const SAFE := 26.0
 const GRANT_DIST := 150.0
 const SCAN_PERIOD := 0.2
 const TRACK_HALF := 1.9
@@ -15,6 +15,10 @@ const NOMINAL_SPEED := 15.0
 const NOMINAL_PAD := 20.0
 const LAYOUT := [0, 1, 2, 1]
 const BLOCK_NONE := -1
+const FREIGHT_SPEED := 14.0
+const FREIGHT_GAP_MIN := 330.0
+const FREIGHT_GAP_SPAN := 240.0
+const FREIGHT_CARS := ["locomotive", "boxcar", "coal_wagon", "tank_wagon"]
 
 var net: RailNetwork
 var line: RailLine
@@ -23,6 +27,8 @@ var clock := 0.0
 var owner_of: Dictionary = {}
 var events: Array[Dictionary] = []
 var obstacles: Callable = Callable()
+var can_spawn: Callable = Callable()
+var freight_reserve := ""
 var collisions := 0
 var stop_count := 0
 var min_gap := INF
@@ -43,6 +49,7 @@ static func default_configs() -> Array[Dictionary]:
 	return [
 		{"kind": "emu", "cars": 3, "livery": "lagoon", "start": 0, "offset": 24.0},
 		{"kind": "railbus", "cars": 1, "livery": "orchard", "start": 2, "offset": -1.0},
+		{"kind": "freight", "cars": 4, "car_kinds": FREIGHT_CARS, "livery": "orchard", "start": -1, "offset": 140.0},
 	]
 
 
@@ -52,10 +59,12 @@ func _add_train(cfg: Dictionary) -> void:
 	t.kind = String(cfg["kind"])
 	t.livery = String(cfg.get("livery", "lagoon"))
 	var count := int(cfg["cars"])
+	var kinds: Array = cfg.get("car_kinds", [])
 	for i in count:
-		t.car_kinds.append(t.kind)
-		t.car_flip.append(i == count - 1 and count > 1)
-		var spec := TrainMeshes.car_spec(t.kind)
+		var ck: String = String(kinds[i]) if not kinds.is_empty() else t.kind
+		t.car_kinds.append(ck)
+		t.car_flip.append(i == count - 1 and count > 1 and kinds.is_empty())
+		var spec := TrainMeshes.car_spec(ck)
 		t.car_len.append(float(spec["length"]))
 		var seats := PackedByteArray()
 		seats.resize((spec["seats"] as Array).size())
@@ -64,6 +73,15 @@ func _add_train(cfg: Dictionary) -> void:
 	for l in t.car_len:
 		total += l
 	t.length = total + Train.CAR_GAP * (count - 1)
+	if t.freight():
+		t.phase = Train.Phase.OFF
+		t.station = -1
+		t.leg = 0
+		t.dir = 1.0
+		t.head = 0.0
+		t.depart_at = float(cfg["offset"])
+		trains.append(t)
+		return
 	t.leg = int(cfg["start"])
 	t.station = LAYOUT[t.leg]
 	var start_term: String = net.stations[t.station]["terminus"]
@@ -194,6 +212,12 @@ func _head_block(t: Train) -> int:
 
 
 func _update_blocks(t: Train) -> void:
+	if t.phase == Train.Phase.OFF:
+		for b in owner_of.keys():
+			if owner_of[b] == t.id:
+				owner_of[b] = BLOCK_NONE
+		t.limit_s = INF
+		return
 	var order := route(t.dir)
 	var mine := extent_blocks(t)
 	for b in owner_of.keys():
@@ -216,13 +240,16 @@ func _update_blocks(t: Train) -> void:
 	if to_boundary > GRANT_DIST + t.v * 8.0:
 		t.limit_s = boundary - t.dir * SAFE
 		return
-	if owner_of[nxt] == BLOCK_NONE:
+	if owner_of[nxt] == BLOCK_NONE and not _reserved(t, nxt):
 		owner_of[nxt] = t.id
 		return
 	t.limit_s = boundary - t.dir * SAFE
 
 
 func _update_train(t: Train, dt: float) -> void:
+	if t.phase == Train.Phase.OFF:
+		_freight_wait(t)
+		return
 	t.horn_t = maxf(0.0, t.horn_t - dt)
 	t.scan_t -= dt
 	if t.scan_t <= 0.0:
@@ -268,10 +295,14 @@ func _may_depart(t: Train) -> bool:
 		return true
 	if owner_of[nxt] == t.id:
 		return true
-	if owner_of[nxt] == BLOCK_NONE:
+	if owner_of[nxt] == BLOCK_NONE and not _reserved(t, nxt):
 		owner_of[nxt] = t.id
 		return true
 	return false
+
+
+func _reserved(t: Train, block: String) -> bool:
+	return freight_reserve == block and not t.freight()
 
 
 func _depart(t: Train) -> void:
@@ -279,7 +310,9 @@ func _depart(t: Train) -> void:
 	var new_dir := _next_dir(t)
 	if new_dir != t.dir:
 		t.head -= t.dir * t.length
+	t.delay = maxf(0.0, clock - t.plan_t)
 	t.dir = new_dir
+	t.plan_arr = t.plan_t + nominal_run(t.station, LAYOUT[next_leg])
 	t.leg = next_leg
 	t.target = LAYOUT[next_leg]
 	t.phase = Train.Phase.RUN
@@ -300,9 +333,11 @@ func _next_dir(t: Train) -> float:
 
 
 func _run(t: Train, dt: float) -> void:
-	var stop_head := net.head_stop(t.target, t.dir, t.length)
+	var stop_head := _stop_head(t)
 	var d_stop := (stop_head - t.head) * t.dir
 	var cap := net.speed_cap
+	if t.freight():
+		cap = FREIGHT_SPEED
 	var step_ahead := 12.0
 	var x := 0.0
 	var reach := 260.0
@@ -331,6 +366,8 @@ func _run(t: Train, dt: float) -> void:
 		t.v = minf(cap, t.v + ACCEL * dt)
 	else:
 		t.v = maxf(cap, t.v - brake * dt)
+	if not t.freight():
+		t.delay = maxf(t.delay, clock - t.plan_arr)
 	var travel := t.v * dt
 	t.head += t.dir * travel
 	t.distance += travel
@@ -342,7 +379,62 @@ func _run(t: Train, dt: float) -> void:
 		_arrive(t, stop_head)
 
 
+func _stop_head(t: Train) -> float:
+	if t.freight():
+		return line.length - 6.0 if t.dir > 0.0 else 6.0 + t.length
+	return net.head_stop(t.target, t.dir, t.length)
+
+
+func _freight_wait(t: Train) -> void:
+	t.v = 0.0
+	if clock < t.depart_at:
+		return
+	var east := t.trip % 2 == 0
+	var block := "X1" if east else "X2"
+	freight_reserve = block
+	if owner_of[block] != BLOCK_NONE:
+		return
+	var span := t.length + 70.0
+	for o in trains:
+		if o == t or o.phase == Train.Phase.OFF:
+			continue
+		var e := o.extent()
+		if (east and e.x < span) or (not east and e.y > line.length - span):
+			return
+	if can_spawn.is_valid() and not bool(can_spawn.call(line.lane_pos(0.0 if east else line.length, 0 if east else 1))):
+		return
+	freight_reserve = ""
+	var want_dir := 1.0 if east else -1.0
+	if want_dir != t.dir:
+		t.car_kinds.reverse()
+		t.car_len.reverse()
+		t.car_flip.reverse()
+		t.car_seats.reverse()
+	t.dir = want_dir
+	t.head = t.length if east else line.length - t.length
+	t.v = 2.0
+	t.phase = Train.Phase.RUN
+	t.target = -2
+	t.limit_s = INF
+	t.obstacle_d = INF
+	t.emergency = false
+	t.trip += 1
+	owner_of[block] = t.id
+
+
+func _freight_done(t: Train) -> void:
+	t.phase = Train.Phase.OFF
+	t.v = 0.0
+	t.target = -1
+	t.depart_at = clock + FREIGHT_GAP_MIN + float(_hash(t.id + 11, t.trip) % int(FREIGHT_GAP_SPAN))
+	events.append({"type": "freight_gone", "train": t.id, "t": clock})
+
+
 func _arrive(t: Train, stop_head: float) -> void:
+	if t.freight():
+		_freight_done(t)
+		return
+	t.delay = maxf(0.0, clock - t.plan_arr)
 	t.head = stop_head
 	t.v = 0.0
 	t.phase = Train.Phase.DWELL
@@ -452,6 +544,8 @@ func _update_crossings(dt: float) -> void:
 		var demand := false
 		var clear_for := false
 		for t in trains:
+			if t.phase == Train.Phase.OFF:
+				continue
 			var e := t.extent()
 			if e.y > sc - 9.0 and e.x < sc + 9.0:
 				demand = true
@@ -518,7 +612,56 @@ func _update_signals() -> void:
 			var tr := trains[o]
 			if tr.dir == sd and (float(sg["s"]) - tr.head) * sd > 0.0 and not extent_blocks(tr).has(guarded):
 				state = 0
+		if state == 0:
+			var beyond := ""
+			if String(sg["guard"]) == "zone":
+				beyond = "X2" if sd > 0.0 else "X1"
+			if beyond != "" and owner_of.get(beyond, BLOCK_NONE) != BLOCK_NONE:
+				state = 1
+			elif String(sg["guard"]) != "zone" and _terminus_busy(sd):
+				state = 1
 		sg["state"] = state
+
+
+func _terminus_busy(sd: float) -> bool:
+	for t in trains:
+		if t.phase == Train.Phase.DWELL and t.station == (net.stations.size() - 1 if sd > 0.0 else 0):
+			return true
+	return false
+
+
+func departures(st: int, count: int) -> Array[Dictionary]:
+	var rows: Array[Dictionary] = []
+	var n := LAYOUT.size()
+	for t in trains:
+		if t.freight() or t.phase == Train.Phase.OFF:
+			continue
+		var e := _eta_for(t, st)
+		if e == INF:
+			continue
+		var at_leg := t.leg
+		var k0 := 0 if t.phase == Train.Phase.RUN else 1
+		if not (t.phase == Train.Phase.DWELL and t.station == st):
+			for k in range(k0, n + k0):
+				if LAYOUT[(t.leg + k) % n] == st:
+					at_leg = (t.leg + k) % n
+					break
+		var d := _next_dir_from(st, at_leg)
+		var dest := net.stations.size() - 1 if d > 0.0 else 0
+		var here := t.phase == Train.Phase.DWELL and t.station == st
+		rows.append({"time": e, "train": t.id, "dest": dest, "lane": net.lane_for(st, d), "delay": t.delay, "boarding": here and t.door > 0.1})
+	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return (-1.0 if bool(a["boarding"]) else float(a["time"])) < (-1.0 if bool(b["boarding"]) else float(b["time"])))
+	return rows.slice(0, count)
+
+
+func _next_dir_from(st: int, leg: int) -> float:
+	var term: String = net.stations[st]["terminus"]
+	if term == "start":
+		return 1.0
+	if term == "end":
+		return -1.0
+	var next_station: int = LAYOUT[(leg + 1) % LAYOUT.size()]
+	return 1.0 if next_station > st else -1.0
 
 
 func pair_gap(a: Train, b: Train) -> float:
@@ -537,15 +680,21 @@ func pair_gap(a: Train, b: Train) -> float:
 func _check_gaps() -> void:
 	for i in trains.size():
 		for j in range(i + 1, trains.size()):
+			if trains[i].phase == Train.Phase.OFF or trains[j].phase == Train.Phase.OFF:
+				continue
 			min_gap = minf(min_gap, pair_gap(trains[i], trains[j]))
 
 
 func eta(st: int) -> Dictionary:
 	var best := {"time": INF, "train": -1, "boarding": false, "dest": -1}
 	for t in trains:
+		if t.freight():
+			continue
 		if t.phase == Train.Phase.DWELL and t.station == st and t.door > 0.1:
 			return {"time": 0.0, "train": t.id, "boarding": true, "dest": _destination(t, st)}
 	for t in trains:
+		if t.freight():
+			continue
 		var e := _eta_for(t, st)
 		if e < float(best["time"]):
 			best = {"time": e, "train": t.id, "boarding": t.phase == Train.Phase.DWELL and t.station == st and t.door > 0.1, "dest": _destination(t, st)}

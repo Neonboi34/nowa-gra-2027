@@ -64,6 +64,8 @@ func use() -> void:
 		return
 	if InteriorState.active:
 		return
+	if player.train_use():
+		return
 	var pp := _pos2()
 	if yard != null:
 		var dog := yard.pet_dog(pp, PET_TIME, DOG_REACH)

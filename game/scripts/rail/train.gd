@@ -1,7 +1,7 @@
 class_name Train
 extends RefCounted
 
-enum Phase { DWELL, RUN }
+enum Phase { DWELL, RUN, OFF }
 
 const CAR_GAP := 0.5
 
@@ -39,6 +39,8 @@ var pending: Array[Dictionary] = []
 var trip := 0
 var distance := 0.0
 var holding_block := false
+var delay := 0.0
+var plan_arr := 0.0
 
 
 func lane() -> int:
@@ -85,6 +87,10 @@ func occupied_count() -> int:
 
 func destination_station(last: int) -> int:
 	return last if dir > 0.0 else 0
+
+
+func freight() -> bool:
+	return kind == "freight"
 
 
 func moving() -> bool:

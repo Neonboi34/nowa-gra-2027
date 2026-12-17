@@ -34,6 +34,9 @@ func _run() -> void:
 	_test_determinism()
 	_test_run_invariants()
 	_test_crossings()
+	_test_pedestrian_limit()
+	_test_signals_and_freight()
+	_test_disruption()
 	await _test_boarding()
 	print("%s trains (%d checks, %d failures)" % ["PASS" if failures == 0 else "FAIL", checks, failures])
 	quit(0 if failures == 0 else 1)
@@ -111,7 +114,8 @@ func _test_run_invariants() -> void:
 		sim.advance(dt, dt)
 		for k in sim.trains.size():
 			var t := sim.trains[k]
-			max_jump = maxf(max_jump, absf(t.head - t.dir * t.length * 0.5 - last[k]) - maxf(t.v, last_v[k]) * dt)
+			if t.phase != Train.Phase.OFF and last_phase[k] != Train.Phase.OFF:
+				max_jump = maxf(max_jump, absf(t.head - t.dir * t.length * 0.5 - last[k]) - maxf(t.v, last_v[k]) * dt)
 			last[k] = t.head - t.dir * t.length * 0.5
 			last_v[k] = t.v
 			vmax = maxf(vmax, t.v)
@@ -210,6 +214,7 @@ func _test_boarding() -> void:
 	var cv: TrainVisual = system.consists[0]
 	var train := cv.train
 	system.sim.obstacles = Callable()
+	system.ticket = true
 	system.debug_stage(1, 2, -1.0, true)
 	system.debug_run(0, 100.0, 1.0, 15.0)
 	system.sim.trains[0].target = 1
@@ -270,5 +275,206 @@ func _test_boarding() -> void:
 		_check(surface > 1.0 and absf(player.global_position.y - surface) < 0.6, "player stands on the platform (y %.2f)" % player.global_position.y)
 		_check(cam.is_iso() == was_iso, "camera mode restored after leaving")
 	_check(system.sim.collisions == 0, "no collisions during the ride")
+	await _test_tickets(main, system, player)
 	main.queue_free()
 	await process_frame
+
+
+func _test_pedestrian_limit() -> void:
+	var sim := _new_sim()
+	var net := sim.net
+	var c: Dictionary = net.crossings[0]
+	var cp: Vector3 = c["pos"]
+	var tg: Vector3 = c["tangent"]
+	var along := Vector2(tg.x, tg.z)
+	var across := Vector2(-along.y, along.x)
+	var centre := Vector2(cp.x, cp.z)
+	c["state"] = RailNetwork.OPEN
+	_check(RailNetwork.ped_limit(centre + across * 12.0, -across) == INF, "pedestrians walk freely over an open crossing")
+	c["state"] = RailNetwork.CLOSED
+	var far := RailNetwork.ped_limit(centre + across * 9.0, -across)
+	var near := RailNetwork.ped_limit(centre + across * (RailNetwork.PED_STOP + 0.001), -across)
+	_check(far > 0.0 and far < INF, "pedestrian slows toward a closed crossing (%.2f m/s)" % far)
+	_check(near < 0.5, "pedestrian stops at the barrier line (%.2f m/s)" % near)
+	_check(RailNetwork.ped_limit(centre + across * 12.0, across) == INF, "pedestrian walking away is not held")
+	_check(RailNetwork.ped_limit(centre + across * 2.5, -across) == INF, "pedestrian already on the track may clear it")
+	_check(RailNetwork.ped_limit(centre + across * 9.0 + along * 40.0, -across) == INF, "pedestrian off the road width is not held")
+	c["state"] = RailNetwork.OPEN
+
+
+func _test_signals_and_freight() -> void:
+	var sim := _new_sim()
+	var net := sim.net
+	var seen := {1.0: {}, -1.0: {}}
+	var freight_runs := 0
+	var freight_stops := 0
+	var freight_vmax := 0.0
+	var worst_gap := INF
+	var last_trip := {}
+	var dt := 0.1
+	for i in int(10800.0 / dt):
+		sim.advance(dt, dt)
+		for sg: Dictionary in net.signals:
+			(seen[float(sg["dir"])] as Dictionary)[int(sg["state"])] = true
+		for t in sim.trains:
+			if not t.freight():
+				continue
+			if t.phase == Train.Phase.DWELL:
+				freight_stops += 1
+			if t.phase == Train.Phase.RUN:
+				freight_vmax = maxf(freight_vmax, t.v)
+			if t.trip != int(last_trip.get(t.id, 0)):
+				last_trip[t.id] = t.trip
+				freight_runs += 1
+		for a in sim.trains.size():
+			for b in range(a + 1, sim.trains.size()):
+				if sim.trains[a].phase != Train.Phase.OFF and sim.trains[b].phase != Train.Phase.OFF:
+					worst_gap = minf(worst_gap, sim.pair_gap(sim.trains[a], sim.trains[b]))
+	for d in [1.0, -1.0]:
+		var states: Dictionary = seen[d]
+		_check(states.has(0) and states.has(2), "signals show green and red in direction %d" % int(d))
+		_check(states.has(1), "signals show yellow in direction %d" % int(d))
+	_check(freight_runs >= 3, "freight runs through the line (%d runs in 3 h)" % freight_runs)
+	_check(freight_stops == 0, "freight never stops at a platform")
+	_check(freight_vmax <= TrainSim.FREIGHT_SPEED + 0.3, "freight speed capped (%.1f m/s)" % freight_vmax)
+	_check(worst_gap > 0.0, "freight keeps its distance from passenger trains (%.1f m)" % worst_gap)
+	_check(sim.collisions == 0, "no collisions with freight on the line")
+
+
+func _test_disruption() -> void:
+	var sim := _new_sim()
+	var net := sim.net
+	var t := sim.trains[0]
+	for i in 6000:
+		sim.advance(0.1, 0.1)
+		if t.phase == Train.Phase.RUN and t.v > 9.0 and t.head * t.dir < 700.0 and t.dir > 0.0 and t.head > 120.0:
+			break
+	_check(t.phase == Train.Phase.RUN and t.v > 9.0, "test train is running at speed")
+	var block_s := t.head + t.dir * 210.0
+	var holder := {"on": true}
+	var spot := net.line.lane_pos(block_s, t.lane())
+	sim.obstacles = func(_from: Vector3, _radius: float) -> Array:
+		if holder["on"]:
+			return [{"pos": spot, "radius": 1.0, "node": null}]
+		return []
+	var horned := false
+	var stopped_at := INF
+	for i in 1200:
+		sim.advance(0.1, 0.1)
+		for e: Dictionary in sim.events:
+			if String(e["type"]) == "horn":
+				horned = true
+		sim.events.clear()
+		if t.v < 0.01:
+			stopped_at = t.head
+			break
+	_check(horned, "train sounds the horn for an obstacle on the track")
+	_check(stopped_at < INF and (block_s - stopped_at) * t.dir > 2.0, "train stops short of the obstacle (%.1f m)" % ((block_s - stopped_at) * t.dir))
+	var delay0 := t.delay
+	sim.advance(150.0, 0.1)
+	_check(t.v < 0.01, "train waits while the track is blocked")
+	_check(t.delay > delay0 + 60.0, "delay accumulates while waiting (%.0f s)" % t.delay)
+	var peak := t.delay
+	holder["on"] = false
+	sim.advance(60.0, 0.1)
+	_check(t.v > 0.5 or t.phase == Train.Phase.DWELL, "train resumes when the track is clear")
+	var last := peak
+	for i in 4500:
+		sim.advance(0.5, 0.1)
+		if t.phase == Train.Phase.DWELL and t.door > 0.9:
+			last = t.delay
+		peak = maxf(peak, t.delay)
+	_check(last < peak, "delay shrinks after later stops (peak %.0f s, now %.0f s)" % [peak, last])
+
+
+func _test_tickets(main: Node, system: TrainSystem, player: Player) -> void:
+	var wanted: Wanted = main.get("wanted")
+	player.place_at(Vector3(372.0, 0.0, 402.5))
+	system.debug_stage(0, 0, -1.0, true)
+	for i in 20:
+		await physics_frame
+	_check(system.conductors.has(0), "passenger train has a conductor")
+	_check(not system.conductors.has(2), "freight has no conductor")
+	var text := system.board_text(0)
+	_check(text.begins_with("DEPARTURES") and text.contains("Pl."), "departure board lists trains")
+	var tr := system.sim.trains[0]
+	tr.delay = 150.0
+	_check(system.board_text(0).contains("DELAYED +3 min") or system.board_text(1).contains("DELAYED"), "departure board shows delays")
+	tr.delay = 0.0
+	var machine: Dictionary = system.visuals.machines[0]
+	var mp: Vector3 = machine["pos"]
+	player.place_at(mp + Vector3(0.0, 0.0, 1.0))
+	for i in 5:
+		await physics_frame
+	player.money = 100
+	system.ticket = false
+	_check(system.train_prompt().contains("Buy ticket"), "ticket machine prompt")
+	_check(system.use_outside(), "ticket machine accepts the interaction")
+	_check(system.ticket and player.money == 100 - TrainSystem.TICKET_PRICE, "ticket bought with cash")
+	system.ticket = false
+	player.money = 2
+	system.use_outside()
+	_check(not system.ticket and player.money == 2, "no ticket without enough cash")
+	player.place_at(Vector3(372.0, 0.0, 402.5))
+	for i in 5:
+		await physics_frame
+	system.debug_stage(0, 0, -1.0, true)
+	for i in 5:
+		await physics_frame
+	player.money = 100
+	system.ticket = false
+	system.debug_ride(0, 1)
+	var k: TrainConductor = system.conductors[0]
+	k.attach(player.rider.car, player.rider.local.z + 0.6)
+	for i in 400:
+		await physics_frame
+		if system.asking:
+			break
+	_check(system.asking, "conductor asks for a ticket")
+	_check(player.rider.prompt().contains("Pay fine"), "ticket check prompt offers the fine")
+	player.rider.use()
+	_check(system.ticket and player.money == 100 - TrainSystem.FINE and not system.asking, "paying the fine gives a ticket")
+	player.rider.force_exit()
+	await physics_frame
+	system.debug_stage(0, 0, -1.0, false)
+	for i in 5:
+		await physics_frame
+	player.money = 100
+	system.debug_ride(0, 1)
+	system.ticket = false
+	k = system.conductors[0]
+	k.attach(player.rider.car, player.rider.local.z + 0.6)
+	var stars := wanted.level if wanted != null else 0.0
+	for i in 400:
+		await physics_frame
+		if system.asking:
+			break
+	system.refuse_ticket()
+	_check(system.eject_pending and (wanted == null or wanted.level > stars), "refusing the fine alerts the police")
+	for i in 30:
+		await physics_frame
+	_check(player.in_train(), "player stays aboard until the doors open")
+	tr.door_cmd = true
+	for i in 400:
+		await physics_frame
+		if not player.in_train():
+			break
+	_check(not player.in_train() and not system.eject_pending, "conductor throws the player off at the next stop")
+	var ft := system.sim.trains[2]
+	ft.phase = Train.Phase.RUN
+	ft.dir = 1.0
+	ft.head = 150.0
+	ft.v = 6.0
+	ft.target = -2
+	for i in 20:
+		await physics_frame
+	_check(system.consists.has(2) and (system.consists[2] as TrainVisual).cars.size() == ft.car_kinds.size(), "freight consist is built from locomotive and wagons")
+	ft.phase = Train.Phase.OFF
+	ft.depart_at = system.sim.clock + 1.0e6
+	for i in 5:
+		await physics_frame
+	_check(not system.consists.has(2), "freight consist is freed when it leaves the line")
+	var pf: Dictionary = system.net.platforms[0]
+	var gate := system._entrance(pf)
+	var centre := system._platform_center(pf)
+	_check(Vector2(gate.x - centre.x, gate.z - centre.z).length() > 30.0, "platform arrivals come from an entrance away from the platform")

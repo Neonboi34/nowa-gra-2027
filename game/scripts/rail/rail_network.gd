@@ -3,6 +3,7 @@ extends RefCounted
 
 const EDGE := 1.72
 const RAMP := 7.5
+const PED_STOP := 4.6
 const FLOOR := TrainMeshes.FLOOR
 const STOP_MARGIN := 3.2
 const OPEN := 0
@@ -190,6 +191,32 @@ func closest_station(p: Vector3) -> int:
 
 func crossing_closed(c: Dictionary) -> bool:
 	return int(c["state"]) != OPEN
+
+
+static func ped_limit(pos: Vector2, dir: Vector2) -> float:
+	var net := inst
+	if net == null:
+		return INF
+	var best := INF
+	for c: Dictionary in net.crossings:
+		if int(c["state"]) == OPEN:
+			continue
+		var cp: Vector3 = c["pos"]
+		var tg: Vector3 = c["tangent"]
+		var along_dir := Vector2(tg.x, tg.z)
+		var across_dir := Vector2(-along_dir.y, along_dir.x)
+		var rel := pos - Vector2(cp.x, cp.z)
+		if absf(rel.dot(along_dir)) > float(c["w"]) * 0.5 + 6.0:
+			continue
+		var across := rel.dot(across_dir)
+		var toward := -signf(across) * dir.dot(across_dir)
+		if toward < 0.2 or absf(across) < PED_STOP:
+			continue
+		var room := absf(across) - PED_STOP
+		if room > 6.0:
+			continue
+		best = minf(best, sqrt(2.0 * 3.0 * maxf(room, 0.0)))
+	return best
 
 
 static func hold_limit(front: Vector2, fwd: Vector2, spd: float) -> float:

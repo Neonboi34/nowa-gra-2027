@@ -3,10 +3,17 @@ extends Node
 
 const VIEW_IN := 300.0
 const VIEW_OUT := 380.0
-const WAIT_NEAR := 24.0
 const WAIT_FAR := 85.0
 const WAIT_FREE := 140.0
 const FLOOR := TrainMeshes.FLOOR
+const TICKET_PRICE := 6
+const FINE := 40
+const MACHINE_REACH := 2.1
+const ASK_TIME := 14.0
+const ANNOUNCE_RANGE := 70.0
+const ENTRANCE_DIST := 34.0
+const ARRIVAL_WINDOW := 75.0
+const ARRIVAL_SPAWN_MIN := 42.0
 
 var net: RailNetwork
 var sim: TrainSim
@@ -26,6 +33,16 @@ var _expected_hour := 0.0
 var _wait_t := 0.0
 var _board_queue: Array[Dictionary] = []
 var hits := 0
+var wanted: Wanted
+var ticket := false
+var asking := false
+var ask_t := 0.0
+var eject_pending := false
+var checked := false
+var conductors: Dictionary = {}
+var _was_riding := false
+var _board_t := 0.0
+var _seek_t := 0.0
 
 
 func setup(n: RailNetwork, p: Player, c: TopDownCamera, h: Hud, a: Atmosphere) -> void:
@@ -45,6 +62,7 @@ func setup(n: RailNetwork, p: Player, c: TopDownCamera, h: Hud, a: Atmosphere) -
 	else:
 		sim.advance(60.0, 0.5)
 	sim.obstacles = _collect_obstacles
+	sim.can_spawn = _spawn_ok
 	visuals = RailVisuals.new()
 	visuals.name = "RailVisuals"
 	add_child(visuals)
@@ -77,11 +95,19 @@ func _sync_clock(delta: float) -> void:
 		_expected_hour = Atmosphere.hour
 
 
+func _spawn_ok(p: Vector3) -> bool:
+	if player == null:
+		return true
+	return Vector2(p.x - player.global_position.x, p.z - player.global_position.z).length() > VIEW_OUT
+
+
 func _physics_process(delta: float) -> void:
 	_sync_clock(delta)
 	sim.advance(delta)
 	_handle_events()
 	_update_consists()
+	_update_ride(delta)
+	_update_boards(delta)
 	var dark := Atmosphere.lights_on
 	for id in consists:
 		var cv: TrainVisual = consists[id]
@@ -101,6 +127,10 @@ func _rider_ok() -> bool:
 func _update_consists() -> void:
 	var focus := player.global_position if player != null else Vector3.ZERO
 	for t in sim.trains:
+		if t.phase == Train.Phase.OFF:
+			if consists.has(t.id):
+				_free_consist(t.id)
+			continue
 		var mid := net.line.lane_pos(t.car_s(t.car_kinds.size() / 2), t.lane())
 		var d := Vector2(mid.x - focus.x, mid.z - focus.z).length()
 		var riding := rider.active and rider.train == t
@@ -110,6 +140,9 @@ func _update_consists() -> void:
 			add_child(cv)
 			cv.build(t, net.line, rng)
 			consists[t.id] = cv
+			if not t.freight():
+				var k := TrainConductor.make(rng, self, t, cv.cars[(t.id * 2 + t.trip) % cv.cars.size()])
+				conductors[t.id] = k
 		elif consists.has(t.id) and d > VIEW_OUT and not riding:
 			_free_consist(t.id)
 
@@ -117,6 +150,7 @@ func _update_consists() -> void:
 func _free_consist(id: int) -> void:
 	var cv: TrainVisual = consists[id]
 	consists.erase(id)
+	conductors.erase(id)
 	cv.queue_free()
 
 
@@ -141,6 +175,8 @@ func neighbour_car(t: Train, car: TrainCar, sign_z: float) -> TrainCar:
 func train_marks() -> PackedVector2Array:
 	var out := PackedVector2Array()
 	for t in sim.trains:
+		if t.phase == Train.Phase.OFF:
+			continue
 		var p := net.line.lane_pos(t.car_s(t.car_kinds.size() / 2), t.lane())
 		out.append(Vector2(p.x, p.z))
 	return out
@@ -167,6 +203,8 @@ func train_prompt() -> String:
 	if player == null or player.vehicle != null or player.riding != null or player.dead:
 		return ""
 	var pp := player.global_position
+	if _near_machine() >= 0:
+		return "[F] Buy ticket (%d zł)" % TICKET_PRICE if not ticket else "You already have a ticket"
 	var near := -1
 	for pf: Dictionary in net.platforms:
 		var rel := Vector2(pp.x, pp.z) - (pf["origin"] as Vector2)
@@ -177,13 +215,21 @@ func train_prompt() -> String:
 			break
 	if near < 0:
 		return ""
-	var e := sim.eta(near)
-	if float(e["time"]) == INF:
+	var rows := sim.departures(near, 1)
+	if rows.is_empty():
 		return ""
-	var dest: String = net.stations[int(e["dest"])]["name"]
-	if bool(e["boarding"]):
-		return "Train to %s - doors open, walk in to board" % dest
-	return "Next train to %s in %s" % [dest, _fmt_time(float(e["time"]))]
+	var row := rows[0]
+	var dest: String = net.stations[int(row["dest"])]["name"]
+	var late := _late_text(float(row["delay"]))
+	if bool(row["boarding"]):
+		return "Train to %s - doors open, walk in to board%s" % [dest, late]
+	return "Next train to %s in %s%s" % [dest, _fmt_time(float(row["time"])), late]
+
+
+func _late_text(delay: float) -> String:
+	if delay < 60.0:
+		return ""
+	return " (delayed +%d min)" % maxi(1, roundi(delay / 60.0))
 
 
 func _scan_boarding() -> void:
@@ -232,6 +278,8 @@ func _handle_events() -> void:
 			"chime_open", "chime_close", "horn":
 				if cv != null:
 					cv.play_event(String(e["type"]))
+				if String(e["type"]) != "horn":
+					_announce(id, String(e["type"]) == "chime_open")
 			"alight":
 				if cv != null:
 					_alight_folk(cv, int(e["car"]), int(e["seat"]))
@@ -309,7 +357,7 @@ func _alight_folk(cv: TrainVisual, ci: int, seat_i: int) -> void:
 		var rel := Vector2(out.x, out.z) - (pf["origin"] as Vector2)
 		var a := rel.dot(pf["t"] as Vector2)
 		var ramp: int = pf["ramp_end"]
-		var a_goal := (float(pf["len"]) + RailNetwork.RAMP + 16.0) if ramp > 0 else -(RailNetwork.RAMP + 16.0)
+		var a_goal := (float(pf["len"]) + RailNetwork.RAMP + ENTRANCE_DIST) if ramp > 0 else -(RailNetwork.RAMP + ENTRANCE_DIST)
 		var l_goal := float(pf["l0"]) + 1.4 + rng.randf() * 1.6
 		var origin: Vector2 = pf["origin"]
 		var q1 := origin + (pf["t"] as Vector2) * a + (pf["o"] as Vector2) * (float(pf["l0"]) + 1.0)
@@ -383,16 +431,39 @@ func _refresh_waiting() -> void:
 					f.set_meta("boarding", true)
 					_board_queue.append({"t": 0.4 + rng.randf() * 5.0, "folk": f, "pi": pi, "train": docked.id})
 			continue
-		if d < WAIT_FAR and d > WAIT_NEAR and arr.size() < _wait_target(pi) and docked == null and rng.randf() < 0.5:
+		if d < WAIT_FAR and arr.size() < _wait_target(pi) and docked == null and rng.randf() < 0.5:
+			var rows := sim.departures(int(pf["station"]), 1)
+			if rows.is_empty() or float(rows[0]["time"]) > ARRIVAL_WINDOW or int(rows[0]["lane"]) != int(pf["lane"]):
+				continue
+			var gate := _entrance(pf)
+			if Vector2(gate.x - pp.x, gate.z - pp.z).length() < ARRIVAL_SPAWN_MIN:
+				continue
 			var f := TrainFolk.make(rng)
 			add_child(f)
 			var a := (float(pf["len"]) - 6.0) * rng.randf() + 3.0
 			var l := float(pf["l0"]) + 1.2 + rng.randf() * (float(pf["l1"]) - float(pf["l0"]) - 2.0)
 			var q := (pf["origin"] as Vector2) + (pf["t"] as Vector2) * a + (pf["o"] as Vector2) * l
 			var face := -(pf["o"] as Vector2)
-			f.stand_at(Vector3(q.x, float(pf["y"]) + FLOOR, q.y), atan2(-face.x, -face.y))
+			f.stand_at(gate, 0.0)
 			f.wait_station = int(pf["station"])
+			f.face_yaw = atan2(-face.x, -face.y)
 			arr.append(f)
+			var spot := Vector3(q.x, float(pf["y"]) + FLOOR, q.y)
+			var on_the_way: Array[Vector3] = [Vector3(gate.x, spot.y, gate.z), spot]
+			f.walk_path(on_the_way, _on_arrived)
+
+
+func _entrance(pf: Dictionary) -> Vector3:
+	var ramp: int = pf["ramp_end"]
+	var a := (float(pf["len"]) + RailNetwork.RAMP + ENTRANCE_DIST) if ramp > 0 else -(RailNetwork.RAMP + ENTRANCE_DIST)
+	var l := (float(pf["l0"]) + float(pf["l1"])) * 0.5
+	var q := (pf["origin"] as Vector2) + (pf["t"] as Vector2) * a + (pf["o"] as Vector2) * l
+	return Vector3(q.x, WorldChunk.ground_height(q.x, q.y), q.y)
+
+
+func _on_arrived(f: TrainFolk) -> void:
+	if is_instance_valid(f):
+		f.rotation.y = f.face_yaw
 
 
 func _docked_train(pi: int) -> Train:
@@ -462,6 +533,165 @@ func _on_boarded(f: TrainFolk) -> void:
 			if sim.claim_seat(cv.train, ci, pick, 1):
 				cv.spawn_seated(cv.cars[ci], pick, rng)
 	f.queue_free()
+
+
+func _near_machine() -> int:
+	if player == null or visuals == null:
+		return -1
+	var pp := player.global_position
+	for m: Dictionary in visuals.machines:
+		var mp: Vector3 = m["pos"]
+		if Vector2(pp.x - mp.x, pp.z - mp.z).length() < MACHINE_REACH and absf(pp.y - mp.y) < 1.6:
+			return int(m["station"])
+	return -1
+
+
+func use_outside() -> bool:
+	if rider.active or player == null or player.dead:
+		return false
+	if _near_machine() < 0:
+		return false
+	buy_ticket()
+	return true
+
+
+func buy_ticket() -> void:
+	if ticket:
+		hud_toast("You already have a ticket.")
+	elif player.money < TICKET_PRICE:
+		hud_toast("Not enough cash for a ticket.")
+	else:
+		player.money -= TICKET_PRICE
+		ticket = true
+		hud_toast("Ticket bought (%d zł)." % TICKET_PRICE)
+
+
+func hud_toast(text: String) -> void:
+	if hud != null:
+		hud.toast(text)
+
+
+func answer_fine() -> void:
+	if not asking:
+		return
+	if player.money < FINE:
+		hud_toast("Not enough cash for the fine. Space to refuse.")
+		return
+	player.money -= FINE
+	ticket = true
+	checked = true
+	asking = false
+	hud_toast("Fine paid (%d zł). Conductor: Keep the receipt." % FINE)
+
+
+func refuse_ticket() -> void:
+	asking = false
+	checked = true
+	eject_pending = true
+	hud_toast("Conductor: Then you get off at the next stop. Police are on their way.")
+	if wanted != null and player != null:
+		wanted.report(0.5, player.global_position)
+
+
+func eject_done() -> void:
+	eject_pending = false
+	hud_toast("The conductor threw you off the train.")
+
+
+func _update_ride(delta: float) -> void:
+	var riding := rider.active
+	if riding and not _was_riding:
+		checked = ticket
+		asking = false
+		eject_pending = false
+		_seek_t = 6.0
+	elif not riding and _was_riding:
+		ticket = false
+		asking = false
+		eject_pending = false
+	_was_riding = riding
+	for id in conductors.keys():
+		var k: TrainConductor = conductors[id]
+		if not is_instance_valid(k):
+			conductors.erase(id)
+			continue
+		var seeking := false
+		var tcar: TrainCar = null
+		var tz := 0.0
+		if riding and rider.train.id == id and not checked and not asking and _seek_t <= 0.0:
+			seeking = true
+			tcar = rider.car
+			tz = rider.local.z
+		k.update(delta, tcar, tz, seeking)
+	if not riding:
+		return
+	_seek_t = maxf(_seek_t - delta, 0.0)
+	var kd: TrainConductor = conductors.get(rider.train.id)
+	if kd != null and not checked and not asking and kd.car == rider.car and absf(kd.z - rider.local.z) < TrainConductor.REACH + 0.4:
+		if ticket:
+			checked = true
+			hud_toast("Conductor: Thank you.")
+		else:
+			asking = true
+			ask_t = ASK_TIME
+			hud_toast("Conductor: Ticket, please!")
+	if asking:
+		ask_t -= delta
+		if Input.is_action_just_pressed("dodge") or ask_t <= 0.0:
+			refuse_ticket()
+	if eject_pending and rider.train.phase == Train.Phase.DWELL and rider.train.door > 0.8:
+		rider.eject()
+
+
+func _update_boards(delta: float) -> void:
+	_board_t -= delta
+	if _board_t > 0.0 or visuals == null:
+		return
+	_board_t = 1.0
+	var pp := player.global_position if player != null else Vector3.ZERO
+	for bd: Dictionary in visuals.boards:
+		var i: int = bd["station"]
+		var bp: Vector3 = bd["pos"]
+		if Vector2(bp.x - pp.x, bp.z - pp.z).length() > 160.0:
+			continue
+		visuals.set_board(i, board_text(i))
+
+
+func board_text(st: int) -> String:
+	var lines: PackedStringArray = ["DEPARTURES"]
+	for row in sim.departures(st, 3):
+		var dest: String = net.stations[int(row["dest"])]["name"]
+		var when := "BOARDING" if bool(row["boarding"]) else _fmt_time(float(row["time"]))
+		lines.append("%s  Pl.%d  %s" % [dest, int(row["lane"]) + 1, when])
+		var delay := float(row["delay"])
+		if delay >= 60.0:
+			lines.append("   DELAYED +%d min" % maxi(1, roundi(delay / 60.0)))
+	return "\n".join(lines)
+
+
+func _announce(id: int, arriving: bool) -> void:
+	if player == null or rider.active or hud == null:
+		return
+	var t := sim.trains[id]
+	if t.station < 0:
+		return
+	var pf := net.platform_for(t.station, net.lane_for(t.station, t.dir))
+	if pf.is_empty():
+		return
+	var c := _platform_center(pf)
+	if Vector2(c.x - player.global_position.x, c.z - player.global_position.z).length() > ANNOUNCE_RANGE:
+		return
+	var dest := ""
+	var lane := 0
+	for row in sim.departures(t.station, 3):
+		if int(row["train"]) == id:
+			dest = net.stations[int(row["dest"])]["name"]
+			lane = int(row["lane"])
+			break
+	if dest.is_empty():
+		return
+	var word := "arriving at" if arriving else "departing from"
+	hud.toast("Train to %s %s platform %d%s" % [dest, word, lane + 1, _late_text(t.delay)])
 
 
 func debug_stage(id: int, station: int, dir: float, open: bool, depart_in: float = 1.0e6) -> void:

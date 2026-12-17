@@ -1,0 +1,167 @@
+{
+ "spots": [
+  {
+   "name": "conductor",
+   "x": 365.05,
+   "z": 395.2,
+   "mode": "top",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.8,
+   "yaw": 0,
+   "tilt": 0.0,
+   "train": {
+    "id": 0,
+    "station": 0,
+    "dir": -1,
+    "open": true,
+    "depart": 1000000.0
+   },
+   "actions": [
+    {
+     "teleport": [
+      365.05,
+      395.2
+     ]
+    },
+    {
+     "wait": 20
+    },
+    {
+     "hud": true
+    },
+    {
+     "hold": "move_down",
+     "frames": 330
+    },
+    {
+     "wait": 20
+    },
+    {
+     "snap": "0_in_car"
+    },
+    {
+     "wait": 900
+    },
+    {
+     "snap": "1_conductor"
+    },
+    {
+     "wait": 120
+    },
+    {
+     "snap": "2_ask"
+    }
+   ]
+  },
+  {
+   "name": "a_platform_board",
+   "x": 372,
+   "z": 398.5,
+   "mode": "low",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.5,
+   "yaw": 45,
+   "tilt": 0.0,
+   "train": {
+    "id": 0,
+    "station": 1,
+    "dir": 1,
+    "open": false
+   }
+  },
+  {
+   "name": "a_board_east",
+   "x": 392,
+   "z": 397,
+   "mode": "top",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.6,
+   "yaw": 0,
+   "tilt": 0.0,
+   "train": {
+    "id": 0,
+    "station": 1,
+    "dir": 1,
+    "open": false
+   }
+  },
+  {
+   "name": "a_board_west",
+   "x": 350,
+   "z": 397,
+   "mode": "top",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.6,
+   "yaw": 0,
+   "tilt": 0.0,
+   "train": {
+    "id": 0,
+    "station": 1,
+    "dir": 1,
+    "open": false
+   }
+  },
+  {
+   "name": "a_machine_low",
+   "x": 366,
+   "z": 399.5,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.45,
+   "yaw": 45,
+   "tilt": 0.0,
+   "train": {
+    "id": 0,
+    "station": 1,
+    "dir": 1,
+    "open": false
+   }
+  },
+  {
+   "name": "freight_iso",
+   "x": 540,
+   "z": 402,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.9,
+   "yaw": 45,
+   "tilt": 0.0,
+   "train": {
+    "id": 2,
+    "s": 200,
+    "dir": 1,
+    "speed": 12
+   }
+  },
+  {
+   "name": "freight_night",
+   "x": 560,
+   "z": 402,
+   "mode": "iso",
+   "hour": 22,
+   "weather": "clear",
+   "player": true,
+   "zoom": 0.9,
+   "yaw": 45,
+   "tilt": 0.0,
+   "train": {
+    "id": 2,
+    "s": 230,
+    "dir": 1,
+    "speed": 12
+   }
+  }
+ ]
+}
