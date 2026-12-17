@@ -24,6 +24,8 @@ var _sparks: Array = []
 var extras: Array = []
 var _bars: MeshInstance3D
 var _pedals: Array[MeshInstance3D] = []
+var bar_bend := 0.0
+var _steer := 0.0
 
 
 func setup(v: Vehicle) -> void:
@@ -66,7 +68,7 @@ func setup(v: Vehicle) -> void:
 			if pair < 0:
 				extras.append(mi)
 				continue
-			parts.append({"kind": WHEEL, "node": mi, "pos": mi.position, "hp": PART_HP[WHEEL] * hpk, "index": pair * 2 + si, "lie": r * 0.35, "single": hx == 0.0})
+			parts.append({"kind": WHEEL, "node": mi, "pos": mi.position, "hp": PART_HP[WHEEL] * hpk, "index": pair * 2 + si, "lie": r * 0.35, "single": hx == 0.0, "r": r, "spin": 0.0})
 	var bs: Dictionary = sp["bumpers"]
 	if bs["style"] != "none":
 		var bk := "bumper_%.2f" % float(bs["w"])
@@ -211,13 +213,23 @@ func set_crank(angle: float) -> void:
 		_pedals[i].position = Vector3((-1.0 if i == 0 else 1.0) * float(feet[2]), float(feet[0]) - sin(phase) * radius - 0.02, float(feet[1]) - cos(phase) * radius)
 
 
-func steer_wheels(angle: float) -> void:
+func steer_wheels(angle: float, roll_dist := 0.0) -> void:
+	_steer = angle
 	if _bars:
-		_bars.rotation.y = -angle * 0.45 / vehicle.steer_max
+		_bars.rotation = Vector3(0.0, -angle * 0.45 / vehicle.steer_max + bar_bend, bar_bend * 0.5)
 	for p in parts:
-		if p["kind"] == WHEEL and int(p["index"]) < 2 and p.has("node"):
-			var n := p["node"] as Node3D
-			n.rotation = Vector3(0, -angle + bend[int(p["index"])], n.rotation.z)
+		if p["kind"] == WHEEL and p.has("node"):
+			if roll_dist != 0.0:
+				p["spin"] = fposmod(float(p["spin"]) + roll_dist / float(p["r"]), TAU)
+			_pose_wheel(p)
+
+
+func _pose_wheel(p: Dictionary) -> void:
+	var i := int(p["index"])
+	var b := bend[i]
+	var yaw := (-_steer if i < 2 else 0.0) + b
+	var roll_z := PI * 0.5 + absf(b) * 0.6 * (-1.0 if i % 2 == 0 else 1.0) * (1.0 if b != 0.0 else 0.0)
+	(p["node"] as Node3D).basis = Basis.from_euler(Vector3(0.0, yaw, roll_z)) * Basis(Vector3.UP, float(p["spin"]))
 
 
 func bend_wheel(i: int, amount: float) -> void:
@@ -226,8 +238,13 @@ func bend_wheel(i: int, amount: float) -> void:
 	bend[i] = clampf(bend[i] + amount, -0.4, 0.4)
 	for p in parts:
 		if p["kind"] == WHEEL and int(p["index"]) == i and p.has("node"):
-			var n := p["node"] as Node3D
-			n.rotation = Vector3(0, n.rotation.y if i < 2 else bend[i], PI * 0.5 + absf(bend[i]) * 0.6 * (-1.0 if i % 2 == 0 else 1.0))
+			_pose_wheel(p)
+
+
+func bend_bars(amount: float) -> void:
+	bar_bend = clampf(bar_bend + amount, -0.6, 0.6)
+	if _bars:
+		_bars.rotation = Vector3(0.0, -_steer * 0.45 / vehicle.steer_max + bar_bend, bar_bend * 0.5)
 
 
 func axle_toe(front: bool) -> float:
@@ -246,6 +263,13 @@ func detach(p: Dictionary, dv: float) -> void:
 
 
 func rebuild() -> void:
+	if _bars:
+		_bars.queue_free()
+		_bars = null
+	for pd in _pedals:
+		pd.queue_free()
+	_pedals.clear()
+	bar_bend = 0.0
 	for p in parts:
 		if p.has("node") and p["kind"] != HEAD and p["kind"] != TAIL:
 			(p["node"] as Node).queue_free()

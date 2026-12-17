@@ -358,6 +358,7 @@ func _apply_drive_input() -> void:
 	var b := Input.get_action_strength("move_down")
 	var s := Input.get_action_strength("move_right") - Input.get_action_strength("move_left")
 	vehicle.set_controls(t, b, s, Input.is_action_pressed("handbrake"))
+	vehicle.sprint_want = vehicle.kind == "bike" and Input.is_action_pressed("run")
 
 
 var _move_latch := InputLatch.new()

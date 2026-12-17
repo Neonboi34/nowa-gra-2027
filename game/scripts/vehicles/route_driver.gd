@@ -512,6 +512,8 @@ func _bus_ai_step(delta: float) -> void:
 
 	hold_red = false
 	_hold_blk = null
+	var rail_lim := RailNetwork.hold_limit(Vector2(vehicle.global_position.x, vehicle.global_position.z) + fwd * (vehicle.cg_to_rear + vehicle.length * 0.5), fwd, spd)
+	want = minf(want, rail_lim)
 	if traffic:
 		want = minf(want, _junction_limit(spd, delta))
 		var front := progress + wb + vehicle.length * 0.5 - vehicle.cg_to_front
@@ -567,6 +569,9 @@ func _bus_ai_step(delta: float) -> void:
 	if want == 0.0 and absf(spd) < 0.6:
 		b = 0.0
 		t = 0.0
+	if rail_lim < INF and spd > rail_lim + 0.3:
+		t = 0.0
+		b = maxf(b, clampf((spd - rail_lim) * 0.7, 0.3, 1.0))
 	vehicle.set_controls(t, b, steer_cmd, false)
 	var p2 := Vector2(vehicle.global_position.x, vehicle.global_position.z)
 	if waiting > 0.0 or p2.distance_to(_still_anchor) > 4.0:
