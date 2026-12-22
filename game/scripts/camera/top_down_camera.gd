@@ -713,6 +713,11 @@ func _player_hidden(actor: Dictionary) -> bool:
 	return n >= EggMath.BLOCK_POINTS
 
 
+static func drive_zoom_floor(two_wheel: bool, speed: float) -> float:
+	var base := lerpf(0.48 if two_wheel else 0.64, 0.76, smoothstep(1.0, 14.0 if two_wheel else 10.0, speed))
+	return base + 0.12 * smoothstep(3.0, 22.0, speed)
+
+
 func _camera_step(delta: float) -> void:
 	if target == null:
 		return
@@ -735,7 +740,7 @@ func _camera_step(delta: float) -> void:
 		_drive_trim = 0.0
 		_drive_side = 0.0
 	_drive_mix = lerpf(_drive_mix, 1.0 if driving and _chase else 0.0, 1.0 - exp(-3.5 * delta))
-	_drive_zoom = lerpf(_drive_zoom, 0.76 + 0.12 * cruise if driving else 0.0, 1.0 - exp(-4.0 * delta))
+	_drive_zoom = lerpf(_drive_zoom, drive_zoom_floor(v.two_wheel, speed) if driving else 0.0, 1.0 - exp(-4.0 * delta))
 	_zoom_s = lerpf(_zoom_s, maxf(zoom, _drive_zoom), 1.0 - exp(-8.0 * delta))
 	_tilt_step(delta)
 	var low := _low_goal()

@@ -3,6 +3,7 @@ extends Node3D
 
 signal car_spawned(v: Vehicle)
 
+const ThreatResponse := preload("res://scripts/traffic/threat_response.gd")
 const FILL_GAP := 18.0
 const MAST_MIN_W := 9.0
 const LAMP_COLORS := [Color(0.25, 1.0, 0.35), Color(1.0, 0.78, 0.1), Color(1.0, 0.15, 0.1)]
@@ -38,6 +39,7 @@ var _patrols: Array = []
 var _tick := 0.0
 var _fill := ArrivalFill.new()
 var _obs_tick := 0.0
+var _threat_tick := 0.0
 var _seed := 1
 var _lights: Dictionary = {}
 var _near: Array = []
@@ -124,12 +126,31 @@ func _traffic_step(delta: float) -> void:
 		_cleanup()
 		_spawn_some()
 		_update_lights()
+	_scan_threats(delta)
 	_res_t -= delta
 	if _res_t <= 0.0:
 		_res_t = 0.5
 		_resolve_deadlocks(0.5)
 	_paint_lamps()
 	net.turns.step_warm()
+
+
+func _scan_threats(delta: float) -> void:
+	var pl := focus as Player
+	if pl == null or not pl.aiming or pl.vehicle != null or not pl.rifle_selected():
+		return
+	_threat_tick -= delta
+	if _threat_tick > 0.0:
+		return
+	_threat_tick = 0.1
+	var from := Vector2(pl.global_position.x, pl.global_position.z)
+	for c in cars:
+		if not is_instance_valid(c):
+			continue
+		var v := c as Vehicle
+		var drv := v.driver as TrafficDriver
+		if drv != null and not (drv is PoliceDriver) and drv.enabled and ThreatResponse.sees(v, from, pl._aim_dir):
+			drv.threaten(pl)
 
 
 func _focus_pos() -> Vector2:
@@ -321,6 +342,7 @@ func _spawn_car(lane: int, d: float, p: Vector2, dir: Vector2, room := 0.0) -> b
 		car.name = "Traffic%d" % _seed
 	add_child(car)
 	car.global_transform = Transform3D(Basis(Vector3.UP, atan2(-dir.x, -dir.y)), Terrain.at2(p))
+	car.reset_physics_interpolation()
 	car.surface_query = streamer.surface_at
 	var drv: TrafficDriver
 	if police:

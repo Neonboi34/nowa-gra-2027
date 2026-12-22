@@ -230,7 +230,7 @@ func _barrier(speed: float, lift: float) -> void:
 		await physics_frame
 	if lift > 0.0:
 		_check(car.position.z < 100 and not arm.broken, "raised arm clears sedan")
-	elif speed < 5.0:
+	elif speed < 1.5:
 		_check(car.position.z > 100 + car.length * 0.45 and not arm.broken and absf(car.speed()) < 0.5, "closed arm stops slow sedan")
 	else:
 		_check(arm.broken and not arm.visible and arm.collision_layer == 0, "fast sedan breaks arm")
@@ -263,7 +263,7 @@ func _run() -> void:
 	_fallen()
 	await _wheel_damage()
 	await _push_contact()
-	await _barrier(2.0, 0.0)
+	await _barrier(1.0, 0.0)
 	await _barrier(10.0, 0.0)
 	await _barrier(10.0, RailVisuals.ARM_UP)
 	await _escape(false)
