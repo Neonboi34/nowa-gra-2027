@@ -686,3 +686,4 @@ The breakable chunk hooks cover streamed props and tree trunks, including kind 2
 - test_fleet_unique compares 48 sections per body and counts complete vehicle meshes including detachable parts. The original 76 base vehicles averaged 11605 triangles.
 - Physics runs at 120 Hz: frame time = F / (1 - 0.12 * tick_ms), so a tick over ~4 ms collapses the frame rate to 30. Check `phys/f` first. Parked cars wake only for vehicles on course (`ParkingManager._on_course`), the bag strap mesh rebuilds every third frame, far flocks tick at 16 Hz, traffic is capped at 34.
 - Trains: passengers are skipped by `_run_over_checks`. Slides ignore ledges (`Player._on_ledge`), otherwise a quay throws the swimmer back.
+- Never iterate a Dictionary whose keys are objects that may be freed: with many freed keys the loop never ends (test_kerb_flow hung this way). Key by `get_instance_id()`.
