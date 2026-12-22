@@ -17,6 +17,7 @@ var wants_despawn := false
 var rng := RandomNumberGenerator.new()
 var aggression := 1.0
 var response := preload("res://scripts/traffic/crash_response.gd").new()
+var threat: RefCounted
 var reason := ""
 var blocked_by: Node3D = null
 var stopped_t := 0.0
@@ -121,6 +122,7 @@ func speed_limit_of(lane: int) -> float:
 
 func release() -> void:
 	response.cancel()
+	threat = null
 	enabled = false
 	if manager:
 		manager.release_all(self)
@@ -204,6 +206,13 @@ func _extend() -> void:
 		_append(RoadNetwork.sub_line(npts, float(turn_path["b"]), RoadNetwork.line_length(npts)))
 		last_lane = nxt
 		_add_event_for(nxt)
+
+
+func threaten(who: Player) -> void:
+	if threat != null and (threat.act != threat.Act.DONE or threat.cool > 0.0):
+		return
+	threat = preload("res://scripts/traffic/threat_response.gd").new()
+	threat.start(self, who)
 
 
 func _can_repick() -> bool:
@@ -459,6 +468,8 @@ func _traffic_ai_step(delta: float) -> void:
 	if vehicle.jack_hint > 0.0:
 		vehicle.jack_hint -= delta
 		vehicle.set_controls(0.0, 0.7, 0.0, false)
+		return
+	if threat != null and threat.tick(self, delta):
 		return
 	if response.tick(self, delta):
 		return

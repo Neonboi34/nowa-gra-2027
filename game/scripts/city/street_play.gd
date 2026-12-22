@@ -3,7 +3,7 @@ extends Node3D
 
 const MAX_ACTORS := 12
 const ACTOR_RANGE := 55.0
-const HOURS := {"guest": Vector2(16.0, 23.0), "chess": Vector2(10.0, 19.0), "busker": Vector2(11.0, 21.5), "keeper": Vector2(8.0, 18.6), "kid": Vector2(9.0, 19.5), "courier": Vector2(7.0, 16.0)}
+const HOURS := {"guest": Vector2(16.0, 23.0), "chess": Vector2(10.0, 19.0), "busker": Vector2(11.0, 21.5), "keeper": Vector2(8.0, 18.6), "courier": Vector2(7.0, 16.0)}
 const RATE := 22050
 const VOICES := 6
 
@@ -26,7 +26,6 @@ var _voices: Array[AudioStreamPlayer3D] = []
 var _actor_t := 0.0
 var _toy_t := 0.0
 var _tune_t := 0.0
-var _ball: MeshInstance3D
 var _cloth_mats: Dictionary = {}
 
 
@@ -185,14 +184,8 @@ func fill_cell(c: StreetLife.Cell, rect: Rect2, rng: RandomNumberGenerator) -> v
 	if not town:
 		return
 	var net := life.pedestrians.net
-	var kids := false
 	for attempt in 14:
 		var p := rect.position + Vector2(rng.randf_range(3.0, rect.size.x - 3.0), rng.randf_range(3.0, rect.size.y - 3.0))
-		if not kids and rng.randf() < 0.2 and Sight.near_building(p, 12.0) and life.free_spot(c, p, 2.6, 2.6):
-			kids = true
-			for s: float in [-1.0, 1.0]:
-				c.actors.append({"kind": "kid", "pos": StreetLife.ground(p + Vector2(s * 1.8, 0.0)), "yaw": StreetLife.yaw_to(Vector2(-s, 0.0)), "group": "day", "centre": p, "side": s})
-			continue
 		var hit := net.nearest(p, 10.0)
 		if hit.is_empty():
 			continue
@@ -233,9 +226,7 @@ func _spawn(spot: Dictionary) -> Actor:
 	a.body.setup(look if look != null else CharLook.random(_rng))
 	a.root.add_child(a.body)
 	var kind: String = spot["kind"]
-	if kind == "kid":
-		a.root.scale = Vector3.ONE * 0.62
-	elif kind == "busker":
+	if kind == "busker":
 		var guitar := _part(a.root, &"guitar", Vector3(0.0, 1.45, -0.33))
 		guitar.rotation = Vector3(0.0, 0.0, 0.45)
 		guitar.scale = Vector3.ONE * 1.2
@@ -271,8 +262,8 @@ func _refresh_actors(at: Vector3) -> void:
 	actors = keep
 
 
-func _hittable(a: Actor) -> bool:
-	return a.spot["kind"] != "kid" and Combat.inst != null and Combat.inst.pedestrians != null
+func _hittable(_a: Actor) -> bool:
+	return Combat.inst != null and Combat.inst.pedestrians != null
 
 
 func actor_on_ray(a: Vector3, b: Vector3, max_t: float, check_height: bool) -> Actor:
@@ -351,10 +342,6 @@ func _step_actor(a: Actor, delta: float) -> void:
 			a.root.global_position = p
 			var dir := Vector2(to.x - from.x, to.z - from.z) * (-1.0 if back else 1.0)
 			a.root.rotation.y = lerp_angle(a.root.rotation.y, StreetLife.yaw_to(dir), minf(1.0, delta * 6.0))
-		"kid":
-			if a.next <= 0.0:
-				a.next = 2.0
-				a.body.play(CharBody.Gesture.KICK if _rng.randf() < 0.8 else CharBody.Gesture.CHEER)
 		"busker":
 			if a.next <= 0.0:
 				a.next = _rng.randf_range(2.0, 4.0)
@@ -380,15 +367,11 @@ func _process(delta: float) -> void:
 	if _actor_t <= 0.0:
 		_actor_t = 0.25
 		_refresh_actors(at)
-	var kids: Array = []
 	var busking := Vector3.INF
 	for a: Actor in actors.values():
 		_step_actor(a, delta)
-		if a.spot["kind"] == "kid":
-			kids.append(a)
-		elif a.spot["kind"] == "busker" and a.root.global_position.distance_to(at) < 35.0:
+		if a.spot["kind"] == "busker" and a.root.global_position.distance_to(at) < 35.0:
 			busking = a.root.global_position
-	_step_ball(kids)
 	_tune_t -= delta
 	if busking != Vector3.INF and _tune_t <= 0.0:
 		_tune_t = [0.28, 0.28, 0.56, 0.84][_rng.randi() % 4]
@@ -399,19 +382,6 @@ func _process(delta: float) -> void:
 		_step_toys(at)
 	_step_flying(delta)
 	_step_caught(delta)
-
-
-func _step_ball(kids: Array) -> void:
-	if _ball == null:
-		_ball = _part(self, &"ball", Vector3.ZERO)
-	_ball.visible = kids.size() > 1
-	if not _ball.visible:
-		return
-	var first: Actor = kids[0]
-	var centre: Vector2 = first.spot["centre"]
-	var u := pingpong(first.t * 0.55, 1.0)
-	var p := centre + Vector2(lerpf(-1.4, 1.4, u), 0.0)
-	_ball.global_position = StreetLife.ground(p, 0.18 + absf(sin(u * PI * 2.0)) * 0.35)
 
 
 func _step_toys(at: Vector3) -> void:

@@ -92,9 +92,12 @@ static func _q(v: float, step: float) -> float:
 	return snappedf(v, step)
 
 
+const ADULT := 0.18
+
+
 static func random(rng: RandomNumberGenerator, winter: bool = GameDate.season_index() == GameDate.WINTER) -> CharLook:
 	var l := CharLook.new()
-	l.age = rng.randf()
+	l.age = lerpf(ADULT, 1.0, rng.randf())
 	l.fem = rng.randf() < 0.5
 	var mean_h := 1.65 if l.fem else 1.79
 	l.height = _q(clampf(rng.randfn(mean_h, 0.07) - maxf(l.age - 0.75, 0.0) * 0.2, 1.5, 1.98), 0.04)
@@ -154,11 +157,6 @@ static func random(rng: RandomNumberGenerator, winter: bool = GameDate.season_in
 	elif rng.randf() < 0.2:
 		l.posture = 0.85
 	l.stride *= 1.0 - 0.1 * l.belly
-	if l.age < 0.14 and stature >= 0.05 and stature <= 0.95:
-		l.height = _q(l.height * 0.91, 0.04)
-		l.limbs = minf(l.limbs, 0.92)
-		l.belly = minf(l.belly, 0.25)
-		l.beard = Beard.NONE
 	l.derive_traits()
 	return l
 
@@ -329,7 +327,7 @@ func body_scale() -> float:
 
 
 func key() -> String:
-	return ("%d_%d_%d_%d_%d_%d_%d_%d_%d_%d_" % [outfit, carry, foot, beard, specs, int(shorts), face, extra, int(age < 0.14), int(age > 0.72)]) + "%d_%d_%d_%s_%.2f_%.4f_%.4f_%.2f_%.2f_%.2f_%d_%s_%s_%s_%s_%s_%s_%d_%d_%s" % [int(fem), lower, int(bag), bag_color.to_html(false),
+	return ("%d_%d_%d_%d_%d_%d_%d_%d_%d_" % [outfit, carry, foot, beard, specs, int(shorts), face, extra, int(age > 0.72)]) + "%d_%d_%d_%s_%.2f_%.4f_%.4f_%.2f_%.2f_%.2f_%d_%s_%s_%s_%s_%s_%s_%d_%d_%s" % [int(fem), lower, int(bag), bag_color.to_html(false),
 		height, shoulders, hips, limbs, belly, head_size, hair_style,
 		skin.to_html(false), hair.to_html(false), jacket.to_html(false), trousers.to_html(false),
 		shoes.to_html(false), hat.to_html(false), int(short_sleeves), int(backpack), pack_color.to_html(false)]

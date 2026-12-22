@@ -85,6 +85,7 @@ func _wheel_step(delta: float) -> void:
 	if flat:
 		_lean = signf(_lean) * PI * 0.5
 		_lean_v = 0.0
+	p.y = maxf(p.y, WorldChunk.ground_height(p.x, p.z) + radius * cos(_lean) + _half * absf(sin(_lean)))
 	var aim := Vector3(cos(_yaw), 0.0, -sin(_yaw))
 	var forward_axis := Vector3.UP.cross(aim)
 	var tilt := Basis(forward_axis, _lean if forward_axis.cross(aim).y > 0.0 else -_lean)

@@ -37,6 +37,7 @@ var spd := 0.0
 var _lean_lim := 0.45
 var _fall_dir := 0.0
 var parked := false
+var laid := false
 var _half_wb := 0.8
 
 
@@ -84,6 +85,7 @@ func reset() -> void:
 	spd = 0.0
 	_fall_dir = 0.0
 	parked = false
+	laid = false
 
 
 func _rot(p: Vector2, a: float) -> Vector2:
@@ -196,6 +198,7 @@ func _two_wheel_step(dt: float, a_lat: float) -> void:
 		_fall_dir = 0.0
 		omega += ((STAND_ANGLE - phi) * 60.0 - omega * 13.0) * dt
 	elif rider:
+		laid = false
 		_fall_dir = 0.0
 		var target := clampf(atan(a_lat / G), -_lean_lim, _lean_lim)
 		if spd < 1.5:
@@ -211,7 +214,7 @@ func _two_wheel_step(dt: float, a_lat: float) -> void:
 	else:
 		if _fall_dir == 0.0:
 			_fall_dir = signf(phi) if absf(phi) > 0.005 else (1.0 if (get_hash_seed() & 1) == 0 else -1.0)
-		var stable := smoothstep(1.8, 5.0, spd)
+		var stable := 0.0 if laid else smoothstep(1.8, 5.0, spd)
 		var h := maxf(_cg, 0.3)
 		var unstable := G / h * 0.9 * sin(phi) - a_lat / h * cos(phi) * 0.6
 		if a < 0.2:
@@ -254,6 +257,13 @@ func crash(dv_lat: float, contact_h: float) -> void:
 		return
 	var lever := (contact_h - _cg) * 0.5
 	omega += clampf(lever * dv_lat / (_i_cg + 0.3), -4.0, 4.0)
+
+
+func lay_down(side: float) -> void:
+	laid = true
+	parked = false
+	_fall_dir = side
+	omega = side * 2.5
 
 
 func rest_on_stand() -> void:

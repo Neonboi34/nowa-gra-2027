@@ -366,7 +366,7 @@ func _draw_overlay() -> void:
 	if not player.dead and not player.phone_input_locked and player.rifle_selected() and player.aiming:
 		var mp := c.get_local_mouse_position()
 		var col2 := Color(1, 1, 1, 0.35 + 0.5 * player.gun_aim)
-		var gap := 5.0 + player.bloom * 11.0 + (1.0 - player.gun_aim) * 8.0
+		var gap := 5.0 + player.bloom * 11.0 + (1.0 - player.gun_aim) * 8.0 - player.focus * 3.0
 		for side: Vector2 in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
 			c.draw_line(mp + side * gap, mp + side * (gap + 8.0), Color(0, 0, 0, col2.a), 3.5)
 			c.draw_line(mp + side * gap, mp + side * (gap + 8.0), col2, 1.5)

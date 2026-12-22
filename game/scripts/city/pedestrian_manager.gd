@@ -890,6 +890,7 @@ func _hit(ped: Pedestrian, veh: Vehicle, cv: Vector2) -> void:
 	var dv := cv.length()
 	veh.apply_central_impulse(-Vector3(cv.x, 0, cv.y).normalized() * minf(dv, 25.0) * 55.0)
 	veh.impact.emit(clampf(dv * 0.25, 1.6, 6.0))
+	veh.crash_sound(clampf(dv * 0.25, 1.6, 6.0), Sfx.Hit.PERSON)
 	_panic_around(ped.pos2(), 28.0, 6.0)
 
 

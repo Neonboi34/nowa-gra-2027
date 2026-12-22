@@ -6,6 +6,8 @@ var body: CharBody
 
 var _crank := 0.0
 var _player := false
+var bag: BoneAttachment3D
+var rifle: Node3D
 
 
 static func make(v: Vehicle) -> BikeRider:
@@ -31,7 +33,19 @@ static func make(v: Vehicle) -> BikeRider:
 	if r._player:
 		CharMesh.set_outline(r.body.skel, 1.0)
 	r.body.set_ride(VehicleModels.spec(v.model)["ride"])
+	if r._player:
+		r._carry(pl)
 	return r
+
+
+func _carry(pl: Player) -> void:
+	bag = preload("res://scripts/player/shoulder_bag.gd").new()
+	bag.setup(body)
+	if pl.carrying():
+		rifle = preload("res://scripts/player/rifle_carry.gd").new()
+		rifle.setup(body)
+		rifle.set_state(true, Vector3.ZERO, 0.0)
+		body.pose_hook = Callable()
 
 
 func take_body() -> CharBody:
@@ -59,3 +73,5 @@ func _process(delta: float) -> void:
 	if vehicle.kind == "bike" and vehicle.parts:
 		vehicle.parts.set_crank(_crank)
 	body.ride_tick(delta, _crank, spd, vehicle.steer / maxf(vehicle.steer_max, 0.01))
+	if bag:
+		bag.update_pose(body, Vector3.ZERO, false, delta)

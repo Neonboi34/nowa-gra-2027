@@ -176,12 +176,13 @@ func _run() -> void:
 	for ped: Pedestrian in manager.peds.duplicate():
 		manager.release_ped(ped)
 
-	var kid := _actor("kid", Vector3(0, 0, -40))
 	kills = combat.kills
-	await _shoot(Vector3(0, 1.0, -34), Vector3(0, 0.8, -40))
-	_check(play.actors.has(kid.spot["id"]) and manager.peds.is_empty() and combat.kills == kills, "a child cannot be hurt")
-	play.actors.clear()
-	kid.root.free()
+	_check(not StreetPlay.HOURS.has("kid"), "no children among the street actors")
+	var ages := RandomNumberGenerator.new()
+	var youngest := 1.0
+	for i in 2000:
+		youngest = minf(youngest, CharLook.random(ages).age)
+	_check(youngest >= CharLook.ADULT, "every random person is an adult")
 
 	var guest := _actor("guest", Vector3(20, 0, -40))
 	var chess := _actor("chess", Vector3(24, 0, -40))

@@ -22,6 +22,16 @@ var draw := 0.0
 var aim := 0.0
 var cycle_t := -1.0
 var reloading := false
+var one_hand_on := false
+var blocked := 0.0
+var overhead := false
+var focus := 0.0
+var focus_point := Vector3.ZERO
+var shot_ready := Callable()
+var shot_go := Callable()
+var _due := false
+var _one := 0.0
+var _still := 1.0
 var owned := false
 var unit := 1.0
 var model: Node3D
@@ -142,8 +152,17 @@ func kick() -> void:
 	_kick = 1.0
 
 
+func muzzle_xf() -> Transform3D:
+	var xf := body.skel.get_global_transform_interpolated() * transform
+	return Transform3D(xf.basis.orthonormalized(), xf * RifleMesh.MUZZLE)
+
+
 func muzzle() -> Vector3:
-	return body.skel.global_transform * (transform * RifleMesh.MUZZLE)
+	return muzzle_xf().origin
+
+
+func steady() -> bool:
+	return _reload_w < 0.05 and _one < 0.05 and blocked < 0.05
 
 
 func port() -> Vector3:
@@ -171,8 +190,18 @@ func set_state(has: bool, motion: Vector3, delta: float) -> void:
 
 
 func _process(_delta: float) -> void:
-	if owned and Engine.get_process_frames() - _posed > 1:
+	if not owned:
+		_due = false
+		return
+	var unposed := Engine.get_process_frames() - _posed > 1
+	if unposed:
 		_place(_back(_bone(CharMesh.CHEST)))
+	if unposed and not _due and shot_ready.is_valid() and shot_ready.call():
+		kick()
+		_due = true
+	if _due:
+		_due = false
+		shot_go.call()
 
 
 func _bone(i: int) -> Transform3D:
@@ -209,9 +238,31 @@ func _held(chest: Transform3D, s: float) -> Transform3D:
 	var eye := head * Vector3(0.0, 0.09, -0.08)
 	var grip := Vector3(eye.x + 0.05, eye.y - RifleMesh.SIGHT_Y + 0.045, shoulder.z - 0.33)
 	var turn := Basis(Vector3.UP, body._aim_yaw * 0.5) * Basis(Vector3.RIGHT, body._aim_pitch)
-	var sway := Basis(Vector3.RIGHT, sin(_time * 1.7) * 0.012) * Basis(Vector3.UP, sin(_time * 1.1) * 0.008)
+	var loose := 1.0 - 0.85 * focus
+	var sway := Basis(Vector3.RIGHT, sin(_time * 1.7) * 0.012 * loose) * Basis(Vector3.UP, sin(_time * 1.1) * 0.008 * loose)
 	var at := shoulder + turn * (grip - shoulder)
-	return low.interpolate_with(Transform3D(turn * sway, at), s)
+	var basis := turn * sway
+	if focus > 0.0:
+		var goal := body.skel.global_transform.affine_inverse() * focus_point / unit
+		var exact := Basis.looking_at((goal - at - basis.y * RifleMesh.MUZZLE.y).normalized())
+		basis = basis.slerp(exact, focus)
+	return low.interpolate_with(Transform3D(basis, at), s)
+
+
+func _stance(k: float) -> void:
+	if k <= 0.01 or body.ledge_u >= 0.0 or body.crouch_level() > 0.05:
+		return
+	var skel := body.skel
+	var feet: Array[Transform3D] = [skel.get_bone_global_pose(CharMesh.FOOT_L), skel.get_bone_global_pose(CharMesh.FOOT_R)]
+	skel.set_bone_pose_position(CharMesh.HIPS, skel.get_bone_pose_position(CharMesh.HIPS) + Vector3.DOWN * 0.05 * unit * k)
+	_turn(CharMesh.HIPS, Quaternion(Vector3.UP, -0.16 * k))
+	_turn(CharMesh.SPINE, Quaternion(Vector3.RIGHT, -0.1 * k))
+	_turn(CharMesh.CHEST, Quaternion(Vector3.RIGHT, -0.05 * k))
+	_turn(CharMesh.HEAD, Quaternion(Vector3.UP, 0.16 * k) * Quaternion(Vector3.RIGHT, 0.06 * k))
+	for i in 2:
+		var side := i * 2.0 - 1.0
+		var at := feet[i].origin + Vector3(side * 0.03, 0.0, -0.13 if i == 0 else 0.09) * unit * k * _still
+		body._ik(CharMesh.ULEG_L if i == 0 else CharMesh.ULEG_R, at, Vector3(side * 0.15, 0.0, -1.0), feet[i].basis.get_rotation_quaternion(), false)
 
 
 func _key(chest: Transform3D, at: Vector3, dir: Vector3, up: Vector3) -> Transform3D:
@@ -308,18 +359,30 @@ func pose(dt: float) -> void:
 	if _sling:
 		_sling.visible = draw >= 0.35
 	_shell.visible = rw > 0.7
+	if shot_ready.is_valid() and not _due and shot_ready.call():
+		kick()
+		_due = true
+	_one = move_toward(_one, 1.0 if one_hand_on else 0.0, dt * 8.0)
+	var one := smoothstep(0.0, 1.0, _one)
+	_still = move_toward(_still, 1.0 - clampf(_prev_motion.length() / 0.8, 0.0, 1.0), dt * 4.0)
 	_weigh(dt)
+	var ready := s * (1.0 - rw) * (1.0 - one) * (1.0 - blocked)
+	_stance(ready)
 	var capsule := torso_capsule(body, unit)
 	if draw <= 0.0:
 		_place(_cleared(_back(_bone(CharMesh.CHEST)), capsule))
 		return
-	var ready := s * (1.0 - rw)
 	_turn(CharMesh.CHEST, Quaternion(Vector3.UP, -0.3 * ready))
 	_turn(CharMesh.HEAD, Quaternion(Vector3.UP, 0.24 * ready) * Quaternion(Vector3.BACK, -0.22 * ready) * Quaternion(Vector3.RIGHT, -0.1 * ready))
 	var chest := _bone(CharMesh.CHEST)
 	var held := _held(chest, ready)
 	held.origin += held.basis.z * 0.09 * _kick + Vector3(-0.03, 0.05, 0.03) * rw + _lag * 0.4
 	held.basis = held.basis * Basis(Vector3.RIGHT, 0.3 * _kick + 0.12 * rw) * Basis(Vector3.BACK, 0.28 * lever + 0.55 * rw)
+	if blocked > 0.0:
+		var safe := _key(chest, Vector3(0.12, -0.2, -0.17), Vector3(-0.35, -0.9, -0.2), Vector3.FORWARD) if overhead else _key(chest, Vector3(0.1, -0.06, -0.23), Vector3(-0.55, 0.82, -0.1), Vector3.BACK)
+		held = held.interpolate_with(safe, smoothstep(0.0, 1.0, blocked))
+	if one > 0.0:
+		held = held.interpolate_with(_key(chest, Vector3(0.33, -0.18, -0.08), Vector3(0.1, -0.2, -1.0), Vector3.UP), one)
 	var xf := _cleared(_path(chest, held), capsule)
 	_place(xf)
 	if body.ledge_u >= 0.0:
@@ -337,7 +400,7 @@ func pose(dt: float) -> void:
 		turn = Basis(turn.get_rotation_quaternion().slerp(CharBody.hand_basis(FEED_FINGERS, Vector3.RIGHT).get_rotation_quaternion(), rw))
 	_reach_hand(capsule, chest, xf * wrist)
 	_hold(CharMesh.UARM_R, xf.basis * turn, hold)
-	var support := smoothstep(0.76, 1.0, draw)
+	var support := smoothstep(0.76, 1.0, draw) * (1.0 - one)
 	if support > 0.0:
-		body._ik(CharMesh.UARM_L, (xf * _fore_wrist(xf)) * unit, Vector3(-0.8, -1.0, 0.25), Quaternion.IDENTITY, true, support)
+		body._ik(CharMesh.UARM_L, (xf * _fore_wrist(xf)) * unit, Vector3(-0.8, -1.0, 0.25).lerp(Vector3(-0.6, -1.0, 0.25), ready), Quaternion.IDENTITY, true, support)
 		_hold(CharMesh.UARM_L, xf.basis * CharBody.hand_basis(FORE_FINGERS, Vector3.UP), support)

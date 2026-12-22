@@ -9,6 +9,14 @@ const JUNCTION_CLEAR := 15.0
 const BEND_SPAN := 12.0
 const BEND_MAX := 0.6
 const FILL_GAP := 7.0
+const YAW_USUAL := 0.044
+const YAW_RARE := 0.087
+const RARE := 0.1
+const REACH := 0.24
+const ACROSS := 0.1
+const ALONG := 0.25
+const NEIGHBOUR_L := 5.15
+const NEIGHBOUR_W := 2.0
 
 var streamer: WorldStreamer
 var focus: Node3D
@@ -212,6 +220,36 @@ func _parking_step(delta: float) -> void:
 		made += 1
 
 
+static func park_offset(i: int, length: float, width: float, others: PackedVector2Array) -> Vector3:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5309 + i * 104729
+	var rare := rng.randf() < RARE
+	var yaw := rng.randf_range(YAW_USUAL, YAW_RARE) if rare else rng.randf_range(0.004, YAW_USUAL)
+	var reach := REACH
+	var along := ALONG
+	for o in others:
+		if absf(o.x) < 1.5:
+			along = minf(along, maxf(absf(o.y) - (length + NEIGHBOUR_L) * 0.5 - 0.3, 0.0) * 0.5)
+		if absf(o.y) < 2.0 and absf(o.x) < 4.5:
+			reach = minf(reach, maxf(absf(o.x) - (width + NEIGHBOUR_W) * 0.5 - 0.2, 0.0) * 0.5)
+	yaw = minf(yaw, asin(clampf(reach / (length * 0.5), 0.0, 1.0)))
+	var side := minf(ACROSS, maxf(reach - length * 0.5 * sin(yaw), 0.0))
+	return Vector3(yaw * (1.0 if rng.randf() < 0.5 else -1.0), rng.randf_range(-side, side), rng.randf_range(-along, along))
+
+
+func _neighbours(i: int, p: Vector2, dir: Vector2) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var right := Vector2(-dir.y, dir.x)
+	var ck := Vector2i(int(floor(p.x / CELL)), int(floor(p.y / CELL)))
+	for dx in range(-1, 2):
+		for dz in range(-1, 2):
+			for j: int in _grid.get(ck + Vector2i(dx, dz), []):
+				var rel := Vector2(_spots[j][0], _spots[j][1]) - p
+				if j != i and rel.length_squared() < 100.0:
+					out.append(Vector2(rel.dot(right), rel.dot(dir)))
+	return out
+
+
 func _spawn(i: int, p: Vector2, dir: Vector2) -> void:
 	var h := sin(float(i) * 78.233 + 1.7) * 43758.5453
 	h -= floorf(h)
@@ -232,8 +270,10 @@ func _spawn(i: int, p: Vector2, dir: Vector2) -> void:
 	var car := VehicleFactory.make(pk["model"], rng, pk["livery"])
 	car.name = "Parked%d" % i
 	add_child(car)
-	var basis := Basis(Vector3.UP, atan2(-dir.x, -dir.y))
-	var position_on_ground := Terrain.at2(p)
+	var face := dir.normalized()
+	var off := park_offset(i, float(spec["L"]), float(spec["W"]), _neighbours(i, p, face))
+	var basis := Basis(Vector3.UP, atan2(-dir.x, -dir.y) + off.x)
+	var position_on_ground := Terrain.at2(p + Vector2(-face.y, face.x) * off.y + face * off.z)
 	if spot.size() > 4:
 		if kerb and spot.size() > 5 and spot[5]:
 			var rise: float = Mats.LAYER_HEIGHT["sidewalk"] - Mats.LAYER_HEIGHT["road"]
@@ -242,6 +282,7 @@ func _spawn(i: int, p: Vector2, dir: Vector2) -> void:
 		else:
 			position_on_ground.y += Mats.LAYER_HEIGHT["road"]
 	car.global_transform = Transform3D(basis, position_on_ground)
+	car.reset_physics_interpolation()
 	car.auto_reverse = false
 	car.set_controls(0, 0, 0, true)
 	car.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
