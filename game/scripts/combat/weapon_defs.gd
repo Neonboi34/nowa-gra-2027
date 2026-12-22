@@ -1,32 +1,29 @@
 class_name WeaponDefs
 extends RefCounted
 
-enum Kind { MELEE, GUN, THROW }
+enum Kind { MELEE, GUN }
 
 const FISTS := 0
-const BAT := 1
+const LEVER := 1
 const PISTOL := 2
 const SMG := 3
-const SHOTGUN := 4
-const RIFLE := 5
-const GRENADE := 6
-const COUNT := 7
+const RIFLE := 4
+const COUNT := 5
+const PLAYER: Array[int] = [FISTS, LEVER]
+const LARGE := &"large"
+const SMALL := &"small"
 
 const LIST: Array[Dictionary] = [
-	{"name": "Fists", "kind": Kind.MELEE, "dmg": 16.0, "rate": 0.3, "spread": 0.0, "pellets": 1, "mag": 0, "reload": 0.0,
-		"range": 1.3, "noise": 4.0, "auto": true, "knock": 2.5, "sound": "punch", "pickup_ammo": 0, "short": "FISTS"},
-	{"name": "Baseball Bat", "kind": Kind.MELEE, "dmg": 32.0, "rate": 0.5, "spread": 0.0, "pellets": 1, "mag": 0, "reload": 0.0,
-		"range": 1.7, "noise": 5.0, "auto": true, "knock": 5.0, "sound": "punch", "pickup_ammo": 0, "short": "BAT"},
-	{"name": "Pistol", "kind": Kind.GUN, "dmg": 26.0, "rate": 0.2, "spread": 0.05, "pellets": 1, "mag": 12, "reload": 1.1,
-		"range": 32.0, "noise": 35.0, "auto": false, "knock": 1.5, "sound": "pistol", "pickup_ammo": 36, "short": "PISTOL"},
-	{"name": "SMG", "kind": Kind.GUN, "dmg": 14.0, "rate": 0.07, "spread": 0.13, "pellets": 1, "mag": 32, "reload": 1.5,
-		"range": 26.0, "noise": 40.0, "auto": true, "knock": 0.8, "sound": "smg", "pickup_ammo": 96, "short": "SMG"},
-	{"name": "Shotgun", "kind": Kind.GUN, "dmg": 15.0, "rate": 0.75, "spread": 0.3, "pellets": 8, "mag": 6, "reload": 2.2,
-		"range": 16.5, "noise": 45.0, "auto": false, "knock": 4.0, "sound": "shotgun", "pickup_ammo": 24, "short": "SHOTGUN"},
-	{"name": "Assault Rifle", "kind": Kind.GUN, "dmg": 25.5, "rate": 0.147, "spread": 0.07, "pellets": 1, "mag": 30, "reload": 2.4,
-		"range": 35.0, "noise": 45.0, "auto": true, "knock": 1.8, "sound": "rifle", "pickup_ammo": 60, "short": "RIFLE"},
-	{"name": "Grenade", "kind": Kind.THROW, "dmg": 130.0, "rate": 0.8, "spread": 0.0, "pellets": 1, "mag": 1, "reload": 0.0,
-		"range": 18.0, "noise": 60.0, "auto": false, "knock": 9.0, "sound": "boom", "pickup_ammo": 3, "short": "GRENADE"},
+	{"name": "Fists", "key": "fists", "kind": Kind.MELEE, "slot": &"", "npc": false, "bag": Vector2i.ZERO, "dmg": 16.0, "rate": 0.3, "spread": 0.0, "pellets": 1, "mag": 0, "reload": 0.0,
+		"range": 1.3, "noise": 4.0, "auto": true, "knock": 2.5, "sound": "punch"},
+	{"name": "Lever Rifle", "key": "lever_rifle", "kind": Kind.GUN, "slot": LARGE, "npc": false, "bag": Vector2i.ZERO, "dmg": 170.0, "rate": 0.95, "spread": 0.012, "pellets": 1, "mag": 5, "reload": 0.55,
+		"range": 55.0, "noise": 90.0, "auto": false, "knock": 9.0, "sound": "", "heavy": true, "per_shell": true, "car_dmg": 90.0},
+	{"name": "Sidearm", "key": "sidearm", "kind": Kind.GUN, "slot": SMALL, "npc": true, "bag": Vector2i(2, 2), "dmg": 26.0, "rate": 0.2, "spread": 0.05, "pellets": 1, "mag": 12, "reload": 1.1,
+		"range": 32.0, "noise": 35.0, "auto": false, "knock": 1.5, "sound": "pistol"},
+	{"name": "Patrol Auto", "key": "patrol_auto", "kind": Kind.GUN, "slot": SMALL, "npc": true, "bag": Vector2i(3, 2), "dmg": 14.0, "rate": 0.07, "spread": 0.13, "pellets": 1, "mag": 32, "reload": 1.5,
+		"range": 26.0, "noise": 40.0, "auto": true, "knock": 0.8, "sound": "smg"},
+	{"name": "Carbine", "key": "carbine", "kind": Kind.GUN, "slot": LARGE, "npc": true, "bag": Vector2i.ZERO, "dmg": 25.5, "rate": 0.147, "spread": 0.07, "pellets": 1, "mag": 30, "reload": 2.4,
+		"range": 35.0, "noise": 45.0, "auto": true, "knock": 1.8, "sound": "rifle"},
 ]
 
 
@@ -46,10 +43,12 @@ static func uses_ammo(w: int) -> bool:
 	return kind_of(w) != Kind.MELEE
 
 
+static func is_heavy(w: int) -> bool:
+	return bool(get_def(w).get("heavy", false))
+
+
 static func preferred_range(w: int) -> float:
 	match w:
-		SHOTGUN:
-			return 7.5
 		SMG:
 			return 10.5
 		RIFLE:

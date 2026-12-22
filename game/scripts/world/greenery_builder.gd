@@ -458,9 +458,9 @@ static func _flower(bufs: Array[PackedFloat32Array], counts: PackedInt32Array, t
 	buf[o + 8] = -s
 	buf[o + 10] = c
 	buf[o + 11] = z
-	buf[o + 12] = 1.0
-	buf[o + 13] = 1.0
-	buf[o + 14] = 1.0
+	buf[o + 12] = 0.34 + 0.14 * k1
+	buf[o + 13] = 0.52 + 0.12 * k2
+	buf[o + 14] = 0.2 + 0.06 * k1
 	buf[o + 15] = 1.0
 	buf[o + 16] = float(int(k3 * 2.99) if k3 <= 0.75 else int(k1 * 2.99))
 	buf[o + 17] = (fposmod(x * 13.37 + z * 7.13, 1.0) - 0.5) * 0.9

@@ -3,6 +3,8 @@ extends CanvasLayer
 
 const LABEL_LAYER := 1 << 19
 const NOTE_TOP := 124.0
+const FLASH_TIME := 3.0
+const FADE_TIME := 0.5
 
 static var inst: Hud
 
@@ -21,9 +23,16 @@ var _gear: Label
 var _radio: Label
 var _rpm_bar: ProgressBar
 var _info: Label
+var _clock: Label
+var _place_t := 0.0
+var _road_t := 0.0
+var _radio_t := 0.0
+var _info_t := 0.0
+var _money_t := 0.0
+var _money_seen := -1
+var _stop_seen := ""
 var _debug: Label
 var _credit: Label
-var _help: Label
 var _timer := 0.0
 var _debug_on := false
 var _worst_proc := 0.0
@@ -90,23 +99,20 @@ func clear_lines() -> void:
 	_line_t = 0.0
 
 
-func refresh_help() -> void:
-	_help.visible = Settings.show_help
-
-
 func _ready() -> void:
 	layer = 1
 	_place = _label(24, 20, 30)
 	_road = _label(24, 58, 20)
 	_info = _label(24, 92, 16)
+	_place.text = ""
 	_debug = _label(24, 130, 14)
 	_debug.modulate = Color(0.8, 1.0, 0.8)
 	_debug.visible = false
 	_speed = _label(0, 0, 34)
 	_corner(_speed, -300, -96, -24, -50)
 	_speed.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_gear = _label(0, 0, 22)
-	_corner(_gear, -300, -54, -24, -24)
+	_gear = _label(0, 0, 16)
+	_corner(_gear, -300, -50, -24, -24)
 	_gear.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_radio = _label(0, 0, 18)
 	_corner(_radio, -460, -170, -24, -144)
@@ -123,23 +129,6 @@ func _ready() -> void:
 	bg.bg_color = Color(0, 0, 0, 0.5)
 	_rpm_bar.add_theme_stylebox_override("background", bg)
 	add_child(_rpm_bar)
-	_credit = _label(0, 0, 13)
-	_credit.anchor_top = 1.0
-	_credit.anchor_bottom = 1.0
-	_credit.offset_left = 12
-	_credit.offset_top = -26
-	_credit.modulate = Color(1, 1, 1, 0.7)
-	_help = _label(0, 0, 14)
-	_help.anchor_left = 1.0
-	_help.anchor_right = 1.0
-	_help.offset_left = -560
-	_help.offset_top = 16
-	_help.offset_right = -270
-	_help.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_help.modulate = Color(1, 1, 1, 0.75)
-	_help.text = "WASD move / drive   S brake / reverse   Shift run / sprint pedal   F enter / exit\nMouse aim   LMB fire   RMB aim   R reload   Q/E or 1-7 weapons\nSpace dodge / handbrake   H horn   G board bus   Wheel or +/- zoom   V camera view   Z/C rotate view (iso)   U/J tilt view   N auto tilt   M map   P phone\nEsc menu   F5 save   F9 load   I bag   T +1 hour   F3 debug   F12 snapshot"
-	_help.text += "\n, / . radio station"
-	refresh_help()
 	_font = ThemeDB.fallback_font
 	_overlay = Control.new()
 	_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -155,6 +144,15 @@ func _ready() -> void:
 	minimap.offset_bottom = 250
 	minimap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(minimap)
+	_clock = _label(24, 130, 24)
+	_clock.visible = false
+	_credit = _label(0, 0, 13)
+	_credit.anchor_top = 1.0
+	_credit.anchor_bottom = 1.0
+	_credit.offset_left = 12
+	_credit.offset_top = -26
+	_credit.modulate = Color(1, 1, 1, 0.7)
+	_credit.visible = false
 
 
 func _corner(c: Control, l: float, t: float, r: float, b: float) -> void:
@@ -182,7 +180,10 @@ func set_credit(text: String) -> void:
 	_credit.text = text
 
 
+
 func set_radio_text(text: String) -> void:
+	if text != _radio.text:
+		_radio_t = FLASH_TIME
 	_radio.text = text
 
 
@@ -237,16 +238,32 @@ func _hud_step(delta: float) -> void:
 	if mission_time > 0.0:
 		mission_time = maxf(0.0, mission_time - delta)
 	_overlay.queue_redraw()
+	_place_t = maxf(0.0, _place_t - delta)
+	_road_t = maxf(0.0, _road_t - delta)
+	_radio_t = maxf(0.0, _radio_t - delta)
+	_info_t = maxf(0.0, _info_t - delta)
+	_money_t = maxf(0.0, _money_t - delta)
+	if player.money != _money_seen:
+		if _money_seen >= 0:
+			_money_t = FLASH_TIME
+		_money_seen = player.money
+	_fade(_place, _place_t)
+	_fade(_road, _road_t)
+	_fade(_radio, _radio_t)
+	_clock.visible = atmosphere != null and (minimap.big or player.phone_input_locked or mission_time >= 0.0)
+	if _clock.visible:
+		_clock.text = atmosphere.clock_text()
+	_credit.visible = minimap.big
 	var v := player.vehicle
 	_rpm_bar.visible = v != null
 	if v is Aircraft:
 		var ac := v as Aircraft
 		_speed.text = "%d km/h" % int(round(ac.airspeed * 3.6))
-		_gear.text = "%s   ALT %d m" % [ac.gear_label(), int(round(maxf(ac.altitude, 0.0)))]
+		_gear.text = ac.gear_label()
 		_rpm_bar.value = clampf(ac.lever, 0.0, 1.0)
 	elif v:
 		_speed.text = "%d km/h" % int(round(absf(v.speed()) * 3.6))
-		_gear.text = "%s   %d rpm" % [v.gear_label(), int(v.rpm / 50.0) * 50]
+		_gear.text = v.gear_label()
 		_rpm_bar.value = clampf(v.rpm / v.redline, 0.0, 1.0)
 	else:
 		_speed.text = ""
@@ -256,27 +273,27 @@ func _hud_step(delta: float) -> void:
 		return
 	_timer = 0.3
 	if streamer:
-		var pl := streamer.nearest_place(player.global_position)
-		_place.text = pl.get("name", "")
+		var here := String(streamer.nearest_place(player.global_position).get("name", ""))
+		if here != _place.text:
+			_place.text = here
+			_place_t = FLASH_TIME
 		var rd := streamer.nearest_road(player.global_position, 25.0)
-		_road.text = rd.get("edge", {}).get("name", "") if not rd.is_empty() else ""
+		var road_name := String(rd.get("edge", {}).get("name", "")) if not rd.is_empty() else ""
+		if not road_name.is_empty() and road_name != _road.text:
+			_road.text = road_name
+			_road_t = FLASH_TIME
 	var lines := []
-	if atmosphere:
-		lines.append("%s   %s" % [atmosphere.clock_text(), atmosphere.weather_text()])
 	if player.riding and bus_driver and player.riding == bus_driver.vehicle:
-		var rs := "Riding bus %s   Next stop: %s" % [bus_driver.route_name, bus_driver.next_stop_name()]
+		var stop := bus_driver.next_stop_name()
+		if stop != _stop_seen:
+			_stop_seen = stop
+			_info_t = FLASH_TIME
+		if _info_t > 0.0:
+			lines.append("Next: %s" % stop)
 		if player.can_alight():
-			rs += "   [G] get off"
-		lines.append(rs)
+			lines.append("[G] Get off")
 	elif player.vehicle == null and player.boardable_bus() != null:
-		lines.append("[G] board the bus")
-	if bus_driver and is_instance_valid(bus_driver.vehicle) and player.riding == null:
-		var bp := bus_driver.vehicle.global_position
-		var d := Vector2(bp.x - player.global_position.x, bp.z - player.global_position.z)
-		var st := "Bus %s  %d m %s" % [bus_driver.route_name, int(d.length()), _compass(d)]
-		if bus_driver.waiting > 0.0:
-			st += "  (at %s)" % bus_driver.current_stop_name
-		lines.append(st)
+		lines.append("[G] Board bus")
 	_info.text = "\n".join(lines)
 	if _debug_on:
 		var p := player.global_position
@@ -303,12 +320,9 @@ func _hud_step(delta: float) -> void:
 		_debug.text = "\n".join(dl)
 
 
-func _compass(d: Vector2) -> String:
-	if d.length() < 1.0:
-		return ""
-	var dirs := ["E", "SE", "S", "SW", "W", "NW", "N", "NE"]
-	var a := fposmod(atan2(d.y, d.x), TAU)
-	return dirs[int(round(a / (TAU / 8.0))) % 8]
+func _fade(label: Label, left: float) -> void:
+	label.visible = left > 0.0
+	label.modulate.a = clampf(left / FADE_TIME, 0.0, 1.0)
 
 
 func _draw_overlay() -> void:
@@ -320,31 +334,28 @@ func _draw_overlay() -> void:
 	_draw_world_labels(vp)
 	_ny = NOTE_TOP
 	var x := 24.0
-	var y := vp.y - 150.0
-	c.draw_rect(Rect2(x - 10, y - 12, 300, 132), Color(0, 0, 0, 0.45))
-	_bar(Vector2(x, y), 280.0, 14.0, player.hp / player.max_hp, Color(0.85, 0.15, 0.12))
-	_bar(Vector2(x, y + 20), 280.0, 9.0, player.armor / 100.0, Color(0.3, 0.5, 1.0))
-	_bar(Vector2(x, y + 35), 280.0, 5.0, player.stamina / 100.0, Color(0.9, 0.85, 0.4))
-	var inv := player.inventory
-	var w := inv.current
-	var def := WeaponDefs.get_def(w)
-	var wtxt := String(def["name"])
-	if WeaponDefs.kind_of(w) == WeaponDefs.Kind.GUN:
-		wtxt += "   %d / %d" % [inv.mag[w], inv.ammo[w]]
-	elif WeaponDefs.kind_of(w) == WeaponDefs.Kind.THROW:
-		wtxt += "   x%d" % inv.ammo[w]
-	_text(Vector2(x, y + 66), wtxt, 20, Color(1, 1, 1))
-	if inv.reload_t > 0.0:
-		_bar(Vector2(x, y + 74), 160.0, 5.0, inv.reload_progress(), Color(1.0, 0.75, 0.3))
-		_text(Vector2(x + 170, y + 80), "Reloading", 13, Color(1.0, 0.8, 0.4))
-	_text(Vector2(x, y + 108), "%s zł" % _thousands(player.money), 24, Color(0.55, 1.0, 0.55))
+	var y := vp.y - 40.0
+	if player.rifle_selected():
+		_draw_shells(Vector2(x, y))
+		y -= 46.0
+	if _money_t > 0.0:
+		_text(Vector2(x, y + 4.0), "%s zł" % _thousands(player.money), 24, Color(0.55, 1.0, 0.55, clampf(_money_t / FADE_TIME, 0.0, 1.0)))
+		y -= 30.0
+	if player.stamina < 100.0:
+		_bar(Vector2(x, y), 200.0, 4.0, player.stamina / 100.0, Color(0.9, 0.85, 0.4))
+		y -= 10.0
+	if player.armor > 0.0 and player.armor < 100.0:
+		_bar(Vector2(x, y - 2.0), 220.0, 7.0, player.armor / 100.0, Color(0.3, 0.5, 1.0))
+		y -= 13.0
+	if player.hp < player.max_hp:
+		_bar(Vector2(x, y - 6.0), 240.0, 11.0, player.hp / player.max_hp, Color(0.85, 0.15, 0.12))
+		y -= 18.0
 	_draw_stars(vp)
 	_draw_vehicle_bars(vp)
 	_draw_mission(vp)
 	_draw_notices(vp)
 	if phone_unread > 0:
-		c.draw_rect(Rect2(x - 10, y - 42, 168, 26), Color(0, 0, 0, 0.65))
-		_text(Vector2(x, y - 23), "[P] Messages (%d)" % phone_unread, 16, Color(0.55, 0.9, 1.0))
+		_text(Vector2(x, y - 12.0), "[P] Messages", 16, Color(0.55, 0.9, 1.0))
 	for t in _toasts:
 		var a2 := clampf(float(t[1]) / 0.5, 0.0, 1.0)
 		_note(String(t[0]), 20, Color(1, 1, 0.9, a2))
@@ -352,14 +363,30 @@ func _draw_overlay() -> void:
 		var a3 := clampf(_big_t / 0.6, 0.0, 1.0)
 		_note(_big, 34, Color(_big_col, a3))
 		_note(_big_sub, 18, Color(1, 1, 1, a3))
-	if not player.dead and not player.phone_input_locked and not player.browsing and _crosshair_on():
+	if not player.dead and not player.phone_input_locked and player.rifle_selected() and player.aiming:
 		var mp := c.get_local_mouse_position()
-		var col2 := Color(1, 1, 1, 0.85)
-		c.draw_arc(mp, 9.0, 0, TAU, 20, col2, 1.5)
-		c.draw_line(mp + Vector2(-15, 0), mp + Vector2(-5, 0), col2, 1.5)
-		c.draw_line(mp + Vector2(5, 0), mp + Vector2(15, 0), col2, 1.5)
-		c.draw_line(mp + Vector2(0, -15), mp + Vector2(0, -5), col2, 1.5)
-		c.draw_line(mp + Vector2(0, 5), mp + Vector2(0, 15), col2, 1.5)
+		var col2 := Color(1, 1, 1, 0.35 + 0.5 * player.gun_aim)
+		var gap := 5.0 + player.bloom * 11.0 + (1.0 - player.gun_aim) * 8.0
+		for side: Vector2 in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
+			c.draw_line(mp + side * gap, mp + side * (gap + 8.0), Color(0, 0, 0, col2.a), 3.5)
+			c.draw_line(mp + side * gap, mp + side * (gap + 8.0), col2, 1.5)
+
+
+func _draw_shells(at: Vector2) -> void:
+	var inv := player.inventory
+	var size := int(WeaponDefs.get_def(inv.current)["mag"])
+	for i in size:
+		var base := at + Vector2(i * 17.0, -6.0)
+		var full := i < inv.mag[inv.current]
+		var loading := i == inv.mag[inv.current] and inv.reload_t > 0.0
+		_overlay.draw_rect(Rect2(base + Vector2(-1.5, -24.0), Vector2(13.0, 31.0)), Color(0, 0, 0, 0.6))
+		if full or loading:
+			var k := 1.0 if full else inv.reload_progress()
+			_overlay.draw_rect(Rect2(base + Vector2(0.0, 5.0 - 19.0 * k), Vector2(10.0, 19.0 * k)), Color(0.86, 0.66, 0.29, 1.0 if full else 0.6))
+		if full:
+			_overlay.draw_colored_polygon(PackedVector2Array([base + Vector2(1.0, -14.0), base + Vector2(3.0, -20.0),
+				base + Vector2(5.0, -22.0), base + Vector2(7.0, -20.0), base + Vector2(9.0, -14.0)]), Color(0.72, 0.74, 0.78))
+	_text(at + Vector2(size * 17.0 + 8.0, 1.0), str(inv.ammo[inv.current]), 22, Color(1, 1, 1))
 
 
 func _draw_world_labels(vp: Vector2) -> void:
@@ -402,7 +429,6 @@ func _draw_vehicle_bars(vp: Vector2) -> void:
 		var fr := v.fuel_ratio()
 		var fcol := Color(0.95, 0.6, 0.15) if fr > 0.15 else (Color(1.0, 0.2, 0.15) if fmod(_star_blink, 0.6) < 0.3 else Color(0.5, 0.1, 0.1))
 		_bar(Vector2(x + 44, y), 232.0, 9.0, fr, fcol)
-	_text(Vector2(x, y + 25), "PLANE" if v is Aircraft else ("BIKE" if v.kind == "bike" else ("SCOOTER" if v.model == "scooter" else "CAR")), 12, Color(1, 1, 1, 0.8))
 	var hr := v.health_ratio()
 	_bar(Vector2(x + 44, y + 16), 232.0, 9.0, hr, Color(0.35, 0.8, 0.35).lerp(Color(0.9, 0.2, 0.1), 1.0 - hr))
 	if v.systems:
@@ -455,18 +481,14 @@ func _draw_flight(vp: Vector2, ac: Aircraft) -> void:
 	_overlay.draw_circle(c, 2.5, Color(1.0, 0.85, 0.2))
 	var tx := vp.x - 300.0
 	var ty := vp.y - 224.0
-	_text(Vector2(tx, ty), "IAS %d km/h" % roundi(ac.airspeed * 3.6), 14, Color(1, 1, 1, 0.9))
 	_text(Vector2(tx, ty + 17.0), "ALT %d m" % roundi(maxf(ac.altitude, 0.0)), 14, Color(1, 1, 1, 0.9))
 	_text(Vector2(tx, ty + 34.0), "CLIMB %+.1f m/s" % ac.climb, 14, Color(1, 1, 1, 0.9))
-	_text(Vector2(tx + 150.0, ty), "PITCH %+d" % roundi(pitch_deg), 12, Color(1, 1, 1, 0.75))
-	_text(Vector2(tx + 150.0, ty + 14.0), "BANK %+d" % roundi(rad_to_deg(ac.flight.bank)), 12, Color(1, 1, 1, 0.75))
-	_text(Vector2(vp.x - 300.0, vp.y - 288.0), "THR", 12, Color(1, 1, 1, 0.8))
 	_overlay.draw_rect(Rect2(vp.x - 292.0, vp.y - 278.0, 12.0, 70.0), Color(0, 0, 0, 0.6))
 	_overlay.draw_rect(Rect2(vp.x - 292.0, vp.y - 208.0 - 70.0 * ac.lever, 12.0, 70.0 * ac.lever), Color(0.95, 0.75, 0.2))
 	if ac.stall_warn and fmod(_star_blink, 0.4) < 0.24:
 		_text(Vector2(tx, ty - 22.0), "STALL", 22, Color(1.0, 0.3, 0.2))
 	if ac.flight.is_grounded() and ac.ground_speed() < 1.0 and ac.lever < 0.02:
-		_text(Vector2(tx, ty - 44.0), "W: throttle  Space: pull up  Shift: push down  A/D: bank", 12, Color(1, 1, 0.85, 0.8))
+		_text(Vector2(tx, ty - 44.0), "[W] Throttle", 12, Color(1, 1, 0.85, 0.8))
 
 
 func _note(t: String, size: int, col: Color) -> void:
@@ -521,20 +543,13 @@ func _wrap(t: String, size: int, width: float) -> PackedStringArray:
 	return out
 
 
-func _crosshair_on() -> bool:
-	var w := player.inventory.current
-	if player.vehicle or player.riding:
-		return w == WeaponDefs.PISTOL or w == WeaponDefs.SMG
-	return WeaponDefs.kind_of(w) != WeaponDefs.Kind.MELEE
-
-
 func _draw_stars(vp: Vector2) -> void:
 	if Wanted.inst == null:
 		return
 	var n := Wanted.inst.stars()
+	if n == 0:
+		return
 	var cx := vp.x * 0.5 - 2.0 * 34.0
-	if n > 0 and not Wanted.inst.seen:
-		_text(Vector2(cx + 160.0, 40.0), "Searching", 16, Color.GOLD)
 	var blink := not Wanted.inst.seen and n > 0 and fmod(_star_blink, 0.8) < 0.4
 	for i in 5:
 		var on := i < n

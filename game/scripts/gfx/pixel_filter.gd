@@ -194,6 +194,10 @@ func _process(_delta: float) -> void:
 	_mat.set_shader_parameter("gamma", Atmosphere.grade_gamma)
 	_mat.set_shader_parameter("green_sat", Atmosphere.grade_green)
 	_mat.set_shader_parameter("curve", Atmosphere.grade_curve)
+	_mat.set_shader_parameter("split_light", Vector3(Atmosphere.split_light.r, Atmosphere.split_light.g, Atmosphere.split_light.b))
+	_mat.set_shader_parameter("split_shade", Vector3(Atmosphere.split_shade.r, Atmosphere.split_shade.g, Atmosphere.split_shade.b))
+	_mat.set_shader_parameter("split_k", Atmosphere.split_k)
+	_mat.set_shader_parameter("halation", Atmosphere.halation)
 	if _cell_height() <= 0:
 		return
 	var cp := camera.global_position

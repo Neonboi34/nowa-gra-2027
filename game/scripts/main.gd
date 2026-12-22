@@ -101,6 +101,7 @@ func _ready() -> void:
 	player = Player.new()
 	player.name = "Player"
 	add_child(player)
+	player.inventory.give(WeaponDefs.LEVER, 15)
 	var road := streamer.nearest_road(spawn, 60.0)
 	if not road.is_empty():
 		var dir: Vector2 = road["dir"]

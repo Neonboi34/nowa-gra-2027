@@ -151,10 +151,10 @@ func fx_label(i: int) -> String:
 	var on: bool = f["on"]
 	match f["type"]:
 		"tv":
-			return "[F] Turn the TV off" if on else "[F] Turn the TV on"
+			return "[F] TV off" if on else "[F] TV on"
 		"radio":
-			return "[F] Turn the radio off" if on else "[F] Turn the radio on"
-	return "[F] Use the tap"
+			return "[F] Radio off" if on else "[F] Radio on"
+	return "[F] Tap"
 
 
 func toggle_fx(i: int) -> void:

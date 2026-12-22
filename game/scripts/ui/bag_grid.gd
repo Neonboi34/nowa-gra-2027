@@ -82,34 +82,15 @@ func _item(w: int, r: Rect2i, tint: Color) -> void:
 	draw_set_transform(origin + rect.get_center()*zoom, PI/2 if vertical else 0.0, Vector2.ONE*zoom)
 	var length := maxf(rect.size.x,rect.size.y)
 	var x := -length/2 + 10
-	var title := str(WeaponDefs.get_def(w)["short"])
-	if w == WeaponDefs.GRENADE:
-		title = "G"
+	var title := str(WeaponDefs.get_def(w)["name"])
 	if WeaponDefs.uses_ammo(w):
 		title += "  %d" % inv.rounds_left(w)
 	var height := minf(rect.size.x,rect.size.y)
 	_label(Vector2(x,height/2-9),title,15,tint)
 	var span := length * 0.39
-	var top := Vector2(0,-12)
-	match w:
-		WeaponDefs.GRENADE:
-			draw_circle(top,13,tint)
-			draw_rect(Rect2(-5,-31,17,7),tint)
-		WeaponDefs.BAT:
-			draw_line(top + Vector2(-span,0),top + Vector2(span,0),tint,7)
-			draw_line(top,top + Vector2(span,0),tint,17)
-			draw_circle(top + Vector2(span,0),8.5,tint)
-		_:
-			var stock := w in [WeaponDefs.RIFLE, WeaponDefs.SHOTGUN]
-			var grip := -span * (0.25 if stock else 0.8)
-			draw_rect(Rect2(-span,-22,span*2,9),tint)
-			draw_rect(Rect2(grip-10,-24,span*0.9,19),tint)
-			if stock:
-				draw_rect(Rect2(-span,-17,span*0.5,17),tint)
-			if w != WeaponDefs.SHOTGUN:
-				draw_line(Vector2(grip,-9),Vector2(grip-7,10),tint,13)
-			if w in [WeaponDefs.SMG, WeaponDefs.RIFLE]:
-				draw_line(Vector2(7,-9),Vector2(12,12),tint,14)
+	draw_rect(Rect2(-span,-22,span*2,9),tint)
+	draw_rect(Rect2(-span*0.8-10,-24,span*0.9,19),tint)
+	draw_line(Vector2(-span*0.8,-9),Vector2(-span*0.8-7,10),tint,13)
 	draw_set_transform(origin,0,Vector2.ONE*zoom)
 
 
@@ -119,9 +100,8 @@ func _draw() -> void:
 	origin = (size - Vector2(608,380)*zoom)/2
 	draw_set_transform(origin,0,Vector2.ONE*zoom)
 	draw_rect(Rect2(-26,-83,660,563),INK)
-	_label(Vector2(0,-38),"TORBA RAMIENNA",25,GOLD)
-	_label(Vector2(451,-38),"[ I / ESC ]   Zamknij")
-	_label(Vector2(0,-12),"Masz ją od początku gry. Zebrana broń trafia tu automatycznie.",16,Color("b8cdcb"))
+	_label(Vector2(0,-38),"BAG",25,GOLD)
+	_label(Vector2(451,-38),"I  Close")
 	for y in Inventory.GRID.y:
 		for x in Inventory.GRID.x:
 			draw_rect(Rect2(x*CELL+1,y*CELL+1,CELL-2,CELL-2),Color("263237"))
@@ -131,12 +111,14 @@ func _draw() -> void:
 		_item(w,inv.slots[w],GOLD if w == inv.current else Color("b8cdcb"))
 	if moving:
 		_item(selected,preview,Color("80e5b3") if inv.fits(selected,preview) else Color("ff715c"))
+	if inv.slots.is_empty():
+		_label(Vector2(268,195),"Empty",20)
+		return
 	var info := str(WeaponDefs.get_def(selected)["name"])
 	if WeaponDefs.kind_of(selected) == WeaponDefs.Kind.GUN:
 		info += "    %d / %d" % [inv.mag[selected],inv.ammo[selected]]
 	if selected == inv.current:
-		info += "     •  W dłoni"
+		info += "     •  In hand"
 	_label(Vector2(0,414),info,19,GOLD)
-	_label(Vector2(0,453),"LPM  Odłóż     R  Obróć     PPM  Anuluj" if moving else "LPM  Przenieś     PPM  Wyposaż     Puste pole  Pięści")
-	if inv.slots.is_empty():
-		_label(Vector2(153,195),"Torba jest pusta. Zbierz broń.",20)
+	if moving:
+		_label(Vector2(0,453),"LMB  Place     R  Rotate     RMB  Cancel")

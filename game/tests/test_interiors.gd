@@ -352,7 +352,7 @@ func _test_round_trip() -> Node:
 	await _frames(40)
 	await _wait_s(0.5)
 	mgr._scan()
-	_check(mgr.prompt_text.begins_with("[F] Enter "), "prompt near a door: '%s'" % mgr.prompt_text)
+	_check(mgr.prompt_text == "[F] Enter", "prompt near a door: '%s'" % mgr.prompt_text)
 	var iso_before := cam.is_iso()
 	var sight_before := Settings.sight
 	var rain_visible := (main.get("atmosphere") as Atmosphere).sun.visible
@@ -527,8 +527,8 @@ func _test_inside_life(main: Node) -> void:
 		var res: InteriorResident = mgr.residents[0]
 		player.place_at(sc.world_at(res.r_l + Vector2(2.0, 0.0), 0.0))
 		await _frames(2)
-		player.inventory.give(WeaponDefs.PISTOL, 12)
-		player.inventory.select(WeaponDefs.PISTOL)
+		player.inventory.give(WeaponDefs.LEVER, 12)
+		player.inventory.select(WeaponDefs.LEVER)
 		player.aiming = true
 		for r in mgr.residents:
 			r.r_scan = 0.0

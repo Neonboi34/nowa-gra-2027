@@ -2,7 +2,7 @@ shader_type canvas_item;
 
 global uniform float night;
 
-uniform sampler2D screen_tex : hint_screen_texture, filter_linear, repeat_disable;
+uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap, repeat_disable;
 uniform float block = 3.0;
 uniform vec2 grid_offset = vec2(0.0);
 uniform vec2 dither_phase = vec2(0.0);
@@ -24,6 +24,25 @@ uniform float hatch = 0.0;
 uniform float paper = 0.0;
 uniform float sat = 1.0;
 uniform float ink_bands = 5.0;
+uniform vec3 split_light = vec3(1.0);
+uniform vec3 split_shade = vec3(0.5);
+uniform float split_k = 0.0;
+uniform float halation = 0.0;
+
+vec3 split_tone(vec3 c) {
+	float l = dot(c, vec3(0.299, 0.587, 0.114));
+	vec3 lo = split_shade / max(dot(split_shade, vec3(0.299, 0.587, 0.114)), 0.05);
+	vec3 hi = split_light / max(dot(split_light, vec3(0.299, 0.587, 0.114)), 0.05);
+	vec3 s = mix(vec3(1.0), lo, (1.0 - smoothstep(0.05, 0.42, l)) * 0.34 * split_k);
+	vec3 h = mix(vec3(1.0), hi, smoothstep(0.4, 0.85, l) * 0.42 * split_k);
+	return c * s * h;
+}
+
+vec3 halo(vec2 uv) {
+	vec3 b = textureLod(screen_tex, uv, 3.0).rgb * 0.4 + textureLod(screen_tex, uv, 4.5).rgb * 0.35 + textureLod(screen_tex, uv, 6.0).rgb * 0.25;
+	float l = dot(b, vec3(0.299, 0.587, 0.114));
+	return b * smoothstep(0.42, 0.9, l) * vec3(1.0, 0.72, 0.5) * halation;
+}
 
 vec3 grade(vec3 c) {
 	c = clamp(c * gain + lift * (1.0 - c), 0.0, 1.0);
@@ -119,11 +138,13 @@ vec2 pick(vec2 cell, vec2 texel) {
 
 vec3 pixel_color(vec2 cell, vec2 texel) {
 	vec2 centre = pick(cell, texel);
-	return finish(grade(textureLod(screen_tex, centre * texel, 0.0).rgb), cell, true);
+	return finish(split_tone(grade(textureLod(screen_tex, centre * texel, 0.0).rgb)), cell, true);
 }
 
 vec3 ink_color(vec2 uv, vec2 p) {
-	vec3 c = grade(textureLod(screen_tex, uv, 0.0).rgb);
+	vec3 src = textureLod(screen_tex, uv, 0.0).rgb;
+	vec3 hl = halo(uv);
+	vec3 c = split_tone(grade(src + hl * (1.0 - src)));
 	float l = dot(c, vec3(0.299, 0.587, 0.114));
 	float nt = clamp(night, 0.0, 1.0);
 	c = pow(c, vec3(mix(0.86, 0.74, nt)));

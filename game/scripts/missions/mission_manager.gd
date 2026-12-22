@@ -390,17 +390,6 @@ func _spawn_item(st: Dictionary) -> void:
 	mi.name = "Box"
 	mi.position = Vector3(0, 0.8, 0)
 	root.add_child(mi)
-	var lb := Label3D.new()
-	lb.text = String(st.get("label", "ITEM"))
-	lb.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	lb.pixel_size = 0.01
-	lb.font_size = 40
-	lb.outline_size = 10
-	lb.modulate = GOAL_COL.lightened(0.3)
-	lb.position = Vector3(0, 1.55, -0.6)
-	lb.no_depth_test = true
-	Hud.tag_label(lb)
-	root.add_child(lb)
 	_objs[String(st["key"])] = root
 	_nodes.append(root)
 	_mark(root, true)
