@@ -58,7 +58,7 @@ static func material() -> ShaderMaterial:
 static func _push_fill(m: ShaderMaterial) -> void:
 	m.set_shader_parameter("fill", _fill * (0.12 if _inside else 1.0))
 	m.set_shader_parameter("rim", 0.0 if _inside else _rim)
-	m.set_shader_parameter("vivid", _vivid)
+	m.set_shader_parameter("vivid", _vivid * (0.45 if _inside else 1.0))
 
 
 static func set_fill(fill: float, rim: float, vivid := 0.0) -> void:
