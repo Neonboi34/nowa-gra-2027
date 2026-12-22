@@ -26,6 +26,8 @@ var airstrip: Airstrip
 var trains: TrainSystem
 var aircraft: AircraftManager
 var yard_animals: YardAnimalManager
+var street_life: StreetLife
+var bin_manager: BinManager
 var parking: ParkingManager
 var special: SpecialVehicles
 var atmosphere: Atmosphere
@@ -239,6 +241,14 @@ func _ready() -> void:
 	yard_animals.name = "YardAnimals"
 	add_child(yard_animals)
 	yard_animals.setup(player, streamer, pedestrians, cam)
+	street_life = StreetLife.new()
+	street_life.name = "StreetLife"
+	add_child(street_life)
+	street_life.setup(player, streamer, pedestrians, cam, yard_animals)
+	bin_manager = BinManager.new()
+	bin_manager.name = "Bins"
+	add_child(bin_manager)
+	bin_manager.setup(player, cam, pedestrians, wind_litter, birds, yard_animals)
 	wanted = Wanted.new()
 	wanted.name = "Wanted"
 	add_child(wanted)

@@ -625,3 +625,13 @@ The breakable chunk hooks cover streamed props and tree trunks, including kind 2
 - Per-model feel and engine voice: `VehicleCharacter.TABLE` (multipliers on top of ROAD_TUNING). Compare with `tests/bench_handling.gd`.
 - Zone traffic: `RoadProfile.DATA`, weights `TrafficMix.GROUPS/SHARES`, override key `road_zones` in region.json (`{"profile": "WILD", "rect": [x0,z0,x1,z1]}` or `polygon` flat x,z). `TrafficManager.profile_at(p, road_class)`. Check with `tests/bench_road_zones.gd`.
 - AI speed in this map is mostly curve-bound, so posted 90 is only reached on straights.
+
+## Street life, animals, bins (2026-12-22, n22-life)
+- `city/street_life.gd` dresses 48 m cells at runtime from building records and the walk net (no chunk rebuild). `city/street_play.gd` holds people and toys. Meshes: `gfx/life_meshes.gd`, `gfx/soft_mesh.gd`, `gfx/animal_meshes.gd`.
+- `FacadeBuilder` already draws shop signs, awnings and windows and protrudes about 0.25 m: keep wall items at 0.3 m or more and add no second signs.
+- MultiMeshInstance3D with instances far from its origin still culls correctly with `visibility_range_end`.
+- `CharBody.play` replaces a held gesture: seated extras must only use `look_at_point`.
+- Lawn chats reuse `Pedestrian.Reaction.WATCH` (walk there, talk, rejoin on foot). Spot rule: `PedestrianManager.talk_spot_ok`.
+- Birds advance only above `Sight.height_at` of what is ahead, so flight never crosses a building box.
+- Bins (kinds 5, 16, 54-58) break into `world/bin_manager.gd`; `Breakables.restore` puts them back out of sight.
+- A script parse error in a preloaded manager makes headless tests hang until the timeout: run `--check-only` first.

@@ -54,6 +54,7 @@ const PROFILES := {
 	"power_wood": Vector3(MaterialClass.MEDIUM, 55000, 0.70),
 }
 const DECOR_ONLY := [4, 6, 8, 9, 14, 40, 61]
+const BIN_KINDS := [5, 16, 54, 55, 56, 57, 58]
 const STREET_BOXES := {
 	54: [Vector4(0, 0.26, 0.52, 0.76)],
 	55: [Vector4(0, 0.26, 0.52, 0.98)],
@@ -86,6 +87,10 @@ class Prop:
 	var kind: Variant
 	var position: Vector3
 	var broken := false
+	var saved: Array = []
+
+static var bins: Array[Prop] = []
+static var spill_sink := Callable()
 
 var _debris: Array[RigidBody3D] = []
 var _remaining: Array[float] = []
@@ -343,6 +348,8 @@ func register(body: StaticBody3D, shapes: PackedInt32Array, kind: Variant, visua
 		mapped[shape] = prop
 	body.set_meta(&"breakable_shapes", mapped)
 	body.set_meta(&"breakables_manager", self)
+	if kind in BIN_KINDS:
+		bins.append(prop)
 	return prop
 
 
@@ -369,14 +376,39 @@ func _finish_break(prop: Prop, incoming: Vector3) -> void:
 		return
 	for shape: int in prop.shapes:
 		PhysicsServer3D.body_set_shape_disabled(prop.body.get_rid(), shape, true)
+	prop.saved.clear()
 	for visual: Array in prop.visuals:
 		var mm: MultiMesh = visual[0]
 		var xf := mm.get_instance_transform(visual[1])
+		prop.saved.append(xf)
 		xf.basis = Basis.from_scale(Vector3.ZERO)
 		mm.set_instance_transform(visual[1], xf)
+	if prop.kind in BIN_KINDS and spill_sink.is_valid():
+		spill_sink.call(prop, incoming)
+		Sfx.play_at("crash", prop.position, -16.0, 1.5)
+		return
 	for i: int in 3:
 		_spawn_piece(prop, incoming, i)
 	Sfx.play_at("crash", prop.position, -14.0 if prop.profile.x == MaterialClass.SOFT else -8.0, 1.15)
+
+
+static func restore(prop: Prop) -> void:
+	if not prop.broken or not is_instance_valid(prop.body):
+		return
+	for shape: int in prop.shapes:
+		PhysicsServer3D.body_set_shape_disabled(prop.body.get_rid(), shape, false)
+	for i in prop.saved.size():
+		var visual: Array = prop.visuals[i]
+		(visual[0] as MultiMesh).set_instance_transform(visual[1], prop.saved[i])
+	prop.saved.clear()
+	prop.broken = false
+
+
+static func live_bins() -> Array[Prop]:
+	for i in range(bins.size() - 1, -1, -1):
+		if not is_instance_valid(bins[i].body):
+			bins.remove_at(i)
+	return bins
 
 
 func _spawn_piece(prop: Prop, incoming: Vector3, index: int) -> void:
