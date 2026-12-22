@@ -174,6 +174,7 @@ func _ready() -> void:
 		_hook_vehicle(v as Vehicle)
 	VehicleFactory.prewarm()
 	VehicleFactory.warm_parts(self)
+	ParticleKit.warm_up()
 	traffic = TrafficManager.new()
 	traffic.name = "Traffic"
 	add_child(traffic)

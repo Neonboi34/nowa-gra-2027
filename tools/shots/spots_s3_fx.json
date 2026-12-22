@@ -1,0 +1,7 @@
+{"spots":[
+{"name":"spray","x":65.6,"z":560,"mode":"iso","hour":17,"weather":"rain","player":true,"zoom":1.3,"yaw":0,"car":{"model":"sedan","heading":0.0},"actions":[{"wait":20},{"hold":"move_up","frames":150},{"snap":"a"},{"hold":"move_up","frames":60},{"snap":"b"}]},
+{"name":"wreck","x":65.6,"z":300,"mode":"iso","hour":14,"weather":"clear","player":true,"zoom":0.8,"yaw":45,"actions":[{"spawn":"van_small","at":[65.6,290],"yaw":0},{"spawn":"sedan","at":[65.6,313],"yaw":0,"speed":26,"driven":true},{"wait":52},{"snap":"a_crash"},{"wait":30},{"snap":"b_after"}]},
+{"name":"shop_day","x":628.8,"z":348,"mode":"iso","hour":12,"weather":"clear","player":true,"zoom":0.6,"yaw":135},
+{"name":"shop_night","x":628.8,"z":348,"mode":"iso","hour":22,"weather":"clear","player":true,"zoom":0.6,"yaw":135},
+{"name":"house_day","x":375,"z":578,"mode":"iso","hour":12,"weather":"clear","player":true,"zoom":0.45,"yaw":225}
+]}

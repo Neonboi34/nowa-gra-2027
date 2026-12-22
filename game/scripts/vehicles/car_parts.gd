@@ -568,6 +568,7 @@ func rebuild() -> void:
 func hit(local: Vector3, dv: float, keep_wheels := false) -> void:
 	if dv < 1.2:
 		return
+	_crash_fx(local, dv)
 	var lost := []
 	for p in parts:
 		if not p.has("node") or (p["kind"] == WHEEL and (keep_wheels or (vehicle.two_wheel and dv < CYCLE_WHEEL_DV))):
@@ -581,6 +582,20 @@ func hit(local: Vector3, dv: float, keep_wheels := false) -> void:
 			lost.append(p)
 	for p in lost:
 		_detach(p, dv)
+
+
+func _crash_fx(local: Vector3, dv: float) -> void:
+	if dv < 2.0 or not vehicle.is_inside_tree():
+		return
+	var at := vehicle.to_global(Vector3(local.x, 0.55, local.z))
+	var out := (at - vehicle.to_global(Vector3(0, 0.3, 0))).normalized()
+	var carry := vehicle.linear_velocity * 0.35
+	var k := clampf(dv / 8.0, 0.25, 1.8)
+	ParticleKit.burst("metal_sparks", at, out + Vector3.UP * 0.5, k, Color(0, 0, 0, 0), carry)
+	var paint := vehicle.body_color
+	ParticleKit.burst("paint_chips", at, out + Vector3.UP, k, Color(paint.r, paint.g, paint.b, 1.0), carry)
+	if dv >= 6.0:
+		ParticleKit.burst("glass_shards", at + Vector3.UP * 0.35, out + Vector3.UP, k * 0.7, Color(0, 0, 0, 0), carry)
 
 
 func hit_from(world_from: Vector3, amount: float) -> void:
@@ -617,6 +632,7 @@ func _detach(p: Dictionary, dv: float) -> void:
 			for i in 4:
 				var jitter := Vector3(randf_range(-1, 1), randf_range(0, 1.5), randf_range(-1, 1))
 				Debris.spawn(world, _shard_mesh, mat, node.global_transform.orthonormalized(), v0 * 0.6 + jitter, 0.03, vehicle)
+			ParticleKit.burst("glass_shards", node.global_position, push + Vector3.UP, 0.6, Color(0, 0, 0, 0) if kind == HEAD else Color(0.8, 0.12, 0.08, 1.0))
 			vehicle.lamp_broken(node as MeshInstance3D, kind == HEAD)
 			if kind == HEAD:
 				heads_left -= 1
@@ -649,43 +665,15 @@ func _loose_velocity(at: Vector3) -> Vector3:
 
 
 func _add_sparks(pos: Vector3) -> void:
-	var fx := CPUParticles3D.new()
-	fx.amount = 10
-	fx.lifetime = 0.22
-	fx.explosiveness = 0.15
-	fx.local_coords = false
+	var fx := ParticleKit.stream("drag_sparks", self)
 	fx.direction = Vector3(0, 0.25, 1)
-	fx.spread = 28.0
-	fx.flatness = 0.6
-	fx.initial_velocity_min = 3.0
-	fx.initial_velocity_max = 6.5
-	fx.gravity = Vector3(0, -14.0, 0)
-	fx.scale_amount_min = 0.03
-	fx.scale_amount_max = 0.06
-	var ramp := Gradient.new()
-	ramp.set_color(0, Color(1.0, 1.0, 0.85, 1.0))
-	ramp.set_color(1, Color(1.0, 0.7, 0.25, 0.0))
-	fx.color_ramp = ramp
-	var q := QuadMesh.new()
-	q.size = Vector2.ONE
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	m.albedo_color = Color(1.0, 1.0, 1.0)
-	m.vertex_color_use_as_albedo = true
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	q.material = m
-	fx.mesh = q
-	fx.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	fx.position = Vector3(pos.x, 0.08, pos.z)
-	fx.emitting = false
-	add_child(fx)
 	_sparks.append(fx)
 
 
 func update_sparks(speed: float) -> void:
 	for fx in _sparks:
-		(fx as CPUParticles3D).emitting = speed > 3.0
+		(fx as ParticleStream).emitting = speed > 3.0
 	var dragging := not _sparks.is_empty() and speed > 1.0 and not vehicle.two_wheel
 	if not dragging:
 		if is_instance_valid(_scrape):
