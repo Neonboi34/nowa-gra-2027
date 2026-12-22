@@ -40,7 +40,6 @@ func _run() -> void:
 
 
 func _test_model() -> void:
-	# F12, 21 December. Approach the 3 m bank from the gravel lane.
 	var car := _spawn(Vector2(-32, 27), deg_to_rad(-24.6))
 	await physics_frame
 	await physics_frame
@@ -50,7 +49,6 @@ func _test_model() -> void:
 		await physics_frame
 		peak = maxf(peak, car.global_position.y)
 	print("bank ", hits, " peak ", peak, " velocity ", car.linear_velocity, " hp ", car.hp)
-	# Detached parts can emit a separate small jolt.
 	var strikes := hits.filter(func(dv: float) -> bool: return dv > 1.5)
 	_check(strikes.size() == 1 and car.hp < car.max_hp, "one damaging bank strike")
 	_check(peak < 0.15 and car.linear_velocity.z > -0.5, "no climbing or sliding up the bank")
@@ -69,7 +67,6 @@ func _test_model() -> void:
 	_check(peak < 0.15 and car.linear_velocity.length() < 3.0, "throttle against the bank cannot lift or fling the car")
 	car.free()
 
-	# Run the highest jump backwards at the speed shown in the third capture.
 	car = _spawn(Vector2(60, 11.5), PI / 2)
 	await physics_frame
 	await physics_frame

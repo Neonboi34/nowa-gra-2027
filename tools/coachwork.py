@@ -28,7 +28,6 @@ def face(role, points, hint, panel=False):
 
 def box(role, x, y, z, width, length, height, panel=False):
     center = Vector((x,y,z))
-    # Cut the edges of substantial fittings, leaving thin badges and seals flat.
     dims = (width,length,height)
     if min(dims) >= .033 and max(dims) >= .105:
         from itertools import product
@@ -77,7 +76,6 @@ def ellipse(role, x,y,z, rx,rz, tilt=0):
 
 
 def lamp_bucket(x,y,z,rx,rz,tilt):
-    # Taper the lamp surrounds into the wings, including the hidden side.
     direction = 1 if y>0 else -1
     for i in range(20):
         pts = []
@@ -98,28 +96,35 @@ def interp(rows,y):
     return rows[-1][1:]
 
 
-# Longitudinal stations: distance, half beam, shoulder height, crown.
-def hull(stations, axle, radius, opening, arch):
+def hull(stations, axle, radius, opening, arch, tyre=None, wings=False, cladding=False):
     start,end = opening
     ys = {start,end,*[s[0] for s in stations]}
     for sign in (-1,1):
+        if tyre:
+            for edge in (-1,1):
+                ys.add(sign*axle+edge*(radius+.025))
         for i in range(25):
-            ys.add(round(sign*axle+radius*cos(i*pi/24),5))
+            y = sign*axle+radius*cos(i*pi/24)
+            ys.add(y if tyre else round(y,5))
     ys = sorted(ys)
     def section(y,side):
         w,h,crown = interp(stations,y)
         d = abs(abs(y)-axle)/radius
         arc = sqrt(max(0,1-d*d))
         low = .35 + (radius+.035)*arc
+        if tyre and d<1.00001:
+            low = tyre+radius*arc
+        if wings:
+            h += .107*max(0,1-(d*.55)**2)
         flare = arch*arc
-        # Rolled wheel opening, shallow swage and a radiused shoulder.
         outer = w+flare
         lip = .018*arc
         outer -= lip
+        mid = max(low+.082,(low+h)*.5) if tyre else (low+h)*.5
         return [(side*x,y,z) for x,z in [
             (outer-.075,low),(outer-.012+lip,low+.014),
             (outer+lip,low+.031),(outer+lip,low+.052),
-            (outer,low+.077),(outer,(low+h)*.5),
+            (outer,low+.077),(outer,mid),
             (outer+lip,h-.09),(outer+lip-.008,h-.053),
             (outer+lip-.026,h-.023),(w-.052+flare*.85,h),
             (w-.094+flare*.4,h+.026),(w-.16,h+.045),
@@ -131,7 +136,7 @@ def hull(stations, axle, radius, opening, arch):
             for j in range(len(a)-1):
                 if moving and side==1 and j<11:
                     continue
-                face(T if j==0 else P,[a[j],b[j],b[j+1],a[j+1]],
+                face(T if j==0 or (cladding and j<4) else P,[a[j],b[j],b[j+1],a[j+1]],
                      (side,0,1 if j>=7 else 0), moving and j<11)
             if not moving:
                 face(D,[a[0],b[0],(side*.43,y1,b[0][2]),(side*.43,y0,a[0][2])],(0,0,-1))
@@ -147,12 +152,10 @@ def hull(stations, axle, radius, opening, arch):
             box(T,side*w,y,(h+.32)/2,.009,.012,h-.48)
 
 
-# Each roof station specifies the roof edge and corresponding belt point.
 def cabin(rows, roof_roles, side_roles, door_indices):
     for side in (-1,1):
         def rails(row):
             y,w,z,base,bw,h = row
-            # Crown and rolled rain rail. Bow the side glass between its seals.
             roof = [(side*w*t,y,z+dz) for t,dz in
                     [(0,.055),(.4,.052),(.72,.043),(.88,.031),(.96,.017),(1,0)]]
             belt = (side*bw,base,h)
@@ -163,7 +166,6 @@ def cabin(rows, roof_roles, side_roles, door_indices):
         for i,(r0,r1) in enumerate(zip(rows,rows[1:])):
             a,b = rails(r0),rails(r1)
             if i == 0 and side == 1:
-                # The parked blades sit on the first strip of the front glass.
                 windscreen_rows.extend([a[:6], b[:6]])
             for k in range(len(a)-1):
                 moving = i in door_indices and k>=5
@@ -192,7 +194,6 @@ def strip(role, start, end, size, panel=False):
 
 
 def small():
-    # Early rear-engined two-door: narrow shoulders, flat nose, almost upright tail.
     hull([(-1.68,.652,.821,.857),(-1.627,.731,.864,.902),(-1.47,.767,.887,.932),
           (-1.04,.778,.924,.974),(-.61,.785,.945,1.003),(.533,.785,.945,1.003),
           (1.09,.781,.946,.994),(1.541,.757,.918,.971),(1.684,.681,.882,.933)],
@@ -203,7 +204,6 @@ def small():
            (.594,.617,1.53,.61,.644,.989),(1.01,.611,1.511,1.196,.641,.986),
            (1.157,.601,1.469,1.462,.617,.969),(1.503,.622,.968,1.503,.622,.968)],
           [G,P,P,P,P,P,P,P,G],[P,P,G,T,G,P,G,P,P],range(1,5))
-    # Recessed front luggage lid, stainless strips and a small central badge.
     for s in (-1,1):
         for x,y,z,x2,y2,z2 in [(.534,-1.62,.907,.56,-1.47,.932),
                                (.56,-1.47,.932,.573,-1.04,.974),
@@ -216,7 +216,6 @@ def small():
         if s<0:
             strip(T,(-.65,-.557,.997),(-.65,.529,.997),.018,True)
         strip(T,(s*.652,.611,.998),(s*.646,1.199,.99),.016)
-        # Long pressed side crease, divided at both door edges.
         for lo,hi,panel in [(-1.396,-.61,False),(-.61,.533,True),(.533,1.45,False)]:
             if panel and s>0:
                 continue
@@ -231,7 +230,6 @@ def small():
         box(T,s*.573,1.689,.712,.194,.039,.296)
         box('amber',s*.573,1.718,.796,.161,.022,.091)
         box('red',s*.573,1.718,.66,.161,.022,.157)
-        # Slanted extractor grilles in the C-pillars.
         for i in range(7):
             y = 1.314-i*.027
             x = s*(.643-i*.0038)
@@ -264,7 +262,6 @@ def roundback():
            (.933,.669,1.914,1.126,.728,1.249),(1.008,.643,1.844,1.4,.686,1.221),
            (1.48,.64,1.474,1.558,.675,1.204),(1.77,.673,1.178,1.77,.673,1.178)],
           [G,G,G,P,P,P,P,P,P,P,P,G,G],[P,G,G,P,G,G,G,G,T,G,P,P,P],range(1,8))
-    # Bulging wings sweep over the wheels and taper into the running boards.
     for s in (-1,1):
         for end in (-1,1):
             box(D,s*.568,end*1.422,.68,.052,1.165,.631)
@@ -307,7 +304,6 @@ def phoenix():
            (.895,.739,1.701,.947,.912,1.089),(1.175,.71,1.602,1.637,.881,1.11),
            (1.996,.843,1.108,1.996,.843,1.108)],
           [G,P,P,P,P,G],[P,P,G,T,P,G],range(1,3))
-    # Recessed quad lamps, twin nostrils, shaker and full-width rear aerofoil.
     for s in (-1,1):
         box(D,s*.646,-2.82,.805,.502,.051,.23)
         for x in (.534,.756):
@@ -329,7 +325,6 @@ def phoenix():
     box(P,0,-1.49,1.199,.422,.684,.052)
     for i in range(3):
         box(D,0,-1.719+i*.089,1.228,.34,.048,.009)
-    # A geometric rising sun with swept rays, inlaid on the bonnet.
     def inlay(pts):
         face('gold',[(x,y,1.092+.048*(y+1.75)-.046*abs(x)) for x,y in pts],(0,0,1))
     for s in (-1,1):
@@ -345,7 +340,6 @@ def build(name, fn, paint):
     windscreen_rows = []
     groups = [[],[]]
     layout = fn()
-    # Interior door cards and the inside face of the glass remain visible when open.
     for role,points in groups[1].copy():
         if role in (P,G,T):
             groups[1].append((G if role==G else T,[(x+.016,y,z) for x,y,z in reversed(points)]))
@@ -404,7 +398,6 @@ def hatch_ii():
            (1.282,.71,1.905,1.486,.781,1.16),(1.63,.697,1.867,1.92,.777,1.16),
            (1.714,.695,1.816,2.095,.755,1.146),(2.1,.756,1.145,2.1,.756,1.145)],
           [G,P,P,P,P,P,P,P,G],[P,P,G,T,G,T,G,P,P],range(1,3))
-    # Twin red edging and a black roof spoiler distinguish the early hot hatch.
     for side in (-1,1):
         for y1,h1,y2,h2 in [(-.349,1.951,.297,1.981),(.297,1.981,1.171,1.967),
                               (1.171,1.967,1.604,1.923)]:
@@ -444,7 +437,6 @@ def touring_sedan():
            (1.084,.709,1.855,1.436,.823,1.201),(1.173,.704,1.801,1.78,.811,1.207),
            (1.928,.803,1.207,1.928,.803,1.207)],
           [G,P,P,P,P,P,P,G],[P,P,G,T,G,G,P,P],range(1,3))
-    # Small forward sunroof and a chrome edge on the sedan's short trunk.
     for side in (-1,1):
         for x1,x2,color,off in [(0,.519,T,.005),(0,.48,G,.012)]:
             face(color,[(side*x,y,1.947+(y+.392)*.1016-x*.023+off) for x,y in
@@ -506,7 +498,6 @@ def mewa_sport():
 
 
 def long_roof(model):
-    # Half length, half width, axle, hinge, latch, belt, roof, rear rake.
     end,w,ax,a,b,h,z,rake = {
         'klin': (2.407,1.016,1.485,-.934,.235,1.157,1.964,.442),
         'szlak': (2.636,1.003,1.627,-1.055,.185,1.112,1.985,.287),
@@ -534,7 +525,6 @@ def long_roof(model):
            (end-.094,u-.078,h+rise+.024,end-.094,u-.078,h+rise+.024)],
           [G,P,P,P,P,P,P,P,G],[P,P,G,T,G,P if hatch else T,P if hatch else G,P,P],range(1,3))
     if model=='szlak_x':
-        # Long dark panorama fitted between the raised silver runners.
         for lo,hi in [(.082,.867),(.951,1.654)]:
             box(T,0,(lo+hi)/2,z+.057,1.176,hi-lo,.027)
             box(G,0,(lo+hi)/2,z+.072,1.094,hi-lo-.081,.011)
@@ -580,7 +570,6 @@ def long_roof(model):
                 box(T,-w,(a+b)/2,.774,.025,b-a-.013,.061,True)
 
 
-# Series 4-13. Each row specifies fascia, rear lights, body colour and trim.
 series = {
     4: [('bis','slat','stack','d47b26','vents'), ('piatka','square','block','b53231','rubber'), ('szostka','oval','arc','e3bb2c','lip')],
     5: [('tik','square','stack','58a190','rubber'), ('lipa','slat','block','266892','rubber'), ('zajac','round','block','de8c32','bright')],
@@ -592,7 +581,14 @@ series = {
     11: [('szosa','slat','band','982934','bright'), ('perla','blade','arc','5b778c','bright'), ('smuga','shield','dots','b32536','lip')],
     12: [('bawaria','kidney','arc','234675','rails'), ('morawa_rs',None,None,'7eb745',None), ('luk','shield','hook','978b79','bright')],
     13: [('grot','twin','band','b8251f','stripes'), ('zar_am','hidden','band','282531','scoop'), ('stolica_gt',None,None,'48769a',None)],
+    14: [('morawa','slat','block','49799a','plain'), ('iskra','blade','hook','32a095','rails'), ('trakt','shield','arc','485566','bright')],
+    15: [('wektor','flush','band','843848','plain'), ('step','square','stack','275748','rails'), ('kropla','round','stack','f5d894','bright')],
+    16: [('odra','quad','block','c8612c','rack'), ('mewa','round','stack','74b6bf','bright'), ('bosto','round','stack','dda950','bright')],
+    17: [('garbuska','round','dots','753637','bright'), ('stolica','round','block','497488','bright'), ('vistula','round','stack','63947c','rack')],
+    18: [('tarpan','square','block','b5412a','plain'), ('puszcza','round','stack','596340','plain')],
 }
+
+fleet14 = {car[0] for n in range(14,19) for car in series[n]}
 
 
 def fascia(model, nose, lamps, end, w, h):
@@ -704,8 +700,6 @@ def fascia(model, nose, lamps, end, w, h):
     box('white',0,end+.047,.761,.483,.021,.113)
 
 
-# Changes to shoulder height, roof edge, roof inset, rear rise and nose drop.
-# Each profile also sets the roof finish and the hardware visible from above.
 profiles = {
     'bis':        (-.060,-.245,.194,.000,.128,'gutter','slots'),
     'piatka':     (-.024,-.115,.186,.035,.115,'fabric','rib'),
@@ -735,6 +729,20 @@ profiles = {
     'luk':        ( .062,-.122,.339,.128,.187,'panorama','sport'),
     'grot':       (-.004,-.096,.354,.058,.203,'louvre','vents'),
     'zar_am':     ( .012,-.058,.328,.085,.186,'targa','gold'),
+    'morawa':     ( .022, .000,.237,.075,.123,'gutter','rib'),
+    'iskra':      ( .010, .000,.268,.116,.153,'panorama','chin'),
+    'trakt':      ( .041, .000,.303,.093,.122,'panorama','blade'),
+    'wektor':     ( .017, .000,.222,.056,.136,'hatch','plain'),
+    'step':       (-.122, .000,.161,.015,.069,'hatch','field'),
+    'kropla':     (-.034, .000,.283,.054,.148,'dome','plain'),
+    'odra':       ( .027, .000,.178,.035,.092,'ribbed','field'),
+    'mewa':       (-.070, .000,.231,.008,.163,'gutter','classic'),
+    'bosto':      (-.087, .000,.185,.000,.129,'gutter','classic'),
+    'garbuska':   (-.018, .000,.274,.007,.155,'gutter','classic'),
+    'stolica':    (-.021, .000,.246,.024,.146,'gutter','classic'),
+    'vistula':    (-.035, .000,.219,.014,.134,'gutter','classic'),
+    'tarpan':     (-.123, .000,.144,.000,.055,'plain','field'),
+    'puszcza':    (-.165, .000,.128,.000,.053,'plain','field'),
 }
 
 
@@ -746,7 +754,6 @@ def roof_load(model, start, peak, z, v):
             box('#99643b',i*.164,mid,z+.154,.124,peak-start-.244,.039)
         return
     if model=='mis':
-        # Shallow expedition basket with a horizontal spare on the right.
         for x in (-.57,.57):
             box(T,x,mid,z+.142,.046,1.176,.059)
         for i in range(-2,3):
@@ -773,7 +780,6 @@ def roof_load(model, start, peak, z, v):
             box('#c96c2d',-.41,y,z+.264,.496,.065,.028)
         return
     if model=='bursztyn':
-        # Asymmetric long cargo pod with a low nose.
         for y in (mid-.491,mid+.491):
             box(T,0,y,z+.109,v*2-.037,.081,.049)
         rows = [(-1.025,.203,.149),(-.727,.421,.261),(.036,.466,.331),
@@ -792,8 +798,6 @@ def roof_load(model, start, peak, z, v):
 
 
 def greenhouse(model,rows,roles,sides):
-    # Plan view of the cabin. The belt stays at the door, only the upper frame moves.
-    # Offsets describe the header, B-pillar and rear crown widths respectively.
     taper = {
         'bis':(.025,.003,.073), 'piatka':(.005,0,.008), 'szostka':(.047,.012,.104),
         'tik':(.013,.029,.016), 'lipa':(.027,0,.038), 'zajac':(.011,.005,.024),
@@ -804,18 +808,19 @@ def greenhouse(model,rows,roles,sides):
         'fala':(.062,.019,.106),'fala_s':(.074,0,.038),'kropka':(.102,.011,.036),
         'szosa':(.031,0,.079),'perla':(.084,.017,.127),'smuga':(.075,.019,.162),
         'bawaria':(.025,0,.064),'luk':(.114,.026,.188),
-        'grot':(.021,0,.14),'zar_am':(.062,0,.066)
+        'grot':(.021,0,.14),'zar_am':(.062,0,.066),
+        'morawa':(.034,.009,.094), 'iskra':(.081,.012,.139),
+        'trakt':(.083,.017,.127), 'wektor':(.036,0,.057),
+        'kropla':(.136,.008,.142)
     }
     front,center,rear = taper[model]
     first,last = rows[0][0],rows[-1][0]
     for i,(y,w,z,base,bw,h) in enumerate(rows):
         t = (y-first)/(last-first)
         width = center+(front-center)*max(0,1-2*t)**2+(rear-center)*max(0,2*t-1)**2
-        # Round the corners of the glass, preserving the zero-height end stations.
         inset = width*min(1,max(0,(z-h)*2.5))
         rows[i] = (y,w-inset,z,base,bw,h)
     if model=='plus':
-        # Tall rounded centre, falling away at both ends.
         for i in range(1,len(rows)-1):
             y,w,z,base,bw,h = rows[i]
             rows[i] = (y,w,z+.109-.298*((y-.235)/1.397)**2,base,bw,h)
@@ -846,7 +851,6 @@ def greenhouse(model,rows,roles,sides):
 
 
 def roof_details(model, rows, finish, start, peak, z, v):
-    # Lay sunroofs and longitudinal ribs directly on the two roof slopes.
     roof = [row[:3] for row in rows[1:-1]]
     def panel(role, x1,x2,y1,y2,offset):
         def at(x,y):
@@ -918,7 +922,6 @@ def roof_details(model, rows, finish, start, peak, z, v):
 
 def equipment(model, detail, profile, ax, radius, a,b,w,h):
     end = profile[-1][0]
-    # Follow the crown of the bonnet, rather than clipping through on steep noses.
     def bonnet(x,y):
         width,_,crown = interp(profile,y)
         return (x,y,crown-.014*abs(x)/(.48*width)+.009)
@@ -986,7 +989,6 @@ def equipment(model, detail, profile, ax, radius, a,b,w,h):
 
 
 def stolica_gt():
-    # Long hood, tucked waist, flared rear quarters, short swept cabin.
     hull([(-2.76,.759,.845,.923),(-2.665,.948,.934,1.006),
           (-2.404,1.033,1.026,1.055),(-1.72,1.092,1.133,1.104),
           (-1.046,1.024,1.038,1.118),(-.755,1.02,1.032,1.115),
@@ -1005,12 +1007,10 @@ def stolica_gt():
            (1.73,.516,1.391,1.971,.826,1.235),
            (2.049,.541,1.196,2.049,.541,1.196)],
           [G,G,P,P,P,P,G,G,G],[P,P,P,G,G,P,P,P,P],range(2,5))
-    # A chrome spine divides the rear glass. The two fenders stay above the hood.
     for y,z,y2,z2 in [(.802,1.794,1.106,1.716),(1.106,1.716,1.73,1.454),
                        (1.73,1.454,2.05,1.26)]:
         strip(P,(0,y,z),(0,y2,z2),.089)
         strip(C,(0,y,z+.045),(0,y2,z2+.045),.017)
-    # Raised power bulge narrowing towards the grille.
     for side in (-1,1):
         sections = [(-2.562,.11,1.032,1.042),(-2.08,.264,1.084,1.18),
                     (-1.54,.327,1.117,1.232),(-.894,.432,1.122,1.136)]
@@ -1020,13 +1020,11 @@ def stolica_gt():
                     (side*(ww+.105),yy,bb-.026),(side*ww,yy,tt-.009)],(side,0,1))
         for i in range(3):
             strip(D,(side*.431,-1.7+.111*i,1.123),(side*.751,-1.82+.111*i,1.155),.046)
-        # Recessed scallop behind the front tyre.
         face(T,[(side*1.04,-1.116,.954),(side*1.028,-.822,.921),
                 (side*1.028,-.822,.533),(side*1.046,-1.11,.708)],(side,0,0))
         for i in range(3):
             strip(C,(side*1.048,-1.074,.909-i*.078),(side*1.035,-.85,.88-i*.106),.021)
         strip(C,(side*.632,.063,1.748),(side*.607,.697,1.765),.023)
-        # Large round headlamps on raised shoulders, outside a low oval grille.
         x = side*.752
         lamp_bucket(x,-2.712,.896,.207,.19,.27)
         for role,depth,r in [(C,-2.745,.179),(T,-2.759,.155),('light',-2.778,.129)]:
@@ -1050,7 +1048,6 @@ def stolica_gt():
 
 
 def morawa_rs():
-    # Five-door liftback. Short nose, upright glasshouse, triangular quarter lights.
     hull([(-2.646,.902,.98,1.02),(-2.502,1.012,1.005,1.092),
           (-1.638,1.031,1.099,1.186),(-1.071,1.042,1.154,1.218),
           (.056,1.042,1.174,1.241),(1.031,1.041,1.203,1.27),
@@ -1067,7 +1064,6 @@ def morawa_rs():
            (1.35,.711,1.81,2.11,.839,1.28),
            (2.287,.813,1.29,2.287,.813,1.29)],
           [G,P,T,T,T,T,T,P,G],[P,P,G,T,G,T,G,P,P],range(1,3))
-    # Body-coloured roof rails framing the black centre and a low kick-up at the tail.
     red = '#d42b2d'
     for s in (-1,1):
         for a,b in [((.764,-.544,1.92),(.774,.035,1.976)),
@@ -1081,7 +1077,6 @@ def morawa_rs():
                 continue
             box(T,s*1.039,(lo+hi)/2,.462,.056,hi-lo-.012,.119,moving)
             box(red,s*1.071,(lo+hi)/2,.48,.012,hi-lo-.012,.031,moving)
-        # Headlight blades and separate lower corner ducts.
         face('light',[(s*x,-2.675,z) for x,z in
                        [(.491,.942),(.912,.998),(.887,.883),(.582,.847)]],(0,-1,0))
         box('amber',s*.858,-2.68,.846,.137,.025,.038)
@@ -1106,14 +1101,16 @@ def morawa_rs():
 
 
 def shape_overhangs(model, end, axle):
-    # Taper the wings, grille, lenses and trim together beyond the wheel centres.
-    # No vertex of the door or its pivot is affected.
     tapers = {
         'szostka': (.097,.094), 'plus': (.167,.142), 'beskid': (.187,.063),
         'kropka': (.121,.039), 'fala': (.084,.163), 'fala_s': (.084,.047),
         'perla': (.149,.076), 'smuga': (.106,.151), 'luk': (.168,.186),
         'bawaria': (.075,.042), 'stratos': (.096,.064), 'zar_am': (.17,.063),
         'mazur': (.053,.115), 'bursztyn': (.085,.036),
+        'morawa': (.066,.047), 'iskra': (.109,.069), 'trakt': (.099,.117),
+        'wektor': (.123,.084), 'kropla': (.172,.158),
+        'mewa': (.121,.118), 'bosto': (.096,.015), 'garbuska': (.122,.178),
+        'stolica': (.092,.083), 'vistula': (.084,.023),
     }
     if model not in tapers:
         return
@@ -1127,19 +1124,252 @@ def shape_overhangs(model, end, axle):
         groups[0][i] = role,[taper(p) for p in points]
 
 
+def classic_face(model,end,w,h,lamps):
+    small = model in ('mewa','bosto','kropla')
+    city = model=='kropla'
+    level = h-(.218 if small else .207)
+    if city:
+        box(C,0,-end-.027,level,.679,.033,.041)
+        ellipse(C,0,-end-.053,level,.087,.086)
+        ellipse('#842c39',0,-end-.061,level,.066,.066)
+        box(T,0,-end-.022,.692,1.08,.054,.126)
+    else:
+        half = w*(.447 if small else .469)
+        if small:
+            ellipse(C,0,-end-.019,level-.054,half,.154)
+            ellipse(D,0,-end-.026,level-.054,half-.023,.131)
+            for i in range(-4,5):
+                box(C,i*.069,-end-.032,level-.054,.015,.013,.236-.009*i*i)
+        else:
+            box(T,0,-end-.014,level-.063,2*half,.049,.309)
+            for i in range(4):
+                box(C,0,-end-.045,level-.19+i*.081,2*half-.046*abs(i-2),.021,.031)
+            box(C,0,-end-.058,level-.064,.067,.028,.332)
+    for s in (-1,1):
+        x = s*(w-.269)
+        r = .147 if small else .171
+        lamp_bucket(x,-end-.043,level,r+.022,r+.022,.17)
+        ellipse(C,x,-end-.049,level,r,r,.17)
+        ellipse('light',x,-end-.058,level,r-.023,r-.023,.17)
+        ellipse('amber',x,-end-.038,level-.213,.063,.042)
+        x = s*(w-.231)
+        if lamps=='dots':
+            ellipse(C,x,end+.021,h-.228,.124,.124)
+            ellipse('red',x,end+.03,h-.228,.092,.092)
+            ellipse('amber',x,end+.03,h-.379,.063,.04)
+        else:
+            dx,dz = (.306,.148) if lamps=='block' else (.169,.261)
+            box(C,x,end+.012,h-.188,dx+.034,.036,dz+.033)
+            box('red',x,end+.036,h-.188,dx,.027,dz)
+            box('amber',x,end+.055,h-.188+dz*.23,dx-.013,.012,.046)
+    box(T,0,end+.017,.778,.532,.045,.147)
+    box('white',0,end+.046,.778,.484,.017,.114)
+
+
+def spare(end,h):
+    cx = .17
+    rings = [(.393,0),(.449,.034),(.449,.179),(.408,.213),(.261,.213),(.241,.184),(.107,.184)]
+    def at(i,ring):
+        radius,offset = ring
+        return (cx+radius*cos(i*pi/14),end+offset,h+.128+radius*sin(i*pi/14))
+    for j,(r,t) in enumerate(zip(rings,rings[1:])):
+        for i in range(28):
+            mid = (i+.5)*pi/14
+            hint = ((t[1]-r[1])*cos(mid),r[0]-t[0],(t[1]-r[1])*sin(mid))
+            face([T,D,T,D,C,'#7f8485'][j],[at(i,r),at(i+1,r),at(i+1,t),at(i,t)],hint)
+    ellipse(T,cx,end+.19,h+.128,.112,.112)
+
+
+def field_gear(model,rows,start,peak,v,z,h,end,w):
+    if model=='step':
+        spare(end,h)
+        roof_details(model,rows,'hatch',start,peak,z,v)
+    if model in ('step','odra'):
+        for y in (start+.228,peak-.234):
+            for s in (-1,1):
+                box(T,s*(v-.105),y,z+.046,.078,.115,.133)
+            box(C if model=='step' else T,0,y,z+.124,2*v,.079,.047)
+        if model=='odra':
+            for i in range(4):
+                x = (i-1.5)*.298
+                box(T,x,start+.206,z+.234,.243,.119,.18)
+                box('#ffdd96',x,start+.144,z+.234,.192,.019,.136)
+            box(P,0,-end+.819,h+.063,.588,.743,.122)
+            box(T,0,-end+.438,h+.074,.475,.029,.063)
+        else:
+            for s in (-1,1):
+                box(T,s*(v-.105),(start+peak)/2,z+.083,.052,peak-start-.238,.055)
+    if model=='puszcza':
+        box('#363c31',0,start+.729,z+.073,.872,.841,.06)
+        box('#6e745b',0,start+.729,z+.109,.792,.766,.032)
+        for s in (-1,1):
+            box(T,s*.615,-end-.048,.805,.07,.07,.503)
+            box(T,s*.594,peak-.566,z+.055,.134,.687,.063)
+        box(T,0,-end-.059,1.043,1.29,.054,.058)
+        for i in range(-3,4):
+            box(T,i*.085,-end+.504,h+.028,.034,.351,.054)
+        r,t = rows[:2]
+        strip(P,(0,r[0],r[2]+.055),(0,t[0],t[2]+.055),.047)
+    if model=='tarpan':
+        for i in range(4):
+            y = .601+i*.559
+            box('#353831',0,y,z+.045,1.79,.041,.046)
+            length = .135 if i in (1,2) else .346
+            for s in (-1,1):
+                box(T,s*(w+(.027 if i==2 else .002)),y,h-.045-length*.5,.04,.043,length)
+        box(T,0,end+.015,h-.021,1.713,.026,.037)
+
+
+def traditional_body(row,model,nose,lamps,trim,ax,tyre,radius,end,w,a,b,h,z):
+    style,_,_,_,front,rear,slope,rake,corner = row[:9]
+    _,_,inset,rise,drop,finish,detail = profiles[model]
+    classic = detail=='classic'
+    panel = style=='panel'
+    hump = model=='garbuska'
+    long_roof = panel or style in ('field','estate')
+    v = w-inset
+    u = w-.146
+    profile = [(-end,w-min(.139,corner*.57),h-drop,h-drop+.064),
+               (-end+corner,w-.036,h-drop*.5,h-drop*.5+.082),
+               (-ax,w-.013,h-.029,h+(.095 if classic else .028)),
+               (a,w,h,h+.064),(b,w,h,h+.064),(ax,w,h+rise,h+rise+.064),
+               (end-.252,w-.021,h+rise,h+rise+.051),
+               (end,w-(.127 if not long_roof else .067),h-(.082 if hump else .013),h+.024)]
+    hull(profile,ax,radius,(a,b),.046 if classic else .048,tyre,classic,not classic)
+    start = a+slope*1.14
+    base = min(end-.083,rear*1.14)
+    peak = base-max(.127,rake*1.14)
+    wind = min(front*1.14,a-.095)
+    belt = h+.046
+    cowl = interp(profile,wind)[1]+.044
+    cab = z-(.315 if panel else 0)
+    rows = [(wind,u-.012,cowl,wind,u-.012,cowl),
+            (start-.064,v-.022,cab-(.136 if classic else .068),a,u,belt),
+            (start+.051,v,cab-.042,a+.088,u,belt),
+            (b-.042,v,cab,b,u,belt),(b+.059,v,cab-.003,b+.097,u,belt)]
+    sides = [P,P,G,T if not panel else P]
+    if panel:
+        rows.extend([(b+.217,v+.034,z-.056,b+.165,u,belt),
+                     (b+.287,v+.034,z,b+.269,u,belt)])
+        sides.extend([P,P])
+    elif long_roof:
+        for i in (0,.101):
+            rows.append((ax-.435+i,v,z,ax-.372+i,u,belt+rise))
+        sides.extend([G,P])
+    if hump:
+        rows.extend([(.996,v-.064,z-.142,1.317,u-.019,belt+.054),
+                     (1.312,v-.113,z-.283,1.548,u-.041,belt+.061),
+                     (1.778,v-.15,z-.54,1.979,u-.096,belt+.047),
+                     (2.116,v-.23,z-.798,2.211,u-.193,belt),
+                     (base,u-.312,h+.041,base,u-.312,h+.041)])
+        sides.extend([G,P,P,P,P])
+    else:
+        shoulder = base-(.213 if long_roof else .365)
+        rows.extend([(peak-.128,v-.01,z-(.016 if long_roof else .059),shoulder,u-.01,belt+rise),
+                     (peak,v-.026,z-(.075 if long_roof else .169),base-.113,u-.045,belt+rise),
+                     (base,u-.055,h+rise+.04,base,u-.055,h+rise+.04)])
+        sides.extend([P if panel else G,P,P])
+    roof_color = {'mewa':'#f1deb1','bosto':'#ddd6bd','stolica':'#523b32',
+                  'puszcza':'#454c3d'}.get(model,P)
+    roles = [G]+[roof_color]*(len(rows)-2)
+    if panel:
+        roles[1:4] = [P]*3
+        roles[-1] = P
+        if model=='tarpan':
+            roles[4:] = ['#56584a']*(len(roles)-4)
+            sides[4:] = ['#56584a']*(len(sides)-4)
+    elif hump:
+        roles[-3] = G
+    else:
+        roles[-1] = G
+    if classic:
+        for i in range(1,len(rows)-1):
+            y,x,top,base_y,bw,bh = rows[i]
+            bow = max(0,1-(y-start)/.64)**2 if not panel else 0
+            if not long_roof:
+                bow += max(0,1-(peak-y)/.72)**2 if not hump else 0
+            rows[i] = (y,x-.052*bow,top-.026*bow,base_y,bw,bh)
+    cabin(rows,roles,sides,range(1,3))
+    if classic:
+        classic_face(model,end,w,h,lamps)
+        roof_details(model,rows,finish,start,peak,z,v)
+        for r,t in zip(profile[:3],profile[1:4]):
+            strip(C,(0,r[0],r[3]+.005),(0,t[0],t[3]+.005),.025)
+        if not panel:
+            for s in (-1,1):
+                for i in range(1,len(sides)):
+                    if sides[i]!=G or (i==2 and s>0):
+                        continue
+                    r,t = rows[i:i+2]
+                    strip(C,(s*(r[4]+.012),r[3],r[5]-.012),(s*(t[4]+.012),t[3],t[5]-.012),.023,i==2)
+        if model in ('garbuska','stolica','vistula'):
+            for s in (-1,1):
+                for y in (-end-.043,end+.048):
+                    box(C,s*.531,y,.614,.071,.061,.284)
+                for i in range(5):
+                    y = -ax+.223+i*.055
+                    top = interp(profile,y)[2]
+                    strip(T,(s*.201,y,top-.002),(s*.403,y,top-.008),.014)
+        if hump:
+            for r,t in zip(rows[-3:],rows[-2:]):
+                strip(C,(0,r[0],r[2]+.057),(0,t[0],t[2]+.057),.027)
+        if model=='vistula':
+            for y in (start+.344,peak-.381):
+                box(C,0,y,z+.092,2*v,.057,.046)
+                for s in (-1,1):
+                    box(T,s*(v-.074),y,z+.028,.063,.097,.092)
+            for s in (-1,1):
+                box('#9e633c',s*.343,(start+peak)/2,z+.141,.203,peak-start-.21,.058)
+    else:
+        fascia(model,nose,lamps,end,w,h)
+        field_gear(model,rows,start,peak,v,z,h,end,w)
+    if panel:
+        strip(T,(0,peak,rows[-2][2]+.055),(0,base,rows[-1][2]+.055),.021)
+        box(T,0,end+.018,h-.262,.021,.027,.519)
+        if model=='bosto':
+            for i in range(3):
+                box(C,0,b+.557+i*.463,z+.049,1.165,.046,.039)
+            for s in (-1,1):
+                for i in (0,.101):
+                    box(P,s*(u+.02),b+.871,h+.319+i,.054,1.008,.037)
+    for s in (-1,1):
+        if not panel and model!='mewa':
+            seam = ax-radius-.035
+            box(T,s*w,seam,h-.326,.014,.017,.487)
+            box(C if classic else T,s*(w+.014),seam-.131,h-.137,.043,.186,.045)
+        for lo,hi,moving in [(a,b,True),(b,ax-radius-.021,False)]:
+            if (moving and s>0) or hi-lo<.036:
+                continue
+            box(C if classic else T,s*(w+.009),(lo+hi)/2,h-.275 if classic else .429,
+                .026,hi-lo-.022,.036 if classic else .105,moving)
+    shape_overhangs(model,end,ax)
+    if model=='step':
+        for i,(role,points) in enumerate(groups[0]):
+            groups[0][i] = role,[(x,y-.159*min(1,max(0,(y-ax-radius)/(end-ax-radius))),height)
+                                for x,y,height in points]
+    return [round(n,5) for n in (a,b,w,h-.134)]
+
+
 def fleet_body(row, model, nose, lamps, trim):
     style,length,width,roof,front,rear,slope,rake,corner = row[:9]
     end,w,ax = length*.57-.038,width*.57,length*.3477
-    # VehicleModels._lift scales tyre radius by half the increase in body height.
-    radius = max(.25,min(.32,width*.17))*1.50825+.046
+    scale_y = 1.85*1.09
+    tyre = (.35 if style in ('field','panel') else max(.25,min(.32,width*.17)))*(1+scale_y)/2
+    radius = tyre+.046
+    new = model in fleet14
     coupe = style=='coupe'
-    long_door = coupe or style in ('mini','vent') or model in ('beskid','zajac')
+    long_door = coupe or style in ('mini','vent','panel') or model in ('beskid','zajac','mewa','kropla')
     wagon = style in ('estate','rails')
     a = max(front*1.14,-ax+radius+.039)
     b = min(ax-radius-.054,a+(1.414 if coupe else 1.197 if long_door else 1.071))
     shoulder,roof_shift,inset,rise,drop,finish,detail = profiles[model]
     h = max(roof*1.013+shoulder,radius+.56)
     z = roof*2.0165-.332+roof_shift
+    if new:
+        z = .26+(roof-.26)*scale_y-.055+roof_shift
+        h = max(h,tyre+radius+.223)
+        if detail in ('classic','field'):
+            return traditional_body(row,model,nose,lamps,trim,ax,tyre,radius,end,w,a,b,h,z)
     u,v = w-.151,w-inset
     rounded = finish in ('canopy','dome','panorama')
     nose_width = w-min(.206,corner*(.94 if rounded else .66))
@@ -1148,8 +1378,7 @@ def fleet_body(row, model, nose, lamps, trim):
           (-ax,w-.008,h-.043,h+.019),(a,w,h,h+.064),(b,w,h,h+.064),
           (ax,w,h+rise,h+rise+.061),(end-.174,w-.015,h+rise,h+rise+.061),
           (end,w-.105,h-.019,h+.037)]
-    hull(profile,ax,radius,(a,b),.044 if coupe else .029)
-    # The roof and sill have separate longitudinal stations for raked pillars.
+    hull(profile,ax,radius,(a,b),.044 if coupe else .029,tyre if new else None,cladding=model=='iskra')
     base = min(end-.096,rear*1.14)
     peak = max(b+.37,base-rake*1.14)
     start = min(a+slope*1.14,b-.386)
@@ -1197,15 +1426,12 @@ def fleet_body(row, model, nose, lamps, trim):
                  (base,u-.066,sill,base,u-.066,sill)])
     sides.extend([G,P,P])
     if model in ('luk','smuga','grot','zar_am'):
-        # Round the transition into the rear glass and taper the C-pillars.
         rows[-3] = (peak-.144,v-.031,z-.078,base-.481,u-.038,belt+rise)
         rows[-2] = (peak,v-.055,z-.164,base-.168,u-.067,belt+rise)
     if model in ('plus','szostka','fala','smuga','luk','kropka'):
-        # Higher waist behind the front doors and smaller quarter lights.
         r = rows[-3]
         rows[-3] = (r[0]-.038,r[1]-.016,r[2]-.044,r[3]-.118,r[4],r[5]+.097)
     if rounded:
-        # Curve the windscreen into a narrower header and bow the rear glass.
         rows[1] = (start-.068,v-.021,z-.146,a,u,belt)
         rows[2] = (start+.039,v,z-.061,a+.079,u,belt)
         if model=='smuga':
@@ -1226,8 +1452,9 @@ def fleet_body(row, model, nose, lamps, trim):
         sides.insert(0,P)
         door_indices = range(2,4)
     greenhouse(model,rows,roof_roles,sides)
+    if model=='kropla':
+        roof_roles = ['#842c39' if role==P else role for role in roof_roles]
     cabin(rows,roof_roles,sides,door_indices)
-    # Close the painted shoulder beneath the rising rear quarter window.
     for r,t in zip(rows[door_indices.stop:],rows[door_indices.stop+1:]):
         for side in (-1,1):
             def waist(station):
@@ -1239,7 +1466,24 @@ def fleet_body(row, model, nose, lamps, trim):
     roof_details(model,rows,finish,start,peak,z,v)
     roof_load(model,start,peak,z,v)
     equipment(model,detail,profile,ax,radius,a,b,w,h)
-    fascia(model,nose,lamps,end,w,h)
+    if model=='kropla':
+        for i in range(4):
+            r = rows[-4]
+            y = r[0]-.065-i*.065
+            top = interp([p[:3] for p in rows],y)[1]
+            box('#572133',0,y,top+.057,.73,.027,.014)
+        classic_face(model,end,w,h,lamps)
+    else:
+        fascia(model,nose,lamps,end,w,h)
+    if model=='morawa':
+        for i in range(-5,6):
+            box(C,i*.064,-end-.048,h-.24,.017,.016,.17)
+        box(C,0,-end-.049,h-.134,.795,.017,.023)
+    if model=='iskra':
+        box(T,0,peak-.083,z-.016,1.51,.226,.059)
+        box('#93222c',0,peak+.03,z-.022,.88,.014,.024)
+    if model=='wektor':
+        box(T,0,end-.108,h+rise+.06,1.41,.119,.052)
     seam = min(ax-radius+.009,base-.336)
     if style=='limo':
         seam = mid+.154
@@ -1281,7 +1525,6 @@ def fleet_body(row, model, nose, lamps, trim):
         box(P,0,end-.128,h+.218,1.79*w,.207,.064)
     if model in ('luk','perla','bawaria','smuga'):
         for side in (-1,1):
-            # Window surround split at the moving door.
             for index in range(door_indices.start, len(rows)-2):
                 moving = index in door_indices
                 if moving and side>0:
@@ -1327,7 +1570,9 @@ def export_series(numbers):
 if '--brzdac' in sys.argv:
     build('brzdac', small, 'e55124')
 elif '--series4-13' in sys.argv:
-    export_series(series)
+    export_series(range(4,14))
+elif '--series14-18' in sys.argv:
+    export_series(range(14,19))
 elif any(f'--series{i}' in sys.argv for i in series):
     export_series(i for i in series if f'--series{i}' in sys.argv)
 elif '--series3' in sys.argv:

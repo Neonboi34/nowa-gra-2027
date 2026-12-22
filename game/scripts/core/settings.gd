@@ -56,7 +56,6 @@ static func load_all() -> void:
 		adaptive_difficulty = bool(cf.get_value("gameplay", "adaptive_difficulty", true))
 		var preset: Variant = cf.get_value("gameplay", "difficulty", Difficulty.NORMAL)
 		difficulty = preset as Difficulty if preset is int and Difficulty.values().has(preset) else Difficulty.NORMAL
-	# Ignore retired style overrides from older settings files.
 	style = LookStyle.INK
 	pixel = 0
 	outline = true

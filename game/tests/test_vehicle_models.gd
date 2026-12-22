@@ -86,6 +86,8 @@ func _static_checks() -> void:
 			liveries[lv] = true
 			if not VehicleModels.LIVERIES.has(lv):
 				_fail("unknown livery " + lv)
+			if id in VehicleBody.COACHWORK:
+				_check_coachwork_livery(id, lv)
 		var exp_wheels := 0
 		for ax in sp["axles"]:
 			exp_wheels += 1 if float(ax["x"]) == 0.0 else 2
@@ -111,6 +113,45 @@ func _static_checks() -> void:
 		if not liveries.has(lv):
 			_fail("unused livery " + lv)
 	print("static checks: %d samples, %d failures" % [count, fails.size()])
+
+
+func _check_coachwork_livery(id: String, lv: String) -> void:
+	var plain := VehicleBody.entry_meshes(id, "", 0)
+	var marked := VehicleBody.entry_meshes(id, lv, 0)
+	var tag := id + "/" + lv
+	if plain["body"] == marked["body"] or plain["body"] != VehicleBody.mesh(id, "", 1) or marked["body"] != VehicleBody.mesh(id, lv, 1):
+		_fail(tag + " coachwork cache")
+	if plain["hinge"] != marked["hinge"] or plain["handle"] != marked["handle"]:
+		_fail(tag + " changed door layout")
+	if lv == "school" or lv.begins_with("taxi"):
+		var body: ArrayMesh = marked["body"]
+		var base: ArrayMesh = plain["body"]
+		var vertices: PackedVector3Array = body.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		var sign_top := 0.0
+		for i in range(base.surface_get_array_len(0), vertices.size()):
+			if absf(vertices[i].z) < 1.0:
+				sign_top = maxf(sign_top, vertices[i].y)
+		if sign_top < float(VehicleModels.spec(id)["roof"]) + 0.07:
+			_fail(tag + " missing roof sign")
+	if lv.begins_with("taxi") and plain["door"] == marked["door"]:
+		_fail(tag + " missing door checkers")
+	if lv not in ["police", "patrol"]:
+		return
+	var stripe := AABB()
+	for part: String in ["body", "door"]:
+		var mesh: ArrayMesh = marked[part]
+		var arrays := mesh.surface_get_arrays(0)
+		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+		var count := 0
+		for i in colors.size():
+			if colors[i].b > 0.9 and is_equal_approx(colors[i].a, 0.6):
+				stripe = stripe.expand(vertices[i])
+				count += 1
+		if count == 0:
+			_fail(tag + " missing paint2 on " + part)
+	if stripe.position.z > -1.5 or stripe.end.z < 1.5:
+		_fail(tag + " missing bonnet or boot stripe")
 
 
 func _check_mesh(v: Vehicle, sp: Dictionary, tag: String) -> void:

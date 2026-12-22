@@ -895,8 +895,6 @@ var _effort := 0.0
 var _breath_phase := 0.0
 
 
-# Predict the closest approach independently of the current gaze target.
-# Positive means someone is passing on our right.
 func _sense_pass() -> void:
 	_pass_target = 0.0
 	var me := global_position
@@ -1169,8 +1167,6 @@ func _gait_legs(direction: Vector3, step: float, weight: float, run: float, prat
 			_tq[root + i] = pose[i]
 
 
-# The support foot retains its world contact. During recovery the ankle follows
-# a cubic path from toe-off through knee flexion to the next heel strike.
 func _plan_contacts(dt: float, travel: Vector3, weight: float, pivot: float) -> void:
 	var xf := skel.global_transform
 	var inv := xf.affine_inverse()
@@ -1252,7 +1248,6 @@ func _solve_contacts(dt: float) -> void:
 		var d := pelvis * _rest[leg] - _targets[i]
 		var reach := _rest[leg+1].length() + _rest[leg+2].length() - 0.006
 		lower = maxf(lower, d.y - sqrt(maxf(0.0, reach*reach-d.x*d.x-d.z*d.z)))
-	# A foot crossing a kerb can change reach by the entire step in one frame.
 	var goal := minf(0.14 * _s, lower)
 	_pelvis_drop = lerpf(_pelvis_drop, goal, 1.0 - exp(-18.0 * dt))
 	skel.set_bone_pose_position(CharMesh.HIPS, pelvis.origin - Vector3.UP * _pelvis_drop)
@@ -1262,8 +1257,6 @@ func _solve_contacts(dt: float) -> void:
 		_ik(leg, _targets[i], pole, _soles[i], false)
 
 
-# Sample shoulder extension, elbow flexion and wrist angle at contact,
-# loading, passing and push-off for both halves of a stride.
 const WALK_KEYS := [
 	Vector3(-0.49,0.31,0.12), Vector3(-0.42,0.25,0.05), Vector3(-0.14,0.28,-0.02), Vector3(0.12,0.39,-0.06),
 	Vector3(0.23,0.49,-0.04), Vector3(0.17,0.44,0.03), Vector3(-0.11,0.37,0.09), Vector3(-0.36,0.34,0.14)]
@@ -1325,7 +1318,6 @@ func _balance_pose(dt: float, travel: Vector3, w: float, fear: float, br: float)
 		var rest := -0.116 + side*0.047*_ws + idle*_nz(i+9,0.27)*0.014
 		var swing := lerpf(rest,key.x*lerpf(0.44,0.56,_run),w*absf(travel.z)*look.arm_swing*(1.0-0.4*fear))
 		if i == 0 and wears_shoulder_bag:
-			# Shorten only the backstroke, before the joint springs run.
 			swing += 0.045*idle + maxf(-swing,0.0)*w*0.60
 		var shrug := inhale*0.65+fear*0.13+0.064*tuck
 		_eul[arm-1] = Vector3(0,side*(swing*0.14+0.085*fear),side*shrug)
@@ -1678,7 +1670,6 @@ func _animate_entry_pose() -> void:
 		_layer(CharMesh.HIPS, Vector3(-0.12, 0, _entry_side * 0.09 * step), weight)
 		_layer(CharMesh.SPINE, Vector3(-0.44, 0, 0), weight)
 	else:
-		# Straighten the torso as the hips settle onto the seat.
 		var lean := duck * (1.0 - 0.72 * smoothstep(0.05, 0.88, seat))
 		_layer(CharMesh.HIPS, Vector3(-0.46, 0, _entry_side * 0.06), lean)
 		_layer(CharMesh.SPINE, Vector3(-0.26, 0, 0), lean)
@@ -1781,7 +1772,6 @@ func _bend_wrist(hand: int, angles: Vector3, weight: float) -> void:
 
 func _cross_arms() -> void:
 	var chest := skel.get_bone_global_pose(CharMesh.CHEST)
-	# Tuck the left forearm first, then settle the right above it.
 	for side: float in [-1.0,1.0]:
 		var left := side < 0
 		var arm := CharMesh.UARM_L if left else CharMesh.UARM_R
@@ -1941,7 +1931,7 @@ func _gestures(dt: float) -> void:
 			_arms2(P_CHEER, wt, Vector3(sin(t * 10.0) * 0.2, 0, 0))
 			_addq(CharMesh.HEAD, Vector3(0.25, 0, 0) * wt)
 		Gesture.CROSS_ARMS:
-			pass # Solved against the animated chest after _write().
+			pass
 			_layer(CharMesh.CLAV_L, Vector3(0, -0.08, 0), wt)
 			_layer(CharMesh.CLAV_R, Vector3(0, 0.08, 0), wt)
 			_addq(CharMesh.HEAD, Vector3(0.04, 0, sin(t * 0.3) * 0.06) * wt)
@@ -2167,7 +2157,6 @@ func _write(dt: float) -> void:
 				var right := i >= CharMesh.CLAV_R and i <= CharMesh.HAND_R
 				var carried := (i == CharMesh.HAND_L and _carry_l) or (i == CharMesh.HAND_R and _carry_r)
 				if carried and not _entry_active and not _aim:
-					# Gravity keeps the bag below the wrist. The damped hand spring trails arm motion.
 					var parent_basis := skel.global_basis * skel.get_bone_global_pose(CharMesh.PARENT[i]).basis
 					var down := parent_basis.orthonormalized().inverse() * Vector3.DOWN
 					_tq[i] = Quaternion(_tq[i] * Vector3.DOWN, down) * _tq[i]

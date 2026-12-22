@@ -4,7 +4,6 @@ const CANVAS := Color("526941")
 const TRIM := Color("303f29")
 var pouch := Node3D.new()
 var hinge := Node3D.new()
-# Same roughness marker as char_entry.gdshader, used by the outline pass.
 const OUTLINE := 0.4314
 var flap_cloth := ShaderMaterial.new()
 var cloth := ShaderMaterial.new()
@@ -33,7 +32,6 @@ func _box(parent: Node3D, at: Vector3, size: Vector3, color: Color) -> MeshInsta
 	return part
 
 
-# Cross sections in metres, from the rolled base up to the lip and back inside.
 const PROFILE := [
 	Vector3(0.001,-0.121,0.001), Vector3(0.123,-0.117,0.047),
 	Vector3(0.159,-0.101,0.067), Vector3(0.176,-0.067,0.081),
@@ -91,7 +89,6 @@ func _shell() -> void:
 	_finish(pouch, st)
 
 
-# Each row describes the half width, height and depth relative to the hinge.
 const COVER := [
 	Vector3(0.164,-0.015,0), Vector3(0.175,0.006,-0.017),
 	Vector3(0.178,0.014,-0.075), Vector3(0.177,0.004,-0.129),
@@ -176,7 +173,6 @@ func update_pose(body: CharBody, motion: Vector3, opening: bool, delta: float) -
 	swing_velocity -= (motion - previous).limit_length(6) * 0.12
 	previous = motion
 	var stride := Vector3(0.008*sin(phase), -0.010*cos(2*phase), 0.033*cos(phase)) * speed/8
-	# Substeps keep the damped spring stable on slow frames.
 	var remaining := minf(delta, 0.1)
 	while remaining > 0:
 		var dt := minf(remaining, 0.01)
@@ -186,7 +182,6 @@ func update_pose(body: CharBody, motion: Vector3, opening: bool, delta: float) -
 	var chest := body.skel.get_bone_global_pose(CharMesh.CHEST)
 	var hips := chest.affine_inverse() * body.skel.get_bone_global_pose(CharMesh.HIPS)
 	var offset := sway * (1-reach)
-	# The strap yields when the arm swings back past the hip.
 	var hip_inv := body.skel.get_bone_global_pose(CharMesh.HIPS).affine_inverse()
 	var hand := hip_inv * body.skel.get_bone_global_pose(CharMesh.HAND_L)
 	var wrist := hand.origin/unit
@@ -216,8 +211,6 @@ func update_pose(body: CharBody, motion: Vector3, opening: bool, delta: float) -
 	ribbon.surface_end()
 
 
-# Follow the coat from the shoulder ridge down to the waist. Only the
-# unsupported section below the waist moves freely with the bag.
 func _strap(side: float, spine: Transform3D, hips: Transform3D, reach: float) -> void:
 	var front := side < 0
 	var end := pouch.transform * Vector3(-side*0.18,0.117,0)
@@ -241,7 +234,6 @@ func _strap(side: float, spine: Transform3D, hips: Transform3D, reach: float) ->
 	var tab := pouch.transform * Vector3(-side*0.19,0.15,0)
 	points.append(tab)
 	points.append(end)
-	# Round the bends without overshooting the clearance above the flap.
 	var curve := PackedVector3Array([points[0]])
 	for i in range(1,points.size()-2):
 		curve.append(points[i].lerp(points[i-1],0.22))

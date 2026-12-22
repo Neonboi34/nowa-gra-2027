@@ -381,7 +381,6 @@ func chunk_path(k: Vector2i) -> String:
 
 
 func _exit_tree() -> void:
-	# A track start can leave terrain jobs running during a quick restart.
 	for task in _pending.values():
 		WorkerThreadPool.wait_for_task_completion(task)
 	_pending.clear()

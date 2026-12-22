@@ -108,10 +108,11 @@ func setup(v: Vehicle) -> void:
 		if not _cache.has(bk):
 			var half := float(bs["w"]) * 0.5
 			var depth := 0.56 if v.model == "zuk_a" else 0.23
-			if v.model in ["plus", "luk", "beskid", "zar_am", "smuga", "perla", "fala"]:
+			if v.model in ["plus", "luk", "beskid", "zar_am", "smuga", "perla", "fala", "kropla", "garbuska", "mewa"]:
 				half *= 0.88
 				depth = 0.355
-			elif v.model in ["kropka", "szostka", "stratos", "bursztyn", "bawaria", "fala_s", "mazur"]:
+			elif v.model in ["kropka", "szostka", "stratos", "bursztyn", "bawaria", "fala_s", "mazur",
+					"iskra", "trakt", "wektor", "stolica", "bosto", "vistula", "morawa"]:
 				half *= 0.94
 				depth = 0.29
 			var height := 0.058 if v.model == "brzdac" else 0.076
@@ -120,8 +121,11 @@ func setup(v: Vehicle) -> void:
 		for bz in bs["z"]:
 			var bumper_y: float = 0.39 if v.model == "sport" else bs["y"]
 			var finish := _chrome if bs["style"] == "chrome" or v.model == "sport" else _trim
-			if v.model in ["luk", "morawa_rs", "perla", "smuga", "bawaria", "stolica_gt", "kropka", "szostka", "fala", "fala_s", "plus"]:
+			if v.model in ["luk", "morawa_rs", "perla", "smuga", "bawaria", "stolica_gt", "kropka", "szostka", "fala", "fala_s", "plus",
+					"morawa", "iskra", "trakt", "wektor", "kropla"]:
 				finish = _paint
+			elif v.model == "bosto":
+				finish = _chrome
 			var mi := _mesh(bumper, finish, Vector3(0, bumper_y, bz))
 			if shaped and bz > 0.0:
 				mi.rotation.y = PI
@@ -138,6 +142,11 @@ func setup(v: Vehicle) -> void:
 			var gt := v.model == "stolica_gt"
 			mount = Vector3(side * 0.92, 1.025 if gt else 1.143, -0.811 if gt else -1.13)
 			pos = mount + Vector3(side * 0.246, 0.159, 0)
+		elif VehicleBody.COACHWORK.get(v.model) is int and int(VehicleBody.COACHWORK[v.model]) >= 14:
+			var layout := VehicleBody.entry_meshes(v.model, v.livery, v.variant)
+			var handle: Vector3 = layout["handle"]
+			mount = Vector3(side * (absf(handle.x) - 0.098), handle.y + 0.119, float(layout["front"]) - 0.057)
+			pos = mount + Vector3(side * 0.205, 0.151, 0)
 		else:
 			var belt: float = sp["belt"]
 			var half := VehicleModels.surface_half(sp, pos.z, belt)
@@ -157,7 +166,6 @@ func setup(v: Vehicle) -> void:
 	heads_left = v.lamp_heads().size()
 
 
-# Horizontal contours keep the end caps planar while rolling both edges.
 static func _rounded_part(half: float, height: float, front: float, back: float, radius: float) -> ArrayMesh:
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
@@ -194,7 +202,6 @@ static func _mirror_mesh(offset: Vector3) -> ArrayMesh:
 	stalk.rings = 0
 	var surface := SurfaceTool.new()
 	surface.append_from(housing, 0, Transform3D.IDENTITY)
-	# CylinderMesh is indexed. Include the housing in that same index buffer.
 	surface.index()
 	surface.append_from(stalk, 0, Transform3D(Basis(Quaternion(Vector3.UP, offset.normalized())), offset * 0.5))
 	return surface.commit()
@@ -239,10 +246,11 @@ static func _wheel_mesh(r: float, w: float, model := "") -> ArrayMesh:
 	var rim := Color(0.62, 0.63, 0.66)
 	var hub := Color(0.16, 0.16, 0.17)
 	var rr := r * 0.62
-	if model in ["luk", "morawa_rs", "smuga", "bawaria", "stolica_gt", "zar_am"]:
+	if model in ["luk", "morawa_rs", "smuga", "bawaria", "stolica_gt", "zar_am", "trakt", "iskra"]:
 		rr = r * 0.735
 		rim = Color("#a4b0ba")
-	elif model in ["brzdac", "bis", "kant", "kant_k", "tik"]:
+	elif model in ["brzdac", "bis", "kant", "kant_k", "tik", "mewa", "bosto", "garbuska", "stolica", "vistula",
+			"step", "odra", "tarpan", "puszcza"]:
 		rr = r * 0.56
 	var hr := r * 0.22
 	var verts := PackedVector3Array()
@@ -290,7 +298,9 @@ static func _wheel_mesh(r: float, w: float, model := "") -> ArrayMesh:
 					inset = Color("#d5d3c7") if sector % 4 != 0 else Color("#646464")
 				elif model == "sport":
 					inset = Color("#e6d9bb")
-				elif model in ["kant", "kant_k", "jamnik", "bis", "tik", "zajac"]:
+				elif model in ["mewa", "bosto", "garbuska", "stolica", "vistula", "kropla"]:
+					inset = Color("#dcd8c9") if sector % 4 != 0 else rim
+				elif model in ["kant", "kant_k", "jamnik", "bis", "tik", "zajac", "step", "tarpan", "odra", "puszcza"]:
 					inset = Color("#d4d0c7") if sector % 4 != 0 else hub
 				elif model == "stolica_gt":
 					inset = Color("#d5c6a9") if sector % 4 < 3 else hub

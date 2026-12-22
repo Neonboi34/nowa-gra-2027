@@ -85,9 +85,7 @@ static func mesh(model_id: String, livery: String = "", variant: int = 0) -> Arr
 	return m
 
 
-# Hinge and latch stations in game units, measured on the Blender door.
 const COACHWORK := {
-	# Series number for models with hinge dimensions embedded in the door.
 	"bis": 4, "piatka": 4, "szostka": 4,
 	"tik": 5, "lipa": 5, "zajac": 5,
 	"beskid": 6, "plus": 6, "mis": 6,
@@ -107,6 +105,11 @@ const COACHWORK := {
 	"brzdac": [-0.61, 0.533, 0.785, 0.811],
 	"zuk_a": [-0.91, 0.792, 0.94, 1.085],
 	"zar": [-0.564, 0.828, 1.049, 0.909],
+	"morawa": 14, "iskra": 14, "trakt": 14,
+	"wektor": 15, "step": 15, "kropla": 15,
+	"odra": 16, "mewa": 16, "bosto": 16,
+	"garbuska": 17, "stolica": 17, "vistula": 17,
+	"tarpan": 18, "puszcza": 18,
 }
 
 
@@ -128,7 +131,6 @@ static func _coachwork_meshes(id: String, layout: Dictionary) -> Dictionary:
 			colors.append(role_color("#cf923d" if role == "gold" else role, 1.0, 0.0))
 		var buffers := [PackedVector3Array(), PackedVector3Array(), PackedColorArray()]
 		var corners := {}
-		# Swapping Blender Y/Z gives Godot clockwise front faces.
 		for f: Array in part["faces"]:
 			var role: String = part["roles"][int(f[0])]
 			var a := points[int(f[1])]
@@ -144,13 +146,11 @@ static func _coachwork_meshes(id: String, layout: Dictionary) -> Dictionary:
 			_tri(buffers[0], buffers[1], buffers[2], a, b, c, colors[int(f[0])], Vector3.ZERO)
 			if first == buffers[0].size():
 				continue
-			# Group only corners that share both a Blender vertex and finish.
 			for j in 3:
 				var key := Vector2i(int(f[j+1]), int(f[0]))
 				if not corners.has(key):
 					corners[key] = []
 				corners[key].append(first + j)
-			# Curved glass spans several rows. Avoid a new seal on each triangle.
 			if role == "glass":
 				for j in 3:
 					buffers[2][-1-j] = colors[int(f[0])]
@@ -163,7 +163,6 @@ static func _coachwork_meshes(id: String, layout: Dictionary) -> Dictionary:
 					rail.append(Vector3(p[0], p[2], p[1]))
 				rails.append(rail)
 			_wipers(buffers, rails[0], rails[1])
-			# Keep seats and the dashboard inside the narrower glass area of coupes.
 			_cabin_furniture(layout, buffers, 0.79 if id in ["stolica_gt", "luk", "grot", "zar_am", "stratos"] else 1.0)
 		layout["body" if i == 0 else "door"] = _surface(buffers[0], buffers[1], buffers[2])
 	layout["lenses"] = {}
@@ -188,7 +187,6 @@ static func _coachwork_meshes(id: String, layout: Dictionary) -> Dictionary:
 	return layout
 
 
-# Corner angle weighting keeps diagonal splits invisible on long, thin panels.
 static func _smooth_panels(points: PackedVector3Array, normals: PackedVector3Array, corners: Dictionary) -> void:
 	var flat := normals.duplicate()
 	for group: Array in corners.values():
@@ -208,15 +206,139 @@ static func _smooth_panels(points: PackedVector3Array, normals: PackedVector3Arr
 			normals[i] = total.normalized()
 
 
+static func _clip_panel(poly: PackedVector3Array, axis: int, limit: float, lower: bool) -> PackedVector3Array:
+	var result := PackedVector3Array()
+	if poly.is_empty():
+		return result
+	var a := poly[-1]
+	for b in poly:
+		if (a[axis] < limit) != (b[axis] < limit):
+			result.append(a.lerp(b, (limit - a[axis]) / (b[axis] - a[axis])))
+		if (b[axis] >= limit) == lower:
+			result.append(b)
+		a = b
+	return result
+
+
+static func _coachwork_stripe(buf: Array, area: AABB, direction: Vector3, role: String, checks := 0) -> void:
+	var points: PackedVector3Array = buf[0]
+	var colors: PackedColorArray = buf[2]
+	var color := role_color(role, 1.0, 0.0)
+	var offset := direction * DECAL_STEP
+	var along := Vector3.AXIS_Z if direction == Vector3.LEFT else Vector3.AXIS_X
+	var across := Vector3.AXIS_Y if direction == Vector3.LEFT else Vector3.AXIS_Z
+	for i in range(0, points.size(), 3):
+		if not is_equal_approx(colors[i].a, 0.6) or colors[i].b > 0.5:
+			continue
+		var a := points[i]
+		var b := points[i+1]
+		var c := points[i+2]
+		if not area.intersects(AABB(a, Vector3.ZERO).expand(b).expand(c).grow(0.0001)):
+			continue
+		if (c-a).cross(b-a).normalized().dot(direction) < 0.65:
+			continue
+		var poly := PackedVector3Array([a,b,c])
+		for axis in 3:
+			poly = _clip_panel(poly, axis, area.position[axis], true)
+			poly = _clip_panel(poly, axis, area.end[axis], false)
+		if poly.size() < 3:
+			continue
+		for cell in maxi(checks, 1):
+			var patch := poly
+			if checks > 0:
+				var size := area.size[along] / checks
+				var start := area.position[along] + cell * size
+				patch = _clip_panel(patch, along, start, true)
+				patch = _clip_panel(patch, along, start+size, false)
+				patch = _clip_panel(patch, across, area.get_center()[across], cell % 2 == 0)
+			for j in range(2, patch.size()):
+				_tri(buf[0], buf[1], buf[2], patch[0]+offset, patch[j-1]+offset, patch[j]+offset, color, direction)
+
+
+static func _roof_sign(buf: Array, layout: Dictionary, z: float, livery: String) -> void:
+	var points: PackedVector3Array = buf[0]
+	var y := 0.0
+	for i in range(0, points.size(), 3):
+		var hit: Variant = Geometry3D.ray_intersects_triangle(Vector3(0, 4, z), Vector3.DOWN, points[i], points[i+1], points[i+2])
+		if hit != null:
+			y = maxf(y, hit.y)
+	if livery in ["police", "patrol"]:
+		_block({"x": [-0.62, 0.62], "z": [z-0.123,z+0.123], "y": [y-0.036,y+0.038],
+			"r": 0.04, "side": "trim", "top": "trim"}, buf[0], buf[1], buf[2])
+		layout["lightbar"] = Vector3(0, y+0.038, z)
+		return
+	var school := livery == "school"
+	var sign := "#264db3" if school else ("dark" if livery == "taxi_y" else "#ffca22")
+	if livery == "taxi_mint":
+		sign = "#174d48"
+	var height := 0.245 if school else 0.163
+	var depth := 0.18 if school else 0.135
+	var inset := 0.138 if school else 0.045
+	_block({"x": [-0.343,0.343], "z": [z-depth,z+depth], "y": [y-0.021,y+height],
+		"in": [inset,inset,0.05], "r": 0.035, "side": sign, "top": "white" if school else sign}, buf[0], buf[1], buf[2])
+	if school:
+		for side: float in [-1.0,1.0]:
+			for rect: Rect2 in [Rect2(-0.066,0.047,0.045,0.154), Rect2(-0.021,0.047,0.099,0.041)]:
+				var corners := PackedVector3Array()
+				for p: Vector2 in [rect.position, Vector2(rect.end.x,rect.position.y), rect.end, Vector2(rect.position.x,rect.end.y)]:
+					var d := depth - inset * (p.y+0.021) / (height+0.021)
+					corners.append(Vector3(side*p.x,y+p.y,z+side*(d+DECAL_STEP)))
+				for j: int in [1,2]:
+					_tri(buf[0], buf[1], buf[2], corners[0], corners[j], corners[j+1], Color.WHITE, Vector3.BACK*side)
+	else:
+		var ink := "white" if livery in ["taxi_y","taxi_mint"] else "dark"
+		for i in 8:
+			var x := (i-4)*0.064
+			var edge := z-0.064 if i%2 == 0 else z
+			_block({"x": [x,x+0.064], "z": [edge,edge+0.064], "y": [y+height-0.01,y+height+0.005],
+				"side": ink, "top": ink}, buf[0], buf[1], buf[2])
+
+
+static func _marked_coachwork(id: String, livery: String) -> Dictionary:
+	var layout := entry_meshes(id, "", 0).duplicate()
+	var spec := VehicleModels.spec(id)
+	var end := float(spec["L"]) * 0.5
+	var handle: Vector3 = layout["handle"]
+	var taxi := livery.begins_with("taxi")
+	var role := ("white" if livery == "taxi_k" else "dark") if taxi else "paint2"
+	var body: ArrayMesh = layout["body"]
+	var shell := body.surface_get_arrays(0)
+	var buf := [shell[Mesh.ARRAY_VERTEX], shell[Mesh.ARRAY_NORMAL], shell[Mesh.ARRAY_COLOR]]
+	_roof_sign(buf, layout, 0.67 if id == "szlak" else 0.21, livery)
+	if livery != "school":
+		_coachwork_stripe(buf, AABB(Vector3(-0.756,0.8,-end+0.446), Vector3(1.512,0.77,0.189)),
+			Vector3.UP, role, 16 if taxi else 0)
+		if not taxi:
+			var saloon := id in ["trakt","wektor"]
+			var depth := 0.26 if saloon else (0.174 if id == "morawa" else 0.082)
+			var rear := end-0.57 if saloon else end-depth-0.046
+			_coachwork_stripe(buf, AABB(Vector3(-0.734,0.96,rear), Vector3(1.468,0.62,depth)), Vector3.UP, role)
+			if not saloon:
+				_coachwork_stripe(buf, AABB(Vector3(-0.708,handle.y+0.029,end-0.08), Vector3(1.416,0.118,0.063)), Vector3.BACK, role)
+		var door: ArrayMesh = layout["door"]
+		var panel := door.surface_get_arrays(0)
+		var door_buf := [panel[Mesh.ARRAY_VERTEX], panel[Mesh.ARRAY_NORMAL], panel[Mesh.ARRAY_COLOR]]
+		var front: float = layout["front"]
+		var height := 0.123 if id == "szlak" else 0.174
+		_coachwork_stripe(door_buf, AABB(Vector3(handle.x-0.04,handle.y-0.045-height,front+0.01),
+			Vector3(0.16,height,float(layout["rear"])-front-0.02)), Vector3.LEFT, role, 12 if taxi else 0)
+		layout["door"] = _surface(door_buf[0], door_buf[1], door_buf[2])
+	layout["body"] = _surface(buf[0], buf[1], buf[2])
+	return layout
+
+
 # The moving panel uses the original paint and window geometry of the cabin.
 static func entry_meshes(model_id: String, livery: String, variant: int) -> Dictionary:
 	var key := "%s|%s|%d" % [model_id, livery, variant]
-	# Paint variants share the same exported shell and door.
 	if model_id in COACHWORK:
-		key = model_id
+		key = model_id + "|" + livery
 	if _entry_cache.has(key):
 		return _entry_cache[key]
-	var layout := _door_layout(VehicleModels.spec(model_id))
+	var spec := VehicleModels.spec(model_id)
+	if model_id in COACHWORK and livery in spec["liv"]:
+		_entry_cache[key] = _marked_coachwork(model_id, livery)
+		return _entry_cache[key]
+	var layout := _door_layout(spec)
 	if model_id in COACHWORK:
 		_entry_cache[key] = _coachwork_meshes(model_id, layout)
 		return _entry_cache[key]
@@ -247,7 +369,6 @@ static func _cabin_furniture(layout: Dictionary, shell: Array, inset := 1.0) -> 
 	var half := absf(hinge.x) * inset
 	var depth := float(layout["rear"]) - hinge.z
 	var height := float(layout["top"]) - hinge.y
-	# Local coordinates relative to the opening, including the inner sill.
 	for part in [
 		[-0.96, 0.96, 0.0, 1.0, 0.01, 0.06, "dark"],
 		[-0.89, 0.89, 0.01, 0.21, 0.26, 0.49, "trim"],
@@ -343,7 +464,6 @@ static func _tri(verts: PackedVector3Array, norms: PackedVector3Array, cols: Pac
 	norms.append(n)
 	norms.append(n)
 	norms.append(n)
-	# Vertical glazing uses G as a marker and B for height within the pane.
 	if col.a < 0.3 and (a.y != b.y or a.y != c.y):
 		var low := minf(a.y, minf(b.y, c.y))
 		cols.append(Color(col.r, 1.0, float(a.y > low), col.a))
@@ -473,7 +593,6 @@ static func _block(b: Dictionary, verts: PackedVector3Array, norms: PackedVector
 	var side_role: String = b.get("side", "paint")
 	var cx := (x0 + x1) * 0.5
 	var front_role: String = b.get("front", side_role)
-	# Side glazing (including bus doors) also sets the fallback front role.
 	if b.get("front") == "glass" and b.get("wipers", true):
 		_wipers([verts, norms, cols],
 			PackedVector3Array([Vector3(cx, y0, z0), Vector3(x1-r, y0, z0)]),
@@ -529,7 +648,6 @@ static func _block(b: Dictionary, verts: PackedVector3Array, norms: PackedVector
 			_tri(verts, norms, cols, cen, Vector3(top[i].x, y1, top[i].y), Vector3(top[j].x, y1, top[j].y), tcol, Vector3.UP)
 
 
-# Rails run from the centre of the windscreen to its right edge.
 static func _glass_point(rail: PackedVector3Array, x: float) -> Vector3:
 	var d := absf(x) * (rail[-1].x - rail[0].x)
 	for i in range(1, rail.size()):
@@ -576,7 +694,6 @@ static func _wiper_bar(buf: Array, a: Vector3, b: Vector3, up: Vector3, width: f
 	for i in 4:
 		var p: Vector3 = offsets[i]
 		var q: Vector3 = offsets[(i+1)%4]
-		# A satin top edge separates the blade from dark tinted glass.
 		var face := tint.lightened(0.14) if i == 0 else tint
 		_tri(buf[0], buf[1], buf[2], a+p, a+q, b+q, face, p+q)
 		_tri(buf[0], buf[1], buf[2], a+p, b+q, b+p, face, p+q)

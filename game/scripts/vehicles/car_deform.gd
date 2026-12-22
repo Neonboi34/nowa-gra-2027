@@ -324,7 +324,6 @@ func _commit_skin(s: Dictionary) -> void:
 	var onrm: PackedVector3Array = s["onrm"]
 	var out_v := verts.duplicate()
 	var out_c := cols.duplicate()
-	# Retain the original curved finish wherever the impact left a face intact.
 	var shading: PackedVector3Array = s["shading"]
 	var orig: PackedVector3Array = s["orig"]
 	var norms := shading.duplicate()

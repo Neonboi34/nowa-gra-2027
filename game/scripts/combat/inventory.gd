@@ -30,7 +30,6 @@ func _store(w: int) -> void:
 			if fits(w, rect):
 				slots[w] = rect
 				return
-	# A fragmented layout must never lose a pickup.
 	var packed := [Vector2i.ZERO, Vector2i(0,3), Vector2i(5,2), Vector2i(5,0),
 		Vector2i(0,2), Vector2i.ZERO, Vector2i(7,2)]
 	for item in range(1, WeaponDefs.COUNT):

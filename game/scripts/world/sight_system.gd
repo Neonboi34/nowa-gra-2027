@@ -283,8 +283,6 @@ func _update_seen() -> void:
 	var anchor := Vector2(floorf(_fan_eye.x / Sight.CHUNK) * Sight.CHUNK, floorf(_fan_eye.y / Sight.CHUNK) * Sight.CHUNK)
 	_seen_root.position = anchor
 	var shift := Transform2D(0.0, -anchor)
-	# Keep grazing rays from toggling an entire facade at the visibility boundary.
-	# This cache is visual only. NPC visibility still uses the current ray fan.
 	if _facade_version != Sight.version:
 		_recent_facades.clear()
 		_facade_version = Sight.version

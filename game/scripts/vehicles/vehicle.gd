@@ -16,7 +16,6 @@ signal exploded
 @export var cg_to_front := 1.25
 @export var cg_to_rear := 1.35
 @export var cg_height := 0.55
-# Fraction of the wheelbase behind the chassis origin. Axle nodes stay fixed.
 @export var cg_rear_offset := 0.0
 @export var vehicle_mass := 1350.0
 @export var tire_mu := 1.28
@@ -502,6 +501,9 @@ func _make_lightbar() -> void:
 		ry = anchor[4]
 		half = clampf((float(anchor[2]) - float(anchor[0])) * 0.25, 0.32, 0.6)
 	var amber := _bar_kind == "amber"
+	var anchor_pos: Vector3 = _entry_geometry.get("lightbar", Vector3(cx, ry+0.01, cz))
+	if _entry_geometry.has("lightbar"):
+		half = 0.32
 	var bq := BoxMesh.new()
 	bq.size = Vector3(0.22, 0.14, 0.22) if amber else Vector3(0.55, 0.12, 0.26)
 	for sx in ([0.0] if amber else [-1.0, 1.0]):
@@ -511,7 +513,7 @@ func _make_lightbar() -> void:
 		var mi := MeshInstance3D.new()
 		mi.mesh = bq
 		mi.material_override = m
-		mi.position = Vector3(cx + sx * half, ry + bq.size.y * 0.5 + 0.01, cz)
+		mi.position = anchor_pos + Vector3(sx * half, bq.size.y * 0.5, 0)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_tilt.add_child(mi)
 		_bar_mats.append(m)
@@ -1298,8 +1300,6 @@ func mount_height(body: CharBody) -> float:
 	return float(_spec["ride"]["seat"][0]) - (0.94 - 0.32 * 0.49) * body.look.body_scale()
 
 
-# Follow an arc behind the trailing edge before moving across the sill.
-# Exit uses the same path in reverse.
 func door_step(side: float, t: float, crouch: float, mount: float) -> Vector3:
 	var step := smoothstep(0.23, 0.58, t) * (1.0 - smoothstep(0.0, 0.85, crouch))
 	var rear := global_basis.z * (0.32 * step + 0.13 * sin(PI * mount))
@@ -1465,7 +1465,6 @@ func set_sight_hidden(h: bool) -> void:
 
 func _process(delta: float) -> void:
 	if sight_hidden or _resting():
-		# A parked vehicle may arrive before the pavement contact mesh.
 		if not sight_hidden and (Engine.get_process_frames() + _step_phase) % 60 == 0:
 			_tilt_age = 30
 			_update_tilt(true)
@@ -1568,8 +1567,6 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	Prof.add(&"vehicle_forces", t0)
 
 
-# Y is constrained, so steep terrain needs a horizontal contact before the
-# wheels start lifting the chassis. Keep the velocity parallel to the bank.
 func _resolve_bank(state: PhysicsDirectBodyState3D) -> void:
 	var pose := state.transform
 	var normal := Vector3.ZERO
@@ -1604,7 +1601,6 @@ func _resolve_bank(state: PhysicsDirectBodyState3D) -> void:
 
 
 func _touchdown(state: PhysicsDirectBodyState3D, speed_y: float) -> void:
-	# Tyres scrub forward speed on compression. Small bumps stay quiet.
 	var severity := speed_y - 2.5
 	state.linear_velocity *= 1.0 - minf(0.32, severity * 0.033)
 	state.angular_velocity *= 1.0 - minf(0.5, severity * 0.06)
@@ -1629,8 +1625,6 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 		_hy_z = o.z
 		_hy = Terrain.height(o.x, o.z)
 	var gy := _hy
-	# Y is locked in the planar vehicle solver. Carry the uphill velocity over
-	# a crest and let gravity take over until the body meets the road again.
 	if detailed:
 		if not track_airborne:
 			_resolve_bank(state)
@@ -1794,7 +1788,6 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 			continue
 		var is_front := axle == 0
 		var r := fwd * (cg_to_front if is_front else -cg_to_rear)
-		# apply_force takes an offset from the origin. Velocity uses the arm from the CG.
 		var pv := v + state.angular_velocity.cross(r + fwd * center_of_mass.z)
 		pv.y = 0
 		var toe := 0.0
@@ -1929,7 +1922,6 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 	roll.step(dt, a_roll, _fwd_f, push)
 	if spd >= 0.25 or throttle_eff != 0.0:
 		var gs := _suspension.slope if detailed else Terrain.slope(o.x, o.z, 1.5)
-		# Project gravity onto the slope for the horizontal solver.
 		gs /= 1.0 + gs.length_squared()
 		state.apply_central_force(Vector3(-gs.x, 0.0, -gs.y) * vehicle_mass * g * fk)
 	if spd < 0.25 and throttle_eff == 0.0:

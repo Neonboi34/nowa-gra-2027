@@ -1,6 +1,5 @@
 extends SceneTree
 
-# Run with --resolution 1400x1000. Each row holds two consecutive series.
 func _initialize() -> void:
 	_render.call_deferred()
 
@@ -27,6 +26,10 @@ func _render() -> void:
 	var cars: Array[Vehicle] = []
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 13
+	if OS.get_cmdline_user_args().has("--fleet14"):
+		await _fleet14(cam,rng)
+		quit()
+		return
 	if OS.get_cmdline_user_args().has("--other"):
 		await _other_models(cam,rng)
 		quit()
@@ -91,6 +94,60 @@ func _render() -> void:
 	quit()
 
 
+func _fleet14(cam: Camera3D, rng: RandomNumberGenerator) -> void:
+	var cars: Array[Vehicle] = []
+	var aspect := root.get_visible_rect().size.aspect()
+	for id: String in VehicleBody.COACHWORK:
+		var series: Variant = VehicleBody.COACHWORK[id]
+		if series is not int or series < 14:
+			continue
+		var v := VehicleFactory.make(id, rng, "", Color.from_string(PAINT[id], Color.WHITE), 0)
+		v.freeze = true
+		v.wear = Vector4.ZERO
+		root.add_child(v)
+		cars.append(v)
+	for view: String in ["front", "rear", "doors", "top"]:
+		var top := view == "top"
+		cam.size = maxf(23.8, 18.9*aspect) if top else maxf(29.5, 17.1*aspect)
+		cam.position = Vector3(0,40,0.001) if top else Vector3(0,23,40)
+		cam.look_at(Vector3(0,0 if top else 1,0))
+		for i in cars.size():
+			var v := cars[i]
+			v.rotation.y = {"front": 3.91, "rear": -0.82, "doors": 2.25, "top": 0.0}[view]
+			v.position = Vector3((i%5-(1.5 if i>=10 else 2.0))*(4.6 if top else 5.84), 0,
+				(floori(i/5.0)-1)*(6.02 if top else 11.6))
+			v.set_entry_door(1.05 if view == "doors" else 0.0)
+		await _save_view("series14-18-" + view)
+	for v in cars:
+		v.queue_free()
+	cam.size = maxf(35.4, 27.9*aspect)
+	cam.position = Vector3(0,34,40)
+	cam.look_at(Vector3(0,1,0))
+	var row := 0
+	for id: String in ["szlak", "klin", "morawa", "wektor", "iskra", "trakt"]:
+		var i := 0
+		for livery: String in VehicleModels.spec(id)["liv"]:
+			var v := VehicleFactory.make(id, rng, livery, Color.TRANSPARENT, 0)
+			v.freeze = true
+			v.wear = Vector4.ZERO
+			v.rotation.y = 2.39
+			v.position = Vector3((i-2.5)*5.8, 0, (row-2)*8.55)
+			if row >= 4:
+				v.position = Vector3((i-2.5+(row-4)*4)*5.8,0,17.1)
+			root.add_child(v)
+			i += 1
+		row += 1
+	for i in 2:
+		var v := VehicleFactory.make("szlak" if i == 0 else "klin", rng, "police", Color.TRANSPARENT, 0)
+		v.freeze = true
+		v.wear = Vector4.ZERO
+		v.position = Vector3((i-0.5)*5.8,0,17.1)
+		v.rotation.y = 0.83 if i == 0 else 2.25
+		root.add_child(v)
+		v.set_entry_door(1.05)
+	await _save_view("series14-18-liveries")
+
+
 func _other_models(cam: Camera3D, rng: RandomNumberGenerator) -> void:
 	var cars: Array[Vehicle] = []
 	for id in VehicleModels.ids():
@@ -102,6 +159,8 @@ func _other_models(cam: Camera3D, rng: RandomNumberGenerator) -> void:
 		root.add_child(v)
 		cars.append(v)
 	for base in [true, false]:
+		if not base and cars.all(func(car: Vehicle) -> bool: return car.model in VehicleModels.BASE_IDS):
+			continue
 		var i := 0
 		var cols := 8 if base else 7
 		var spacing := 4.83 if base else 3.3
@@ -118,7 +177,6 @@ func _other_models(cam: Camera3D, rng: RandomNumberGenerator) -> void:
 		await _save_view("base" if base else "local")
 
 
-# Neutral paint and matched scale reveal confusingly similar rooflines.
 func _shapes(cam: Camera3D, rng: RandomNumberGenerator) -> void:
 	var pair := ["stolica_gt", "morawa_rs"]
 	var neutral := Color("#b2bac2")
@@ -142,6 +200,9 @@ func _shapes(cam: Camera3D, rng: RandomNumberGenerator) -> void:
 	cam.look_at(Vector3.ZERO)
 	var i := 0
 	for id: String in VehicleBody.COACHWORK:
+		var number: Variant = VehicleBody.COACHWORK[id]
+		if number is int and number >= 14:
+			continue
 		var v := VehicleFactory.make(id, rng, "", neutral, 0)
 		v.freeze = true
 		v.wear = Vector4.ZERO
@@ -170,4 +231,9 @@ const PAINT := {
 	"szosa": "#982934", "perla": "#5b778c", "smuga": "#b32536",
 	"bawaria": "#234675", "morawa_rs": "#7eb745", "luk": "#978b79",
 	"grot": "#b8251f", "zar_am": "#282531", "stolica_gt": "#48769a",
+	"morawa": "#49799a", "iskra": "#32a095", "trakt": "#485566",
+	"wektor": "#843848", "step": "#275748", "kropla": "#f5d894",
+	"odra": "#c8612c", "mewa": "#74b6bf", "bosto": "#dda950",
+	"garbuska": "#753637", "stolica": "#497488", "vistula": "#63947c",
+	"tarpan": "#b5412a", "puszcza": "#596340",
 }

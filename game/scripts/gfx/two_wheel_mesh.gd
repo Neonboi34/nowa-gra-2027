@@ -119,7 +119,6 @@ func _bicycle(variant: int, stem: Vector3) -> void:
 
 func _motor(id: String, stem: Vector3) -> void:
 	if id == "junak":
-		# Open tubular pillion rack, behind the saddle.
 		for side: float in [-1.0, 1.0]:
 			_tube(Vector3(side*0.119, 0.544, 0.601), Vector3(side*0.119, 0.798, 0.924), 0.015, "chrome")
 			_tube(Vector3(side*0.119, 0.743, 0.604), Vector3(side*0.119, 0.798, 0.924), 0.014, "chrome")

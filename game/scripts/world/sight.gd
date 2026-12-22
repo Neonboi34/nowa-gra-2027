@@ -221,8 +221,6 @@ static func density(p: Vector2, radius: float) -> float:
 	return score / maxf(total, 1.0)
 
 
-# Expand the footprint for balconies and the camera near plane. Start gaining
-# altitude before reaching the hard margin, including across chunk boundaries.
 static func camera_lift(eye_pos: Vector3, anticipate := true) -> float:
 	const MARGIN_XZ := 2.5
 	const APPROACH := 6.0
