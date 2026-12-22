@@ -10,6 +10,7 @@ const SPAWN_MIN := 14.0
 const SPAWN_MAX := 66.0
 const ROOF_CLEAR := 0.7
 const ROOF_SHARE := 0.4
+const CEIL_STEP := 0.1
 
 class Bird:
 	var pos := Vector3.ZERO
@@ -30,6 +31,12 @@ class Bird:
 	var hop := 0.0
 	var feed := 0.0
 	var crumb := Vector2.ZERO
+	var ceil_t := 0.0
+	var ceil_y := -INF
+	var roof_y := -INF
+	var xf := Transform3D()
+	var flap := 0.0
+	var folded := 0.35
 
 class Flock:
 	var owed := 0.0
@@ -42,6 +49,7 @@ class Flock:
 	var check := 0.0
 	var roof := false
 	var rest_t := 0.0
+	var stale := true
 
 var player: Node3D
 var streamer: WorldStreamer
@@ -260,6 +268,7 @@ func _process(delta: float) -> void:
 		if not f.flying and f.center.distance_squared_to(pp) > FAR_FLOCK * FAR_FLOCK and f.owed < 0.06:
 			i -= 1
 			continue
+		f.stale = true
 		_update_flock(f, f.owed, pp, day)
 		f.owed = 0.0
 		if _should_remove(f, pp, day):
@@ -542,6 +551,7 @@ func _launch(b: Bird, land: Vector3, crow: bool) -> void:
 	b.mode = 3
 	b.delay = _rng.randf_range(0.0, 0.35)
 	b.gone = 0.0
+	b.ceil_t = 0.0
 	b.start = b.pos
 	b.land = land
 	b.spd = _rng.randf_range(6.0, 8.0) if not crow else _rng.randf_range(5.0, 6.6)
@@ -648,10 +658,19 @@ func _fly(b: Bird, delta: float) -> bool:
 	var left := at.distance_to(goal)
 	var dir := at.direction_to(goal)
 	var want := b.land.y + minf(b.alt, minf(left * 0.45, b.gone * 0.8 + 1.5))
-	for k in 7:
-		want = maxf(want, _height_over(at + dir * minf(float(k) * 1.3, left)) - float(k) * 0.35)
+	b.ceil_t -= delta
+	if b.ceil_t <= 0.0:
+		b.ceil_t = CEIL_STEP
+		b.ceil_y = -INF
+		b.roof_y = -INF
+		for k in 7:
+			var over := _height_over(at + dir * minf(float(k) * 1.3, left))
+			b.ceil_y = maxf(b.ceil_y, over - float(k) * 0.35)
+			if k < 2:
+				b.roof_y = maxf(b.roof_y, over)
+	want = maxf(want, b.ceil_y)
 	var next := at.move_toward(goal, b.spd * delta)
-	var roof := _height_over(next)
+	var roof := _height_over(next) if b.roof_y > b.pos.y - 1.0 else -INF
 	var blocked := b.pos.y < roof - 0.2 and next.distance_to(goal) > 0.3
 	if left < 0.05:
 		want = b.land.y
@@ -671,6 +690,18 @@ func _fly(b: Bird, delta: float) -> bool:
 	return false
 
 
+func _put(k: int, bi: Array, wi: Array, b: Bird) -> void:
+	_mm[k * 2].set_instance_transform(bi[k], b.xf)
+	bi[k] += 1
+	var wing := Basis(Vector3.BACK, b.flap) * Basis.from_scale(Vector3(b.folded, 1.0, b.folded))
+	var root := b.xf.basis
+	var side := root.x * 0.04
+	var wk := k * 2 + 1
+	_mm[wk].set_instance_transform(wi[k], Transform3D(root * wing, b.xf.origin + side))
+	_mm[wk].set_instance_transform(wi[k] + 1, Transform3D(root * Basis.from_scale(Vector3(-1, 1, 1)) * wing, b.xf.origin - side))
+	wi[k] += 2
+
+
 func _flush_render() -> void:
 	if _mm.is_empty():
 		return
@@ -679,9 +710,16 @@ func _flush_render() -> void:
 	for f: Flock in _flocks:
 		var k := 1 if f.crow else 0
 		var sc := 1.6 if f.crow else 1.35
+		if not f.flying and not _visible(Vector3(f.center.x, f.gy, f.center.y)) and not _visible(Vector3(f.center.x, f.gy, f.center.y) + (player.global_position - Vector3(f.center.x, f.gy, f.center.y)).limit_length(5.0)):
+			continue
+		var fresh := f.stale
+		f.stale = false
 		for b: Bird in f.birds:
 			if bi[k] >= MAX_BIRDS:
 				break
+			if not fresh:
+				_put(k, bi, wi, b)
+				continue
 			var flying := b.mode == 3
 			if flying and b.delay > 0.0:
 				flying = false
@@ -701,18 +739,10 @@ func _flush_render() -> void:
 					pitch = sin(b.bob) * 0.1
 				y += sin(b.hop * PI) * 0.18
 			var basis := Basis(Vector3.UP, b.yaw) * Basis(Vector3.RIGHT, pitch) * Basis.from_scale(Vector3.ONE * sc)
-			var org := Vector3(b.pos.x, y, b.pos.z)
-			_mm[k * 2].set_instance_transform(bi[k], Transform3D(basis, org))
-			bi[k] += 1
-			var rot := Basis(Vector3.BACK, flap)
-			var scl := Basis.from_scale(Vector3(folded, 1.0, folded))
-			var rw := basis * rot * scl
-			var lw := basis * Basis.from_scale(Vector3(-1, 1, 1)) * rot * scl
-			var rs := basis * Vector3(0.04, 0.0, 0.0)
-			var wk := k * 2 + 1
-			_mm[wk].set_instance_transform(wi[k], Transform3D(rw, org + rs))
-			_mm[wk].set_instance_transform(wi[k] + 1, Transform3D(lw, org - rs))
-			wi[k] += 2
+			b.xf = Transform3D(basis, Vector3(b.pos.x, y, b.pos.z))
+			b.flap = flap
+			b.folded = folded
+			_put(k, bi, wi, b)
 	for k in 2:
 		_mm[k * 2].visible_instance_count = bi[k]
 		_mm[k * 2 + 1].visible_instance_count = wi[k]

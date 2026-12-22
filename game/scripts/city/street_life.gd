@@ -4,6 +4,8 @@ extends Node3D
 const CELL := 48.0
 const BUILD_RADIUS := 78.0
 const FREE_RADIUS := 105.0
+const URGENT_RADIUS := 40.0
+const BUILD_BUDGET_US := 1500
 const RANGE := 95.0
 const MAX_LIGHTS := 4
 const MAX_EMITTERS := 8
@@ -37,6 +39,15 @@ var cells: Dictionary = {}
 var enabled := true
 var play: StreetPlay
 
+class Job:
+	var cell: Cell
+	var rect: Rect2
+	var rng := RandomNumberGenerator.new()
+	var edges: Array = []
+	var recs: Array = []
+	var stage := 0
+
+var _job: Job
 var _tick := 0.0
 var _fx_t := 0.0
 var _lights: Array[OmniLight3D] = []
@@ -147,6 +158,11 @@ func _process(delta: float) -> void:
 
 
 func _stream(at: Vector2) -> void:
+	if _job != null:
+		var end := Time.get_ticks_usec() + BUILD_BUDGET_US
+		while _job != null and Time.get_ticks_usec() < end:
+			_advance()
+		return
 	var lo := Vector2i(floori((at.x - BUILD_RADIUS) / CELL), floori((at.y - BUILD_RADIUS) / CELL))
 	var hi := Vector2i(floori((at.x + BUILD_RADIUS) / CELL), floori((at.y + BUILD_RADIUS) / CELL))
 	var best := Vector2i.MAX
@@ -159,9 +175,10 @@ func _stream(at: Vector2) -> void:
 				best = k
 				best_d = d
 	if best != Vector2i.MAX:
-		_build(best)
-		_haunts()
-		_fx_t = 0.0
+		_begin(best)
+		if best_d < URGENT_RADIUS:
+			while _job != null:
+				_advance()
 		return
 	for k: Vector2i in cells:
 		if ((Vector2(k) + Vector2(0.5, 0.5)) * CELL).distance_to(at) > FREE_RADIUS:
@@ -242,8 +259,11 @@ func _group(c: Cell, name_of: String) -> Node3D:
 	return c.groups[name_of]
 
 
-func _flush(c: Cell) -> void:
-	for key: String in c.batches:
+func _flush(c: Cell, limit := 1 << 30) -> bool:
+	for key: String in c.batches.keys():
+		if limit <= 0:
+			return false
+		limit -= 1
 		var b: Array = c.batches[key]
 		var id: StringName = b[1]
 		var list: Array = b[2]
@@ -271,7 +291,8 @@ func _flush(c: Cell) -> void:
 		if glow or id == &"puddle" or id == &"tag" or id == &"hopscotch" or id == &"coin":
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_group(c, b[0]).add_child(mi)
-	c.batches.clear()
+		c.batches.erase(key)
+	return true
 
 
 func solid(c: Cell, at: Vector3, size: Vector3, yaw: float) -> void:
@@ -317,16 +338,19 @@ static func yaw_to(dir: Vector2) -> float:
 	return atan2(-dir.x, -dir.y)
 
 
-func _build(k: Vector2i) -> void:
+func _begin(k: Vector2i) -> void:
 	var c := Cell.new()
 	c.root = Node3D.new()
+	c.root.visible = false
 	add_child(c.root)
 	cells[k] = c
-	var rect := Rect2(Vector2(k) * CELL, Vector2(CELL, CELL))
-	var rng := RandomNumberGenerator.new()
-	rng.seed = hash(k) + 917
-	var recs := streamer.buildings_near(rect.get_center(), CELL * 0.75)
-	for rec: Dictionary in recs:
+	_job = Job.new()
+	_job.cell = c
+	_job.rect = Rect2(Vector2(k) * CELL, Vector2(CELL, CELL))
+	_job.rng.seed = hash(k) + 917
+	_job.recs = streamer.buildings_near(_job.rect.get_center(), CELL * 0.75)
+	var rect := _job.rect
+	for rec: Dictionary in _job.recs:
 		if not (rec["k"] in TOWN_KINDS):
 			continue
 		var ring: PackedVector2Array = rec["ring"]
@@ -335,16 +359,37 @@ func _build(k: Vector2i) -> void:
 			var b := ring[(i + 1) % ring.size()]
 			var mid := (a + b) * 0.5
 			if rect.has_point(mid) and a.distance_to(b) >= 3.0:
-				_edge(c, rec, a, b)
+				_job.edges.append([rec, a, b])
 		var centre := (rec["box"] as Rect2).get_center()
-		if rect.has_point(centre) and rec["k"] in ["kamienica", "house"] and rng.randf() < 0.45 and Sight.inside_building(centre):
+		if rect.has_point(centre) and rec["k"] in ["kamienica", "house"] and _job.rng.randf() < 0.45 and Sight.inside_building(centre):
 			c.emitters.append([ground(centre, float(rec["h"]) + 3.2), Color(0.55, 0.56, 0.6)])
-	if recs.is_empty() and (_net() == null or _net().nearest(rect.get_center(), 34.0).is_empty()):
-		_country(c, rect, rng)
-	else:
-		_square(c, rect, rng)
-	_flush(c)
-	play.fill_cell(c, rect, rng)
+
+
+func _advance() -> void:
+	var c := _job.cell
+	var rect := _job.rect
+	match _job.stage:
+		0:
+			if _job.edges.is_empty():
+				_job.stage = 1
+				return
+			var e: Array = _job.edges.pop_front()
+			_edge(c, e[0], e[1], e[2])
+		1:
+			if _job.recs.is_empty() and (_net() == null or _net().nearest(rect.get_center(), 34.0).is_empty()):
+				_country(c, rect, _job.rng)
+			else:
+				_square(c, rect, _job.rng)
+			_job.stage = 2
+		2:
+			if _flush(c, 2):
+				_job.stage = 3
+		3:
+			play.fill_cell(c, rect, _job.rng)
+			c.root.visible = true
+			_job = null
+			_haunts()
+			_fx_t = 0.0
 
 
 func _edge(c: Cell, rec: Dictionary, a: Vector2, b: Vector2) -> void:

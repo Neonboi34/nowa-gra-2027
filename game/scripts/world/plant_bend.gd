@@ -9,6 +9,9 @@ var bounds := Vector4.ZERO
 var image := Image.create_empty(CAPACITY, 1, false, Image.FORMAT_RGBAF)
 var _texture: ImageTexture
 var _previous: Dictionary[int, Vector2] = {}
+const SCAN_PERIOD := 0.12
+var _scan_t := 0.0
+var _ids := PackedInt64Array()
 var _actors: Array[Node3D] = []
 var _distances: Dictionary[Node3D, float] = {}
 
@@ -18,24 +21,36 @@ func update(player: Player, delta: float) -> void:
 	var focus := _xz(driven) if is_instance_valid(driven) else _xz(player)
 	count = 0
 	bounds = Vector4.ZERO
-	_actors.clear()
-	_distances.clear()
+	_scan_t -= delta
+	var scan := _scan_t <= 0.0
+	if scan:
+		_scan_t = SCAN_PERIOD
+		_actors.clear()
+		_distances.clear()
 	var next: Dictionary[int, Vector2] = {}
 	var trails: Array[Vector4] = []
 	if is_instance_valid(driven):
 		_add_actor(driven, delta, next, trails)
 	else:
 		_add_actor(player, delta, next, trails)
-	for vehicle: Vehicle in Vehicle.all:
-		if vehicle != driven:
+	if scan:
+		for vehicle: Vehicle in Vehicle.all:
 			_collect(vehicle, focus)
-	for node: Node in player.get_tree().get_nodes_in_group(&"pedestrians"):
-		_collect(node as Node3D, focus)
-	_actors.sort_custom(_nearer)
-	for actor: Node3D in _actors:
+		for node: Node in player.get_tree().get_nodes_in_group(&"pedestrians"):
+			_collect(node as Node3D, focus)
+		_actors.sort_custom(_nearer)
+		_actors.resize(mini(_actors.size(), CAPACITY + 8))
+		_distances.clear()
+		_ids.clear()
+		for actor: Node3D in _actors:
+			_ids.append(actor.get_instance_id())
+		_actors.clear()
+	for id in _ids:
 		if count == CAPACITY:
 			break
-		_add_actor(actor, delta, next, trails)
+		var actor := instance_from_id(id) as Node3D
+		if actor != null and actor != driven and actor.is_inside_tree():
+			_add_actor(actor, delta, next, trails)
 	for trail: Vector4 in trails:
 		if count == CAPACITY:
 			break

@@ -162,7 +162,7 @@ func _test_pickup() -> void:
 		min_phi = minf(min_phi, absf(v.roll.phi))
 	print("pickup: phi %.3f max step %.4f" % [v.roll.phi, worst])
 	_check(absf(v.roll.phi + 0.1) < 0.06 or absf(v.roll.phi - 0.1) < 0.06 or absf(v.roll.phi) < 0.2, "pickup: bike stands up when mounted")
-	_check(worst < 0.03, "pickup: lift is smooth (max step %.3f rad per tick)" % worst)
+	_check(worst / DT < 3.6, "pickup: lift is smooth (max rate %.2f rad per s)" % (worst / DT))
 	v.entry_user = null
 	d.queue_free()
 	v.queue_free()

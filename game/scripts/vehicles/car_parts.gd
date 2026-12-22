@@ -43,6 +43,14 @@ var travel := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
 var _travel_v := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
 
 
+static func plain_wheels() -> Array[ArrayMesh]:
+	var out: Array[ArrayMesh] = []
+	for key: String in _cache:
+		if key.begins_with("wheel_"):
+			out.append(_cache[key] as ArrayMesh)
+	return out
+
+
 func setup(v: Vehicle) -> void:
 	vehicle = v
 	_shared()

@@ -47,8 +47,7 @@ var _near_t := -INF
 var _target := 0
 var _time := 0.0
 var _avoid_tick := 0.0
-var _skip := false
-var _skipped := 0.0
+var _odd := false
 var _skirt_t := 0.0
 var _crowd_t := 0.0
 var _pair_t := 0.0
@@ -126,7 +125,7 @@ func _validate_walks() -> void:
 
 
 func on_road(p: Vector2) -> bool:
-	return not streamer.carriageway_at(p).is_empty()
+	return streamer.on_carriageway(p)
 
 
 func _off_road_link(a: Vector2, b: Vector2) -> bool:
@@ -191,12 +190,7 @@ func _peds_step(delta: float) -> void:
 	_time += delta
 	_rays = 12
 	_drain_panic()
-	_skip = not _skip
-	if _skip:
-		_skipped += delta
-		return
-	delta += _skipped
-	_skipped = 0.0
+	_odd = not _odd
 	var cars := _scan_cars()
 	var walker := _walker_pos()
 	var has_walker := walker.is_finite()
@@ -225,6 +219,12 @@ func _peds_step(delta: float) -> void:
 			ped.sight_acc += delta
 			ped.sight_n += 1
 			if ped.sight_n % 4 != 0:
+				continue
+			step = ped.sight_acc
+			ped.sight_acc = 0.0
+		elif ped.state == Pedestrian.State.WALK and not CharBody.in_view(ped.global_position):
+			ped.sight_acc += delta
+			if (ped.get_instance_id() & 2 != 0) == _odd:
 				continue
 			step = ped.sight_acc
 			ped.sight_acc = 0.0

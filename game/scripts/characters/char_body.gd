@@ -87,6 +87,7 @@ var motion_frame: Node3D:
 		_has_prev = false
 var _frame_has := false
 var _frame_local := Vector3.ZERO
+const FAST_VIEW := 7.0
 var _frame_acc := Vector3.ZERO
 var auto_attention := true
 var auto_idle := true
@@ -777,6 +778,10 @@ func _begin_getup() -> void:
 	downed.erase(self)
 
 
+static func in_view(p: Vector3) -> bool:
+	return absf(p.x - _view_c.x) < _view_half.x + 4.0 and absf(p.z - _view_c.z) < _view_half.y + 4.0
+
+
 static func _refresh_view(vp: Viewport) -> void:
 	var f := Engine.get_process_frames()
 	if f == _view_frame:
@@ -794,7 +799,7 @@ static func _refresh_view(vp: Viewport) -> void:
 		var r := tc.ground_rect(fp.y)
 		_view_c = fp
 		_view_half = Vector2(maxf(fp.x - r.position.x, r.end.x - fp.x), maxf(fp.z - r.position.y, r.end.y - fp.z)) + Vector2(6.0, 6.0)
-		_view_high = tc.view_height() > 55.0
+		_view_high = tc.view_height() > 55.0 or tc.view_speed > FAST_VIEW
 		return
 	var cp := cam.global_position
 	var h := maxf(cp.y - Terrain.height(cp.x, cp.z), 5.0)
@@ -803,7 +808,7 @@ static func _refresh_view(vp: Viewport) -> void:
 	var asp := sz.x / maxf(sz.y, 1.0)
 	_view_c = cp
 	_view_half = Vector2(t * asp + 6.0, t + 6.0)
-	_view_high = h > 55.0
+	_view_high = h > 55.0 or (cam is TopDownCamera and (cam as TopDownCamera).view_speed > FAST_VIEW)
 
 
 func _process(delta: float) -> void:

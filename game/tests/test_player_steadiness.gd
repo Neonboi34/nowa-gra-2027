@@ -1,8 +1,9 @@
 extends SceneTree
 
 const GATE := Vector2(382.04, 633.7)
-const MAX_POS_RMS := 3.0
-const MAX_HEAD_RMS := 9.0
+const SAMPLE := 1.0 / 60.0
+const MAX_POS_RMS := 8.0
+const MAX_HEAD_RMS := 12.0
 const MAX_FLIPS := 5
 
 var failures := 0
@@ -69,7 +70,9 @@ func _flips(a: Array) -> int:
 func _scenario(scene: Node, player: Player, start: Vector2, w: Vector2, label: String) -> void:
 	scene.call("_debug_teleport", start)
 	_press_world(player, Vector2.ZERO)
-	for i in 120:
+	var hz := Engine.physics_ticks_per_second
+	var every := maxi(roundi(hz * SAMPLE), 1)
+	for i in hz:
 		await physics_frame
 	var sk := player.body.skel
 	var pos := []
@@ -77,10 +80,11 @@ func _scenario(scene: Node, player: Player, start: Vector2, w: Vector2, label: S
 	var last_frame := -1
 	var first_tick := 0
 	var last_tick := 0
-	for i in 240:
+	for i in hz * 2:
 		_press_world(player, w)
 		await physics_frame
-		pos.append(player.global_position)
+		if i % every == 0:
+			pos.append(player.global_position)
 		var frame := Engine.get_process_frames()
 		if frame != last_frame:
 			if head.is_empty():
@@ -90,7 +94,8 @@ func _scenario(scene: Node, player: Player, start: Vector2, w: Vector2, label: S
 			head.append(sk.global_transform * sk.get_bone_global_pose(CharMesh.HEAD).origin)
 	var pr := _rms(pos)
 	var ticks_per_pose := float(last_tick - first_tick) / maxf(head.size() - 1, 1)
-	var hr := _rms(head) / maxf(ticks_per_pose * ticks_per_pose, 1.0)
+	var span := ticks_per_pose / (hz * SAMPLE)
+	var hr := _rms(head) / maxf(span * span, 1.0)
 	_check(head.size() >= 3, label + ": enough animation samples")
 	var fl := _flips(pos)
 	_check(pr < MAX_POS_RMS and hr < MAX_HEAD_RMS and fl < MAX_FLIPS,

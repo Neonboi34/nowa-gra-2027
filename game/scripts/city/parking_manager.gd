@@ -270,11 +270,15 @@ func _on_course(m: Vehicle, car: Vehicle, cp: Vector2) -> bool:
 
 func _wake_near() -> void:
 	var movers := []
+	var spots := PackedVector2Array()
+	var reach := PackedFloat32Array()
 	var idle: Array[Vehicle] = []
 	for v in get_tree().get_nodes_in_group("vehicles"):
 		var veh := v as Vehicle
 		if veh.linear_velocity.length() > 1.0:
 			movers.append(veh)
+			spots.append(Vector2(veh.global_position.x, veh.global_position.z))
+			reach.append(maxf(veh.length * 0.5 + 1.0 + veh.linear_velocity.length() * 0.5, 8.0))
 		if veh.driver == null and veh != focus:
 			idle.append(veh)
 	var fp := _focus_pos()
@@ -285,7 +289,12 @@ func _wake_near() -> void:
 		var cp := Vector2(car.global_position.x, car.global_position.z)
 		var near := focus.visible and cp.distance_to(fp) < 2.5
 		if not near:
-			for m: Vehicle in movers:
+			for i in movers.size():
+				var gap := cp - spots[i]
+				var far := reach[i] + car.length * 0.5
+				if gap.length_squared() > far * far:
+					continue
+				var m: Vehicle = movers[i]
 				if m != car and _on_course(m, car, cp):
 					near = true
 					break

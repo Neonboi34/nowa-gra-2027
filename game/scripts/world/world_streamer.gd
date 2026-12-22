@@ -753,6 +753,13 @@ func _index_carriageway(i: int, a: Vector2, b: Vector2, half: float) -> void:
 			(_carriageway_grid[cell] as Array).append(segment)
 
 
+func on_carriageway(p: Vector2) -> bool:
+	for segment: Array in _carriageway_grid.get(Vector2i((p / CARRIAGEWAY_CELL).floor()), []):
+		if p.distance_squared_to(Geometry2D.get_closest_point_to_segment(p, segment[1], segment[2])) <= float(segment[3]):
+			return true
+	return false
+
+
 func carriageway_at(p: Vector2) -> Dictionary:
 	var cell := Vector2i((p / CARRIAGEWAY_CELL).floor())
 	var best: Array = []

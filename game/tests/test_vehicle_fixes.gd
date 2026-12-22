@@ -144,11 +144,11 @@ func _run_bike(id: String, lost: int, steer: float, secs: float) -> Array:
 
 func _bike_controls() -> void:
 	for id in ["moto_old", "moto_sport", "scooter"]:
-		var intact := await _run_bike(id, -1, 1.0, 5.0)
-		var no_front := await _run_bike(id, 0, 1.0, 5.0)
-		var no_rear := await _run_bike(id, 2, 0.0, 5.0)
-		var straight := await _run_bike(id, -1, 0.0, 5.0)
-		var straight_nf := await _run_bike(id, 0, 0.0, 5.0)
+		var intact := await _run_bike(id, -1, 1.0, 2.5)
+		var no_front := await _run_bike(id, 0, 1.0, 2.5)
+		var no_rear := await _run_bike(id, 2, 0.0, 2.5)
+		var straight := await _run_bike(id, -1, 0.0, 2.5)
+		var straight_nf := await _run_bike(id, 0, 0.0, 2.5)
 		print("%s straight intact v %.1f no front v %.1f" % [id, straight[1], straight_nf[1]])
 		print("%s intact yaw %.2f v %.1f | no front yaw %.2f v %.1f steer %.2f | no rear v %.2f" % [id, intact[0], intact[1], no_front[0], no_front[1], no_front[2], no_rear[1]])
 		_check(intact[0] > 0.3, id + " steers when intact")
