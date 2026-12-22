@@ -67,6 +67,8 @@ var doors: InteriorManager
 var door_share := 0.3
 var door_spawn_share := 0.2
 var _door_t := 3.0
+var _lawn_t := 4.0
+var _lawn: Array = []
 var _last_hour := -1.0
 var _door_exits: Array[Dictionary] = []
 const DOOR_PERIOD := 2.5
@@ -265,6 +267,7 @@ func _peds_spawn_step(delta: float) -> void:
 	if not enabled or focus == null:
 		return
 	_door_step(delta)
+	_lawn_step(delta)
 	_tick -= delta
 	if _tick <= 0.0:
 		_tick = 0.134
@@ -431,7 +434,7 @@ func _try_door_spawn(fp: Vector2) -> void:
 
 func _spawn_at_door(dpos: Vector2, out: Vector2) -> bool:
 	var front := dpos + out * 0.5
-	if on_road(front) or net.nearest(front, 30.0).is_empty() or not LookPool.available(LookPool.Mode.RANDOM):
+	if on_road(front) or _crowded(front, PED_GAP) or net.nearest(front, 30.0).is_empty() or not LookPool.available(LookPool.Mode.RANDOM):
 		return false
 	var ped := Pedestrian.new()
 	ped.manager = self
@@ -1188,15 +1191,110 @@ func try_bench(ped: Pedestrian) -> bool:
 	return false
 
 
-func _spawn_chat(p: Vector2) -> bool:
-	var n := 3 if _rng.randf() < 0.35 else 2
+func talk_spot_ok(p: Vector2) -> bool:
+	if on_road(p) or not Sight.clear_at(p, 0.5) or Terrain.water_depth(p.x, p.y) > 0.0:
+		return false
+	for off: Vector2 in [Vector2(0.6, 0.0), Vector2(-0.6, 0.0), Vector2(0.0, 0.6), Vector2(0.0, -0.6)]:
+		if on_road(p + off):
+			return false
+	var surface := String(streamer.surface_at(Vector3(p.x, 0.0, p.y)).get("name", ""))
+	if surface == "field" or surface == "forest":
+		return false
+	return not net.nearest(p, 9.0).is_empty() or Sight.near_building(p, 10.0)
+
+
+func _crowded(p: Vector2, gap: float) -> bool:
+	for o in peds:
+		if is_instance_valid(o) and (o as Pedestrian).pos2().distance_squared_to(p) < gap * gap:
+			return true
+	return false
+
+
+func _open_line(a: Vector2, b: Vector2) -> bool:
+	if not _off_road_link(a, b):
+		return false
+	var space := get_world_3d().direct_space_state
+	return GroundClear.blocked_ray(space, a, b, Terrain.height(a.x, a.y) + 0.6).is_empty()
+
+
+func lawn_near(p: Vector2, rmin: float, rmax: float) -> Vector2:
+	for attempt in 8:
+		var q := p + Vector2.from_angle(_rng.randf() * TAU) * _rng.randf_range(rmin, rmax)
+		if talk_spot_ok(q) and _open_line(p, q):
+			return q
+	return Vector2.INF
+
+
+func _chat_spots(centre: Vector2, n: int) -> Array[Vector2]:
 	var base := _rng.randf() * TAU
 	var spots: Array[Vector2] = []
 	for i in n:
-		var q := p + Vector2.from_angle(base + TAU * i / n) * (0.5 + 0.12 * n)
-		if on_road(q) or Sight.inside_building(q):
-			return false
+		var q := centre + Vector2.from_angle(base + TAU * i / n) * (0.55 + 0.14 * n)
+		if not talk_spot_ok(q) or _crowded(q, PED_GAP):
+			return []
 		spots.append(q)
+	return spots
+
+
+func lawn_chat(fp: Vector2) -> bool:
+	for i in range(_lawn.size() - 1, -1, -1):
+		var busy: Array = _lawn[i].filter(func(o: Variant) -> bool: return is_instance_valid(o) and (o as Pedestrian).reaction == Pedestrian.Reaction.WATCH)
+		if busy.is_empty():
+			_lawn.remove_at(i)
+	if _lawn.size() >= 3 or peds.is_empty():
+		return false
+	for attempt in 6:
+		var first := peds[_rng.randi() % peds.size()] as Pedestrian
+		if not is_instance_valid(first) or not first.available() or first.stroller or first.pos2().distance_to(fp) > 70.0:
+			continue
+		var group: Array = [first]
+		for o in peds:
+			var other := o as Pedestrian
+			if group.size() < 3 and other != first and is_instance_valid(other) and other.available() and not other.stroller and other.pos2().distance_to(first.pos2()) < 9.0:
+				group.append(other)
+		if group.size() < 2:
+			continue
+		var centre := lawn_near(first.pos2(), 2.5, 7.0)
+		if centre == Vector2.INF:
+			continue
+		var spots := _chat_spots(centre, group.size())
+		if spots.is_empty():
+			continue
+		var dur := _rng.randf_range(12.0, 35.0)
+		var sent: Array = []
+		for k in group.size():
+			var ped := group[k] as Pedestrian
+			if _open_line(ped.pos2(), spots[k]):
+				ped.react(Pedestrian.Reaction.WATCH, spots[k], centre, dur)
+				sent.append(ped)
+		if sent.size() > 1:
+			_lawn.append(sent)
+			return true
+		for ped: Pedestrian in sent:
+			ped.timer = 0.0
+	return false
+
+
+func _lawn_step(delta: float) -> void:
+	_lawn_t -= delta
+	if _lawn_t > 0.0 or not net_ok or InteriorState.active:
+		return
+	_lawn_t = _rng.randf_range(3.0, 7.0)
+	if Atmosphere.rain > 0.3 or Atmosphere.night > 0.6 or _rng.randf() > chat_share * 3.0:
+		return
+	lawn_chat(_focus_pos())
+
+
+func _spawn_chat(p: Vector2) -> bool:
+	var n := 3 if _rng.randf() < 0.35 else 2
+	var centre := p
+	if _rng.randf() < 0.6:
+		var lawn := lawn_near(p, 2.0, 6.0)
+		if lawn != Vector2.INF:
+			centre = lawn
+	var spots := _chat_spots(centre, n)
+	if spots.is_empty():
+		return false
 	var dur := _rng.randf_range(20.0, 60.0)
 	for q in spots:
 		var ped := Pedestrian.new()
@@ -1205,7 +1303,7 @@ func _spawn_chat(p: Vector2) -> bool:
 		ped.global_position = Terrain.at2(q)
 		ped._snap_feet(0.0)
 		ped.speed = _rng.randf_range(1.05, 1.6)
-		ped.start_chat(p, dur + _rng.randf_range(-4.0, 4.0))
+		ped.start_chat(centre, dur + _rng.randf_range(-4.0, 4.0))
 		peds.append(ped)
 	return true
 
@@ -1262,7 +1360,7 @@ func _spawn_some() -> void:
 			continue
 		var kind := net.e_kind[ei]
 		var chance := _spawn_density(p, kind) * minf(float(sample[2]) / SPAWN_SAMPLE, 1.0) / 2.4
-		if _rng.randf() > chance or on_road(p) or Sight.inside_building(p):
+		if _rng.randf() > chance or on_road(p) or Sight.inside_building(p) or _crowded(p, 1.2):
 			continue
 		var position := Terrain.at2(p)
 		if _in_view(position) or _rng.randf() > _spawn_preference(p):

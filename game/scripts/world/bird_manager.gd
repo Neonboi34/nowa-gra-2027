@@ -7,6 +7,8 @@ const ACTIVE_RADIUS := 72.0
 const DESPAWN_RADIUS := 90.0
 const SPAWN_MIN := 14.0
 const SPAWN_MAX := 66.0
+const ROOF_CLEAR := 0.7
+const ROOF_SHARE := 0.4
 
 class Bird:
 	var pos := Vector3.ZERO
@@ -19,8 +21,8 @@ class Bird:
 	var home := Vector2.ZERO
 	var start := Vector3.ZERO
 	var land := Vector3.ZERO
-	var dur := 1.0
-	var t := 0.0
+	var spd := 6.0
+	var gone := 0.0
 	var alt := 5.0
 	var delay := 0.0
 	var bob := 0.0
@@ -36,6 +38,8 @@ class Flock:
 	var birds: Array = []
 	var flying := false
 	var check := 0.0
+	var roof := false
+	var rest_t := 0.0
 
 var player: Node3D
 var streamer: WorldStreamer
@@ -49,6 +53,7 @@ var _spawn_t := 0.0
 var _warm := 4.0
 var _mm: Array[MultiMesh] = []
 var _space: PhysicsDirectSpaceState3D
+var _still := 0.0
 
 
 func setup(p: Node3D, s: WorldStreamer, peds: PedestrianManager, cam: Camera3D) -> void:
@@ -70,7 +75,7 @@ func pigeons_near(p: Vector2, radius: float) -> Vector2:
 	var best := Vector2.INF
 	var best_d := radius
 	for f: Flock in _flocks:
-		if f.crow or f.flying:
+		if f.crow or f.flying or f.roof:
 			continue
 		var d := f.center.distance_to(p)
 		if d < best_d:
@@ -82,7 +87,7 @@ func pigeons_near(p: Vector2, radius: float) -> Vector2:
 func throw_crumbs(spot: Vector2, radius: float, seconds: float) -> int:
 	var n := 0
 	for f: Flock in _flocks:
-		if f.crow or f.flying:
+		if f.crow or f.flying or f.roof:
 			continue
 		var hit := false
 		for b: Bird in f.birds:
@@ -98,6 +103,35 @@ func throw_crumbs(spot: Vector2, radius: float, seconds: float) -> int:
 		if hit:
 			f.crumb_t = seconds
 	return n
+
+
+func positions() -> PackedVector3Array:
+	var out := PackedVector3Array()
+	for f: Flock in _flocks:
+		for b: Bird in f.birds:
+			out.append(b.pos)
+	return out
+
+
+func flush_all(from: Vector2) -> void:
+	for f: Flock in _flocks:
+		if not f.flying:
+			_scare(f, from)
+
+
+func visit(spot: Vector2) -> bool:
+	var best: Flock = null
+	var best_d := 70.0
+	for f: Flock in _flocks:
+		var d := f.center.distance_to(spot)
+		if not f.flying and d < best_d:
+			best = f
+			best_d = d
+	if best == null:
+		return false
+	_send(best, spot)
+	best.crumb_t = 30.0
+	return true
 
 
 func bird_count() -> int:
@@ -210,6 +244,13 @@ func _process(delta: float) -> void:
 		_spawn_t = 0.12 if _warm > 0.0 else 0.8
 		_try_spawn(pp)
 	_warm = maxf(0.0, _warm - delta)
+	var moving := player is CharacterBody3D and (player as CharacterBody3D).velocity.length() > 0.3
+	_still = 0.0 if moving or not player.visible else _still + delta
+	if _still > 4.0:
+		var flock := pigeons_near(pp, 13.0)
+		if flock != Vector2.INF:
+			throw_crumbs(pp + (flock - pp).limit_length(2.0), 13.0, 9.0)
+		_still = -6.0
 	var i := _flocks.size() - 1
 	while i >= 0:
 		var f: Flock = _flocks[i]
@@ -347,6 +388,14 @@ func _update_flock(f: Flock, delta: float, pp: Vector2, day: bool) -> void:
 		_update_flight(f, delta)
 		return
 	f.crumb_t = maxf(0.0, f.crumb_t - delta)
+	if f.roof:
+		f.rest_t -= delta
+		if f.rest_t <= 0.0 and day:
+			_scare(f, f.center + Vector2.from_angle(_rng.randf() * TAU) * 5.0, false)
+			return
+		for b: Bird in f.birds:
+			_update_roof(b, delta)
+		return
 	f.check -= delta
 	if f.check <= 0.0:
 		f.check = 0.18
@@ -455,33 +504,94 @@ func _update_ground(f: Flock, b: Bird, delta: float) -> void:
 	b.pos.y = f.gy
 
 
-func _scare(f: Flock, from: Vector2) -> void:
-	f.flying = true
+func _scare(f: Flock, from: Vector2, allow_roof := true) -> void:
 	var away := (f.center - from)
 	away = away.normalized() if away.length() > 0.1 else Vector2.from_angle(_rng.randf() * TAU)
 	var dir := away.rotated(_rng.randf_range(-1.1, 1.1))
-	var dist := _rng.randf_range(20.0, 60.0)
-	var land := _find_landing(f, f.center + dir * dist)
-	var landing := land if land != Vector2.INF else f.center + dir * 25.0
+	var target := f.center + dir * _rng.randf_range(20.0, 60.0)
+	if allow_roof and _rng.randf() < ROOF_SHARE and _send_roof(f, target):
+		return
+	var land := _find_landing(f, target)
+	_send(f, land if land != Vector2.INF else f.center + dir * 25.0)
+
+
+func _send(f: Flock, landing: Vector2) -> void:
+	if Sight.inside_building(landing):
+		landing = GroundClear.settle(landing, 0.8)
 	var ly := _ground(landing)
 	for b: Bird in f.birds:
-		b.mode = 3
-		b.delay = _rng.randf_range(0.0, 0.35)
-		b.t = 0.0
-		b.start = b.pos
 		var off := Vector2(_rng.randf_range(-2.4, 2.4), _rng.randf_range(-2.4, 2.4))
 		var lp := landing + b.home * 0.8 + off * 0.3
 		if not GroundClear.free_at(lp, 0.15):
 			lp = landing
-		b.land = Vector3(lp.x, ly, lp.y)
-		var flat := Vector2(b.land.x - b.start.x, b.land.z - b.start.z)
-		var spd := _rng.randf_range(6.0, 8.0) if not f.crow else _rng.randf_range(5.0, 6.6)
-		b.dur = maxf(2.2, flat.length() / spd + 1.2)
-		b.alt = _rng.randf_range(3.5, 8.0)
-		b.yaw = atan2(-flat.x, -flat.y)
-		b.phase = _rng.randf() * TAU
+		_launch(b, Vector3(lp.x, ly, lp.y), f.crow)
+	f.flying = true
+	f.roof = false
 	f.center = landing
 	f.gy = ly
+
+
+func _launch(b: Bird, land: Vector3, crow: bool) -> void:
+	b.mode = 3
+	b.delay = _rng.randf_range(0.0, 0.35)
+	b.gone = 0.0
+	b.start = b.pos
+	b.land = land
+	b.spd = _rng.randf_range(6.0, 8.0) if not crow else _rng.randf_range(5.0, 6.6)
+	b.alt = _rng.randf_range(3.5, 8.0)
+	b.yaw = atan2(-(land.x - b.pos.x), -(land.z - b.pos.z))
+	b.phase = _rng.randf() * TAU
+
+
+func _send_roof(f: Flock, near: Vector2) -> bool:
+	if streamer == null:
+		return false
+	var recs := streamer.buildings_near(near, 16.0)
+	if recs.is_empty():
+		return false
+	var rec: Dictionary = recs[_rng.randi() % recs.size()]
+	var ring: PackedVector2Array = rec["ring"]
+	var first := _rng.randi() % ring.size()
+	for k in ring.size():
+		var a := ring[(first + k) % ring.size()]
+		var c := ring[(first + k + 1) % ring.size()]
+		var ln := a.distance_to(c)
+		if ln < 5.0:
+			continue
+		var dir := (c - a) / ln
+		var inward := Vector2(-dir.y, dir.x)
+		if not Geometry2D.is_point_in_polygon((a + c) * 0.5 + inward * 0.3, ring):
+			inward = -inward
+		var y := _ground((a + c) * 0.5) + float(rec["h"]) + 0.12
+		var u := _rng.randf_range(0.2, 0.8)
+		for i in f.birds.size():
+			var along := clampf(u * ln + (i - f.birds.size() * 0.5) * 0.55, 0.3, ln - 0.3)
+			var at := a + dir * along + inward * 0.18
+			_launch(f.birds[i], Vector3(at.x, y, at.y), f.crow)
+		f.flying = true
+		f.roof = true
+		f.rest_t = _rng.randf_range(12.0, 40.0)
+		f.center = a + dir * u * ln
+		f.gy = y
+		return true
+	return false
+
+
+func _update_roof(b: Bird, delta: float) -> void:
+	b.timer -= delta
+	if b.mode == 1:
+		b.bob += delta * 9.0
+	if b.timer <= 0.0:
+		b.mode = 1 if _rng.randf() < 0.3 else 0
+		b.timer = _rng.randf_range(0.8, 3.0)
+		if _rng.randf() < 0.25:
+			b.yaw += _rng.randf_range(-1.5, 1.5)
+
+
+func _height_over(p: Vector2) -> float:
+	if not Sight.inside_building(p):
+		return -INF
+	return _ground(p) + Sight.height_at(p) + ROOF_CLEAR
 
 
 func _find_landing(f: Flock, p: Vector2) -> Vector2:
@@ -506,38 +616,52 @@ func _find_landing(f: Flock, p: Vector2) -> Vector2:
 func _update_flight(f: Flock, delta: float) -> void:
 	var done := true
 	for b: Bird in f.birds:
-		if b.mode == 3:
-			if b.delay > 0.0:
-				b.delay -= delta
-				done = false
-				continue
-			b.t += delta
-			var u := clampf(b.t / b.dur, 0.0, 1.0)
-			var e := u * u * (3.0 - 2.0 * u)
-			var h := sin(u * PI)
-			var ex := b.start.x + (b.land.x - b.start.x) * e
-			var ez := b.start.z + (b.land.z - b.start.z) * e
-			var circ := sin(u * TAU * 1.0) * 1.6 * h
-			var fl := Vector2(b.land.x - b.start.x, b.land.z - b.start.z)
-			var side := Vector2(-fl.y, fl.x).normalized() if fl.length() > 0.1 else Vector2.ZERO
-			b.pos.x = ex + side.x * circ
-			b.pos.z = ez + side.y * circ
-			b.pos.y = lerpf(b.start.y, b.land.y, e) + h * b.alt
-			b.phase += delta * (24.0 if not f.crow else 15.0)
-			if u >= 1.0:
-				b.mode = 0
-				b.pos = b.land
-				b.timer = _rng.randf_range(0.3, 1.5)
-				b.hop = 1.0
-			else:
-				done = false
+		if b.mode != 3:
+			continue
+		if b.delay > 0.0:
+			b.delay -= delta
+			done = false
+			continue
+		b.phase += delta * (24.0 if not f.crow else 15.0)
+		if not _fly(b, delta):
+			done = false
 	if done:
 		f.flying = false
 		f.check = 1.2
 		for b: Bird in f.birds:
 			b.home = Vector2(b.pos.x - f.center.x, b.pos.z - f.center.y)
-			b.pos.y = f.gy
+			if not f.roof:
+				b.pos.y = f.gy
 			b.mode = 0
+
+
+func _fly(b: Bird, delta: float) -> bool:
+	var at := Vector2(b.pos.x, b.pos.z)
+	var goal := Vector2(b.land.x, b.land.z)
+	var left := at.distance_to(goal)
+	var dir := at.direction_to(goal)
+	var want := b.land.y + minf(b.alt, minf(left * 0.45, b.gone * 0.8 + 1.5))
+	for k in 7:
+		want = maxf(want, _height_over(at + dir * minf(float(k) * 1.3, left)) - float(k) * 0.35)
+	var next := at.move_toward(goal, b.spd * delta)
+	var roof := _height_over(next)
+	var blocked := b.pos.y < roof - 0.2 and next.distance_to(goal) > 0.3
+	if left < 0.05:
+		want = b.land.y
+	b.pos.y = move_toward(b.pos.y, want, delta * (8.0 if want > b.pos.y else 4.5))
+	if not blocked:
+		b.pos.x = next.x
+		b.pos.z = next.y
+		b.gone += at.distance_to(next)
+		if roof > -INF:
+			b.pos.y = maxf(b.pos.y, roof - ROOF_CLEAR + 0.1)
+	if left < 0.05 and absf(b.pos.y - b.land.y) < 0.05:
+		b.pos = b.land
+		b.mode = 0
+		b.timer = _rng.randf_range(0.3, 1.5)
+		b.hop = 1.0
+		return true
+	return false
 
 
 func _flush_render() -> void:
