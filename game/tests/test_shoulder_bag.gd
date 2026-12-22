@@ -58,20 +58,17 @@ func run() -> void:
 	p._physics_process(0.5)
 	check(p.bag_ui.visible and p.body.bag_reach == 1, "opened")
 	var inv := p.inventory
-	inv.give(WeaponDefs.BAT, 0)
-	inv.slots[WeaponDefs.BAT] = Rect2i(7,0,1,4)
-	for w in range(2, WeaponDefs.COUNT):
-		inv.give(w, 30)
-	check(not inv.fits(WeaponDefs.PISTOL, Rect2i(6,0,2,2)), "collision")
-	check(not inv.fits(WeaponDefs.BAT, Rect2i(7,2,1,4)), "bounds")
+	var item := WeaponDefs.PISTOL
+	inv.give(WeaponDefs.LEVER, 30)
+	check(inv.slots.is_empty() and not inv.fits(WeaponDefs.LEVER, Rect2i(0,0,2,2)), "large weapon stays out of the bag")
+	check(inv.fits(item, Rect2i(6,0,2,2)), "free cell")
+	inv.slots[WeaponDefs.SMG] = Rect2i(5,0,3,2)
+	check(not inv.fits(item, Rect2i(6,0,2,2)), "collision")
+	check(not inv.fits(item, Rect2i(7,4,2,2)), "bounds")
 	var restored := Inventory.new()
 	var data: Dictionary = JSON.parse_string(JSON.stringify(inv.to_dict()))
 	restored.from_dict(data)
-	check(restored.slots == inv.slots and restored.slots.size() == 6, "save")
-	data.erase("layout")
-	restored.from_dict(data)
-	for w in range(1, WeaponDefs.COUNT):
-		check(restored.fits(w, restored.slots[w]), "legacy layout")
+	check(restored.slots.is_empty() and restored.owned[WeaponDefs.LEVER] and restored.rounds_left(WeaponDefs.LEVER) == 30, "save")
 	await process_frame
 	await process_frame
 	p.take_damage(1.0, {})

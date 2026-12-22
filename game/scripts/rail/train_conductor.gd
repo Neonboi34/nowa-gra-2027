@@ -25,17 +25,6 @@ static func make(rng: RandomNumberGenerator, sys: TrainSystem, t: Train, c: Trai
 	k.body = CharBody.new()
 	k.body.setup(look)
 	k.add_child(k.body)
-	var tag := Label3D.new()
-	tag.text = "Conductor"
-	tag.font = ThemeDB.fallback_font
-	tag.font_size = 32
-	tag.pixel_size = 0.005
-	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	tag.no_depth_test = false
-	tag.shaded = false
-	tag.modulate = Color("#f2d060")
-	tag.position = Vector3(0.0, 2.25, 0.0)
-	k.add_child(tag)
 	k.system = sys
 	k.train = t
 	k.attach(c, (rng.randf() * 2.0 - 1.0) * 3.0)

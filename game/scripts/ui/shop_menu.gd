@@ -84,10 +84,6 @@ func _label(item: Dictionary) -> String:
 		return "Body armor"
 	var w: int = item["w"]
 	var nm := String(WeaponDefs.get_def(w)["name"])
-	if not WeaponDefs.uses_ammo(w):
-		return nm
-	if WeaponDefs.kind_of(w) != WeaponDefs.Kind.GUN:
-		return "%s x%d" % [nm, int(item["n"])]
 	if player.inventory.owned[w]:
 		return "%s ammo x%d" % [nm, int(item["n"])]
 	return "%s + %d rounds" % [nm, int(item["n"])]
@@ -100,10 +96,7 @@ func _price(item: Dictionary) -> int:
 
 
 func _available(item: Dictionary) -> bool:
-	if String(item["type"]) == "armor":
-		return player.armor < 100.0
-	var w: int = item["w"]
-	return not (player.inventory.owned[w] and not WeaponDefs.uses_ammo(w))
+	return String(item["type"]) != "armor" or player.armor < 100.0
 
 
 func _buy(item: Dictionary) -> void:

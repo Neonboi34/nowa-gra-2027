@@ -70,6 +70,8 @@ var wears_shoulder_bag := false
 var _next_glance := 5.0
 var bag_reach := 0.0
 var bag_grip := Vector3.ZERO
+var pose_hook := Callable()
+var stride_k := 1.0
 var rig_owner: Node3D
 var motion_frame: Node3D:
 	set(value):
@@ -1441,7 +1443,7 @@ func _animate(dt: float) -> void:
 	var w := maxf(_walk,pivot*0.72)
 	var r := _run
 	var stride := lerpf(0.46+minf(speed,2.1)*0.164, minf(1.49,0.68+0.113*speed),r)
-	_stride_length = _gs*stride*look.stride*(1.0+_joy*0.072-fear*0.083)
+	_stride_length = _gs*stride*stride_k*look.stride*(1.0+_joy*0.072-fear*0.083)
 	var cadence := maxf(speed/maxf(0.15,_stride_length),pivot*2.35)
 	var previous := _phase
 	_phase = fposmod(_phase + PI*cadence*dt,TAU)
@@ -1572,6 +1574,8 @@ func _animate(dt: float) -> void:
 			var local := mesh.global_basis.transposed() * _entry_clip_normal
 			var offset := _entry_clip_normal.dot(mesh.global_position - _entry_clip_point)
 			mesh.set_instance_shader_parameter("entry_plane", Vector4(local.x, local.y, local.z, offset))
+	if pose_hook.is_valid():
+		pose_hook.call(dt)
 
 
 func _aim_support_ik(w: float) -> void:

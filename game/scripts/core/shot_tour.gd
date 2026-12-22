@@ -234,6 +234,35 @@ func _action(nm: String, a: Dictionary) -> void:
 		_spawned.clear()
 	elif a.has("hud"):
 		hud.visible = bool(a["hud"])
+	elif a.has("down") or a.has("up"):
+		for h: Variant in (a.get("down", a.get("up", [])) as Array):
+			if a.has("down"):
+				Input.action_press(String(h))
+			else:
+				Input.action_release(String(h))
+	elif a.has("enter"):
+		var cfg: Dictionary = a["enter"]
+		await _enter_interior(cfg, float(cfg["x"]), float(cfg["z"]), float(cfg.get("yaw", 45.0)))
+	elif a.has("exit"):
+		(main.get("interiors") as InteriorManager).exit(true)
+		for i in 4:
+			await get_tree().process_frame
+	elif a.has("lights_off"):
+		var sc := (main.get("interiors") as InteriorManager).scene
+		for room in sc.lit.size():
+			sc.set_lit(room, false)
+		for i in 30:
+			await get_tree().process_frame
+	elif a.has("fire"):
+		var fx: Node3D = (main.get("combat") as Combat).shot_fx()
+		Input.action_press("fire")
+		for i in 40:
+			await get_tree().process_frame
+			if fx.lights.any(func(l: OmniLight3D) -> bool: return l.visible):
+				break
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(out_dir.path_join(nm + "_" + String(a["fire"]) + ".png"))
+		Input.action_release("fire")
 	elif a.has("snap"):
 		await RenderingServer.frame_post_draw
 		var img := get_viewport().get_texture().get_image()

@@ -179,7 +179,7 @@ func _process(delta: float) -> void:
 		parts.append("[F] Stand up")
 	elif _state == State.NONE:
 		if _near_dog:
-			parts.append("[F] Pet the dog")
+			parts.append("[F] Pet dog")
 		elif not _near_seat.is_empty():
 			parts.append("[F] Sit")
 		if _near_birds and _crumb_cd <= 0.0:

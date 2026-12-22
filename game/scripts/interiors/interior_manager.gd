@@ -226,7 +226,7 @@ func _scan() -> void:
 			_near = {}
 			prompt_text = "Closed"
 		else:
-			prompt_text = "[F] Enter %s" % lay.title
+			prompt_text = "[F] Enter"
 
 
 static func _footprint_size(rec: Dictionary) -> Vector2:
@@ -554,7 +554,7 @@ func _scan_inside(local: Vector2) -> void:
 			continue
 		best = d
 		if s["type"] == "bed" and _night_now():
-			_act = {"kind": "sleep", "pos": s["lie"], "yaw": s["yaw"], "label": "[F] Sleep until morning"}
+			_act = {"kind": "sleep", "pos": s["lie"], "yaw": s["yaw"], "label": "[F] Sleep"}
 		else:
 			_act = {"kind": "sit", "pos": s["pos"], "yaw": s["yaw"], "lift": s["lift"], "label": "[F] Sit"}
 	for f in layout.furniture:
@@ -563,10 +563,10 @@ func _scan_inside(local: Vector2) -> void:
 		var d2 := local.distance_to(f["pos"])
 		if f["type"] == "fridge" and d2 < best:
 			best = d2
-			_act = {"kind": "fridge", "label": "[F] Open the fridge", "at": f["pos"]}
+			_act = {"kind": "fridge", "label": "[F] Fridge", "at": f["pos"]}
 		elif f["type"] == "lamp" and d2 < best:
 			best = d2
-			_act = {"kind": "light", "room": cur, "label": "[F] Switch the light"}
+			_act = {"kind": "light", "room": cur, "label": "[F] Light"}
 	for i in scene.fx.size():
 		var fxd: Dictionary = scene.fx[i]
 		if fxd["room"] != cur:
@@ -579,14 +579,14 @@ func _scan_inside(local: Vector2) -> void:
 		var dl := local.distance_to(lk["pos"])
 		if lk["room"] == cur and dl < minf(best, 2.2):
 			best = dl
-			_act = {"kind": "locked", "label": "[F] Locked door"}
+			_act = {"kind": "locked", "label": "[F] Locked"}
 	for dr in layout.doors:
 		if dr["a"] != cur and dr["b"] != cur:
 			continue
 		var d3 := local.distance_to(dr["pos"])
 		if d3 < minf(best, 1.6):
 			best = d3
-			_act = {"kind": "light", "room": cur, "label": "[F] Switch the light"}
+			_act = {"kind": "light", "room": cur, "label": "[F] Light"}
 
 
 func _do_act() -> void:

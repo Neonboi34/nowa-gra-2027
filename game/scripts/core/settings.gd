@@ -18,7 +18,6 @@ static var radio_volume := 0.4
 static var ambient_volume := 0.6
 static var fullscreen := false
 static var vsync := true
-static var show_help := true
 static var outline := true
 static var char_read := 2
 static var look := true
@@ -52,7 +51,6 @@ static func load_all() -> void:
 		volume = clampf(float(cf.get_value("audio", "volume", volume)), 0.0, 1.0)
 		radio_volume = clampf(float(cf.get_value("audio", "radio_volume", radio_volume)), 0.0, 1.0)
 		ambient_volume = clampf(float(cf.get_value("audio", "ambient_volume", ambient_volume)), 0.0, 1.0)
-		show_help = bool(cf.get_value("ui", "show_help", show_help))
 		adaptive_difficulty = bool(cf.get_value("gameplay", "adaptive_difficulty", true))
 		var preset: Variant = cf.get_value("gameplay", "difficulty", Difficulty.NORMAL)
 		difficulty = preset as Difficulty if preset is int and Difficulty.values().has(preset) else Difficulty.NORMAL
@@ -86,7 +84,6 @@ static func save_all() -> void:
 	cf.set_value("audio", "volume", volume)
 	cf.set_value("audio", "radio_volume", radio_volume)
 	cf.set_value("audio", "ambient_volume", ambient_volume)
-	cf.set_value("ui", "show_help", show_help)
 	cf.set_value("gameplay", "adaptive_difficulty", adaptive_difficulty)
 	cf.set_value("gameplay", "difficulty", difficulty)
 	cf.save(PATH)
