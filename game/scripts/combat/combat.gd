@@ -564,7 +564,9 @@ func _run_over_checks() -> void:
 		for a in actors:
 			var act := a as Node3D
 			var ap := act.global_position
-			if absf(ap.x - vp.x) > reach or absf(ap.z - vp.z) > reach:
+			if absf(ap.x - vp.x) > reach or absf(ap.z - vp.z) > reach or absf(ap.y - vp.y) > 2.5:
+				continue
+			if act is Player and (act as Player).in_train():
 				continue
 			var local := v.global_transform.affine_inverse() * ap
 			if absf(local.x) > v.width * 0.5 + 0.35 or absf(local.z) > v.length * 0.5 + 0.35:

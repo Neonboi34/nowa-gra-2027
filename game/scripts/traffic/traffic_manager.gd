@@ -662,8 +662,10 @@ func reserve(node: int, drv: Object, h: Vector2, minor: bool, patience := 0.0) -
 	var holders: Array = reservations.get(node, [])
 	var alive := []
 	for hd in holders:
+		if not is_instance_valid(hd[0]):
+			continue
 		var od: Object = hd[0]
-		if not is_instance_valid(od) or not od.enabled or od.vehicle == null:
+		if not od.enabled or not is_instance_valid(od.vehicle):
 			continue
 		var op := Vector2(od.vehicle.global_position.x, od.vehicle.global_position.z)
 		if op.distance_to(np) > 40.0:

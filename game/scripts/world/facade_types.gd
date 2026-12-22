@@ -150,7 +150,8 @@ static func district(blds: Array, rects: Array[Rect2], origin: Vector2) -> Array
 					if d < best:
 						best = d
 						avoid = result[j].type
-		var seed_v := int(b.get("hs", 0)) ^ hash(Vector2i(((pos + origin) * 10.0).round()))
+		var ring: Array = b.get("r", [pos.x, pos.y])
+		var seed_v := absi(hash(int(b.get("hs", int(float(ring[0]) * 13.0) * 31 + int(float(ring[1]) * 7.0)))))
 		var size := rects[i].size
 		var type := choose(kind, b, maxf(size.x,size.y), minf(size.x,size.y), float(b.h), seed_v, rural and blds.size() <= 6, avoid)
 		result[i] = {"type":type, "seed":seed_v}

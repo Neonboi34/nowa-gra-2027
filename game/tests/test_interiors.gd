@@ -24,7 +24,9 @@ func _frames(n: int) -> void:
 
 func _wait_s(sec: float) -> void:
 	var t0 := Time.get_ticks_msec()
-	while Time.get_ticks_msec() - t0 < int(sec * 1000.0):
+	var frames := int(sec * 60.0)
+	while frames > 0 or Time.get_ticks_msec() - t0 < int(sec * 1000.0):
+		frames -= 1
 		await process_frame
 
 

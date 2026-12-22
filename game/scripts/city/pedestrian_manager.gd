@@ -2,6 +2,7 @@ class_name PedestrianManager
 extends Node3D
 
 const FILL_GAP := 5.0
+const LAWN_REACH := 14.0
 const CROSS_PEN := 10.0
 const SKIRT_OFFS := [0.0, 0.8, 1.6, 2.4, 3.2, -0.8, -1.6]
 const PLANS_PER_FRAME := 3
@@ -1245,21 +1246,30 @@ func lawn_chat(fp: Vector2) -> bool:
 			_lawn.remove_at(i)
 	if _lawn.size() >= 3 or peds.is_empty():
 		return false
-	for attempt in 6:
-		var first := peds[_rng.randi() % peds.size()] as Pedestrian
+	var tries := 0
+	var start := _rng.randi() % peds.size()
+	for step in peds.size():
+		if tries >= 6:
+			break
+		var first := peds[(start + step) % peds.size()] as Pedestrian
 		if not is_instance_valid(first) or not first.available() or first.stroller or first.pos2().distance_to(fp) > 70.0:
 			continue
 		var group: Array = [first]
 		for o in peds:
 			var other := o as Pedestrian
-			if group.size() < 3 and other != first and is_instance_valid(other) and other.available() and not other.stroller and other.pos2().distance_to(first.pos2()) < 9.0:
+			if group.size() < 3 and other != first and is_instance_valid(other) and other.available() and not other.stroller and other.pos2().distance_to(first.pos2()) < LAWN_REACH:
 				group.append(other)
 		if group.size() < 2:
 			continue
-		var centre := lawn_near(first.pos2(), 2.5, 7.0)
-		if centre == Vector2.INF:
-			continue
-		var spots := _chat_spots(centre, group.size())
+		tries += 1
+		var centre := Vector2.INF
+		var spots: Array[Vector2] = []
+		for again in 3:
+			centre = lawn_near(first.pos2(), 2.5, 8.0)
+			if centre != Vector2.INF:
+				spots = _chat_spots(centre, group.size())
+			if not spots.is_empty():
+				break
 		if spots.is_empty():
 			continue
 		var dur := _rng.randf_range(12.0, 35.0)

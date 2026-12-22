@@ -88,6 +88,7 @@ var _loco := CharLoco.player()
 var _loco_frame := -10
 const SLIDE_FROM := 0.84
 const SLIDE_END := 0.72
+const LEDGE_GRADE := 0.3
 const SLIDE_MAX := 6.0
 var _slope := Vector2.ZERO
 var _sliding := false
@@ -768,7 +769,14 @@ func _update_slope(delta: float) -> void:
 		raw = Vector2(WorldChunk.ground_height(p.x + 0.6, p.z) - WorldChunk.ground_height(p.x - 0.6, p.z),
 			WorldChunk.ground_height(p.x, p.z + 0.6) - WorldChunk.ground_height(p.x, p.z - 0.6)) / 1.2
 	_slope = _slope.lerp(raw.limit_length(1.6), 1.0 - exp(-10.0 * delta))
-	_sliding = _slope.length() > (SLIDE_END if _sliding else SLIDE_FROM)
+	_sliding = _slope.length() > (SLIDE_END if _sliding else SLIDE_FROM) and not _on_ledge()
+
+
+func _on_ledge() -> bool:
+	var p := global_position
+	var up := _slope.normalized() * 0.6
+	var here := WorldChunk.ground_height(p.x, p.z)
+	return minf(WorldChunk.ground_height(p.x + up.x, p.z + up.y) - here, here - WorldChunk.ground_height(p.x - up.x, p.z - up.y)) < 0.6 * LEDGE_GRADE
 
 
 func _vault_obstacle(dir: Vector2) -> Vector3:

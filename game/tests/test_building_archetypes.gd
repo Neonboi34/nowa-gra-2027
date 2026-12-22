@@ -44,7 +44,7 @@ func _valid(surface: Array, wall: bool, size: Vector2) -> bool:
 		var cross := (verts[i+1]-p).cross(verts[i+2]-p)
 		if cross.length_squared() < 1e-14 or absf(cross.normalized().dot(n)) < 0.9:
 			return false
-		if not wall and n.y < -0.01:
+		if not wall and n.y < -0.01 and p.y > 2.0:
 			return false
 		if wall and size.x>0.0:
 			var meta: Vector2 = surface[Mesh.ARRAY_TEX_UV2][i]

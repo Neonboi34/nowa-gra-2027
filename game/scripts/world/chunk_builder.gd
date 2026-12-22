@@ -3,6 +3,8 @@ extends RefCounted
 
 const DOOR_STUB := 3.0
 const DOOR_GATE_REACH := 30.0
+const VILLAGE_LIME := Color(0.86, 0.83, 0.74)
+const VILLAGE_MOSS := Color(0.36, 0.38, 0.27)
 const GROUND_LAYERS := ["shore", "marsh", "rail", "road", "parking_asphalt", "parking_concrete", "gravel", "flower", "plaza", "sidewalk", "curb", "marks"]
 const GROUND_GRID_DIVISIONS := 32
 const SUBMERGE_LAYERS := ["marsh", "parking_asphalt", "parking_concrete", "gravel", "flower", "plaza"]
@@ -1388,6 +1390,9 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 			roof_mat = 0
 		if legacy:
 			par_h = 0.5
+	if vil and kid != 7:
+		wall_col = wall_col.lerp(VILLAGE_LIME, 0.16)
+		roof_col = roof_col.lerp(VILLAGE_MOSS, 0.14)
 	if type in ["longhouse","foothills"]:
 		roof_col = _pick([Color("30353c"),Color("393837"),Color("454b50")], variant)
 	if type == "villa":
