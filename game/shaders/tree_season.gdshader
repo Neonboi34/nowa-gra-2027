@@ -11,10 +11,12 @@ uniform vec3 autumn_color : source_color;
 
 varying vec3 tree_color;
 varying vec3 wpos;
+varying float front;
 varying float crown_light;
 varying float crown_fill;
 
 void vertex() {
+	front = near_weight(MODEL_MATRIX[3].xyz);
 	tree_color = COLOR.rgb;
 	crown_light = 1.0;
 	crown_fill = 0.0;
@@ -40,6 +42,9 @@ void vertex() {
 
 void fragment() {
 	egg_cut(wpos, FRAGCOORD.xy);
+	if (!IN_SHADOW_PASS) {
+		near_cut(wpos, FRAGCOORD.xy, front);
+	}
 	ALBEDO = tree_color * crown_light;
 	EMISSION = tree_color * crown_fill;
 	ROUGHNESS = 1.0;

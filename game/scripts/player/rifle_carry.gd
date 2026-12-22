@@ -6,6 +6,14 @@ const SAMPLES := [Vector3(0.0, -0.02, 0.43), Vector3(0.0, -0.01, 0.3), Vector3(0
 	Vector3(0.0, 0.0, -0.29), Vector3(0.0, 0.03, -0.45), Vector3(0.0, 0.05, -0.62), Vector3(0.0, 0.07, -0.83)]
 const CLEAR := 0.004
 const REACH_END := 0.24
+const GRIP_WRIST := Vector3(0.07, 0.041, 0.106)
+const GRIP_FINGERS := Vector3(-0.06, -0.35, -0.94)
+const FORE_WRIST := Vector3(-0.04, -0.056, -0.27)
+const FORE_SLIDE := 0.1
+const ARM_REACH := 0.54
+const FORE_FINGERS := Vector3(0.5, 0.06, -0.86)
+const FEED_FINGERS := Vector3(-0.3, 0.2, -0.93)
+const LEVER_HAND := 0.26
 const STRAP := [Vector3(-0.19, 0.22, 0.2), Vector3(-0.15, 0.3, 0.07), Vector3(-0.12, 0.27, -0.08), Vector3(-0.05, 0.13, -0.138),
 	Vector3(0.07, -0.04, -0.132), Vector3(0.17, -0.19, -0.095), Vector3(0.23, -0.29, 0.04), Vector3(0.24, -0.37, 0.18)]
 
@@ -193,7 +201,7 @@ func _look(dir: Vector3, at: Vector3) -> Transform3D:
 
 
 func _held(chest: Transform3D, s: float) -> Transform3D:
-	var low := _look(chest.basis * Vector3(-0.5, -0.2, -0.85), chest * Vector3(0.14, -0.1, -0.23))
+	var low := _look(chest.basis * Vector3(-0.5, -0.2, -0.85), chest * Vector3(0.13, -0.075, -0.22))
 	if s <= 0.0:
 		return low
 	var shoulder := _bone(CharMesh.UARM_R).origin
@@ -253,6 +261,24 @@ func _weigh(dt: float) -> void:
 	_turn(CharMesh.CHEST, Quaternion(Vector3.BACK, 0.04 * _lean) * Quaternion(Vector3.UP, -0.12 * _lean))
 
 
+func _hold(arm: int, basis: Basis, w: float) -> void:
+	if w <= 0.0:
+		return
+	var skel := body.skel
+	var fore := skel.get_bone_global_pose(arm + 1).basis.get_rotation_quaternion()
+	var goal := fore.inverse() * basis.get_rotation_quaternion()
+	skel.set_bone_pose_rotation(arm + 2, skel.get_bone_pose_rotation(arm + 2).slerp(goal, w))
+
+
+func _fore_wrist(xf: Transform3D) -> Vector3:
+	var from := xf.affine_inverse() * _bone(CharMesh.UARM_L).origin
+	var at := FORE_WRIST
+	var side := Vector2(at.x - from.x, at.y - from.y).length()
+	var span := sqrt(maxf(ARM_REACH * ARM_REACH - side * side, 0.0))
+	at.z = clampf(at.z, from.z - span, FORE_WRIST.z + FORE_SLIDE)
+	return at
+
+
 func _reach_hand(capsule: Array, chest: Transform3D, grip: Vector3) -> void:
 	var from := _bone(CharMesh.HAND_R).origin
 	var side := chest * Vector3(0.46, -0.06, 0.12)
@@ -261,7 +287,7 @@ func _reach_hand(capsule: Array, chest: Transform3D, grip: Vector3) -> void:
 	if k < 1.0:
 		at = from.lerp(side, k).lerp(side.lerp(grip, k), k)
 		at += clearance(PackedVector3Array([at]), capsule, 0.0)
-	var pole := Vector3(1.0, 0.2, 0.5).lerp(Vector3(1.0, -0.8, 0.45), smoothstep(0.65, 0.95, draw))
+	var pole := Vector3(1.0, 0.2, 0.5).lerp(Vector3(1.0, -0.3, 0.4).lerp(Vector3(1.0, -0.05, 1.2), body.rifle_aim), smoothstep(0.65, 0.95, draw))
 	body._ik(CharMesh.UARM_R, at * unit, pole, Quaternion.IDENTITY, true, smoothstep(0.0, 0.1, draw))
 
 
@@ -292,20 +318,26 @@ func pose(dt: float) -> void:
 	_turn(CharMesh.HEAD, Quaternion(Vector3.UP, 0.24 * ready) * Quaternion(Vector3.BACK, -0.22 * ready) * Quaternion(Vector3.RIGHT, -0.1 * ready))
 	var chest := _bone(CharMesh.CHEST)
 	var held := _held(chest, ready)
-	held.origin += held.basis.z * 0.09 * _kick + Vector3(0.0, -0.05, 0.05) * rw + _lag * 0.4
+	held.origin += held.basis.z * 0.09 * _kick + Vector3(-0.03, 0.05, 0.03) * rw + _lag * 0.4
 	held.basis = held.basis * Basis(Vector3.RIGHT, 0.3 * _kick + 0.12 * rw) * Basis(Vector3.BACK, 0.28 * lever + 0.55 * rw)
 	var xf := _cleared(_path(chest, held), capsule)
 	_place(xf)
 	if body.ledge_u >= 0.0:
 		return
-	var right := xf * (Vector3(0.0, -0.02, 0.045) + Vector3(0.0, -0.065, -0.01) * lever)
+	var hold := smoothstep(0.4, 0.85, draw)
+	var swing := Basis(Vector3.RIGHT, LEVER_HAND * lever)
+	var wrist := Vector3(0.0, -0.02, 0.045).lerp(GRIP_WRIST, hold)
+	wrist = RifleMesh.LEVER_PIVOT + swing * (wrist - RifleMesh.LEVER_PIVOT)
+	var turn := swing * CharBody.hand_basis(GRIP_FINGERS, Vector3.RIGHT)
 	if rw > 0.0:
 		var feed := fposmod(_time * 1.8, 1.0)
 		var in_hand := RifleMesh.GATE + Vector3(0.045, -0.05, 0.08).lerp(Vector3(0.0, 0.0, -0.02), feed)
 		_shell.position = in_hand
-		right = right.lerp(xf * (in_hand + Vector3(0.04, -0.015, 0.05)), rw)
-	_reach_hand(capsule, chest, right)
+		wrist = wrist.lerp(in_hand - FEED_FINGERS.normalized() * 0.15 + Vector3(0.035, 0.0, 0.0), rw)
+		turn = Basis(turn.get_rotation_quaternion().slerp(CharBody.hand_basis(FEED_FINGERS, Vector3.RIGHT).get_rotation_quaternion(), rw))
+	_reach_hand(capsule, chest, xf * wrist)
+	_hold(CharMesh.UARM_R, xf.basis * turn, hold)
 	var support := smoothstep(0.76, 1.0, draw)
 	if support > 0.0:
-		body._ik(CharMesh.UARM_L, (xf * (RifleMesh.FORE + Vector3(-0.015, -0.035, 0.01))) * unit, Vector3(-0.6, -1.0, 0.25),
-			Quaternion.IDENTITY, true, support)
+		body._ik(CharMesh.UARM_L, (xf * _fore_wrist(xf)) * unit, Vector3(-0.8, -1.0, 0.25), Quaternion.IDENTITY, true, support)
+		_hold(CharMesh.UARM_L, xf.basis * CharBody.hand_basis(FORE_FINGERS, Vector3.UP), support)

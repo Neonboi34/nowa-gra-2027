@@ -77,6 +77,14 @@ const AIR_MAX_HEIGHT := 360.0
 const AIR_LEAD := 0.9
 const AIR_FAR_MIN := 900.0
 const AIR_FAR_MAX := 4200.0
+const LOW_FROM := 0.95
+const LOW_PITCH := 35.0
+const LOW_TILT := 10.0
+const LOW_FOV := 48.0
+const LOW_DIST := 0.92
+const LOW_AHEAD := 0.07
+const LOW_RISE := 2.2
+const LOW_FALL := 3.5
 const SAMPLE_FRACS: Array[float] = [0.0, 0.34, 0.67, 1.0]
 const SAMPLE_WEIGHTS: Array[float] = [2.0, 1.5, 1.0, 0.7]
 
@@ -132,6 +140,9 @@ var _egg_hold := 0.0
 var _egg_blocked := false
 var _egg_extent := 0.0
 var _tilt_dirty := false
+var _low := 0.0
+var _low_block := 0.0
+var _low_hold := 0.0
 var _steep := 0.0
 var _steep_raw := 0.0
 var _steep_hold := 0.0
@@ -243,6 +254,51 @@ func _base_dist() -> float:
 	return lerpf(iso_dist, CHASE_DIST, smoothstep(0.0, 1.0, _chase_p))
 
 
+func low_amount() -> float:
+	return _low
+
+
+func _low_pitch() -> float:
+	return LOW_PITCH + LOW_TILT * Settings.iso_tilt
+
+
+func _low_goal() -> float:
+	if target == null or not is_iso() or interior or _flying or _current_vehicle() != null:
+		return 0.0
+	var close := 1.0 - smoothstep(zoom_min, LOW_FROM, _zoom_s)
+	return close * (1.0 - _low_block) * (1.0 - smoothstep(0.75, 1.0, Settings.iso_tilt))
+
+
+func _view_pitch() -> float:
+	var pitch := pitch_for(_tilt, _base_pitch())
+	return lerpf(pitch, maxf(pitch, -_low_pitch()), _low)
+
+
+func _view_dist() -> float:
+	return lerpf(lerpf(_base_dist(), 1.0, _tilt), LOW_DIST, _low)
+
+
+static func low_block_for(need: float, low: float, normal: float) -> float:
+	return clampf((need - low) / maxf(normal - low, 1.0), 0.0, 1.0)
+
+
+func _low_need() -> float:
+	var tp := _tpos()
+	var yaw := deg_to_rad(_yaw_goal)
+	var back := Vector2(sin(yaw), cos(yaw))
+	var reach := _height * _zoom_s * LOW_DIST * cos(deg_to_rad(LOW_PITCH)) + 2.0
+	var need := 0.0
+	for ang in STEEP_ANGLES:
+		var dir := back.rotated(deg_to_rad(ang))
+		for d in STEEP_DISTS:
+			if d > reach:
+				break
+			var h := Sight.height_at(Vector2(tp.x, tp.z) + dir * d)
+			if h > 0.0:
+				need = maxf(need, rad_to_deg(atan2(h, maxf(d - 1.0, 0.5))))
+	return need
+
+
 func input_yaw() -> float:
 	return deg_to_rad(_yaw) * _e
 
@@ -346,6 +402,7 @@ func _set_iso_goal(on: bool, instant: bool) -> void:
 		_iso_p = _iso_goal
 		_e = _iso_goal
 		_tilt = _tilt_goal()
+		_low = _low_goal()
 		_place(Vector2.ZERO)
 
 
@@ -397,6 +454,7 @@ func snap() -> void:
 	_lead = Vector3.ZERO
 	_kick = Vector3.ZERO
 	_aim_lead = Vector3.ZERO
+	_low = _low_goal()
 	if target:
 		var pos := target.global_position
 		_ground = pos.y
@@ -426,16 +484,16 @@ func _building_limit(actor: Vector3, eye: Vector3) -> float:
 
 func _place(shake_off: Vector2, delta := 0.0, instant := false) -> void:
 	var e := _e
-	var pitch := lerpf(-90.0, pitch_for(_tilt, _base_pitch()), e)
+	var pitch := lerpf(-90.0, _view_pitch(), e)
 	var yaw := lerpf(0.0, _yaw, e)
 	rotation_degrees = Vector3(pitch, yaw, 0.0)
-	fov = lerpf(TOP_FOV, lerpf(_base_fov(), TOP_FOV, _tilt), e)
-	_dist = _height * _zoom_s * lerpf(1.0, lerpf(_base_dist(), 1.0, _tilt), e)
+	fov = lerpf(TOP_FOV, lerpf(lerpf(_base_fov(), TOP_FOV, _tilt), LOW_FOV, _low), e)
+	_dist = _height * _zoom_s * lerpf(1.0, _view_dist(), e)
 	if _lift_s > 0.0 and e > 0.0:
 		var alt := maxf(_dist * sin(deg_to_rad(-pitch)), 1.0)
 		_dist *= lerpf(1.0, clampf(_lift_s / alt, 1.0, LIFT_MAX), e)
 	var f := Vector3(_fxz.x + shake_off.x, _ground, _fxz.y + shake_off.y)
-	var ahead := _frame_ahead * _dist * smoothstep(0.0, 1.0, _chase_p) * e * (1.0 - _tilt)
+	var ahead := maxf(_frame_ahead * smoothstep(0.0, 1.0, _chase_p) * (1.0 - _tilt), LOW_AHEAD * _low) * _dist * e
 	if ahead > 0.0:
 		var yr := deg_to_rad(yaw)
 		f += Vector3(-sin(yr), 0.0, -cos(yr)) * ahead
@@ -506,7 +564,9 @@ func _lift_step(eye: Vector3, focus: Vector3, delta: float, instant: bool) -> fl
 	_soon_t = SOON_STEP
 	var soon := now
 	if delta > 0.0 and eye.distance_to(_eye_raw) < 200.0 * delta:
-		var drift := (eye - _eye_raw) / delta
+		var pan := (focus - _focus_last) / delta
+		var side := Vector3(eye.z - focus.z, 0.0, focus.x - eye.x).normalized()
+		var drift := pan + side * ((eye - _eye_raw) / delta - pan).dot(side)
 		for t in LIFT_AHEAD:
 			soon = maxf(soon, _eye_need(eye + drift * t))
 	var left := deg_to_rad(_yaw_goal - _yaw) * _e
@@ -580,7 +640,7 @@ func _update_egg(delta: float) -> void:
 	var radius := EggMath.radius_for(_zoom_s, _egg_extent)
 	egg_values = [Vector4(p.x, p.y, p.z, en), Vector4(right.x, right.y, right.z, radius),
 		Vector4(up.x, up.y, up.z, foot), Vector4(fwd.x, fwd.y, fwd.z, steep),
-		Vector4(rel.dot(right), rel.dot(up), maxf(rel.dot(fwd), 1.0), 0.0),
+		Vector4(rel.dot(right), rel.dot(up), maxf(rel.dot(fwd), 1.0), smoothstep(0.1, 0.5, _low * _e) if target != null else 0.0),
 		Vector4(fh.x, fh.y, fh.z, rel.dot(fh))]
 	var names := [&"egg_cam", &"egg_r", &"egg_u", &"egg_f", &"egg_p", &"egg_h"]
 	for i in 6:
@@ -678,6 +738,8 @@ func _camera_step(delta: float) -> void:
 	_drive_zoom = lerpf(_drive_zoom, 0.76 + 0.12 * cruise if driving else 0.0, 1.0 - exp(-4.0 * delta))
 	_zoom_s = lerpf(_zoom_s, maxf(zoom, _drive_zoom), 1.0 - exp(-8.0 * delta))
 	_tilt_step(delta)
+	var low := _low_goal()
+	_low = lerpf(_low, low, 1.0 - exp(-(LOW_RISE if low > _low else LOW_FALL) * delta))
 	_iso_p = move_toward(_iso_p, _iso_goal, delta / maxf(iso_time, 0.01))
 	_e = smoothstep(0.0, 1.0, _iso_p)
 	if _yaw_p < 1.0:
@@ -870,6 +932,8 @@ func _steep_step(delta: float) -> void:
 		_steep_hold = 0.0
 		_lift = 0.0
 		_lift_hold = 0.0
+		_low_block = 0.0
+		_low_hold = 0.0
 		return
 	_steep_t -= delta
 	if _steep_t > 0.0:
@@ -884,6 +948,10 @@ func _steep_step(delta: float) -> void:
 	var l := steep_goal_step(_lift * 0.01, _lift_raw * 0.01, _lift_hold, STEEP_CHECK)
 	_lift = l.x * 100.0
 	_lift_hold = l.y
+	var need := low_block_for(_low_need(), _low_pitch(), -pitch_for(_tilt_goal(), _base_pitch()))
+	var b := steep_goal_step(_low_block, need, _low_hold, STEEP_CHECK)
+	_low_block = b.x
+	_low_hold = b.y
 
 
 func _scan_occluders() -> Vector2:
@@ -988,8 +1056,8 @@ func _best_turn_deg() -> float:
 
 
 func _cam_pos_for(yaw_deg_v: float) -> Vector3:
-	var b := Basis.from_euler(Vector3(deg_to_rad(pitch_for(_tilt, _base_pitch())), deg_to_rad(yaw_deg_v), 0.0))
-	var d := _height * _zoom_s * lerpf(_base_dist(), 1.0, _tilt)
+	var b := Basis.from_euler(Vector3(deg_to_rad(_view_pitch()), deg_to_rad(yaw_deg_v), 0.0))
+	var d := _height * _zoom_s * _view_dist()
 	return Vector3(_fxz.x, _ground, _fxz.y) + b.z * d
 
 

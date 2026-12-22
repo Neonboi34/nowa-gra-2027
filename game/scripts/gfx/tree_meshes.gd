@@ -172,16 +172,10 @@ static func material(kind: int) -> Material:
 		return species
 	var mat: Material
 	if kind == TRUNK:
-		var m := StandardMaterial3D.new()
-		m.vertex_color_use_as_albedo = true
-		m.roughness = 1.0
-		m.cull_mode = BaseMaterial3D.CULL_DISABLED
-		m.uv1_triplanar = true
-		m.uv1_world_triplanar = true
-		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-		m.albedo_texture = ProcTex.noise_gray(301, 0.7, 1.05, 0.2)
-		m.uv1_scale = Vector3(0.8, 0.8, 0.8)
-		mat = m
+		var bark := ShaderMaterial.new()
+		bark.shader = load("res://shaders/trunk.gdshader")
+		bark.set_shader_parameter("tex", ProcTex.noise_gray(301, 0.7, 1.05, 0.2))
+		mat = bark
 	else:
 		var sm := ShaderMaterial.new()
 		sm.shader = load("res://shaders/canopy.gdshader")

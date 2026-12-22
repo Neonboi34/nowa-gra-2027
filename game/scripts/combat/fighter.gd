@@ -256,9 +256,7 @@ func _ready() -> void:
 	if WeaponDefs.kind_of(weapon) != WeaponDefs.Kind.MELEE:
 		_gun = MeshInstance3D.new()
 		_gun.mesh = RifleMesh.sidearm(weapon != WeaponDefs.PISTOL)
-		_gun.rotation_degrees = Vector3(-90, 0, 0)
-		_gun.position = Vector3(0, -0.09, -0.01) * CharLook.VIS
-		_gun.scale = Vector3.ONE * CharLook.VIS
+		_gun.transform = CharBody.gun_in_hand()
 		body.hand_r().add_child(_gun)
 	_bubble = Label3D.new()
 	_bubble.billboard = BaseMaterial3D.BILLBOARD_ENABLED

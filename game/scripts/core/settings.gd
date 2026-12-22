@@ -20,6 +20,7 @@ static var fullscreen := false
 static var vsync := true
 static var outline := true
 static var char_read := 2
+static var char_ring := false
 static var look := true
 static var grass_quality := 2
 static var sight := true
