@@ -634,3 +634,11 @@ The breakable chunk hooks cover streamed props and tree trunks, including kind 2
 - Floor build is 50-230 ms on the main thread, hidden by the enter/stairs fade; it is not spread over frames.
 - Tests: `test_interiors`, `test_interior_quality`. Shots: `tools/shots/spots_n22_int.json`, `spots_n22_int2.json`.
 
+
+## Characters, slopes and bag (night n22)
+- `_profile` bands must colour per ring and use smooth normals (`_tri_n`), otherwise bodies read as stacked segments. `CharMesh.torso_rows` is shared by the mesh and the bag strap wrap.
+- Slopes: `Player.slope_speed`, slide above `SLIDE_FROM` (about 40 deg) sets `CharBody.slide`; `CharBody._grade` (from its own motion) shortens stride and adds lean for every character.
+- Arms of a character holding something are restored after `_gestures`; carried hands swing on `_prop_p/_prop_v`.
+- Items: `ItemDefs` (combat/item_defs.gd), `Inventory.add_item(id, count) -> leftover`, saved as `items`.
+- Anything that must get the white ring has to use `CharMesh.outline_material()`; a StandardMaterial strap was painted over by the ring.
+- Do not shrink the entry `reach_down` bend: `test_vehicle_exit` needs the hand on the rotating handle.

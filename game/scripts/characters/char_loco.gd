@@ -13,12 +13,16 @@ var run_ref := 7.5
 var align_full := 0.6
 var align_zero := 1.9
 var start_floor := 0.35
+var curve := 0.0
+var turn_drag := 0.0
 
 
 static func player() -> CharLoco:
 	var l := CharLoco.new()
-	l.accel = 30.0
-	l.brake = 52.0
+	l.accel = 24.0
+	l.brake = 36.0
+	l.curve = 0.45
+	l.turn_drag = 0.2
 	l.turn_idle = 16.0
 	l.turn_run = 9.0
 	l.turn_acc = 135.0
@@ -65,6 +69,8 @@ func approach(desired: Vector2, dt: float) -> Vector2:
 	var rate := accel
 	if des < cur - 0.05 or (cur > 0.3 and desired.dot(vel) < cur * cur * 0.7):
 		rate = brake
+	elif curve > 0.0:
+		rate *= lerpf(1.0 + curve, 1.0 - curve, clampf(cur / maxf(des, 0.1), 0.0, 1.0))
 	vel = vel.move_toward(desired, rate * dt)
 	return vel
 
@@ -81,5 +87,6 @@ func step(want_dir: Vector2, want_speed: float, dt: float, strafe := false) -> V
 		var err := absf(angle_difference(heading, target))
 		var floor_k := start_floor * (1.0 - clampf(sp / (run_ref * 0.5), 0.0, 1.0))
 		var align := maxf(1.0 - smoothstep(align_full, align_zero, err), floor_k)
-		desired = dir * want_speed * align
+		var drag := 1.0 - turn_drag * clampf(absf(omega) / turn_run, 0.0, 1.0) * smoothstep(2.0, 5.0, sp)
+		desired = dir * want_speed * align * drag
 	return approach(desired, dt)

@@ -53,9 +53,16 @@ func _mat(col: Color) -> StandardMaterial3D:
 
 func _place_world(start: Vector3) -> void:
 	_add_near(Vector2(start.x, start.z), {"type": "health", "n": 50}, 10.0, 20.0)
+	for starter: Array in [["bandage", 2], ["bread", 1], ["water", 1]]:
+		_add_near(Vector2(start.x, start.z), {"type": "item", "item": starter[0], "n": starter[1]}, 6.0, 30.0)
 	var table := [
 		[{"type": "health", "n": 50}, 4.0], [{"type": "armor", "n": 50}, 2.5], [{"type": "cash", "n": 150}, 2.0],
 		[{"type": "weapon", "w": WeaponDefs.LEVER, "n": 3}, 0.7],
+		[{"type": "item", "item": "bandage", "n": 2}, 1.6], [{"type": "item", "item": "bread", "n": 1}, 1.2],
+		[{"type": "item", "item": "water", "n": 1}, 1.0], [{"type": "item", "item": "sausage", "n": 1}, 0.8],
+		[{"type": "item", "item": "ammo_lever", "n": 8}, 1.0], [{"type": "item", "item": "watch", "n": 1}, 0.3],
+		[{"type": "item", "item": "ring", "n": 1}, 0.3], [{"type": "item", "item": "wrench", "n": 1}, 0.4],
+		[{"type": "item", "item": "cash_roll", "n": 1}, 0.4], [{"type": "item", "item": "medkit", "n": 1}, 0.25],
 	]
 	var total := 0.0
 	for e in table:
@@ -111,10 +118,14 @@ func drop_weapon(pos: Vector3, w: int, rounds: int) -> void:
 	_drop({"type": "weapon", "w": w, "n": rounds}, pos)
 
 
+func drop_item(pos: Vector3, id: String, count: int) -> void:
+	_drop({"type": "item", "item": id, "n": count, "wait": true, "life": RESPAWN}, pos)
+
+
 func _drop(data: Dictionary, pos: Vector3) -> void:
 	var off := Vector2(_rng.randf_range(-0.6, 0.6), _rng.randf_range(-0.6, 0.6))
 	data["pos"] = Vector2(pos.x, pos.z) + off
-	data["until"] = _time + DROP_LIFE
+	data["until"] = _time + float(data.get("life", DROP_LIFE))
 	data["node"] = _make_node(data)
 	_drops.append(data)
 
@@ -136,6 +147,9 @@ func _make_node(data: Dictionary) -> Node3D:
 			col = Color(0.3, 0.85, 0.35)
 		"weapon":
 			col = Color(1.0, 0.8, 0.2)
+	if String(data["type"]) == "item":
+		col = ItemDefs.def(data["item"])["tint"]
+		mi.scale = Vector3(0.5, 0.4, 0.5)
 	mi.material_override = _mat(col)
 	mi.position = Vector3(0, 0.8, 0)
 	mi.name = "Box"
@@ -185,7 +199,11 @@ func _pickups_step(delta: float) -> void:
 	while i < _drops.size():
 		var d: Dictionary = _drops[i]
 		var expired := _time > float(d["until"])
-		if expired or ((d["pos"] as Vector2).distance_to(p2) < reach and _apply(d)):
+		var near := (d["pos"] as Vector2).distance_to(p2) < reach
+		if d.get("wait", false):
+			d["wait"] = near
+			near = false
+		if expired or (near and _apply(d)):
 			var node: Node = d["node"]
 			if is_instance_valid(node):
 				node.queue_free()
@@ -223,6 +241,15 @@ func _apply(data: Dictionary) -> bool:
 		"cash":
 			player.money += n
 			msg = "+%d zł" % n
+		"item":
+			var left := player.inventory.add_item(data["item"], n)
+			if left == n:
+				return false
+			data["n"] = left
+			msg = "+%d %s" % [n - left, ItemDefs.def(data["item"])["name"]]
+			if left > 0:
+				Sfx.play_at("pickup", player.global_position, -6.0)
+				return false
 		"weapon":
 			var w: int = data["w"]
 			if w not in WeaponDefs.PLAYER:

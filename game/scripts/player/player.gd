@@ -86,6 +86,13 @@ var _shape: CollisionShape3D
 var _facing := Vector2(0, -1)
 var _loco := CharLoco.player()
 var _loco_frame := -10
+const SLIDE_FROM := 0.84
+const SLIDE_END := 0.72
+const SLIDE_MAX := 6.0
+var _slope := Vector2.ZERO
+var _sliding := false
+var _slide_speed := 0.0
+var _slide := 0.0
 var _aim_dir := Vector2(0, -1)
 var _aim_hold := 0.0
 var _stick_aim := false
@@ -139,7 +146,7 @@ func _ready() -> void:
 	layer.layer = 24
 	add_child(layer)
 	layer.add_child(bag_ui)
-	bag_ui.setup(inventory)
+	bag_ui.setup(inventory, self)
 	CharMesh.set_outline(body.skel, 1.0)
 	body.settled.connect(_on_body_settled)
 	rifle.setup(body)
@@ -362,6 +369,9 @@ func _physics_process(delta: float) -> void:
 	move_intent = Vector2.ZERO
 	var t0 := Prof.t()
 	_player_step(delta)
+	var on_foot := vehicle == null and riding == null and not dead
+	_slide = move_toward(_slide, 1.0 if _sliding and on_foot else 0.0, delta * 4.0)
+	body.slide = _slide
 	_update_rifle(delta)
 	bag.update_pose(body, body.global_basis.inverse() * velocity, browsing, delta)
 	if browsing and bag.progress >= 1.0 and not bag_ui.visible:
@@ -693,6 +703,11 @@ func _move_on_foot(delta: float) -> void:
 	if duel.committed() or duel.recovery > 0.0 or duel.guard > 0.0:
 		spd = minf(spd, 1.65)
 	spd *= WaterState.speed_k(water_state, spd)
+	_update_slope(delta)
+	spd *= slope_speed(_slope, dir)
+	spd *= 1.0 - clampf((inventory.weight() - 4.0) / 60.0, 0.0, 0.12)
+	if running:
+		stamina = maxf(0.0, stamina - 14.0 * maxf(_slope.dot(dir), 0.0) * delta)
 	var frame := Engine.get_physics_frames()
 	if frame - _loco_frame > 2:
 		_loco.snap(rotation.y)
@@ -703,6 +718,15 @@ func _move_on_foot(delta: float) -> void:
 	_loco.turn_run = 9.0 * agility
 	_loco.turn_acc = 135.0 * agility
 	var flow := _loco.step(dir, spd * dir.length(), delta, aiming)
+	if _sliding:
+		var down := -_slope.normalized()
+		var theta := atan(_slope.length())
+		var pull := 9.8 * maxf(sin(theta) - 0.45 * cos(theta), 0.0)
+		_slide_speed = minf(maxf(_slide_speed, _loco.vel.dot(down)) + pull * delta, SLIDE_MAX)
+		flow = down * _slide_speed + (dir - down * dir.dot(down)) * 1.6
+		_loco.vel = flow
+	else:
+		_slide_speed = 0.0
 	var wind_push := WindField.walk_push(global_position)
 	velocity = Vector3(flow.x, 0, flow.y) + _knock + wind_push
 	var knock := _knock + wind_push
@@ -726,6 +750,25 @@ func _move_on_foot(delta: float) -> void:
 		_facing = dir.normalized()
 		rotation.y = _loco.heading
 	_update_vault_push(dir, delta)
+
+
+static func slope_speed(grad: Vector2, dir: Vector2) -> float:
+	if dir.length_squared() < 0.0001:
+		return 1.0
+	var d := dir.normalized()
+	var along := grad.dot(d)
+	var k := 1.0 / (1.0 + 1.25 * along) if along > 0.0 else 1.0 - 0.5 * smoothstep(0.18, 0.85, -along)
+	return k * (1.0 - 0.14 * minf(absf(grad.cross(d)), 1.0))
+
+
+func _update_slope(delta: float) -> void:
+	var raw := Vector2.ZERO
+	if not InteriorState.active and water_state == WaterState.DRY:
+		var p := global_position
+		raw = Vector2(WorldChunk.ground_height(p.x + 0.6, p.z) - WorldChunk.ground_height(p.x - 0.6, p.z),
+			WorldChunk.ground_height(p.x, p.z + 0.6) - WorldChunk.ground_height(p.x, p.z - 0.6)) / 1.2
+	_slope = _slope.lerp(raw.limit_length(1.6), 1.0 - exp(-10.0 * delta))
+	_sliding = _slope.length() > (SLIDE_END if _sliding else SLIDE_FROM)
 
 
 func _vault_obstacle(dir: Vector2) -> Vector3:
@@ -808,6 +851,7 @@ func _finish_vault() -> void:
 	_snap_ground(0.0)
 	_vault_wait = 0.3
 	_vault_push = 0.0
+	body.land(0.55)
 	velocity = Vector3.ZERO
 
 
