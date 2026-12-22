@@ -31,6 +31,31 @@ static func write(slot: int, data: Dictionary) -> bool:
 	return true
 
 
+static func valid_player(data: Dictionary) -> bool:
+	if not data.get("player") is Dictionary:
+		return false
+	var player: Dictionary = data["player"]
+	var pos: Variant = player.get("pos")
+	if not pos is Array or pos.size() != 2:
+		return false
+	for coord in pos:
+		if typeof(coord) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(float(coord)):
+			return false
+	for field in ["hp", "armor", "money", "stamina"]:
+		if player.has(field) and typeof(player[field]) not in [TYPE_INT, TYPE_FLOAT]:
+			return false
+	var inv: Variant = player.get("inventory", {})
+	if not inv is Dictionary:
+		return false
+	for key in ["ammo", "mag", "owned"]:
+		if not inv.get(key, []) is Array:
+			return false
+		for value in inv.get(key, []):
+			if typeof(value) not in [TYPE_BOOL, TYPE_INT, TYPE_FLOAT]:
+				return false
+	return typeof(inv.get("current", 0)) in [TYPE_INT, TYPE_FLOAT]
+
+
 static func read(slot: int) -> Dictionary:
 	if not exists(slot):
 		return {}

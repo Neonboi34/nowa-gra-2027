@@ -47,7 +47,7 @@ func _input(event: InputEvent) -> void:
 	if event.is_action_pressed("phone"):
 		if _root.visible:
 			close()
-		elif not jobs.player.dead and not jobs.hud.minimap.big:
+		elif not jobs.player.dead and not jobs.player.browsing and not jobs.hud.minimap.big:
 			jobs.player.phone_input_locked = true
 			_reply = ""
 			_root.show()

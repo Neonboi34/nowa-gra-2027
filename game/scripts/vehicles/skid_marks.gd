@@ -20,12 +20,8 @@ func _ready() -> void:
 	mm.instance_count = MAX_MARKS
 	mm.visible_instance_count = 0
 	multimesh = mm
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.vertex_color_use_as_albedo = true
-	mat.albedo_color = Color(1, 1, 1, 1)
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://shaders/tyre_marks.gdshader")
 	mat.render_priority = -1
 	material_override = mat
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -35,7 +31,7 @@ func track(key: String, pos: Vector3, intensity: float, width: float) -> void:
 	if intensity < 0.05:
 		_last.erase(key)
 		return
-	pos.y = Terrain.height(pos.x, pos.z) + 0.15
+	pos.y = WorldChunk.ground_height(pos.x, pos.z) + 0.016
 	if not _last.has(key):
 		_last[key] = pos
 		return
@@ -49,9 +45,9 @@ func track(key: String, pos: Vector3, intensity: float, width: float) -> void:
 		return
 	var dir := d / ln
 	var side := Vector3(-dir.z, 0, dir.x)
-	var basis := Basis(dir * (ln + 0.05), Vector3.UP, side * width)
+	var basis := Basis(d, Vector3.UP, side.normalized() * width)
 	multimesh.set_instance_transform(_next, Transform3D(basis, prev + d * 0.5))
-	multimesh.set_instance_color(_next, Color(0.05, 0.05, 0.05, clampf(intensity, 0.0, 1.0) * 0.55))
+	multimesh.set_instance_color(_next, Color(0, 0, 0, clampf(intensity, 0.0, 1.0) * 0.68))
 	_next = (_next + 1) % MAX_MARKS
 	_count = mini(_count + 1, MAX_MARKS)
 	multimesh.visible_instance_count = _count

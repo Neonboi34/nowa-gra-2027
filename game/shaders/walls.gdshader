@@ -535,6 +535,20 @@ void fragment() {
 	glass = mix(glass, ccol, curtain * 0.8 * (shopwin ? 0.0 : 1.0));
 	float gt = bh(seed, 12.0);
 	glass *= vec3(0.9 + 0.2 * gt, 1.0, 1.1 - 0.2 * gt);
+	// Keep the sash opaque, including when the room lights are on.
+	inwin *= 1.0 - mull;
+	float recess = 1.0;
+	if (frame + inwin > 0.0) {
+		float side_gap = hwin - wx;
+		float head_gap = wh - wy;
+		float border = min(side_gap, min(head_gap, wy));
+		float bevel = smoothstep(-fw, 0.0, border);
+		col *= mix(1.0, 1.12 - 0.52 * bevel, frame);
+		float contact = smoothstep(0.0, fw * 1.35, border);
+		float shade = smoothstep(0.0, fw * 2.8, min(head_gap, side_gap * 1.8));
+		recess = (0.48 + 0.52 * contact) * (0.62 + 0.38 * shade);
+		glass *= recess;
+	}
 	col = mix(col, glass, inwin);
 
 	ALBEDO = col * (1.0 - 0.12 * wetness);
@@ -544,9 +558,9 @@ void fragment() {
 	float lit = window_random(ivec3(ivec2(cell), light_seed)) >= (shopwin ? 35 : 55) ? 1.0 : 0.0;
 	bool cool = window_random(ivec3(ivec2(cell.yx), 3)) >= 86;
 	vec3 lamp = cool ? vec3(0.8, 0.88, 1.0) : vec3(1.0, 0.66, 0.34);
-	EMISSION = lamp * inwin * lit * smoothstep(0.15, 0.6, night) * 1.0;
+	EMISSION = lamp * recess * inwin * lit * smoothstep(0.15, 0.6, night) * 1.0;
 	vec3 wnorm = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	float refl_sun = pow(clamp(dot(wnorm, normalize(vec3(sun_dir.x, 0.0, sun_dir.z) + vec3(0.0001))), 0.0, 1.0), 2.5);
-	EMISSION += sun_glow.rgb * sun_glow.a * inwin * refl_sun * (shopwin ? 0.5 : 0.8) * (1.0 - lit * smoothstep(0.15, 0.6, night));
+	EMISSION += sun_glow.rgb * sun_glow.a * recess * inwin * refl_sun * (shopwin ? 0.5 : 0.8) * (1.0 - lit * smoothstep(0.15, 0.6, night));
 	}
 }

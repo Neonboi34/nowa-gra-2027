@@ -51,6 +51,12 @@ func _run() -> void:
 	var player := Observer.new()
 	manager.add_child(player)
 	manager.focus = player
+	var left := _make(Vector2(5, 5))
+	var right := _make(Vector2(5, 5))
+	right.state = Pedestrian.State.FLEE
+	manager._resolve_contacts()
+	_check(left.pos2().distance_to(right.pos2()) >= manager.PED_GAP - 0.001, "coincident walkers separate during flight")
+	_clear()
 	player.inventory.current = WeaponDefs.PISTOL
 	player.aiming = true
 	player.aim_point = Vector3(12, 1, 0)

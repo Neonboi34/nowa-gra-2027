@@ -217,8 +217,8 @@ func _spawn(i: int, p: Vector2, dir: Vector2) -> void:
 	var spec := VehicleModels.spec(pk["model"])
 	var kerb: bool = spot.size() > 4 and spot[4] == "kerb"
 	if spot.size() > 4 and (float(spec["W"]) > 2.4 or (kerb and float(spec["L"]) > 5.15)):
-		pk = {"model": "wagon", "livery": ""}
-		spec = VehicleModels.spec("wagon")
+		pk = {"model": "szlak", "livery": ""}
+		spec = VehicleModels.spec("szlak")
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 90210 + i * 7919
 	var car := VehicleFactory.make(pk["model"], rng, pk["livery"])

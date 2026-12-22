@@ -224,7 +224,9 @@ func _orbit_turn(default_turn: float, delta: float) -> float:
 	var d := off.length()
 	if not _orbiting:
 		if d > orbit_r * 2.2 or age < 4.0:
-			return default_turn
+			# Correct drift on approach before the helicopter misses the orbit.
+			var approach := atan2(off.x, off.y)
+			return clampf(angle_difference(heading, approach), -0.25, 0.25)
 		_orbiting = true
 		_orbit_end = age + orbit_time
 	if age > _orbit_end:

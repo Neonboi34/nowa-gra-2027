@@ -16,6 +16,8 @@ signal exploded
 @export var cg_to_front := 1.25
 @export var cg_to_rear := 1.35
 @export var cg_height := 0.55
+# Fraction of the wheelbase behind the chassis origin. Axle nodes stay fixed.
+@export var cg_rear_offset := 0.0
 @export var vehicle_mass := 1350.0
 @export var tire_mu := 1.28
 @export var slip_peak := 0.14
@@ -86,6 +88,7 @@ var jack_claim: Node
 var jack_hint := 0.0
 var _entry_geometry: Dictionary
 var _door: MeshInstance3D
+var _passenger_door: MeshInstance3D
 var _door_angle := 0.0
 var steer := 0.0
 var steer_cap := 0.6
@@ -116,7 +119,6 @@ var _skids: SkidMarks
 var _skid_keys: PackedStringArray = []
 var _tc := 1.0
 var _scrub_long := 0.0
-var _smoke: CPUParticles3D
 var _vfx: VehicleFx
 var _tails: Array[MeshInstance3D] = []
 var _heads: Array[MeshInstance3D] = []
@@ -190,6 +192,9 @@ var _hy_x := INF
 var _hy_z := 0.0
 var _hy := 0.0
 var _hy_age := 0
+var track_airborne := false
+var _track_vy := 0.0
+var _suspension := preload("res://scripts/vehicles/car_suspension.gd").new()
 var _tick_vel := Vector3.ZERO
 var _pre_impact_velocity := Vector3.ZERO
 var _impact_frame := -1
@@ -259,7 +264,7 @@ func _ready() -> void:
 	_col.position = Vector3(0, body_height * 0.5, 0)
 	add_child(_col)
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
-	center_of_mass = Vector3(0, body_height * 0.5, 0)
+	center_of_mass = Vector3(0, body_height * 0.5, cg_rear_offset * (cg_to_front + cg_to_rear))
 	_tilt = Node3D.new()
 	_tilt.name = "Tilt"
 	add_child(_tilt)
@@ -280,6 +285,13 @@ func _ready() -> void:
 		_door.mesh = _entry_geometry["door"]
 		_door.material_override = VehicleBody.material()
 		_tilt.add_child(_door)
+		if _entry_geometry["paired"]:
+			_passenger_door = MeshInstance3D.new()
+			_passenger_door.name = "PassengerDoor"
+			_passenger_door.mesh = _door.mesh
+			_passenger_door.material_override = _door.material_override
+			_passenger_door.transform = Transform3D.FLIP_X
+			_tilt.add_child(_passenger_door)
 	_apply_paint()
 	_make_lights()
 	_bar_kind = VehicleModels.bar_kind(_spec, livery, variant)
@@ -309,6 +321,20 @@ func _settle_ground() -> void:
 func _ground_tilt() -> bool:
 	var p := global_position
 	var f := -global_transform.basis.z
+	if freeze:
+		_suspension.active = false
+	if _suspension.active:
+		var a := _suspension.angles
+		var dy := _suspension.heave
+		if not track_airborne:
+			dy += WorldChunk.ground_height(p.x, p.z) - Terrain.height(p.x, p.z)
+		var pose := Vector3(a.x, a.y, dy)
+		if pose.is_equal_approx(_ground_key):
+			return false
+		_ground_key = pose
+		_ground_b = Basis.from_euler(Vector3(a.x, 0.0, a.y))
+		_ground_dy = dy
+		return true
 	_tilt_age += 1
 	if _tilt_age < 30 and p.distance_squared_to(_tilt_pos) < 0.0025 and f.distance_squared_to(_tilt_fwd) < 0.00001:
 		return false
@@ -320,11 +346,18 @@ func _ground_tilt() -> bool:
 	var r := Vector3(-f.z, 0.0, f.x)
 	var hl := length * 0.4
 	var hw := width * 0.45
+	if track_airborne:
+		_ground_key = Vector3(atan2(_track_vy, maxf(linear_velocity.length(), 1.0)) * signf(f.dot(linear_velocity)), 0, 0)
+		_ground_b = Basis.from_euler(_ground_key)
+		_ground_dy = 0.08
+		return true
 	var h_f := Terrain.height(p.x + f.x * hl, p.z + f.z * hl)
 	var h_b := Terrain.height(p.x - f.x * hl, p.z - f.z * hl)
 	var h_r := Terrain.height(p.x + r.x * hw, p.z + r.z * hw)
 	var h_l := Terrain.height(p.x - r.x * hw, p.z - r.z * hw)
 	var key := Vector3(atan2(h_f - h_b, 2.0 * hl), atan2(h_r - h_l, 2.0 * hw), (h_f + h_b + h_r + h_l) * 0.25 - p.y)
+	if not two_wheel:
+		key.z += WorldChunk.ground_height(p.x, p.z) - Terrain.height(p.x, p.z)
 	if key.is_equal_approx(_ground_key):
 		return false
 	_ground_key = key
@@ -345,7 +378,7 @@ func _update_tilt(force := false, delta := 0.0) -> void:
 		_tilt_sink = dy
 		var b := roll.visual_basis()
 		_tilt.transform = Transform3D(_ground_b * b, _ground_b * roll.visual_origin(b) + Vector3(0.0, _ground_dy + dy, 0.0))
-		if two_wheel and parts:
+		if two_wheel and parts and not track_airborne:
 			_tilt.position.y += parts.seat_cycle(_tilt.global_transform, dy, roll.wheels_down == 2)
 	if parts and not two_wheel and (force or not same or _susp_moving) and (force or _lod_k <= 2):
 		_susp_moving = parts.suspend(_tilt.global_transform, delta, force or not _susp_ready)
@@ -577,12 +610,17 @@ func _apply_paint() -> void:
 	_paint_mesh(_body)
 	if _door:
 		_paint_mesh(_door)
+	if _passenger_door:
+		_paint_mesh(_passenger_door)
 
 
 func _paint_mesh(mesh: MeshInstance3D) -> void:
 	mesh.set_instance_shader_parameter("paint", Vector3(body_color.r, body_color.g, body_color.b))
 	mesh.set_instance_shader_parameter("paint2", Vector3(paint2.r, paint2.g, paint2.b))
 	mesh.set_instance_shader_parameter("wear", wear)
+	if _spec["cat"] == "car":
+		var axle: Array = _spec["axles"]
+		mesh.set_instance_shader_parameter("arches", Vector4(axle[0]["z"], axle[1]["z"], wheel_radius, float(axle[0]["x"]) - float(axle[0]["w"]) * 0.53))
 	mesh.set_instance_shader_parameter("dims", Vector4(width * 0.5, length * 0.5, 1.0 if wrecked else 0.0, 0.0))
 
 
@@ -992,6 +1030,16 @@ func is_tipped() -> bool:
 	return roll != null and roll.tipped
 
 
+func _seat_light(node: MeshInstance3D, pos: Vector3, quad: QuadMesh, signal_lamp: bool) -> void:
+	if _entry_geometry.has("lenses"):
+		var key := Vector3i(int(signf(pos.x)), int(signal_lamp), int(signf(pos.z)))
+		var lens: Array = _entry_geometry["lenses"][key]
+		node.mesh = lens[0]
+		node.position = lens[1]
+	else:
+		node.position = LampSeat.seat(_entry_geometry["body"], pos, quad.size * 0.5)
+
+
 func _make_lights() -> void:
 	if _cone_mat == null:
 		_cone_mat = ShaderMaterial.new()
@@ -1023,7 +1071,7 @@ func _make_lights() -> void:
 		var t := MeshInstance3D.new()
 		t.mesh = lq
 		t.material_override = _lamp_mat
-		t.position = LampSeat.seat(_entry_geometry["body"], Vector3(lp[0], lp[1], lp[2]), lq.size * 0.5)
+		_seat_light(t, Vector3(lp[0], lp[1], lp[2]), lq, false)
 		t.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_tilt.add_child(t)
 		_tails.append(t)
@@ -1032,7 +1080,7 @@ func _make_lights() -> void:
 		var h := MeshInstance3D.new()
 		h.mesh = lq
 		h.material_override = _lamp_mat
-		h.position = LampSeat.seat(_entry_geometry["body"], Vector3(lp[0], lp[1], lp[2]), lq.size * 0.5)
+		_seat_light(h, Vector3(lp[0], lp[1], lp[2]), lq, false)
 		h.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		h.set_instance_shader_parameter("lamp_col", Vector3(1.0, 0.95, 0.8))
 		_tilt.add_child(h)
@@ -1058,7 +1106,7 @@ func _make_lights() -> void:
 			var il := MeshInstance3D.new()
 			il.mesh = iq
 			il.material_override = _lamp_mat
-			il.position = LampSeat.seat(_entry_geometry["body"], Vector3(lp[0], float(lp[1]) + 0.015, float(lp[2]) + inward), iq.size * 0.5)
+			_seat_light(il, Vector3(lp[0], float(lp[1]) + 0.015, float(lp[2]) + inward), iq, true)
 			il.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			_tilt.add_child(il)
 			if float(lp[0]) > 0.0:
@@ -1250,6 +1298,15 @@ func mount_height(body: CharBody) -> float:
 	return float(_spec["ride"]["seat"][0]) - (0.94 - 0.32 * 0.49) * body.look.body_scale()
 
 
+# Follow an arc behind the trailing edge before moving across the sill.
+# Exit uses the same path in reverse.
+func door_step(side: float, t: float, crouch: float, mount: float) -> Vector3:
+	var step := smoothstep(0.23, 0.58, t) * (1.0 - smoothstep(0.0, 0.85, crouch))
+	var rear := global_basis.z * (0.32 * step + 0.13 * sin(PI * mount))
+	var out := global_basis.x * side * (0.21 * step)
+	return rear + out + Vector3.UP * (0.045 * sin(PI * step) - 0.075 * sin(PI * mount))
+
+
 func entry_stand(side: float) -> Vector3:
 	var z: float = _entry_geometry["handle"].z + 0.12 if _door else _spec.get("ride", {}).get("seat", [0.0, 0.0])[1]
 	return Vector3(side * (width * 0.5 + 0.5), 0.0, z)
@@ -1270,12 +1327,14 @@ func entry_roof_height(side: float) -> float:
 
 
 func has_entry_door(side := 0.0) -> bool:
-	return _door != null and (side == 0.0 or is_equal_approx(side, float(_entry_geometry["side"])))
+	return _door != null and (_passenger_door != null or side == 0.0 or is_equal_approx(side, float(_entry_geometry["side"])))
 
 
 func entry_grip(angle: float, side: float) -> Vector3:
 	if _door:
 		var handle: Vector3 = _entry_geometry["handle"]
+		if _passenger_door and side > 0.0:
+			return _tilt.to_global(Transform3D.FLIP_X * (_door_transform(angle) * handle))
 		if not has_entry_door(side):
 			return _tilt.to_global(Vector3(side * absf(handle.x), handle.y, handle.z))
 		return _tilt.to_global(_door_transform(angle) * handle)
@@ -1290,10 +1349,14 @@ func _door_transform(angle: float) -> Transform3D:
 	return Transform3D(swing, pivot - swing * pivot)
 
 
-func set_entry_door(angle: float) -> void:
-	if _door and not is_equal_approx(angle, _door_angle):
-		_door_angle = angle
-		_door.transform = _door_transform(angle)
+func set_entry_door(angle: float, side := 0.0) -> void:
+	if not _door:
+		return
+	_door_angle = angle
+	var passenger := _passenger_door != null and side > 0.0
+	_door.transform = Transform3D.IDENTITY if passenger else _door_transform(angle)
+	if _passenger_door:
+		_passenger_door.transform = Transform3D.FLIP_X * _door_transform(angle if passenger else 0.0)
 
 
 func entry_driver_position(side: float) -> Vector3:
@@ -1373,7 +1436,7 @@ func _tire_curve(alpha: float) -> float:
 
 
 func can_rest() -> bool:
-	return driver == null and not is_instance_valid(entry_user) and not flooded and _burn_t <= 0.0 and not _explode_pending and _crash_dmg <= 0.0 and linear_velocity.length_squared() < 0.04 and angular_velocity.length_squared() < 0.01 and roll != null and not roll.tipped and roll.resting_upright()
+	return not track_airborne and driver == null and not is_instance_valid(entry_user) and not flooded and _burn_t <= 0.0 and not _explode_pending and _crash_dmg <= 0.0 and linear_velocity.length_squared() < 0.04 and angular_velocity.length_squared() < 0.01 and roll != null and not roll.tipped and roll.resting_upright()
 
 
 func _resting() -> bool:
@@ -1402,6 +1465,10 @@ func set_sight_hidden(h: bool) -> void:
 
 func _process(delta: float) -> void:
 	if sight_hidden or _resting():
+		# A parked vehicle may arrive before the pavement contact mesh.
+		if not sight_hidden and (Engine.get_process_frames() + _step_phase) % 60 == 0:
+			_tilt_age = 30
+			_update_tilt(true)
 		if _vfx:
 			_vfx.stop()
 		return
@@ -1429,6 +1496,8 @@ func _vehicle_visuals(delta: float) -> void:
 	_update_lightbar(delta)
 	_update_indicators(delta)
 	if freeze:
+		if _vfx:
+			_vfx.stop()
 		return
 	_update_skids()
 	if _vfx == null:
@@ -1499,19 +1568,95 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	Prof.add(&"vehicle_forces", t0)
 
 
+# Y is constrained, so steep terrain needs a horizontal contact before the
+# wheels start lifting the chassis. Keep the velocity parallel to the bank.
+func _resolve_bank(state: PhysicsDirectBodyState3D) -> void:
+	var pose := state.transform
+	var normal := Vector3.ZERO
+	var depth := 0.0
+	var hit := Vector3.ZERO
+	for i in 4:
+		var corner := Vector3(width * (-0.5 if i & 1 else 0.5), 0.3, length * (-0.5 if i & 2 else 0.5))
+		var q := pose * corner
+		var rise := Terrain.height(q.x, q.z) - q.y
+		if rise <= 0.0:
+			continue
+		var grade := Terrain.slope(q.x, q.z, 0.2)
+		if grade.length_squared() < 0.85 * 0.85:
+			continue
+		var penetration := rise / grade.length()
+		if penetration > depth:
+			depth = penetration
+			normal = Vector3(grade.x, 0, grade.y).normalized()
+			hit = corner
+	if depth <= 0.0:
+		return
+	pose.origin -= normal * minf(depth, 0.4)
+	state.transform = pose
+	var closing := state.linear_velocity.dot(normal)
+	if closing <= 0.0:
+		return
+	state.linear_velocity -= normal * (closing + minf(1.5, closing * 0.12))
+	if closing > 1.5 and _impact_cool <= 0.0:
+		_impact_cool = 0.25
+		impact.emit(closing)
+		_body_hit(hit, closing)
+
+
+func _touchdown(state: PhysicsDirectBodyState3D, speed_y: float) -> void:
+	# Tyres scrub forward speed on compression. Small bumps stay quiet.
+	var severity := speed_y - 2.5
+	state.linear_velocity *= 1.0 - minf(0.32, severity * 0.033)
+	state.angular_velocity *= 1.0 - minf(0.5, severity * 0.06)
+	impact.emit(severity)
+	var excess := maxf(0.0, speed_y - 5.5)
+	_crash_dmg += minf(excess * excess * 2.5 * crash_k, max_hp * 0.2)
+
+
 func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
-	if _lod_k >= 3 and _lod_tick + 1 < _lod_k and state.get_contact_count() == 0:
+	var o := state.transform.origin
+	var local := Vector2(o.x, o.z) - Terrain.track_center
+	var on_course := Terrain.Track.COURSE.has_point(local)
+	if not on_course and not track_airborne and _lod_k >= 3 and _lod_tick + 1 < _lod_k and state.get_contact_count() == 0:
 		_lod_tick += 1
 		_tick_vel = state.linear_velocity
 		return
-	var o := state.transform.origin
 	_hy_age += 1
-	if _hy_age > 30 or absf(o.x - _hy_x) > 0.05 or absf(o.z - _hy_z) > 0.05:
+	var detailed := not two_wheel and not flooded and not is_skipping() and (_lod_k < 3 or on_course or track_airborne)
+	if detailed or on_course or _hy_age > 30 or absf(o.x - _hy_x) > 0.05 or absf(o.z - _hy_z) > 0.05:
 		_hy_age = 0
 		_hy_x = o.x
 		_hy_z = o.z
 		_hy = Terrain.height(o.x, o.z)
 	var gy := _hy
+	# Y is locked in the planar vehicle solver. Carry the uphill velocity over
+	# a crest and let gravity take over until the body meets the road again.
+	if detailed:
+		if not track_airborne:
+			_resolve_bank(state)
+			if state.transform.origin != o:
+				o = state.transform.origin
+				gy = Terrain.height(o.x, o.z)
+		gy = _suspension.step(self, state.transform, state.linear_velocity.length(), gy, state.step)
+		track_airborne = _suspension.airborne
+		if _suspension.landing_speed > 2.5:
+			_touchdown(state, _suspension.landing_speed)
+	elif two_wheel and (on_course or track_airborne):
+		var dt_y := state.step
+		var next_y := o.y + (_track_vy - 4.905 * dt_y) * dt_y
+		if (track_airborne or _track_vy > 0.45) and next_y > gy + 0.004 and absf(o.y-gy) < 15.0:
+			track_airborne = true
+			_track_vy -= 9.81 * dt_y
+			gy = next_y
+		else:
+			_track_vy = 0.0
+			if not track_airborne and on_course and Terrain.Track.relief(local.x, local.y) > 0:
+				_track_vy = clampf((gy-o.y)/dt_y, 0.0, minf(10.0, state.linear_velocity.length()*0.35))
+			track_airborne = false
+	else:
+		_track_vy = 0.0
+		_suspension.active = false
+		track_airborne = false
 	if absf(o.y - gy) > 0.0005:
 		state.transform = Transform3D(state.transform.basis, Vector3(o.x, gy, o.z))
 	var v := state.linear_velocity
@@ -1520,6 +1665,10 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 	fwd.y = 0
 	fwd = fwd.normalized()
 	var right := fwd.cross(Vector3.UP)
+	if track_airborne:
+		_impacts(state, dvt, right)
+		sliding = 0.0
+		return
 	_lod_tick += 1
 	if _lod_tick < _lod_k:
 		_impacts(state, dvt, right)
@@ -1612,7 +1761,7 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 		if throttle_eff > 0.0 and not (gear < 0 and vlong_body < -9.0):
 			var limiter := clampf((redline - engine_rpm) / (redline * 0.05), 0.0, 1.0)
 			drive = _torque_at(rpm) * throttle_eff * ratio * drivetrain_eff / wheel_radius * limiter * _tc * _engine_k() * accel_k
-			if gear > 0 and model in ["scooter", "moto_old"]:
+			if gear > 0 and model in ["scooter", "moto_old", "junak"]:
 				var scooter := model == "scooter"
 				var boost := 3.8 if scooter else 4.8
 				var fade := smoothstep(9.0, 12.5, spd) if scooter else smoothstep(14.0, 23.0, spd)
@@ -1629,8 +1778,8 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 		drive = -vehicle_mass * brake * clampf((1.6 + vlong_body) * 3.0, 0.0, 2.2)
 
 	var transfer := vehicle_mass * clampf(_accel_long + _scrub_long, -10.0, 10.0) * cg_height / wb
-	var fz_front := maxf(vehicle_mass * g * cg_to_rear / wb - transfer, vehicle_mass * g * 0.1)
-	var fz_rear := maxf(vehicle_mass * g * cg_to_front / wb + transfer, vehicle_mass * g * 0.1)
+	var fz_front := maxf(vehicle_mass * g * (cg_to_rear - center_of_mass.z) / wb - transfer, vehicle_mass * g * 0.1)
+	var fz_rear := maxf(vehicle_mass * g * (cg_to_front + center_of_mass.z) / wb + transfer, vehicle_mass * g * 0.1)
 	var fz_static := vehicle_mass * g * 0.5
 
 	var total_slide := 0.0
@@ -1639,13 +1788,14 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 	var f_side := 0.0
 	var f_fwd := 0.0
 	for axle in 2:
-		if tipped:
+		if tipped or (detailed and _suspension.axle_grip[axle] <= 0.0):
 			wheel_slip[axle * 2] = 0.0
 			wheel_slip[axle * 2 + 1] = 0.0
 			continue
 		var is_front := axle == 0
 		var r := fwd * (cg_to_front if is_front else -cg_to_rear)
-		var pv := v + state.angular_velocity.cross(r)
+		# apply_force takes an offset from the origin. Velocity uses the arm from the CG.
+		var pv := v + state.angular_velocity.cross(r + fwd * center_of_mass.z)
 		pv.y = 0
 		var toe := 0.0
 		var bent := 0.0
@@ -1661,6 +1811,9 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 		var miss := 0 if parts == null else parts.axle_missing(is_front)
 		var mu := tire_mu * grip * load_k * (1.0 if is_front else rear_grip_factor) * (1.0 - 0.3 * miss) * (1.0 - 0.3 * bent)
 		var max_f := mu * fz * roll.grip_k * (1.0 - 0.65 * _shove)
+		if detailed:
+			max_f *= _suspension.axle_grip[axle]
+
 
 		var alpha := atan2(vlat, maxf(absf(vlong), 4.0))
 		var f_lat_peak := -max_f * _tire_curve(alpha)
@@ -1775,7 +1928,9 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 	roll.spd = spd
 	roll.step(dt, a_roll, _fwd_f, push)
 	if spd >= 0.25 or throttle_eff != 0.0:
-		var gs := Terrain.slope(o.x, o.z, 1.5)
+		var gs := _suspension.slope if detailed else Terrain.slope(o.x, o.z, 1.5)
+		# Project gravity onto the slope for the horizontal solver.
+		gs /= 1.0 + gs.length_squared()
 		state.apply_central_force(Vector3(-gs.x, 0.0, -gs.y) * vehicle_mass * g * fk)
 	if spd < 0.25 and throttle_eff == 0.0:
 		state.linear_velocity = v * 0.5
@@ -1855,7 +2010,8 @@ func _impacts(state: PhysicsDirectBodyState3D, dvt: Vector3, right: Vector3) -> 
 			continue
 		normal = normal.normalized()
 		var collider := state.get_contact_collider_object(i)
-		var rid := state.get_contact_collider(i)
+		var body := collider as CollisionObject3D
+		var layer := body.collision_layer if is_instance_valid(body) else 0
 		var prop := Breakables.lookup(collider, state.get_contact_collider_shape(i))
 		var impulse := state.get_contact_impulse(i)
 		var impulse_speed := absf(impulse.dot(normal)) / vehicle_mass
@@ -1888,7 +2044,6 @@ func _impacts(state: PhysicsDirectBodyState3D, dvt: Vector3, right: Vector3) -> 
 				stiffness = 0.035 if prop.profile.x == Breakables.MaterialClass.SOFT else 0.08
 			else:
 				stiffness = 0.16 if prop.profile.x == Breakables.MaterialClass.SOFT else 0.32
-		var layer := PhysicsServer3D.body_get_collision_layer(rid) if rid.is_valid() else 0
 		if collider is Pedestrian or (layer & (4 | 8 | CharRagdoll.LAYER)) != 0:
 			reduced_ratio = minf(reduced_ratio, 75.0 / (vehicle_mass + 75.0))
 			stiffness = 0.12
@@ -1927,6 +2082,10 @@ func _impacts(state: PhysicsDirectBodyState3D, dvt: Vector3, right: Vector3) -> 
 		if other:
 			_crash_other = other
 			_crash_dv = physical_dv
+	_body_hit(hit, strongest)
+
+
+func _body_hit(hit: Vector3, strongest: float) -> void:
 	if strongest > 3.5:
 		_part_hits.append([hit, strongest])
 		_dent_hit = [hit, strongest]
@@ -1947,13 +2106,11 @@ func _update_skids() -> void:
 		for i in 4:
 			if parts.missing_wheels[i] == 1:
 				any = true
-	if not any:
+	if track_airborne or not any:
 		if _skid_on:
 			_skid_on = false
 			for i in 4:
 				_skids.track(_skid_keys[i], Vector3.ZERO, 0.0, 0.0)
-		if _smoke:
-			_smoke.emitting = false
 		return
 	_skid_on = true
 	var wp := wheel_positions()
@@ -1970,57 +2127,8 @@ func _update_skids() -> void:
 			k = 0.0
 		if not paved:
 			k *= 0.5
+		if paved:
+			k *= 1.0 - 0.8 * Atmosphere.wetness
 		if roll.wheels_down == 0:
 			k = 0.0
 		_skids.track(_skid_keys[i], wp[i], k, 0.12 if two_wheel else (0.32 if heavy else 0.24))
-	_update_smoke(paved)
-
-
-func _update_smoke(paved: bool) -> void:
-	var rear := maxf(wheel_slip[2], wheel_slip[3])
-	if handbrake and absf(speed()) > 2.0:
-		rear = 1.0
-	var near := Vector2(global_position.x - focus.x, global_position.z - focus.z).length_squared() < 3600.0
-	var on := rear > 0.45 and linear_velocity.length() > 3.0 and roll.wheels_down > 0 and near
-	if _smoke == null:
-		if not on:
-			return
-		_smoke = CPUParticles3D.new()
-		_smoke.amount = 48
-		_smoke.lifetime = 1.1
-		_smoke.local_coords = false
-		_smoke.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-		_smoke.emission_box_extents = Vector3(track * 0.5, 0.05, 0.2)
-		_smoke.direction = Vector3.UP
-		_smoke.spread = 60.0
-		_smoke.initial_velocity_min = 0.4
-		_smoke.initial_velocity_max = 1.4
-		_smoke.gravity = Vector3(0, 0.6, 0)
-		_smoke.damping_min = 0.8
-		_smoke.damping_max = 1.5
-		_smoke.scale_amount_min = 1.2
-		_smoke.scale_amount_max = 2.4
-		var curve := Curve.new()
-		curve.add_point(Vector2(0, 0.4))
-		curve.add_point(Vector2(1, 1.6))
-		_smoke.scale_amount_curve = curve
-		var grad := Gradient.new()
-		grad.set_color(0, Color(0.85, 0.85, 0.85, 0.45))
-		grad.set_color(1, Color(0.85, 0.85, 0.85, 0.0))
-		_smoke.color_ramp = grad
-		var q := QuadMesh.new()
-		q.size = Vector2(1.0, 1.0)
-		var m := StandardMaterial3D.new()
-		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		m.vertex_color_use_as_albedo = true
-		m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-		m.albedo_texture = ProcTex.puff()
-		q.material = m
-		_smoke.mesh = q
-		_smoke.position = Vector3(0, 0.3, cg_to_rear)
-		_smoke.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(_smoke)
-	var tint := Color(0.85, 0.85, 0.85) if paved else Color(0.55, 0.47, 0.35)
-	_smoke.color = tint
-	_smoke.emitting = on

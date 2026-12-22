@@ -1,11 +1,9 @@
 class_name PauseMenu
 extends CanvasLayer
 
-signal pixel_changed(h: int)
-signal outline_changed(on: bool)
 signal cam_mode_changed(mode: int)
 
-const CONTROLS := "WASD / arrows: move, drive (S brakes and reverses)\nShift: run (hold on a bicycle to sprint, less control)   Space: dodge / handbrake\nF / Enter: enter or exit a vehicle (jump out while moving)\nPlane: W / S throttle (S also brakes on the ground), A / D bank or steer, Space pull up, Shift push down, F exit on the ground\nH: horn   G: board or leave the bus\nMouse: aim   LMB / Ctrl: fire   RMB: aim   R: reload\nQ / E or 1-7: switch weapons\nWheel or +/-: zoom   V: cycle camera view (chase / top-down / isometric)   Z / C: rotate view (isometric)   U / J: tilt view toward top-down   N: auto tilt   M: map   P: phone\nF5: quick save   F9: quick load   F6: readable look   F7 / L: outlines   F8 / O: pixel filter   F1 / I: visual style   F2 / K: character readability   F10: line of sight\nT: +1 hour   Y: toggle rain   F3: debug\nEsc: this menu"
+const CONTROLS := "WASD / arrows: move, drive (S brakes and reverses)\nShift: run (hold on a bicycle to sprint, less control)   Space: dodge / handbrake\nF / Enter: enter or exit a vehicle (jump out while moving)\nPlane: W / S throttle (S also brakes on the ground), A / D bank or steer, Space pull up, Shift push down, F exit on the ground\nH: horn   G: board or leave the bus\nMouse: aim   LMB / Ctrl: fire   RMB: aim   R: reload\nQ / E or 1-7: switch weapons\nWheel or +/-: zoom   V: cycle camera view (chase / top-down / isometric)   Z / C: rotate view (isometric)   U / J: tilt view toward top-down   N: auto tilt   M: map   P: phone\nF5: quick save   F9: quick load   T: +1 hour   F3: debug   F12: snapshot\nI: shoulder bag (stand still on foot)   I / Esc: close bag\nEsc: this menu"
 
 var open := false
 var _root: Control
@@ -76,43 +74,6 @@ func _settings() -> void:
 	_clear_page()
 	var box := UiKit.panel(_root, 560)
 	UiKit.title(box, "SETTINGS")
-	var px := OptionButton.new()
-	for h in Settings.PIXEL_PRESETS:
-		px.add_item(Settings.pixel_label(h))
-	px.selected = maxi(0, Settings.PIXEL_PRESETS.find(Settings.pixel))
-	px.item_selected.connect(func(i: int) -> void:
-		Settings.pixel = Settings.PIXEL_PRESETS[i]
-		Settings.save_all()
-		pixel_changed.emit(Settings.pixel))
-	UiKit.row(box, "Pixel filter", px)
-	var ol := CheckButton.new()
-	ol.button_pressed = Settings.outline
-	ol.toggled.connect(func(on: bool) -> void:
-		Settings.outline = on
-		Settings.save_all()
-		outline_changed.emit(on))
-	UiKit.row(box, "Outlines", ol)
-	var lk := CheckButton.new()
-	lk.button_pressed = Settings.look
-	lk.toggled.connect(func(on: bool) -> void:
-		Settings.look = on
-		Settings.save_all()
-		Settings.apply_look())
-	UiKit.row(box, "Readable look", lk)
-	var gq := OptionButton.new()
-	for q in 4:
-		gq.add_item(Settings.grass_label(q))
-	gq.selected = Settings.grass_quality
-	gq.item_selected.connect(func(i: int) -> void:
-		Settings.grass_quality = i
-		Settings.save_all())
-	UiKit.row(box, "Grass", gq)
-	var ls := CheckButton.new()
-	ls.button_pressed = Settings.sight
-	ls.toggled.connect(func(on: bool) -> void:
-		Settings.sight = on
-		Settings.save_all())
-	UiKit.row(box, "Line of sight", ls)
 	var iv := OptionButton.new()
 	for m in Settings.CamMode.COUNT:
 		iv.add_item(Settings.cam_mode_label(m), m)

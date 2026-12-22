@@ -20,6 +20,7 @@ const Close := preload("res://scripts/combat/close_combat.gd")
 const Crash := preload("res://scripts/traffic/crash_response.gd")
 var duel := Close.new()
 var style := Crash.Temper.CALM
+var return_driver: TrafficDriver
 var incident_car: Vehicle
 var blame_player := true
 var inspect_time := 0.0
@@ -475,6 +476,9 @@ func _fighter_step(delta: float) -> void:
 		body.set_aim(false)
 		body.set_crouch(0.0)
 		body.set_mood(0.0, 0.5 if team == "rage" and give_up > 0.0 else 0.05, 0.0)
+		if is_instance_valid(return_driver) and _home_ready(24.0) and return_driver.vehicle == home_car and home_car.linear_velocity.length() < 1.0:
+			_board_walk(delta, 0.55)
+			return
 		if team == "police" and _home_ready(60.0):
 			_board_walk(delta, 0.55)
 			return
@@ -666,6 +670,16 @@ func _board_walk(delta: float, pace: float) -> void:
 	body.set_crouch(0.0)
 	_face(dir, delta)
 	_move(_navigate(goal, delta) * speed * pace, delta)
+	if is_instance_valid(return_driver):
+		if d.length() < 0.65:
+			c.driver = return_driver
+			return_driver.enabled = true
+			c.set_indicator(0)
+			c.clear_controls()
+			c.handbrake = false
+			set_physics_process(false)
+			queue_free()
+		return
 	var local := c.to_local(global_position)
 	if Vector2(maxf(absf(local.x) - c.width * 0.5, 0.0), maxf(absf(local.z) - c.length * 0.5, 0.0)).length() < 2.2:
 		_board(c)

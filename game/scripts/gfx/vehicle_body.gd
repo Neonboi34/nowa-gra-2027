@@ -1,7 +1,7 @@
 class_name VehicleBody
 extends RefCounted
 
-const ARC_STEPS := 4
+const ARC_STEPS := 8
 const DECAL_STEP := 0.006
 
 static var _cache: Dictionary = {}
@@ -76,6 +76,8 @@ static func mesh(model_id: String, livery: String = "", variant: int = 0) -> Arr
 	var key := "%s|%s|%d" % [model_id, livery, variant]
 	if _cache.has(key):
 		return _cache[key]
+	if model_id in COACHWORK:
+		return entry_meshes(model_id, livery, variant)["body"]
 	var parts := VehicleModels.assemble(model_id, livery, variant)
 	var spec := VehicleModels.spec(model_id)
 	var m := TwoWheelMesh.new().body(spec, parts["blocks"], variant) if spec["two_wheel"] else build(parts["blocks"], parts["decals"])
@@ -83,12 +85,141 @@ static func mesh(model_id: String, livery: String = "", variant: int = 0) -> Arr
 	return m
 
 
+# Hinge and latch stations in game units, measured on the Blender door.
+const COACHWORK := {
+	# Series number for models with hinge dimensions embedded in the door.
+	"bis": 4, "piatka": 4, "szostka": 4,
+	"tik": 5, "lipa": 5, "zajac": 5,
+	"beskid": 6, "plus": 6, "mis": 6,
+	"kant": 7, "kant_k": 7, "jamnik": 7,
+	"borewicz": 8, "mazur": 8, "stratos": 8,
+	"mazur_s": 9, "mazur_k": 9, "bursztyn": 9,
+	"fala": 10, "fala_s": 10, "kropka": 10,
+	"szosa": 11, "perla": 11, "smuga": 11,
+	"bawaria": 12, "morawa_rs": 12, "luk": 12,
+	"grot": 13, "zar_am": 13, "stolica_gt": 13,
+	"klin": [-0.934, 0.235, 1.016, 1.023],
+	"szlak": [-1.055, 0.185, 1.003, 0.978],
+	"szlak_x": [-1.13, 0.221, 1.053, 1.062],
+	"polo": [-0.86, 0.304, 0.949, 0.97],
+	"szlak_s": [-1.055, 0.185, 0.99, 0.978],
+	"sport": [-0.557, 0.767, 0.924, 0.815],
+	"brzdac": [-0.61, 0.533, 0.785, 0.811],
+	"zuk_a": [-0.91, 0.792, 0.94, 1.085],
+	"zar": [-0.564, 0.828, 1.049, 0.909],
+}
+
+
+static func _coachwork_meshes(id: String, layout: Dictionary) -> Dictionary:
+	var lenses := {}
+	var parts: Array = JSON.parse_string(FileAccess.get_file_as_string("res://data/coachwork/%s.json" % id))
+	var dim: Array = parts[1].get("layout", COACHWORK[id])
+	layout["front"] = dim[0]
+	layout["rear"] = dim[1]
+	layout["hinge"] = Vector3(-dim[2], layout["sill"], dim[0])
+	layout["handle"] = Vector3(-dim[2]-0.04, dim[3], dim[1]-0.135)
+	for i in 2:
+		var part: Dictionary = parts[i]
+		var points := PackedVector3Array()
+		for p: Array in part["vertices"]:
+			points.append(Vector3(p[0], p[2], p[1]))
+		var colors := PackedColorArray()
+		for role: String in part["roles"]:
+			colors.append(role_color("#cf923d" if role == "gold" else role, 1.0, 0.0))
+		var buffers := [PackedVector3Array(), PackedVector3Array(), PackedColorArray()]
+		var corners := {}
+		# Swapping Blender Y/Z gives Godot clockwise front faces.
+		for f: Array in part["faces"]:
+			var role: String = part["roles"][int(f[0])]
+			var a := points[int(f[1])]
+			var b := points[int(f[2])]
+			var c := points[int(f[3])]
+			if role in ["light", "red", "amber"]:
+				var key := Vector3i(int(signf(a.x)), int(role == "amber"), int(signf(a.z)))
+				if not lenses.has(key):
+					lenses[key] = PackedVector3Array()
+				lenses[key].append_array(PackedVector3Array([a, b, c]))
+				continue
+			var first: int = buffers[0].size()
+			_tri(buffers[0], buffers[1], buffers[2], a, b, c, colors[int(f[0])], Vector3.ZERO)
+			if first == buffers[0].size():
+				continue
+			# Group only corners that share both a Blender vertex and finish.
+			for j in 3:
+				var key := Vector2i(int(f[j+1]), int(f[0]))
+				if not corners.has(key):
+					corners[key] = []
+				corners[key].append(first + j)
+			# Curved glass spans several rows. Avoid a new seal on each triangle.
+			if role == "glass":
+				for j in 3:
+					buffers[2][-1-j] = colors[int(f[0])]
+		_smooth_panels(buffers[0], buffers[1], corners)
+		if i == 0:
+			var rails: Array[PackedVector3Array] = []
+			for row: Array in part["windscreen"]:
+				var rail := PackedVector3Array()
+				for p: Array in row:
+					rail.append(Vector3(p[0], p[2], p[1]))
+				rails.append(rail)
+			_wipers(buffers, rails[0], rails[1])
+			# Keep seats and the dashboard inside the narrower glass area of coupes.
+			_cabin_furniture(layout, buffers, 0.79 if id in ["stolica_gt", "luk", "grot", "zar_am", "stratos"] else 1.0)
+		layout["body" if i == 0 else "door"] = _surface(buffers[0], buffers[1], buffers[2])
+	layout["lenses"] = {}
+	for key: Vector3i in lenses:
+		var vertices: PackedVector3Array = lenses[key]
+		var bounds := AABB(vertices[0], Vector3.ZERO)
+		for point in vertices:
+			bounds = bounds.expand(point)
+		var center := bounds.get_center()
+		var uv := PackedVector2Array()
+		var span := Vector2(maxf(bounds.size.x, 0.001), maxf(bounds.size.y, 0.001))
+		for j in vertices.size():
+			vertices[j] -= center
+			uv.append(Vector2(vertices[j].x, -vertices[j].y) / span + Vector2.ONE * 0.5)
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = vertices
+		arrays[Mesh.ARRAY_TEX_UV] = uv
+		var lens := ArrayMesh.new()
+		lens.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		layout["lenses"][key] = [lens, center]
+	return layout
+
+
+# Corner angle weighting keeps diagonal splits invisible on long, thin panels.
+static func _smooth_panels(points: PackedVector3Array, normals: PackedVector3Array, corners: Dictionary) -> void:
+	var flat := normals.duplicate()
+	for group: Array in corners.values():
+		if group.size() < 2:
+			continue
+		var weighted := PackedVector3Array()
+		for i: int in group:
+			var start := i - i % 3
+			var a := points[start + (i + 1) % 3] - points[i]
+			var b := points[start + (i + 2) % 3] - points[i]
+			weighted.append(flat[i] * a.angle_to(b))
+		for i: int in group:
+			var total := Vector3.ZERO
+			for j in group.size():
+				if flat[i].dot(flat[group[j]]) > 0.81:
+					total += weighted[j]
+			normals[i] = total.normalized()
+
+
 # The moving panel uses the original paint and window geometry of the cabin.
 static func entry_meshes(model_id: String, livery: String, variant: int) -> Dictionary:
 	var key := "%s|%s|%d" % [model_id, livery, variant]
+	# Paint variants share the same exported shell and door.
+	if model_id in COACHWORK:
+		key = model_id
 	if _entry_cache.has(key):
 		return _entry_cache[key]
 	var layout := _door_layout(VehicleModels.spec(model_id))
+	if model_id in COACHWORK:
+		_entry_cache[key] = _coachwork_meshes(model_id, layout)
+		return _entry_cache[key]
 	if layout.is_empty():
 		return {"body": mesh(model_id, livery, variant)}
 	var parts := VehicleModels.assemble(model_id, livery, variant)
@@ -103,10 +234,38 @@ static func entry_meshes(model_id: String, livery: String, variant: int) -> Dict
 	_block({"x": [minf(x, h.x), maxf(x, h.x)], "y": [h.y - 0.021, h.y + 0.021],
 		"z": [h.z - 0.073, h.z + 0.073], "side": "trim", "top": "trim", "r": 0.012},
 		panel[0], panel[1], panel[2])
+	if layout["paired"]:
+		_cabin_furniture(layout, shell)
 	layout["body"] = _surface(shell[0], shell[1], shell[2])
 	layout["door"] = _surface(panel[0], panel[1], panel[2])
 	_entry_cache[key] = layout
 	return layout
+
+
+static func _cabin_furniture(layout: Dictionary, shell: Array, inset := 1.0) -> void:
+	var hinge: Vector3 = layout["hinge"]
+	var half := absf(hinge.x) * inset
+	var depth := float(layout["rear"]) - hinge.z
+	var height := float(layout["top"]) - hinge.y
+	# Local coordinates relative to the opening, including the inner sill.
+	for part in [
+		[-0.96, 0.96, 0.0, 1.0, 0.01, 0.06, "dark"],
+		[-0.89, 0.89, 0.01, 0.21, 0.26, 0.49, "trim"],
+		[-0.13, 0.13, 0.2, 0.92, 0.06, 0.27, "dark"],
+		[-0.65, -0.39, 0.22, 0.29, 0.40, 0.54, "dark"],
+	]:
+		_cabin_part(shell, hinge, half, depth, height, part)
+	for side: float in [-1.0, 1.0]:
+		var x := side * 0.51
+		_cabin_part(shell, hinge, half, depth, height, [x-0.31, x+0.31, 0.34, 0.91, 0.06, 0.23, "#504947"])
+		_cabin_part(shell, hinge, half, depth, height, [x-0.30, x+0.30, 0.79, 0.94, 0.23, 0.64, "#413e40"])
+		_cabin_part(shell, hinge, half, depth, height, [x-0.17, x+0.17, 0.82, 0.95, 0.64, 0.79, "trim"])
+
+
+static func _cabin_part(shell: Array, origin: Vector3, w: float, d: float, h: float, p: Array) -> void:
+	_block({"x": [w*p[0], w*p[1]], "z": [origin.z+d*p[2], origin.z+d*p[3]],
+		"y": [origin.y+h*p[4], origin.y+h*p[5]], "side": p[6], "top": p[6], "r": 0.025},
+		shell[0], shell[1], shell[2])
 
 
 static func _door_layout(spec: Dictionary) -> Dictionary:
@@ -139,7 +298,7 @@ static func _door_layout(spec: Dictionary) -> Dictionary:
 			panel_x = absf(float(lx[0]))
 			break
 		var handle_y := lerpf(sill, float(yr[0]), 0.87)
-		return {"side": side, "front": front, "rear": rear, "sill": sill, "top": float(yr[1]),
+		return {"paired": spec["kind"] != "bus", "side": side, "front": front, "rear": rear, "sill": sill, "top": float(yr[1]),
 			"hinge": Vector3(side * panel_x, sill, front),
 			"handle": Vector3(side * (panel_x + 0.035), handle_y, rear - 0.12)}
 	return {}
@@ -184,6 +343,13 @@ static func _tri(verts: PackedVector3Array, norms: PackedVector3Array, cols: Pac
 	norms.append(n)
 	norms.append(n)
 	norms.append(n)
+	# Vertical glazing uses G as a marker and B for height within the pane.
+	if col.a < 0.3 and (a.y != b.y or a.y != c.y):
+		var low := minf(a.y, minf(b.y, c.y))
+		cols.append(Color(col.r, 1.0, float(a.y > low), col.a))
+		cols.append(Color(col.r, 1.0, float(b.y > low), col.a))
+		cols.append(Color(col.r, 1.0, float(c.y > low), col.a))
+		return
 	cols.append(col)
 	cols.append(col)
 	cols.append(col)
@@ -305,10 +471,15 @@ static func _block(b: Dictionary, verts: PackedVector3Array, norms: PackedVector
 	var tshade: float = b.get("tshade", 1.0)
 	var lift: float = b.get("lift", 0.0)
 	var side_role: String = b.get("side", "paint")
+	var cx := (x0 + x1) * 0.5
 	var front_role: String = b.get("front", side_role)
+	# Side glazing (including bus doors) also sets the fallback front role.
+	if b.get("front") == "glass" and b.get("wipers", true):
+		_wipers([verts, norms, cols],
+			PackedVector3Array([Vector3(cx, y0, z0), Vector3(x1-r, y0, z0)]),
+			PackedVector3Array([Vector3(cx, y1, tz0), Vector3(tx1-rt, y1, tz0)]))
 	var back_role: String = b.get("back", side_role)
 	var top_role: String = b.get("top", "paint")
-	var cx := (x0 + x1) * 0.5
 	var cz := (z0 + z1) * 0.5
 	var underside := role_color("trim", 1.0, 0.0)
 	for i in n:
@@ -330,14 +501,16 @@ static func _block(b: Dictionary, verts: PackedVector3Array, norms: PackedVector
 					if mz > float(w[0]) and mz < float(w[1]):
 						role = "glass"
 						break
-		var col := role_color("#09202a" if role == "glass" and b.get("tint", false) else role, shade, 0.0)
+		var col := role_color(role, shade, 0.0)
+		if role == "glass" and b.get("tint", false):
+			col.r = 0.035
 		var mid := (pa + pb) * 0.5
 		var hint := Vector3(mid.x - cx, 0.0, mid.z - cz)
 		if hint.length_squared() < 1e-8:
 			hint = Vector3(0.0, 0.0, 1.0)
-		if door_tag != 0 and tag == door_tag and mid.z > float(door["front"]) and mid.z < float(door["rear"]):
+		if door_tag != 0 and (tag == door_tag or (door["paired"] and tag == 4 - door_tag)) and mid.z > float(door["front"]) and mid.z < float(door["rear"]):
 			# Leave a narrow shut line at both vertical edges.
-			if mid.z > float(door["front"]) + 0.009 and mid.z < float(door["rear"]) - 0.009:
+			if tag == door_tag and mid.z > float(door["front"]) + 0.009 and mid.z < float(door["rear"]) - 0.009:
 				_tri(panel[0], panel[1], panel[2], pa, pb, tb, col, hint)
 				_tri(panel[0], panel[1], panel[2], pa, tb, ta, col, hint)
 				var lining := col if role == "glass" else role_color("trim", 1.0, 0.0)
@@ -354,6 +527,61 @@ static func _block(b: Dictionary, verts: PackedVector3Array, norms: PackedVector
 		for i in n:
 			var j := (i + 1) % n
 			_tri(verts, norms, cols, cen, Vector3(top[i].x, y1, top[i].y), Vector3(top[j].x, y1, top[j].y), tcol, Vector3.UP)
+
+
+# Rails run from the centre of the windscreen to its right edge.
+static func _glass_point(rail: PackedVector3Array, x: float) -> Vector3:
+	var d := absf(x) * (rail[-1].x - rail[0].x)
+	for i in range(1, rail.size()):
+		var end := rail[i].x - rail[0].x
+		if d <= end:
+			var p := rail[i].lerp(rail[i-1], (end-d) / (rail[i].x - rail[i-1].x))
+			p.x = rail[0].x + signf(x)*d
+			return p
+	return rail[-1]
+
+
+static func _wipers(buf: Array, bottom: PackedVector3Array, top: PackedVector3Array) -> void:
+	var slope := top[0] - bottom[0]
+	var normal := slope.cross(Vector3.RIGHT).normalized()
+	var scale := clampf((bottom[-1].x - bottom[0].x) / 0.78, 0.9, 1.28)
+	var rise := minf(0.103 * scale, slope.length() * 0.38)
+	for x: float in [-0.46, 0.46]:
+		var pivot := _glass_point(bottom, x + 0.29)
+		var pin := pivot + normal * 0.026
+		var joint := Vector3.ZERO
+		var prev := Vector3.ZERO
+		for i in 5:
+			var u := x + (i - 2) * 0.20
+			var h := (rise + (2-i) * 0.009) / slope.length()
+			var p := _glass_point(bottom, u).lerp(_glass_point(top, u), h) + normal * 0.014
+			if i > 0:
+				_wiper_bar(buf, prev, p, normal, 0.031*scale, 0.019, Color("#101319"))
+			if i == 2:
+				joint = p + normal * 0.014
+			prev = p
+		var elbow := pin.lerp(joint, 0.32) + slope.normalized()*0.024
+		_wiper_bar(buf, pin, elbow, normal, 0.035*scale, 0.022, Color("#242831"))
+		_wiper_bar(buf, elbow, joint, normal, 0.022*scale, 0.016, Color("#353942"))
+		_wiper_bar(buf, pivot, pin, Vector3.RIGHT, 0.047*scale, 0.048*scale, Color("#171a20"))
+		_wiper_bar(buf, joint-Vector3.RIGHT*0.033, joint+Vector3.RIGHT*0.033, normal,
+			0.04*scale, 0.024, Color("#202329"))
+
+
+static func _wiper_bar(buf: Array, a: Vector3, b: Vector3, up: Vector3, width: float, depth: float, tint: Color) -> void:
+	var axis := (b-a).normalized()
+	var u := axis.cross(up).normalized() * (width*0.5)
+	var v := u.cross(axis).normalized() * (depth*0.5)
+	var offsets := [u+v, v-u, -u-v, u-v]
+	for i in 4:
+		var p: Vector3 = offsets[i]
+		var q: Vector3 = offsets[(i+1)%4]
+		# A satin top edge separates the blade from dark tinted glass.
+		var face := tint.lightened(0.14) if i == 0 else tint
+		_tri(buf[0], buf[1], buf[2], a+p, a+q, b+q, face, p+q)
+		_tri(buf[0], buf[1], buf[2], a+p, b+q, b+p, face, p+q)
+		_tri(buf[0], buf[1], buf[2], a, a+p, a+q, tint, -axis)
+		_tri(buf[0], buf[1], buf[2], b, b+p, b+q, tint, axis)
 
 
 static func _decals(decals: Array, verts: PackedVector3Array, norms: PackedVector3Array, cols: PackedColorArray) -> void:

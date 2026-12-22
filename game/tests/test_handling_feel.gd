@@ -141,6 +141,14 @@ func _run() -> void:
 	var turns := {}
 	var plan := {"moto_sport": [15.0, 25.0], "moto_old": [15.0, 20.0], "scooter": [6.0, 7.5], "sedan": [6.0, 7.5, 15.0, 20.0, 25.0]}
 	var only := OS.get_cmdline_user_args()
+	if only.has("--coachwork"):
+		for id: String in VehicleBody.COACHWORK:
+			for wet in [0.0, 1.0]:
+				var result: Dictionary = await _turn(id, 15.0, wet)
+				_check(not result.fell and not result.spin, "%s wet=%.0f unstable" % [id, wet])
+		print("Coachwork handling: %d failures" % failures)
+		quit.call_deferred(1 if failures else 0)
+		return
 	for id: String in plan:
 		if not only.is_empty() and not only.has(id):
 			continue

@@ -3,7 +3,9 @@ extends RefCounted
 
 const RANGE_SQ := 3600.0
 
-var _ground: CPUParticles3D
+enum { DUST, SPRAY, GRASS, SMOKE }
+
+var _ground: Array[CPUParticles3D] = []
 var _exhaust: CPUParticles3D
 var _mode := -1
 var _start_t := 0.0
@@ -12,8 +14,8 @@ var _timer := 0.0
 
 
 func stop() -> void:
-	if _ground:
-		_ground.emitting = false
+	for fx in _ground:
+		fx.emitting = false
 	if _exhaust:
 		_exhaust.emitting = false
 
@@ -37,54 +39,67 @@ func update(v: Vehicle, delta: float) -> void:
 
 
 func _ground_mode(v: Vehicle, spd: float) -> int:
-	var s := v.surface_name
-	if s == "asphalt":
-		if Atmosphere.wetness > 0.35 and Atmosphere.rain > 0.1 and spd > 6.0:
-			return 1
+	if v.freeze or v.track_airborne or v.roll.wheels_down == 0:
 		return -1
-	var spinning := v.sliding > 0.25 or (v.throttle > 0.8 and spd < 8.0)
-	if s == "grass" or s == "forest":
-		return 2 if spinning and spd > 1.0 else -1
-	return 0 if spd > 2.5 else -1
+	if v.surface_name == "asphalt":
+		if Atmosphere.wetness > 0.32:
+			return SPRAY if spd > 4.5 else -1
+		var slip := maxf(v.wheel_slip[2], v.wheel_slip[3])
+		return SMOKE if (v.handbrake or slip > 0.38) and spd > 3.0 else -1
+	if v.surface_name in ["grass", "forest"]:
+		return GRASS if spd > 1.0 and (v.sliding > 0.22 or v.throttle > 0.8 or spd > 12.0) else -1
+	return DUST if spd > 2.5 else -1
 
 
 func _update_ground(v: Vehicle) -> void:
 	var spd := absf(v.speed())
 	var mode := _ground_mode(v, spd)
-	if v.roll.wheels_down == 0 or v.freeze:
-		mode = -1
 	if mode < 0:
-		if _ground:
-			_ground.emitting = false
+		for fx in _ground:
+			fx.emitting = false
 		return
-	if _ground == null:
-		_ground = _build(v, 18, 0.9)
-		_ground.position = Vector3(0, 0.15, v.cg_to_rear)
-		_ground.emission_box_extents = Vector3(maxf(v.track * 0.5, 0.15), 0.05, 0.15)
-		v.add_child(_ground)
-	var small := 0.6 if v.two_wheel else 1.0
-	var k := clampf(spd / 20.0, 0.2, 1.0)
-	if mode != _mode:
-		_mode = mode
-		var grad := Gradient.new()
-		var c := Color(0.62, 0.52, 0.38, 0.5)
-		if mode == 1:
-			c = Color(0.85, 0.9, 0.95, 0.4)
-		elif mode == 2:
-			c = Color(0.3, 0.45, 0.18, 0.7)
-		grad.set_color(0, c)
-		grad.set_color(1, Color(c.r, c.g, c.b, 0.0))
-		_ground.color_ramp = grad
-		_ground.lifetime = 0.5 if mode == 2 else (0.6 if mode == 1 else 1.1)
-		_ground.scale_amount_min = (0.25 if mode == 2 else 0.6) * small
-		_ground.scale_amount_max = (0.45 if mode == 2 else 1.4) * small
-	var wv := WindField.dir() * WindField.speed()
-	var drift := Vector3(wv.x, 0.0, wv.y) * 0.5
-	_ground.gravity = Vector3(drift.x, -3.0 if mode == 2 else 0.5, drift.z)
-	_ground.color = Color(1.0, 1.0, 1.0, k)
-	_ground.initial_velocity_min = 0.3 + k
-	_ground.initial_velocity_max = 0.8 + 2.0 * k
-	_ground.emitting = true
+	var wind := WindField.dir() * WindField.speed()
+	var k := clampf(spd / 21.0, 0.16, 1.0)
+	var slip := 1.0 if v.handbrake else maxf(v.wheel_slip[2], v.wheel_slip[3])
+	var axle: Dictionary = v._spec["axles"][1]
+	var count := 1 if v.two_wheel else 2
+	for i in count:
+		var side := 0.0 if v.two_wheel else (-1.0 if i == 0 else 1.0)
+		if _ground.size() <= i:
+			var emitter := _build(v, 24, 0.9)
+			emitter.emission_box_extents = Vector3(0.064, 0.024, 0.05)
+			v.add_child(emitter)
+			_ground.append(emitter)
+		var fx := _ground[i]
+		if mode != _mode:
+			var tint: Color = [Color(0.65,0.56,0.43,0.61), Color(0.76,0.87,0.98,0.53),
+				Color(0.38,0.52,0.2,0.75), Color(0.83,0.84,0.87,0.52)][mode]
+			var gradient := Gradient.new()
+			gradient.set_color(0, Color(tint, 0.0))
+			gradient.add_point(0.09, tint)
+			gradient.set_color(2, Color(tint, 0.0))
+			fx.color_ramp = gradient
+			fx.lifetime = [1.13, 0.54, 0.43, 1.32][mode]
+			var size: float = [1.36, 0.82, 0.28, 1.78][mode]
+			fx.scale_amount_max = size * (0.65 if v.two_wheel else 1.0)
+			fx.scale_amount_min = fx.scale_amount_max * 0.39
+			fx.spread = 21.0 if mode == SPRAY else 38.0
+		fx.position = Vector3(side * float(axle["x"]), 0.16 + v._ground_dy, axle["z"])
+		var lift: float = [0.58, -4.6, -7.5, 0.95][mode]
+		fx.gravity = Vector3(wind.x * 0.38, lift, wind.y * 0.38)
+		fx.direction = Vector3(side * (0.25 if mode == SMOKE else 0.42), 0.65, -1.0 if v.speed() < 0.0 else 1.0)
+		fx.initial_velocity_max = 1.1 + k * (5.2 if mode == SPRAY else 2.2)
+		fx.initial_velocity_min = fx.initial_velocity_max * 0.42
+		var alpha := k
+		if mode == SMOKE:
+			alpha = slip * (0.54 + 0.46 * k)
+		elif mode == SPRAY:
+			alpha *= Atmosphere.wetness
+		elif mode == DUST:
+			alpha *= 1.0 - Atmosphere.wetness * 0.82
+		fx.color = Color(1,1,1,alpha)
+		fx.emitting = v.parts == null or v.parts.missing_wheels[2+i] == 0
+	_mode = mode
 
 
 func _update_exhaust(v: Vehicle, has_driver: bool) -> void:
@@ -98,7 +113,7 @@ func _update_exhaust(v: Vehicle, has_driver: bool) -> void:
 		return
 	if _exhaust == null:
 		_exhaust = _build(v, 10, 0.8)
-		_exhaust.position = Vector3(-v.width * 0.3, 0.3, v.cg_to_rear + 0.15)
+		_exhaust.position = Vector3(-v.width * 0.3, 0.3, v.length * 0.49)
 		if v.two_wheel:
 			_exhaust.position = Vector3(v.width * 0.2, v.cg_height * 0.7, v.length * 0.46)
 		_exhaust.emission_box_extents = Vector3(0.03, 0.03, 0.03)
@@ -129,6 +144,7 @@ func _build(v: Vehicle, amount: int, life: float) -> CPUParticles3D:
 	fx.direction = Vector3.UP
 	fx.spread = 50.0
 	var curve := Curve.new()
+	curve.max_value = 1.7
 	curve.add_point(Vector2(0, 0.5))
 	curve.add_point(Vector2(1, 1.6))
 	fx.scale_amount_curve = curve

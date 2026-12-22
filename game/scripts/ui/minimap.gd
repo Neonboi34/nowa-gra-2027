@@ -198,6 +198,9 @@ func _minimap_draw() -> void:
 		var r := 1.0 if edge else 0.8
 		draw_circle(sp, (6.0 if big else 5.0) * r, Color(0, 0, 0, 0.8))
 		draw_circle(sp, (4.5 if big else 3.5) * r, m[1])
+		if big and m.size() > 3 and m[3] is String:
+			draw_string_outline(font, sp + Vector2(8, -6), m[3], 0, -1, 15, 4, Color.BLACK)
+			draw_string(font, sp + Vector2(8, -6), m[3], 0, -1, 15, m[1])
 	var blink := fmod(Time.get_ticks_msec() / 1000.0, 0.5) < 0.25
 	for n in get_tree().get_nodes_in_group("police_cars"):
 		var pv := n as Vehicle

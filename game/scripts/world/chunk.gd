@@ -21,6 +21,7 @@ var benches := PackedFloat64Array()
 var _break_state: Dictionary = {}
 var _break_started := false
 static var _trunk_shapes: Dictionary = {}
+static var _trunk_users := 0
 
 
 class SurfaceCache:
@@ -366,6 +367,7 @@ func _add_trunk_collision(cols: PackedVector3Array) -> void:
 	if cols.is_empty():
 		return
 	_tree_body = PhysicsServer3D.body_create()
+	_trunk_users += 1
 	PhysicsServer3D.body_set_mode(_tree_body, PhysicsServer3D.BODY_MODE_STATIC)
 	PhysicsServer3D.body_set_collision_layer(_tree_body, 1)
 	PhysicsServer3D.body_set_collision_mask(_tree_body, 0)
@@ -413,6 +415,9 @@ func _exit_tree() -> void:
 	if _tree_body.is_valid():
 		PhysicsServer3D.free_rid(_tree_body)
 		_tree_body = RID()
+		_trunk_users -= 1
+		if _trunk_users == 0:
+			free_shared()
 
 
 func surface_at_local(x: float, z: float) -> Color:

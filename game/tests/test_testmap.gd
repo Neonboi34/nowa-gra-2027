@@ -170,6 +170,7 @@ func _test_data() -> void:
 func _test_boot() -> void:
 	var packed := load("res://scenes/testmap.tscn") as PackedScene
 	var main := packed.instantiate()
+	main.set("start_at_track", false)
 	root.add_child(main)
 	var player: Player = main.get("player")
 	var streamer: WorldStreamer = main.get("streamer")

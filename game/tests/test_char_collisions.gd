@@ -108,8 +108,10 @@ func _side_contact(scene: Node, player: Player, kmh: float) -> void:
 		var now := _planar(player.global_position)
 		worst = maxf(worst, now.distance_to(prev))
 		prev = now
-		if absf(now.y - c.y) < 1.4 and absf(now.x - car.global_position.x) < 2.0:
-			touched = true
+		for index in player.get_slide_collision_count():
+			var contact := player.get_slide_collision(index)
+			if contact.get_collider() == car and absf(contact.get_normal().z) > 0.8:
+				touched = true
 	_release()
 	_check(touched, "%.0f km/h: player reached the car side" % kmh)
 	_check(worst < 0.2, "%.0f km/h side contact: largest per-frame jump %.3f m" % [kmh, worst])

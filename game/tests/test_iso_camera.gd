@@ -53,9 +53,14 @@ func _run() -> void:
 	quit(0 if failures == 0 else 1)
 
 
+# Camera cooldowns advance with game time, even in fixed-FPS test runs.
+func _sim_msec() -> int:
+	return roundi(Engine.get_physics_frames() * 1000.0 / Engine.physics_ticks_per_second)
+
+
 func _wait_s(sec: float) -> void:
-	var t0 := Time.get_ticks_msec()
-	while Time.get_ticks_msec() - t0 < int(sec * 1000.0):
+	var t0 := _sim_msec()
+	while _sim_msec() - t0 < int(sec * 1000.0):
 		await process_frame
 
 
@@ -81,8 +86,8 @@ func _drop(w: StaticBody3D) -> void:
 
 
 func _wait_change(cam: TopDownCamera, from: float, limit: float) -> float:
-	var t0 := Time.get_ticks_msec()
-	while Time.get_ticks_msec() - t0 < int(limit * 1000.0) and absf(cam.yaw_goal_deg() - from) < 0.01:
+	var t0 := _sim_msec()
+	while _sim_msec() - t0 < int(limit * 1000.0) and absf(cam.yaw_goal_deg() - from) < 0.01:
 		await process_frame
 	return cam.yaw_goal_deg()
 
@@ -197,18 +202,18 @@ func _test_rotation(main: Node, player: Player, cam: TopDownCamera) -> void:
 	Settings.iso_auto_rotate = true
 	cam._suppress = 0.0
 	cam._cooldown = 0.0
-	var t0 := Time.get_ticks_msec()
+	var t0 := _sim_msec()
 	await _wait_s(0.4)
 	_check(absf(cam.yaw_goal_deg() - base) < 0.01, "no immediate rotation before the block delay")
 	var g1 := await _wait_change(cam, base, 4.0)
-	var t1 := Time.get_ticks_msec()
+	var t1 := _sim_msec()
 	_check(absf(g1 - base) > 1.0, "auto rotation leaves the blocked yaw (goal %.0f after %d ms)" % [g1, t1 - t0])
 	_drop(w)
 	var w2 := _wall(main, player, g1)
 	await _wait_s(1.8)
 	_check(absf(cam.yaw_goal_deg() - g1) < 0.01, "cooldown holds the next auto rotation")
 	var g2 := await _wait_change(cam, g1, 4.0)
-	var t2 := Time.get_ticks_msec()
+	var t2 := _sim_msec()
 	_check(absf(g2 - g1) > 1.0 and t2 - t1 >= 2900, "auto rotation resumes after the cooldown (goal %.0f, %d ms)" % [g2, t2 - t1])
 	await _wait_s(0.8)
 	_check(_yaw_ok(cam) and not cam.is_rotating(), "input yaw matches after auto rotation")
@@ -265,8 +270,8 @@ func _test_steepen(main: Node, player: Player, cam: TopDownCamera) -> void:
 	var last := cam.tilt()
 	var flips := 0
 	var dir := 0
-	var t0 := Time.get_ticks_msec()
-	while Time.get_ticks_msec() - t0 < 5000:
+	var t0 := _sim_msec()
+	while _sim_msec() - t0 < 5000:
 		await process_frame
 		var d := cam.tilt() - last
 		if absf(d) > 0.002:
@@ -291,8 +296,8 @@ func _test_steepen(main: Node, player: Player, cam: TopDownCamera) -> void:
 	last = cam.tilt()
 	flips = 0
 	dir = 0
-	t0 = Time.get_ticks_msec()
-	while Time.get_ticks_msec() - t0 < 7000:
+	t0 = _sim_msec()
+	while _sim_msec() - t0 < 7000:
 		await process_frame
 		var d2 := cam.tilt() - last
 		if absf(d2) > 0.002:
@@ -319,12 +324,35 @@ func _test_topdown_keys(main: Node, player: Player, cam: TopDownCamera) -> void:
 	Settings.iso_auto_rotate = true
 
 
+func _test_fixed_movement(player: Player, cam: TopDownCamera) -> void:
+	Input.action_press("move_up")
+	Input.action_press("move_right")
+	for i in 12:
+		await physics_frame
+	var diagonal := player.velocity
+	_check(diagonal.x > 0 and diagonal.z < 0 and diagonal.length() <= player.walk_speed + 0.01, "diagonal walk respects speed cap")
+	Input.action_release("move_right")
+	await physics_frame
+	_check(player.velocity.x > 0 and player.velocity.x < diagonal.x, "lateral movement fades after release")
+	for i in ceili(Engine.physics_ticks_per_second * player.walk_speed / player._loco.accel) + 2:
+		await physics_frame
+	_check(absf(player.velocity.x) < 0.01 and player.velocity.z < 0, "walk straight with only up held")
+	_check(is_zero_approx(cam.input_yaw()) and cam.focus_point().z < player.global_position.z, "fixed camera looks ahead without turning")
+	Input.action_release("move_up")
+	for i in ceili(Engine.physics_ticks_per_second * player.walk_speed / player._loco.brake) + 2:
+		await physics_frame
+	_check(player.velocity.is_zero_approx(), "stop after releasing all keys")
+
+
 func _test_boot() -> void:
 	Settings.cam_mode = Settings.CamMode.TOP
 	Settings.iso_auto_rotate = false
 	var packed := load("res://scenes/testmap.tscn") as PackedScene
 	var main := packed.instantiate()
+	main.set("start_at_track", false)
 	root.add_child(main)
+	Settings.iso_tilt = 0.0
+	Settings.iso_auto_rotate = false
 	var player: Player = main.get("player")
 	var streamer: WorldStreamer = main.get("streamer")
 	var cam: TopDownCamera = main.get("cam")
@@ -402,6 +430,7 @@ func _test_boot() -> void:
 	egg = cam.egg_values[0]
 	_check(egg.w == 0.0, "egg is off again")
 	await _test_topdown_keys(main, player, cam)
+	await _test_fixed_movement(player, cam)
 
 	var walls := Mats.walls() as ShaderMaterial
 	var roofs := Mats.roofs() as ShaderMaterial

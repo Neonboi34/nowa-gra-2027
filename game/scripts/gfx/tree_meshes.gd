@@ -195,8 +195,8 @@ static func material(kind: int) -> Material:
 static func _trunk() -> ArrayMesh:
 	var st := TreeSurface.new(TRUNK)
 	var bark := Color(1, 1, 1, 0)
-	_branch(st, Vector3.ZERO, Vector3.UP * 0.23, 1.48, 0.96, bark, 6)
-	_branch(st, Vector3.UP * 0.23, Vector3.UP, 0.96, 0.55, bark, 6, false, true)
+	_branch(st, Vector3.ZERO, Vector3.UP * 0.23, 1.48, 0.96, bark, 12)
+	_branch(st, Vector3.UP * 0.23, Vector3.UP, 0.96, 0.55, bark, 12, false, true)
 	for i in 3:
 		var angle := i * TAU / 3.0
 		var root := Vector3.UP * (0.66 + 0.05 * i)
@@ -227,7 +227,7 @@ static func prop_blob() -> Mesh:
 	return _prop_blob
 
 
-static func _blob(seg: int = 9, rings: int = 6) -> ArrayMesh:
+static func _blob(seg: int = 14, rings: int = 9) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.set_smooth_group(0)
@@ -289,6 +289,14 @@ static func _branch(st: TreeSurface, start: Vector3, end: Vector3, base: float, 
 		_face(st, lo, lo_next, hi_next, dark, dark, light)
 		if tip > 0.0:
 			_face(st, lo, hi_next, hi, dark, light, light)
+		# Interpolate around the taper without smoothing the end grain.
+		if sides >= 6 and tip > 0.0:
+			var taper := axis * ((base - tip) / start.distance_to(end))
+			var n0 := (u + taper).normalized()
+			var n1 := (v + taper).normalized()
+			var first := st.normals.size() - 6
+			for j in 6:
+				st.normals[first + j] = n0 if j == 0 or j == 3 or j == 5 else n1
 		if capped:
 			_face(st, end, hi, hi_next, bark, light, light)
 		if marked:
@@ -304,8 +312,10 @@ static func _branch(st: TreeSurface, start: Vector3, end: Vector3, base: float, 
 static func _stem(st: TreeSurface, kind: int, fork: Vector3, tip: float, bark: Color = BARK) -> Vector3:
 	var radius: float = TRUNK_RADII[kind]
 	var collar := Vector3.UP * minf(0.38, fork.y * 0.46)
-	_branch(st, Vector3.ZERO, collar, radius * 1.65, radius, bark, 6)
-	_branch(st, collar, fork, radius, tip, bark, 6, kind == BIRCH, kind in [OAK, FRUIT, WILLOW, DEAD])
+	# Reserve the 800 triangle canopy budget for dense deciduous species.
+	var sides := 10 if kind in [PINE, SPRUCE, SAPLING, DEAD, ROWAN, ALDER] else 6
+	_branch(st, Vector3.ZERO, collar, radius * 1.65, radius, bark, sides)
+	_branch(st, collar, fork, radius, tip, bark, sides, kind == BIRCH, kind in [OAK, FRUIT, WILLOW, DEAD])
 	return collar
 
 

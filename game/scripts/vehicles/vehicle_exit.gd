@@ -114,6 +114,9 @@ static func side_free(rig: Node3D, v: Vehicle, s: float, urgent_exit: bool) -> b
 
 static func choose_side(rig: Node3D, v: Vehicle, urgent_exit: bool) -> float:
 	var first := door_side(v)
+	# A stationary two-wheeler settles on its leaning side once the rider lets go.
+	if v.two_wheel and not urgent_exit and v.roll != null:
+		first = -1.0 if v.roll.phi > 0.005 else 1.0
 	for s: float in [first, -first]:
 		if side_free(rig, v, s, urgent_exit):
 			return s
@@ -245,9 +248,9 @@ func _pose(t: float) -> void:
 	var crouch := smoothstep(mount_start, mount_start + 0.30, t) if door else 0.0
 	var mount := smoothstep(mount_start + (0.39 if door else 0.0), mount_end, t)
 	var shut := smoothstep(mount_end - 0.04, mount_end + 0.24, t)
-	var open := smoothstep(0.31, 0.73, t)
+	var open := smoothstep(0.31, 0.77, t)
 	var angle := Player.DOOR_SWING * open * (1.0 - shut) if door else 0.0
-	v.set_entry_door(angle)
+	v.set_entry_door(angle, side)
 	var stand := v.to_global(v.entry_stand(side))
 	var sill := v.to_global(v.entry_sill(side))
 	var ground := Terrain.at(stand)
@@ -257,7 +260,7 @@ func _pose(t: float) -> void:
 		seat.y += v.mount_height(body) * mount
 	var clearance_step := Vector3.ZERO
 	if door:
-		clearance_step = (v.global_basis.x * (side * 0.18) - v.global_basis.z * 0.18) * open * (1.0 - crouch)
+		clearance_step = v.door_step(side, t, crouch, mount)
 	host.global_position = ground.lerp(seat, mount) + clearance_step
 	var face := (sill - stand).normalized()
 	var face_yaw := atan2(-face.x, -face.z)
@@ -269,7 +272,7 @@ func _pose(t: float) -> void:
 		face_yaw += clampf(angle_difference(face_yaw, hand_yaw), -1.12, 1.12) * track_handle
 		var inward := -v.global_basis.x * side
 		face_yaw = lerp_angle(face_yaw, atan2(-inward.x, -inward.z), crouch)
-	var turn_to_seat := smoothstep(0.92, 1.0, mount) if door else smoothstep(0.58, 0.97, mount)
+	var turn_to_seat := smoothstep(0.25, 0.94, mount) if door else smoothstep(0.58, 0.97, mount)
 	host.global_rotation.y = lerp_angle(lerp_angle(_yaw_out, face_yaw, smoothstep(0.0, 0.24, t)),
 		v.global_rotation.y, turn_to_seat)
 	var reach := smoothstep(0.02, 0.29 if door else 0.21, t) * (1.0 - (crouch if door else smoothstep(0.32, 0.95, mount)))
@@ -299,7 +302,7 @@ func _dive(delta: float) -> void:
 	if not _dived:
 		var p := clampf(_t / DIVE_DOOR_TIME, 0.0, 1.0) if _has_door else 1.0
 		if _has_door:
-			vehicle.set_entry_door(Player.DOOR_SWING * smoothstep(0.0, 1.0, p))
+			vehicle.set_entry_door(Player.DOOR_SWING * smoothstep(0.0, 1.0, p), side)
 		_place_seat()
 		if p >= 1.0:
 			_launch()
@@ -312,7 +315,7 @@ func _dive(delta: float) -> void:
 		_tail += delta
 		if _has_door:
 			var closing := clampf((_tail - DIVE_CLOSE_DELAY) / DIVE_CLOSE_TIME, 0.0, 1.0)
-			vehicle.set_entry_door(Player.DOOR_SWING * (1.0 - smoothstep(0.0, 1.0, closing)))
+			vehicle.set_entry_door(Player.DOOR_SWING * (1.0 - smoothstep(0.0, 1.0, closing)), side)
 			if closing >= 1.0:
 				Sfx.play_at("door_close", vehicle.global_position, -7.0)
 				_tail = -1.0

@@ -70,7 +70,7 @@ static func make(model_id: String, rng: RandomNumberGenerator, livery := "", col
 			v.paint2 = Color("#9e3024") if v.body_color.b > v.body_color.r else Color("#386187")
 		elif option == "twotone" and model_id != "sedan" and v.body_color.v < 0.55:
 			v.paint2 = Color("#ede3cd")
-	if s["cat"] in ["car", "van"] and model_id != "ute68":
+	if s["cat"] in ["car", "van"] and model_id != "ute68" and not VehicleBody.COACHWORK.has(model_id):
 		var roll := v.wear.w * 0.01
 		var style := 1 if roll < 0.2 else (2 if roll < 0.4 else (3 if roll < 0.6 else 0))
 		if style != 0:

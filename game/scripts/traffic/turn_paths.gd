@@ -10,7 +10,11 @@ const GOOD := 0.02
 const MERGE_MAX := 18.0
 const ROAD_TRIES := 10
 
-var net: RoadNetwork
+# RoadNetwork owns its turn cache, including on the background copy.
+var _network: WeakRef
+var net: RoadNetwork:
+	get:
+		return _network.get_ref() as RoadNetwork
 var _cache: Dictionary = {}
 var _adj: Dictionary = {}
 var _probe: PhysicsShapeQueryParameters3D
@@ -25,7 +29,7 @@ var _batch: Array = []
 
 
 func _init(n: RoadNetwork) -> void:
-	net = n
+	_network = weakref(n)
 	for ei in net.edges.size():
 		for nid in [int(net.edges[ei]["a"]), int(net.edges[ei]["b"])]:
 			if not _adj.has(nid):

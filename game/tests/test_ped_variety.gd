@@ -290,6 +290,16 @@ func _looks() -> void:
 
 
 func _accessories() -> void:
+	var shopper := CharLook.new()
+	shopper.carry = CharLook.Carry.TWO
+	shopper.bag = true
+	var carrier := CharBody.new()
+	carrier.setup(shopper)
+	for gesture in [CharBody.Gesture.SCRATCH, CharBody.Gesture.STRETCH, CharBody.Gesture.PHONE]:
+		carrier.hold(gesture)
+		_check(carrier.gesture() == CharBody.Gesture.NOD and is_finite(carrier._g_len), "busy hands must use a brief hands-free gesture")
+	_check(carrier._carry_l and carrier._carry_r, "both shopping bags should use wrist springs")
+	carrier.free()
 	var l := CharLook.new()
 	l.carry = CharLook.Carry.UMBRELLA
 	l.bag = true

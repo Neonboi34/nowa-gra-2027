@@ -16,7 +16,16 @@ var start_floor := 0.35
 
 
 static func player() -> CharLoco:
-	return CharLoco.new()
+	var l := CharLoco.new()
+	l.accel = 30.0
+	l.brake = 52.0
+	l.turn_idle = 16.0
+	l.turn_run = 9.0
+	l.turn_acc = 135.0
+	l.start_floor = 0.55
+	l.align_full = 0.9
+	l.align_zero = 2.45
+	return l
 
 
 static func npc() -> CharLoco:
@@ -60,11 +69,14 @@ func approach(desired: Vector2, dt: float) -> Vector2:
 	return vel
 
 
-func step(want_dir: Vector2, want_speed: float, dt: float) -> Vector2:
+func step(want_dir: Vector2, want_speed: float, dt: float, strafe := false) -> Vector2:
 	var sp := vel.length()
 	var desired := Vector2.ZERO
 	if want_dir.length_squared() > 0.0001 and want_speed > 0.01:
 		var dir := want_dir.normalized()
+		# A weapon fixes the torso. Foot speed is independent of its heading.
+		if strafe:
+			return approach(dir * want_speed, dt)
 		var target := atan2(-dir.x, -dir.y)
 		turn_toward(target, sp, dt)
 		var err := absf(angle_difference(heading, target))

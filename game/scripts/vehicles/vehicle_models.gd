@@ -1,11 +1,70 @@
 class_name VehicleModels
 extends RefCounted
 
-const IDS := ["sedan", "micro", "hatch", "wagon", "suv", "mpv", "coupe", "old_sedan", "old_wagon", "luxury",
-	"pickup", "ute68", "van_small", "van", "minibus", "box_truck", "tipper", "timber", "curtain", "fire_truck",
-	"garbage", "bus", "tractor_old", "tractor_big", "moto_sport", "moto_old", "scooter", "bicycle",
-	"fastback90", "hatch90", "state_limo", "scout", "cross", "targa", "panel", "city_pod",
-	"camper", "high_van", "shuttle", "flatbed", "tanker", "recovery", "orchard"]
+# Retired IDs remain readable by spec() for saved games.
+const BASE_IDS := ["pickup", "van_small", "van", "minibus", "box_truck", "tipper", "timber",
+	"curtain", "fire_truck", "garbage", "bus", "tractor_old", "tractor_big", "moto_sport",
+	"moto_old", "scooter", "bicycle", "camper", "high_van", "flatbed", "tanker",
+	"recovery", "junak"]
+
+# Body style, length, width, roof, glazing limits, windscreen and rear rake,
+# corner radius, mass, torque, top speed and period palette.
+const LOCAL_MODELS := {
+	"brzdac": ["mini", 3.054, 1.377, 0.94, -0.65, 1.35, 0.27, 0.23, 0.09, 640, 46, 108, true], # 126p
+	"bis": ["vent", 3.15, 1.51, 1.08, -0.64, 1.44, 0.3, 0.26, 0.1, 690, 55, 118, true], # 126-Bis
+	"beskid": ["aero", 3.32, 1.56, 1.16, -0.99, 1.54, 0.63, 0.34, 0.2, 735, 65, 134, true], # Beskid
+	"mewa": ["round", 4.04, 1.57, 1.18, -0.66, 1.34, 0.24, 0.37, 0.26, 945, 82, 125, true], # Syrena-105
+	"bosto": ["panel", 4.12, 1.61, 1.36, -0.69, 1.93, 0.26, 0.07, 0.18, 1050, 86, 119, true], # Syrena-Bosto
+	"sport": ["coupe", 3.84, 1.65, 0.98, -0.55, 1.58, 0.42, 0.84, 0.28, 785, 88, 149, true], # Syrena-Sport
+	"garbuska": ["round", 4.67, 1.84, 1.25, -0.75, 2.08, 0.32, 1.09, 0.32, 1480, 125, 110, true], # Warszawa-M20
+	"stolica": ["round", 4.74, 1.82, 1.21, -0.81, 1.43, 0.3, 0.33, 0.29, 1430, 150, 132, true], # Warszawa-223
+	"vistula": ["estate", 4.78, 1.83, 1.24, -0.82, 2.22, 0.29, 0.19, 0.25, 1510, 153, 126, true], # Warszawa-223K
+	"kant": ["twin", 4.25, 1.65, 1.11, -0.79, 1.31, 0.36, 0.32, 0.08, 1010, 112, 149, true], # 125p
+	"kant_k": ["estate", 4.32, 1.66, 1.14, -0.8, 2.03, 0.35, 0.11, 0.09, 1100, 116, 144, true], # 125p-Kombi
+	"jamnik": ["limo", 5.19, 1.68, 1.13, -1.23, 1.79, 0.37, 0.35, 0.08, 1330, 137, 138, true], # 125p-Jamnik
+	"borewicz": ["twin", 4.3, 1.73, 1.1, -0.86, 1.94, 0.43, 0.87, 0.11, 1140, 115, 148, true], # Polonez-1500
+	"mazur": ["lift", 4.33, 1.74, 1.13, -0.91, 2.01, 0.49, 0.83, 0.12, 1160, 127, 158, true], # Polonez-Caro
+	"mazur_s": ["saloon", 4.39, 1.74, 1.12, -0.88, 1.38, 0.48, 0.38, 0.12, 1180, 132, 163, true], # Polonez-Atu
+	"mazur_k": ["rails", 4.43, 1.75, 1.17, -0.89, 2.09, 0.46, 0.18, 0.13, 1230, 135, 155, true], # Polonez-Kombi
+	"stratos": ["coupe", 4.28, 1.75, 1.06, -0.81, 1.97, 0.48, 0.96, 0.1, 1105, 149, 175, true], # Polonez-Coupe
+	"tarpan": ["panel", 4.71, 1.87, 1.43, -0.89, 2.19, 0.22, 0.06, 0.07, 1540, 158, 115, true], # Tarpan-239
+	"puszcza": ["field", 4.69, 1.93, 1.55, -0.72, 2.23, 0.16, 0.04, 0.06, 1960, 210, 119, true], # Honker
+	"piatka": ["mini", 3.25, 1.52, 1.1, -0.77, 1.51, 0.37, 0.13, 0.1, 725, 67, 141, false], # Cinquecento
+	"szostka": ["vent", 3.37, 1.54, 1.12, -0.82, 1.58, 0.45, 0.19, 0.17, 755, 88, 151, false], # Seicento
+	"mis": ["rails", 3.55, 1.59, 1.23, -0.94, 1.65, 0.43, 0.11, 0.15, 890, 101, 155, false], # Panda-II
+	"kropla": ["round", 3.57, 1.63, 1.17, -0.83, 1.69, 0.46, 0.49, 0.24, 935, 109, 165, false], # Fiat-500
+	"plus": ["aero", 3.51, 1.51, 1.24, -1.02, 1.63, 0.52, 0.17, 0.21, 820, 71, 143, false], # Matiz
+	"fala": ["lift", 4.08, 1.69, 1.11, -1.01, 1.87, 0.55, 0.46, 0.22, 1040, 130, 171, false], # Lanos
+	"fala_s": ["saloon", 4.24, 1.68, 1.1, -0.96, 1.42, 0.57, 0.44, 0.23, 1090, 136, 175, false], # Lanos-Sedan
+	"odra": ["field", 4.48, 1.82, 1.29, -0.84, 2.12, 0.42, 0.12, 0.11, 1470, 170, 142, true], # FSO-Polonez-Analog
+	"bursztyn": ["rails", 4.29, 1.71, 1.16, -0.98, 2.03, 0.53, 0.24, 0.14, 1145, 148, 179, false], # Opel-Astra-F
+	"polo": ["twin", 3.99, 1.67, 1.12, -0.84, 1.83, 0.37, 0.31, 0.11, 940, 123, 169, true], # VW-Golf-II
+	"szlak": ["rails", 4.68, 1.77, 1.15, -1.04, 2.17, 0.59, 0.32, 0.18, 1380, 235, 194, false], # Passat-B5
+	"zuk_a": ["round", 4.09, 1.73, 1.24, -1.32, 1.72, 0.94, 1.02, 0.39, 1210.0, 172.0, 183.0, false], # New-Beetle
+	"trakt": ["saloon", 4.72, 1.84, 1.12, -1.05, 1.61, 0.65, 0.67, 0.17, 1490.0, 320.0, 226.0, false], # Audi-A4
+	"klin": ["aero", 4.27, 1.79, 1.16, -1.11, 1.98, 0.65, 0.35, 0.16, 1260.0, 205.0, 201.0, false], # Golf-VII
+	"szlak_s": ["saloon", 4.69, 1.75, 1.13, -0.95, 1.48, 0.54, 0.49, 0.14, 1330.0, 210.0, 192.0, false], # Passat-B5
+	"szlak_x": ["rails", 4.92, 1.86, 1.19, -1.19, 2.32, 0.74, 0.43, 0.21, 1670.0, 360.0, 224.0, false], # Passat-B9
+	"perla": ["saloon", 4.63, 1.78, 1.14, -1.18, 1.65, 0.72, 0.64, 0.24, 1330.0, 177.0, 184.0, false], # Corolla
+	"morawa": ["lift", 4.57, 1.77, 1.15, -1.01, 2.04, 0.61, 0.83, 0.14, 1320.0, 235.0, 198.0, false], # Octavia-2008
+	"morawa_rs": ["lift", 4.71, 1.83, 1.12, -1.13, 2.18, 0.74, 1.05, 0.19, 1470.0, 340.0, 234.0, false], # Octavia-2026
+	"smuga": ["aero", 4.46, 1.8, 1.11, -0.89, 1.97, 0.68, 0.49, 0.32, 1370.0, 213.0, 205.0, false], # Mazda-3
+	"luk": ["aero", 4.69, 1.84, 1.05, -1.08, 1.84, 0.78, 0.89, 0.28, 1510.0, 280.0, 229.0, false], # CLA
+	"grot": ["coupe", 4.88, 1.86, 0.99, -0.64, 2.16, 0.72, 1.24, 0.08, 1530.0, 370.0, 221.0, true], # Camaro-III
+	"zar": ["coupe", 5.01, 1.88, 1.01, -0.59, 1.89, 0.54, 0.86, 0.23, 1650.0, 405.0, 206.0, true], # Firebird-1979
+	"zar_am": ["coupe", 5.04, 1.91, 0.98, -0.58, 1.95, 0.58, 0.94, 0.21, 1620.0, 455.0, 224.0, true], # Trans-Am
+	"step": ["field", 4.58, 1.78, 1.48, -0.82, 2.19, 0.39, 0.11, 0.09, 1860.0, 278.0, 158.0, false], # Maverick-2.7D
+	"iskra": ["rails", 4.42, 1.83, 1.29, -1.14, 2.05, 0.68, 0.41, 0.24, 1480.0, 260.0, 177.0, false], # Niro
+	"bawaria": ["rails", 4.91, 1.86, 1.15, -0.91, 2.29, 0.62, 0.51, 0.17, 1790.0, 455.0, 240.0, false], # BMW-F11-2013
+	"tik": ["compact", 3.34, 1.41, 1.12, -0.79, 1.56, 0.36, 0.15, 0.06, 655.0, 62.0, 142.0, false], # Tico
+	"wektor": ["saloon", 4.48, 1.71, 1.09, -0.99, 1.46, 0.56, 0.54, 0.2, 1250.0, 164.0, 192.0, false], # Vectra-II
+	"kropka": ["aero", 3.84, 1.66, 1.21, -1.05, 1.81, 0.58, 0.21, 0.18, 955.0, 112.0, 168.0, false], # Punto
+	"lipa": ["compact", 3.86, 1.64, 1.13, -0.88, 1.82, 0.46, 0.32, 0.1, 945.0, 109.0, 161.0, false], # Felicia
+	"szosa": ["saloon", 4.47, 1.69, 1.08, -0.89, 1.39, 0.47, 0.42, 0.14, 1140.0, 151.0, 184.0, false], # Audi-80
+	"zajac": ["compact", 3.73, 1.61, 1.11, -0.74, 1.73, 0.32, 0.19, 0.06, 825.0, 94.0, 153.0, true], # Rabbit-1979
+	"stolica_gt": ["coupe", 4.94, 1.96, 1.1, -0.72, 2.04, 0.62, 1.13, 0.34, 1820.0, 510.0, 248.0, false], # Nowa-Warszawa
+}
+static var IDS := BASE_IDS + LOCAL_MODELS.keys()
 
 const LIVERIES := {
 	"taxi_mint": {"paint": Color("#98d5be")},
@@ -106,7 +165,7 @@ static func spec(id: String) -> Dictionary:
 		"tractor_old": s = _m_tractor_old()
 		"tractor_big": s = _m_tractor_big()
 		"moto_sport": s = _m_moto_sport()
-		"moto_old": s = _m_moto_old()
+		"moto_old", "junak": s = _m_moto_old()
 		"scooter": s = _m_scooter()
 		"bicycle": s = _m_bicycle()
 		"fastback90": s = _m_fastback90()
@@ -125,12 +184,16 @@ static func spec(id: String) -> Dictionary:
 		"recovery": s = _m_recovery()
 		"orchard": s = _m_orchard()
 		_:
-			return spec("sedan")
+			if not LOCAL_MODELS.has(id):
+				return spec("sedan")
+			s = _local_model(id, LOCAL_MODELS[id])
+	_signature(id, s)
 	var d := _defaults()
 	d.merge(s, true)
 	if d["kind"] == "":
 		d["kind"] = d["cat"]
 	d["id"] = id
+	_road_tuning(id, d)
 	_lift(d)
 	if not d["two_wheel"] and not d["mirrors"].is_empty():
 		var door := VehicleBody._door_layout(d)
@@ -141,8 +204,10 @@ static func spec(id: String) -> Dictionary:
 			point[0] = signf(point[0]) * (half + (0.18 if d["heavy"] else 0.135))
 			point[1] = minf(point[1], float(d["belt"]) + (0.24 if d["heavy"] else 0.14))
 	_variety(d)
-	d["decals"] = (d["decals"] as Array) + _details(d)
 	_tune(d)
+	if d["cat"] == "car" or d["cat"] == "van":
+		_size_road_body(d, 1.14 if d["cat"] == "car" else 1.07)
+	d["decals"] = (d["decals"] as Array) + _details(d)
 	_cache[id] = d
 	return d
 
@@ -158,7 +223,9 @@ static func _variety(s: Dictionary) -> void:
 		s["liv"].append("taxi_mint")
 	if id in ["van", "van_small"]:
 		s["liv"].append_array(["courier", "gas", "works"])
-	if id == "cross":
+	if id in ["morawa", "szlak", "klin", "wektor"]:
+		s["liv"] = ["taxi_w", "taxi_y", "taxi_k", "taxi_mint", "police", "school"]
+	if id in ["cross", "iskra", "trakt"]:
 		s["liv"] = ["police", "patrol"]
 	if id in ["micro", "old_sedan", "old_wagon", "hatch90", "fastback90", "scout", "panel"]:
 		var hood: Array = a["hood"]
@@ -187,7 +254,7 @@ static func _variety(s: Dictionary) -> void:
 		var y: float = s["roof"]
 		opts.append(_opt("lip", 0.18, [_b(hw - 0.13, z - 0.1, z + 0.19, y, y + 0.07, trim)]))
 	if id in ["scout", "suv", "pickup"]:
-		var guard := [_b(0.69, -hl - 0.044, -hl + 0.02, 0.78, 0.84, trim)]
+		var guard := [_b(0.69, -hl - 0.041, -hl + 0.02, 0.78, 0.84, trim)]
 		for x in [-0.49, 0.42]:
 			guard.append(_bx(x, x + 0.07, -hl - 0.043, -hl + 0.04, 0.4, 0.79, trim))
 		opts.append(_opt("guard", 0.19, guard))
@@ -218,6 +285,93 @@ static func torque_factor(x: float, idle: float, pk: float, red: float) -> float
 	if c < pk:
 		return lerpf(0.55, 1.0, (c - idle) / (pk - idle))
 	return lerpf(1.0, 0.72, (c - pk) / (red - pk))
+
+
+# Game handling values, before the road scale pass. Columns are steering lock,
+# steering rate, tyre friction, rear grip multiplier, yaw inertia, brake force
+# per kg, shift duration, acceleration multiplier and driven axle (true = rear).
+const ROAD_TUNING := {
+	"brzdac":     [0.69, 3.65, 0.94, 1.01, 0.88, 8.3, 0.36, 1.03, true],
+	"bis":        [0.66, 3.43, 0.99, 1.04, 0.94, 8.7, 0.31, 1.10, true],
+	"piatka":     [0.72, 3.85, 1.08, 1.08, 0.84, 9.5, 0.24, 1.16, false],
+	"szostka":    [0.68, 4.12, 1.18, 1.06, 0.83, 10.3, 0.19, 1.28, false],
+	"tik":        [0.71, 3.68, 0.98, 1.08, 0.82, 8.8, 0.28, 1.15, false],
+	"lipa":       [0.62, 3.06, 1.09, 1.09, 1.03, 9.8, 0.26, 1.17, false],
+	"zajac":      [0.64, 3.55, 1.07, 1.03, 0.90, 9.1, 0.27, 1.19, false],
+	"beskid":     [0.67, 3.28, 1.00, 1.10, 0.87, 8.9, 0.32, 1.09, false],
+	"plus":       [0.69, 3.33, 1.03, 1.11, 0.93, 9.2, 0.25, 1.14, false],
+	"mis":        [0.68, 3.14, 1.10, 1.12, 1.01, 10.1, 0.22, 1.21, false],
+	"kant":       [0.61, 2.64, 1.00, 1.02, 1.15, 8.7, 0.32, 1.14, true],
+	"kant_k":     [0.60, 2.47, 1.02, 1.08, 1.26, 8.6, 0.34, 1.12, true],
+	"jamnik":     [0.55, 2.05, 0.96, 1.10, 1.43, 8.1, 0.39, 1.06, true],
+	"borewicz":   [0.62, 2.85, 1.02, 0.99, 1.09, 9.0, 0.30, 1.19, true],
+	"mazur":      [0.61, 3.03, 1.07, 1.03, 1.04, 9.6, 0.25, 1.22, true],
+	"stratos":    [0.59, 3.68, 1.16, 1.00, 0.91, 10.5, 0.20, 1.31, true],
+	"mazur_s":    [0.60, 2.94, 1.09, 1.05, 1.13, 9.8, 0.24, 1.21, true],
+	"mazur_k":    [0.59, 2.72, 1.08, 1.11, 1.25, 9.5, 0.28, 1.16, true],
+	"bursztyn":   [0.62, 2.99, 1.12, 1.10, 1.17, 10.4, 0.23, 1.21, false],
+	"fala":       [0.64, 3.49, 1.14, 1.07, 0.98, 10.3, 0.21, 1.25, false],
+	"fala_s":     [0.61, 3.04, 1.11, 1.10, 1.12, 10.0, 0.24, 1.20, false],
+	"kropka":     [0.68, 3.77, 1.15, 1.09, 0.92, 10.5, 0.19, 1.24, false],
+	"szosa":      [0.59, 2.96, 1.13, 1.08, 1.16, 10.2, 0.25, 1.22, false],
+	"perla":      [0.62, 3.22, 1.19, 1.12, 1.07, 11.1, 0.16, 1.19, false],
+	"smuga":      [0.64, 3.81, 1.25, 1.05, 0.93, 11.6, 0.16, 1.29, false],
+	"bawaria":    [0.59, 3.12, 1.23, 1.04, 1.26, 11.4, 0.14, 1.25, true],
+	"morawa_rs":  [0.61, 4.08, 1.33, 1.08, 0.94, 12.6, 0.10, 1.34, false],
+	"luk":        [0.57, 3.72, 1.28, 1.07, 1.01, 12.0, 0.12, 1.27, false],
+	"grot":       [0.57, 3.16, 1.16, 0.99, 1.14, 10.6, 0.22, 1.32, true],
+	"zar_am":     [0.56, 3.42, 1.21, 0.98, 1.09, 11.3, 0.17, 1.33, true],
+	"stolica_gt": [0.58, 3.85, 1.32, 1.03, 1.03, 12.9, 0.11, 1.35, true],
+	"zar":        [0.55, 2.78, 1.08, 1.00, 1.24, 9.6, 0.29, 1.28, true],
+	"zuk_a":      [0.64, 3.17, 1.14, 1.11, 1.08, 10.6, 0.24, 1.19, false],
+	"polo":       [0.63, 3.52, 1.12, 1.04, 0.94, 9.9, 0.23, 1.23, false],
+	"klin":       [0.64, 3.71, 1.24, 1.07, 0.98, 11.4, 0.15, 1.28, false],
+	"szlak":      [0.61, 2.85, 1.14, 1.12, 1.23, 10.2, 0.24, 1.18, false],
+	"szlak_s":    [0.62, 3.08, 1.16, 1.09, 1.12, 10.6, 0.21, 1.21, false],
+	"szlak_x":    [0.60, 3.18, 1.24, 1.13, 1.26, 11.6, 0.14, 1.26, false],
+	"sport":      [0.65, 3.92, 1.12, 1.04, 0.86, 9.7, 0.23, 1.24, false],
+}
+
+
+static func _road_tuning(id: String, s: Dictionary) -> void:
+	if not ROAD_TUNING.has(id):
+		return
+	var t: Array = ROAD_TUNING[id]
+	var p: Dictionary = s["phys"]
+	p.merge({"steer_max": t[0], "steer_rate": t[1], "steer_return": float(t[1]) * 1.55,
+		"tire_mu": t[2], "rear_grip_factor": t[3], "yaw_inertia_k": t[4],
+		"brake_torque_force": float(t[5]) * float(p["vehicle_mass"]), "shift_time": t[6],
+		"accel_k": t[7], "rear_drive": t[8]}, true)
+	p["cg_rear_offset"] = -0.054 if not t[8] else -0.019
+	if id in ["brzdac", "bis"]:
+		p["cg_rear_offset"] = 0.08 if id == "brzdac" else 0.064
+		s["engine"] = {"cyl": 2, "sound": "petrol"}
+		p.merge({"peak_rpm": 2950.0, "redline": 5200.0, "brake_front_bias": 0.57,
+			"gears": PackedFloat32Array([3.25, 2.07, 1.30, 0.87]), "stability": 1.35}, true)
+	elif id in ["tik", "plus", "beskid", "sport"]:
+		s["engine"] = {"cyl": 3, "sound": "petrol"}
+	elif id in ["zar", "grot", "zar_am", "stolica_gt"]:
+		s["engine"] = {"cyl": 8, "sound": "petrol"}
+		p["stability"] = 1.55 if id == "stolica_gt" else 1.12
+		p["drift_stability_cut"] = 0.78
+		s["cgh"] = 0.46
+	elif id in ["morawa_rs", "luk", "smuga", "klin"]:
+		p["gears"] = PackedFloat32Array([3.55, 2.21, 1.57, 1.19, 0.95, 0.79])
+		p["slip_peak"] = 0.115
+		s["cgh"] = 0.48
+	elif id in ["kant_k", "jamnik", "mazur_k", "szlak_x", "szlak"]:
+		p.merge({"stability": 2.15, "cornering_drag": 0.105}, true)
+	if id == "brzdac":
+		# 1.84 m wheelbase, narrow wheels. Keep contact patches on the visual axles.
+		s["cgf"] = 0.92
+		s["cgr"] = 0.92
+		s["cgh"] = 0.47
+		for ax: Dictionary in s["axles"]:
+			ax["z"] = signf(ax["z"]) * 0.92
+			ax["w"] = 0.15
+			ax["x"] = 0.582
+		s["bumpers"]["style"] = "chrome"
+		s["bumpers"]["y"] = 0.367
 
 
 static func _tune(s: Dictionary) -> void:
@@ -382,15 +536,19 @@ static func _coachwork(sp: Dictionary, b: Array, d: Array, liv: String, opt: Str
 	var h: float = hood[4]
 	var nose: float = b[1]["z"][0]
 	var belt: float = sp["belt"]
-	var classic := id in ["old_sedan", "old_wagon", "ute68", "luxury", "state_limo"]
-	var sport := id in ["coupe", "fastback90", "targa", "hatch90"]
-	var wide := id in ["suv", "pickup", "scout"]
+	var style: String = LOCAL_MODELS[id][0] if LOCAL_MODELS.has(id) else ""
+	var classic := style in ["round", "twin", "estate", "limo"] or id in ["old_sedan", "old_wagon", "ute68", "luxury", "state_limo"]
+	var sport := style in ["coupe", "lift"] or id in ["coupe", "fastback90", "targa", "hatch90"]
+	var wide := style in ["field", "panel"] or id in ["suv", "pickup", "scout"]
 	var w := float(sp["W"]) * 0.5
-	if id in ["micro", "old_sedan", "old_wagon", "hatch90", "scout"]:
+	if style in ["round", "twin", "field", "limo"] or id in ["micro", "old_sedan", "old_wagon", "hatch90", "scout"]:
 		for side: float in [-1.0, 1.0]:
 			var lens := side * (w - 0.34)
 			d.append({"circle": [lens, nose + 0.131, 0.124], "y": belt, "role": "trim"})
 			d.append({"circle": [lens, nose + 0.131, 0.094], "y": belt, "role": "light"})
+			if style in ["twin", "limo"]:
+				var inner := lens - side * 0.215
+				d.append({"circle": [inner, nose + 0.131, 0.096], "y": belt, "role": "light"})
 	elif sport or id in ["hatch", "cross"]:
 		d.append(_dr(-w + 0.39, -nose - 0.13, w - 0.39, -nose - 0.059, belt, "#862b25"))
 	var grille := 0.31 if id in ["city_pod", "micro"] else (0.46 if wide else 0.38)
@@ -423,6 +581,103 @@ static func _coachwork(sp: Dictionary, b: Array, d: Array, liv: String, opt: Str
 		for u: float in [-0.38, 0.38]:
 			b.append(_bx(u - 0.105, u + 0.105, nose - 0.044, nose + 0.01, belt - 0.39, belt - 0.31, {"side": "#305adb", "top": "chrome"}))
 	match id:
+		"mewa":
+			b.append(_b(x - 0.045, f + 0.045, r - 0.045, y, y + 0.044, {"r": 0.23, "top": "#e9dbad", "side": "chrome"}))
+			b.append(_b(0.03, nose + 0.26, hood[3], h, h + 0.045, metal))
+		"bosto":
+			# Raised rear cargo canopy and three transverse reinforcement bows.
+			b.append(_b(x + 0.017, f + 0.92, r, y, y + 0.183, {"r": 0.11, "in": [0.21, 0.05, 0.04], "top": "#cbc9bc"}))
+			for j in 3:
+				var z := f + 1.27 + j * 0.396
+				b.append(_b(x - 0.12, z, z + 0.06, y + 0.183, y + 0.213, metal))
+		"garbuska":
+			# Single split in the steeply swept rear glass.
+			var end: float = b[2]["z"][1]
+			for i in 12:
+				var t := float(i) / 12.0
+				var z := lerpf(r, end, t)
+				var level := lerpf(float(b[2]["y"][1]), belt, t)
+				b.append(_b(0.036, z - 0.018, z + (end-r)/12.0, level - 0.091, level + 0.019, metal))
+			for u: float in [-0.49, 0.49]:
+				b.append(_bx(u-0.09, u+0.09, nose+0.26, hood[3], h, h+0.078, {"r": 0.08, "in": [0.1, 0.35, 0.058]}))
+		"stolica":
+			b.append(_b(x - 0.047, f + 0.53, r - 0.044, y, y + 0.038, {"r": 0.085, "side": "chrome", "top": "#463534"}))
+			b.append(_b(0.53, -nose - 0.39, -nose - 0.26, belt + 0.05, belt + 0.123, metal))
+		"vistula":
+			for z: float in [f + 0.32, r - 0.37]:
+				b.append(_b(x + 0.06, z, z + 0.073, y + 0.057, y + 0.105, metal))
+			for u: float in [-0.38, 0.38]:
+				b.append(_bx(u-0.125, u+0.125, f+0.08, r-0.09, y+0.105, y+0.16, {"r": 0.115, "top": "#945937", "side": "trim"}))
+		"tarpan":
+			b.append(_b(x, f + 1.13, r, y, y + 0.104, {"side": "trim", "top": "#575844", "r": 0.067}))
+			for i in 4:
+				var z := lerpf(f + 1.21, r - 0.11, i / 3.0)
+				b.append(_b(x, z, z + 0.066, y + 0.104, y + 0.139, trim))
+		"puszcza":
+			b.append(_b(x - 0.14, f + 0.04, r - 0.075, y, y + 0.099, {"top": "#4c5445", "side": "trim"}))
+			b.append(_b(0.42, f + 0.33, f + 1.17, y + 0.099, y + 0.174, {"r": 0.398, "top": "#73755e", "side": "dark"}))
+			for u: float in [-0.41, 0.41]:
+				b.append(_bx(u-0.084, u+0.084, r-0.782, r-0.167, y + 0.099, y + 0.164, trim))
+		"kropla":
+			b.append(_b(x - 0.067, f + 0.123, r - 0.109, y, y + 0.047, {"r": 0.325, "side": "trim", "top": "#822535"}))
+			for j in 4:
+				var z := r - 0.51 + j * 0.085
+				b.append(_b(0.26, z, z + 0.028, y + 0.047, y + 0.068, {"top": "#58222a"}))
+		"odra":
+			for z: float in [f+0.18, r-0.28]:
+				b.append(_b(x + 0.024, z, z+0.1, y+0.054, y+0.147, trim))
+			for i in 4:
+				var u := -0.417 + i * 0.278
+				b.append(_bx(u-0.105, u+0.105, f+0.075, f+0.226, y+0.094, y+0.254, {"front": "light", "top": "trim", "r": 0.045}))
+			b.append(_b(0.292, nose+0.457, hood[3]-0.055, h, h+0.13, {"front": "dark", "in": [0.045, 0.35, 0.045]}))
+		"step":
+			b.append(_b(x-0.155, f+0.17, f+0.941, y, y+0.042, {"top": "glass", "r": 0.108}))
+			for z: float in [r-1.026, r-0.261]:
+				b.append(_b(x+0.07, z, z+0.09, y+0.063, y+0.141, metal))
+		"iskra":
+			b.append(_b(x, r-0.24, r+0.114, y, y+0.087, {"top": "paint", "front": "trim", "back": "red"}))
+			b.append(_b(x-0.1, f+0.513, f+0.567, y, y+0.028, metal))
+		"trakt":
+			if liv == "":
+				b.append(_b(x-0.072, f+0.09, r-0.107, y, y+0.045, {"top": "glass", "r": 0.115}))
+			b.append(_b(0.581, nose-0.044, nose+0.013, belt-0.427, belt-0.042, trim))
+			for i in 5:
+				var level := belt-0.383+i*0.069
+				b.append(_b(0.51, nose-0.048, nose-0.042, level, level+0.021, metal))
+		"morawa":
+			for u: float in [-0.50, 0.50]:
+				b.append(_bx(u-0.075, u+0.075, nose+0.31, hood[3], h, h+0.051, {"r": 0.06, "in": [0.14,0.0,0.043]}))
+			b.append(_b(x+0.037, r-0.109, r+0.129, y, y+0.081, trim))
+		"wektor":
+			b.append(_b(0.824, -nose-0.253, -nose-0.108, belt+0.053, belt+0.141, {"r": 0.059,"top": "trim"}))
+			if liv == "":
+				b.append(_b(x-0.17, f+0.112, f+0.634, y, y+0.035, {"r": 0.051,"top": "glass"}))
+		"grot", "zar", "zar_am":
+			var end := -nose - 0.06
+			var height := belt
+			b.append(_b(w-0.09, end-0.16, end, height, height+0.12, {"top": "paint", "side": "paint"}))
+			if id == "grot":
+				for u: float in [-0.31, 0.31]:
+					d.append(_dr(u-0.16, nose+0.22, u+0.16, hood[3]-0.04, h, "trim"))
+			else:
+				b.append(_b(0.24, hood[3]-0.73, hood[3]-0.09, h, h+0.11, {"in": [0.07, 0.28, 0.04], "front": "dark"}))
+				if id == "zar_am":
+					for side: float in [-1.0, 1.0]:
+						for i in 5:
+							var z := nose+0.32+i*0.12
+							var u := side*(0.62-i*0.063)
+							d.append(_dr(u-0.12, z, u+0.12, z+0.079, h, "#dfaa48"))
+		"zajac", "polo":
+			b.append(_b(w-0.09, nose-0.044, nose+0.015, belt-0.25, belt, trim))
+			for side: float in [-1.0, 1.0]:
+				var u := side*(w-0.29)
+				d.append({"circle": [u, nose+0.13, 0.108], "y": belt, "role": "light"})
+		"morawa_rs", "szlak_x", "luk", "stolica_gt":
+			d.append(_dr(-w+0.21, -nose-0.115, w-0.21, -nose-0.062, belt, "#ac2220"))
+			b.append(_b(w-0.26, nose-0.045, nose, belt-0.23, belt-0.04, trim))
+		"bawaria":
+			for u: float in [-0.17, 0.17]:
+				b.append(_bx(u-0.15, u+0.15, nose-0.044, nose, belt-0.27, belt, metal))
 		"sedan", "luxury", "state_limo":
 			var deck: Array = sp["anchors"]["rear"]
 			var z: float = deck[3]
@@ -534,6 +789,10 @@ static func _truck_parts(sp: Dictionary, b: Array, d: Array) -> void:
 			var edge := float(b[4]["x"][1]) - 0.09
 			for u: float in [-edge, edge]:
 				d.append(_dr(u - 0.05, b[4]["z"][0] + 0.12, u + 0.05, b[4]["z"][1] - 0.32, top, "trim"))
+			if id == "box_truck":
+				b.append(_b(0.763, -1.592, -0.284, top, top+0.171, {"r": 0.118, "side": "trim", "top": "#e0e0df"}))
+				for i in 2:
+					d.append({"circle": [-0.357+i*0.714, -0.93, 0.277], "y": top+0.171, "role": "trim"})
 			if id == "curtain":
 				for i in 9:
 					var z := -2.94 + i * 0.94
@@ -548,6 +807,9 @@ static func _truck_parts(sp: Dictionary, b: Array, d: Array) -> void:
 			for z: float in [-2.3, 0.9, 3.92]:
 				b.append(_b(0.92, z, z + 0.125, lift_y(sp, 2.55), lift_y(sp, 2.59), {"top": "#d68b31", "side": "trim"}))
 		"fire_truck":
+			for i in 12:
+				var z := -1.3 + i * 0.403
+				b.append(_b(0.76, z, z+0.066, y+0.068, y+0.124, metal))
 			for u: float in [-0.79, 0.79]:
 				b.append(_bx(u - 0.12, u + 0.12, -1.39, 3.4, y, y + 0.14, metal))
 			for i in 5:
@@ -662,10 +924,15 @@ static func _transit_parts(sp: Dictionary, b: Array, d: Array, liv: String, opt:
 			d.append(_pd("x", 1.006, _prect(-0.71, v, 2.75, v + 0.11), "#be652d" if i == 0 else "#e1b254"))
 		return
 	if liv == "" and opt in ["", "combi"]:
+		if id == "van_small":
+			b.append(_b(x-0.157, f+0.193, f+1.251, y, y+0.064, {"r": 0.146, "top": "glass", "side": "trim"}))
+		if id == "van":
+			for z: float in [f+0.56, r-0.742]:
+				b.append(_b(x-0.015, z, z+0.098, y+0.062, y+0.131, metal))
 		var count := 3 if id == "van_small" else 5
 		for i in count:
 			var u := (i - (count - 1) * 0.5) * 0.25
-			b.append(_bx(u - 0.045, u + 0.045, f + 0.32, r - 0.37, y, y + 0.043, {"side": "trim", "tshade": 0.79}))
+			b.append(_bx(u - 0.045, u + 0.045, f + (1.39 if id == "van_small" else 0.32), r - 0.37, y, y + 0.043, {"side": "trim", "tshade": 0.79}))
 		if id == "high_van":
 			b.append(_b(0.44, r - 1.33, r - 0.53, y + 0.043, y + 0.18, {"side": "trim", "top": "chrome", "r": 0.1}))
 			for i in 5:
@@ -904,6 +1171,118 @@ static func _passenger(shape: Dictionary, mass: float, torque: float, grip: floa
 	return s
 
 
+# Add permanent equipment before body and axle scaling.
+static func _signature(id: String, s: Dictionary) -> void:
+	var b: Array = s["blocks"]
+	var black := {"side": "trim", "top": "trim"}
+	var silver := {"side": "chrome", "top": "chrome"}
+	match id:
+		"moto_old", "junak": # Sokol touring twin / Junak single
+			var touring := id == "moto_old"
+			s["engine"] = {"cyl": 2 if touring else 1, "sound": "petrol"}
+			s["vmax_kmh"] = 102.0 if touring else 116.0
+			b.append(_b(0.17 if touring else 0.145, -0.48, 0.02, 0.62, 0.87, {"r": 0.13, "top": "paint"}))
+			for side: float in [-1.0, 1.0]:
+				var x := side * 0.19
+				if touring:
+					b.append(_bx(x-0.085, x+0.085, 0.31, 0.72, 0.42, 0.69, {"r": 0.045, "top": "#69432c", "side": "#43291c"}))
+				if touring or side > 0.0:
+					b.append(_bx(x-0.036, x+0.036, -0.22, 0.78, 0.22, 0.3, silver))
+		"van_small": # Vito Mixto
+			b[1]["win"].append([-0.48, 0.68])
+			s["cargo"]["z0"] = 0.74
+			s["opts"] = []
+		"van": # Trafic III
+			b[1]["in"][0] = 0.86
+			b[2]["z"][0] = -1.24
+			b.append(_b(0.54, -3.015, -2.97, 0.58, 0.91, black))
+		"high_van": # Sprinter
+			for i in 4:
+				var x := -0.54 + i * 0.36
+				b.append(_bx(x-0.035, x+0.035, -0.4, 2.82, 2.6, 2.64, {"top": "paint"}))
+		"pickup": # Fullback double cab
+			for x: float in [-0.915, 0.915]:
+				b.append(_bx(x-0.07, x+0.07, -1.12, 1.12, 0.32, 0.39, silver))
+			b.append(_b(0.51, -2.67, -2.63, 0.67, 0.94, silver))
+		"tractor_old": # Ursus
+			b.append(_b(0.29, -1.67, -1.62, 0.71, 1.18, black))
+			for i in 6:
+				var y := 0.75 + i * 0.075
+				b.append(_b(0.27, -1.68, -1.66, y, y+0.021, silver))
+		"bus": # Solaris, three pairs of glazed doors
+			for z: float in [-5.1, -0.4, 4.65]:
+				for offset: float in [-0.31, 0.31]:
+					var mid := z + offset
+					b.append(_bx(1.272, 1.294, mid-0.29, mid+0.29, 0.38, 2.74, {"side": "glass", "top": "trim"}))
+		"step":
+			s["engine"] = {"cyl": 4, "sound": "diesel"}
+			b.append(_b(0.34, 2.21, 2.33, 0.64, 1.32, {"r": 0.07, "side": "dark", "top": "trim"}))
+		"grot", "zar", "zar_am", "stolica_gt":
+			s["engine"] = {"cyl": 8, "sound": "petrol"}
+			s["phys"]["rear_drive"] = true
+		"bawaria", "luk", "iskra":
+			b[3]["top"] = "glass"
+		"zuk_a":
+			for axle: Dictionary in s["axles"]:
+				var z: float = axle["z"]
+				for x: float in [-0.74, 0.74]:
+					b.append(_bx(x-0.16, x+0.16, z-0.48, z+0.48, 0.42, 0.81, {"r": 0.15, "in": [0.19, 0.19, 0.04]}))
+
+
+static func _local_model(id: String, row: Array) -> Dictionary:
+	var style: String = row[0]
+	var front: float = row[4]
+	var rear: float = row[5]
+	var roof: float = row[3]
+	var old: bool = row[12]
+	var classic := style in ["round", "twin", "estate", "limo"]
+	var utility := style in ["field", "panel"]
+	var two_door := style in ["mini", "vent", "coupe"] or (style != "compact" and float(row[1]) < 3.4)
+	var split := front + (1.14 if two_door else 0.96)
+	var windows := [[front + 0.09, split]]
+	if style == "limo":
+		windows.append([split + 0.09, split + 0.92])
+		split += 0.92
+	if style != "panel" and rear - split > 0.42:
+		windows.append([split + 0.09, rear - 0.10])
+	var belt := clampf(roof * 0.62, 0.63, 0.86)
+	var shape := {"L": row[1], "W": row[2], "roof": roof, "gy": roof - 0.065,
+		"gz0": front, "gz1": rear, "gin": [row[6], row[7], 0.055 if utility else 0.105],
+		"r": row[8], "gr": minf(0.13, row[8]), "win": windows, "belt": belt,
+		"chrome": classic, "bonnet": 0.058 if classic else 0.025, "boot": 0.035}
+	# Vary the greenhouse footprint before computing window, roof and door anchors.
+	match id:
+		"mewa", "kropla", "garbuska":
+			shape["gr"] = 0.226
+			shape["gin"][2] = 0.161 if id != "kropla" else 0.192
+			shape["gy"] = roof - 0.117
+		"bosto", "puszcza", "tarpan":
+			shape["gw"] = float(row[2])*0.5 - 0.064
+			shape["gr"] = 0.049
+		"trakt", "wektor":
+			shape["gin"][2] = 0.155 if id == "trakt" else 0.084
+			shape["gr"] = 0.164 if id == "trakt" else 0.075
+		"step":
+			shape["gin"][1] = 0.24
+			shape["gr"] = 0.154
+	var radius := 0.35 if utility else clampf(float(row[2]) * 0.17, 0.25, 0.32)
+	var car := _passenger(shape, row[9], row[10], 1.04 if old else 1.16, row[11], radius,
+		old, old and style not in ["aero", "panel", "round"])
+	var top: Array = car["anchors"]["roof"]
+	var trim := {"side": "trim", "top": "trim"}
+	if style in ["rails", "field", "estate"]:
+		for side: float in [-1.0, 1.0]:
+			var x := side * (float(top[2]) - 0.09)
+			car["blocks"].append(_bx(x-0.027, x+0.027, top[1]+0.12, top[3]-0.12, roof, roof+0.065, trim))
+	elif style in ["mini", "vent", "coupe"]:
+		for i in 4:
+			var z := float(top[3]) - 0.32 + i * 0.056
+			car["decals"].append(_dr(-0.31, z, 0.31, z+0.025, roof, "trim"))
+	elif style == "lift":
+		car["blocks"].append(_b(0.62, rear-0.11, rear+0.045, belt, belt+0.07, trim))
+	return car
+
+
 static func _m_fastback90() -> Dictionary:
 	return _passenger({"L": 4.25, "W": 1.71, "gz0": -0.83, "gz1": 1.88, "gin": [0.52, 0.75, 0.1],
 		"win": [[-0.74, 0.26], [0.35, 1.42]], "r": 0.12, "bonnet": 0.035}, 1080.0, 124.0, 1.12, 168.0, 0.29, true)
@@ -991,7 +1370,7 @@ static func _m_camper() -> Dictionary:
 	s["liv"] = []
 	s["opts"] = []
 	s["blocks"][1]["win"].append_array([[0.1, 1.0], [1.65, 2.56]])
-	s["blocks"].append(_b(0.9, -1.92, 0.19, 2.18, 2.64, {"in": [0.34, 0.12, 0.06], "r": 0.13, "front": "glass"}))
+	s["blocks"].append(_b(0.9, -1.92, 0.19, 2.18, 2.64, {"in": [0.34, 0.12, 0.06], "r": 0.13, "front": "glass", "wipers": false}))
 	s["blocks"].append(_b(0.42, 1.28, 2.14, 2.18, 2.31, {"r": 0.08, "top": "glass"}))
 	s["blocks"].append(_bx(0.9, 1.03, -0.8, 2.89, 2.04, 2.16, {"side": "chrome"}))
 	s["roof"] = 2.64
@@ -1649,6 +2028,47 @@ static func _scale_values(values: Array, k: float) -> void:
 		values[i] = float(values[i]) * k
 
 
+# Keep the collision footprint, wheelbase, trim and opening panels in the same units.
+static func _size_road_body(sp: Dictionary, k: float) -> void:
+	for key in ["W", "L", "track", "cgf", "cgr", "roof_w"]:
+		sp[key] *= k
+	for group: Dictionary in [sp] + sp["opts"]:
+		for b: Dictionary in group.get("blocks", []):
+			for key in ["x", "z", "in"]:
+				if b.has(key):
+					_scale_values(b[key], k)
+			if b.has("r"):
+				b["r"] *= k
+			for pane: Array in b.get("win", []):
+				_scale_values(pane, k)
+		for decal: Dictionary in group.get("decals", []):
+			if decal.has("plane"):
+				decal["off"] *= k
+				for point: Array in decal["pts"]:
+					point[0] *= k
+			else:
+				_scale_values(decal["rect"] if decal.has("rect") else decal["circle"], k)
+			if decal.has("r"):
+				decal["r"] *= k
+	for point: Array in sp["lamps"]["head"] + sp["lamps"]["tail"] + sp["mirrors"]:
+		point[0] *= k
+		point[2] *= k
+	sp["lamps"]["size"][0] *= k
+	for axle: Dictionary in sp["axles"]:
+		axle["x"] *= k
+		axle["z"] *= k
+		axle["w"] *= k
+	for anchor: Array in sp["anchors"].values():
+		for i in 4:
+			anchor[i] *= k
+	sp["bumpers"]["w"] *= k
+	_scale_values(sp["bumpers"]["z"], k)
+	if sp.has("cargo"):
+		for key in ["z0", "z1"]:
+			sp["cargo"][key] *= k
+	_scale_steering(sp, k)
+
+
 static func _size_two_wheeler(sp: Dictionary) -> void:
 	var ride: Dictionary = sp["ride"]
 	var pedal: bool = ride["kind"] == "pedal"
@@ -1685,10 +2105,15 @@ static func _size_two_wheeler(sp: Dictionary) -> void:
 		_scale_values(ride[key], k)
 	if pedal:
 		ride["crank"] = float(ride["crank"]) * k
+	_scale_steering(sp, k)
+
+
+static func _scale_steering(sp: Dictionary, k: float) -> void:
 	var phys: Dictionary = sp["phys"]
-	var limit := atan(tan(float(phys["steer_max"])) * k)
+	var original := float(phys.get("steer_max", 0.62))
+	var limit := atan(tan(original) * k)
 	for key in ["steer_rate", "steer_return"]:
-		phys[key] = float(phys[key]) * limit / float(phys["steer_max"])
+		phys[key] = float(phys.get(key, 3.2 if key == "steer_rate" else 5.0)) * limit / original
 	phys["steer_max"] = limit
 
 
@@ -1697,6 +2122,10 @@ static func _lift(sp: Dictionary) -> void:
 		_size_two_wheeler(sp)
 		return
 	var k := lift_k(String(sp["id"]), String(sp["cat"]))
+	if sp["cat"] == "car":
+		k *= 1.09
+	elif sp["cat"] == "van":
+		k *= 1.04
 	if is_equal_approx(k, 1.0):
 		return
 	var fl := INF

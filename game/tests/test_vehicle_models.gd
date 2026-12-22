@@ -64,7 +64,7 @@ func _static_checks() -> void:
 	rng.seed = 7
 	var count := 0
 	var liveries := {}
-	if ids.size() < 43:
+	if ids.size() < 73:
 		_fail("missing vehicle models")
 	for id in ids:
 		var sp := VehicleModels.spec(id)
@@ -274,6 +274,8 @@ func _decode(c: Color, v: Vehicle) -> Color:
 		var k := c.r * 2.0
 		var col := Color(base.r * k, base.g * k, base.b * k)
 		return col.lerp(Color(1, 1, 1), c.g)
+	if c.g > 0.95:
+		return Color(0.17, 0.26, 0.32)
 	return Color(c.r, c.g, c.b)
 
 
@@ -290,7 +292,8 @@ func _flat(out: Array, tr: Transform3D, m: Mesh, col: Color, v: Vehicle, decode:
 			var row := []
 			var k0 := idx[i] if idx.size() > 0 else i
 			for j in 3:
-				var k := idx[i + j] if idx.size() > 0 else i + j
+				var corner := 3 - j if j > 0 and tr.basis.determinant() < 0.0 else j
+				var k := idx[i + corner] if idx.size() > 0 else i + corner
 				var p := tr * vs[k]
 				row.append(snappedf(p.x, 0.001))
 				row.append(snappedf(p.y, 0.001))
@@ -321,7 +324,7 @@ func _dump_entry(v: Vehicle, label: String, cat: String) -> Dictionary:
 		var mi := e[0] as MeshInstance3D
 		if mi == v._body:
 			continue
-		if mi.name == "DriverDoor":
+		if mi.name in ["DriverDoor", "PassengerDoor"]:
 			_flat(tris, e[1], mi.mesh, Color.WHITE, v, true)
 			continue
 		var col := Color(0.1, 0.1, 0.1)

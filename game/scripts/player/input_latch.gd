@@ -1,8 +1,8 @@
 class_name InputLatch
 extends RefCounted
 
-const CHANGE_ANGLE := 0.3
-const CHANGE_LENGTH := 0.35
+const HARD_TURN := 0.65
+const STICK_NOISE := 0.025
 const STALE_MSEC := 250
 
 var _raw := Vector2.ZERO
@@ -22,19 +22,20 @@ func map(raw: Vector2, view_yaw: float, now := -1) -> Vector2:
 		_raw = Vector2.ZERO
 		_yaw = view_yaw
 		return Vector2.ZERO
-	if not _held or _changed(raw):
+	# A fresh key combination uses the screen axes. While steering gradually,
+	# let the camera catch up only in proportion to deliberate stick travel.
+	var turn := absf(_raw.angle_to(raw)) if _held else 0.0
+	if not _held or turn >= HARD_TURN:
 		_yaw = view_yaw
+		_raw = raw
+	elif turn > STICK_NOISE:
+		var correction := turn * 0.75
+		_yaw += clampf(angle_difference(_yaw, view_yaw), -correction, correction)
+		_raw = raw
 	_held = true
-	_raw = raw
 	return raw.rotated(-_yaw)
 
 
 func reset() -> void:
 	_held = false
 	_raw = Vector2.ZERO
-
-
-func _changed(raw: Vector2) -> bool:
-	if absf(raw.length() - _raw.length()) > CHANGE_LENGTH:
-		return true
-	return absf(_raw.angle_to(raw)) > CHANGE_ANGLE

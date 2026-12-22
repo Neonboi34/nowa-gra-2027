@@ -2,6 +2,10 @@ class_name InputSetup
 extends RefCounted
 
 
+static func dev_tools() -> bool:
+	return OS.is_debug_build() and OS.get_cmdline_user_args().has("--dev-tools")
+
+
 static func ensure() -> void:
 	_key("move_up", [KEY_W, KEY_UP])
 	_key("move_down", [KEY_S, KEY_DOWN])
@@ -15,14 +19,14 @@ static func ensure() -> void:
 	_key("zoom_in", [KEY_EQUAL, KEY_KP_ADD, KEY_PAGEUP])
 	_key("zoom_out", [KEY_MINUS, KEY_KP_SUBTRACT, KEY_PAGEDOWN])
 	_key("toggle_debug", [KEY_F3])
-	_key("perf_mark", [KEY_F4])
 	_key("debug_snap", [KEY_F12])
+	_key("time_skip", [KEY_T])
+	if dev_tools():
+		_key("perf_mark", [KEY_F4])
 	_key("toggle_map", [KEY_M])
+	_key("inventory", [KEY_I])
 	_key("phone", [KEY_P])
 	_key("board_bus", [KEY_G])
-	_key("time_skip", [KEY_T])
-	_key("toggle_rain", [KEY_Y])
-	_key("wind_cycle", [KEY_X, KEY_HOME])
 	_mouse("fire", MOUSE_BUTTON_LEFT)
 	_key("fire", [KEY_CTRL])
 	_mouse("aim", MOUSE_BUTTON_RIGHT)
@@ -34,12 +38,6 @@ static func ensure() -> void:
 	_key("dodge", [KEY_SPACE])
 	_key("quick_save", [KEY_F5])
 	_key("quick_load", [KEY_F9])
-	_key("pixel_filter", [KEY_F8, KEY_O])
-	_key("style_cycle", [KEY_F1, KEY_I])
-	_key("toggle_outline", [KEY_F7, KEY_L])
-	_key("char_readability", [KEY_F2, KEY_K])
-	_key("toggle_look", [KEY_F6])
-	_key("toggle_sight", [KEY_F10])
 	_key("toggle_view", [KEY_V])
 	_key("rotate_view_left", [KEY_Z])
 	_key("rotate_view_right", [KEY_C])

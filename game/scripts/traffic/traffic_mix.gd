@@ -7,70 +7,142 @@ const GRID := 256.0
 
 const TABLES := {
 	CITY: {
-		"fastback90": 2.0, "hatch90": 2.0, "state_limo": 0.6, "cross": 6.0, "targa": 1.0, "panel": 1.0,
-		"city_pod": 5.0, "camper": 0.5, "high_van": 2.0, "shuttle": 1.8, "flatbed": 1.0, "tanker": 0.4, "recovery": 0.5,
-		"hatch": 18.0, "sedan": 14.0, "wagon": 14.0, "suv": 10.0, "mpv": 6.0, "coupe": 2.0, "luxury": 3.0,
-		"old_sedan": 3.0, "micro": 1.0, "pickup": 1.0, "van_small": 7.0, "van": 5.0, "minibus": 1.0,
-		"box_truck": 2.5, "garbage": 0.6, "moto_sport": 1.5, "scooter": 2.5, "bicycle": 3.0, "@taxi": 7.0,
-		"@police": 2.5, "@ambulance": 0.8, "fire_truck": 0.3, "@school": 2.0,
+		"brzdac": 1.1, "bis": 1.1, "beskid": 1.1, "mewa": 0.4, "bosto": 0.4,
+		"sport": 0.18, "garbuska": 0.4, "stolica": 0.4, "vistula": 0.4, "kant": 1.1,
+		"kant_k": 1.1, "jamnik": 0.18, "borewicz": 1.1, "mazur": 1.1, "mazur_s": 1.1,
+		"mazur_k": 1.1, "stratos": 0.18, "tarpan": 0.4, "puszcza": 0.4, "piatka": 2.1,
+		"szostka": 2.1, "mis": 2.1, "kropla": 2.1, "plus": 2.1, "fala": 2.1,
+		"fala_s": 2.1, "odra": 0.18, "bursztyn": 2.1, "polo": 2.1, "szlak": 2.1,
+		"camper": 0.5, "high_van": 2.0, "flatbed": 1.0, "tanker": 0.4, "recovery": 0.5,
+		"pickup": 1.0, "van_small": 7.0, "van": 5.0, "minibus": 1.0, "box_truck": 2.5,
+		"garbage": 0.6, "moto_sport": 1.5, "scooter": 2.5, "bicycle": 3.0, "@taxi": 7.0,
+		"@police": 2.5, "@ambulance": 0.8, "fire_truck": 0.3, "@school": 2.0, "zuk_a": 2.88,
+		"trakt": 5.76, "klin": 8.65, "szlak_s": 3.84, "szlak_x": 5.76, "perla": 8.65,
+		"morawa": 7.69, "morawa_rs": 6.72, "smuga": 5.76, "luk": 3.84, "grot": 0.67,
+		"zar": 0.38, "zar_am": 0.38, "step": 1.92, "iskra": 6.72, "bawaria": 4.8,
+		"tik": 1.92, "wektor": 3.84, "kropka": 4.8, "lipa": 1.92, "szosa": 1.92,
+		"zajac": 0.96, "stolica_gt": 0.58, "junak": 0.7,
 	},
 	TOWN: {
-		"fastback90": 3.0, "hatch90": 4.0, "state_limo": 0.4, "scout": 1.0, "cross": 4.0, "targa": 0.4,
-		"panel": 2.0, "city_pod": 2.0, "camper": 1.0, "high_van": 2.0, "shuttle": 0.6, "flatbed": 1.5, "tanker": 0.6, "recovery": 0.5, "orchard": 0.5,
-		"hatch": 14.0, "sedan": 12.0, "wagon": 16.0, "suv": 7.0, "mpv": 5.0, "old_sedan": 7.0, "old_wagon": 2.0,
-		"micro": 2.0, "pickup": 3.0, "luxury": 1.0, "coupe": 1.0, "van_small": 7.0, "van": 4.0, "minibus": 2.0,
-		"box_truck": 2.5, "tipper": 1.0, "timber": 1.0, "garbage": 0.4, "moto_old": 1.5, "moto_sport": 1.0,
-		"scooter": 1.5, "bicycle": 4.0, "tractor_old": 1.5, "tractor_big": 0.7, "@taxi": 3.0, "@police": 2.0,
-		"@ambulance": 0.6, "fire_truck": 0.2, "@school": 1.0,
+		"brzdac": 1.1, "bis": 1.1, "beskid": 1.1, "mewa": 0.4, "bosto": 0.4,
+		"sport": 0.18, "garbuska": 0.4, "stolica": 0.4, "vistula": 0.4, "kant": 1.1,
+		"kant_k": 1.1, "jamnik": 0.18, "borewicz": 1.1, "mazur": 1.1, "mazur_s": 1.1,
+		"mazur_k": 1.1, "stratos": 0.18, "tarpan": 0.4, "puszcza": 0.4, "piatka": 2.1,
+		"szostka": 2.1, "mis": 2.1, "kropla": 2.1, "plus": 2.1, "fala": 2.1,
+		"fala_s": 2.1, "odra": 0.18, "bursztyn": 2.1, "polo": 2.1, "szlak": 2.1,
+		"camper": 1.0, "high_van": 2.0, "flatbed": 1.5, "tanker": 0.6, "recovery": 0.5,
+		"pickup": 3.0, "van_small": 7.0, "van": 4.0, "minibus": 2.0, "box_truck": 2.5,
+		"tipper": 1.0, "timber": 1.0, "garbage": 0.4, "moto_old": 1.5, "moto_sport": 1.0,
+		"scooter": 1.5, "bicycle": 4.0, "tractor_old": 1.5, "tractor_big": 0.7, "@taxi": 3.0,
+		"@police": 2.0, "@ambulance": 0.6, "fire_truck": 0.2, "@school": 1.0, "zuk_a": 2.71,
+		"trakt": 5.41, "klin": 8.12, "szlak_s": 3.61, "szlak_x": 5.41, "perla": 8.12,
+		"morawa": 7.22, "morawa_rs": 6.32, "smuga": 5.41, "luk": 3.61, "grot": 0.63,
+		"zar": 0.36, "zar_am": 0.36, "step": 1.8, "iskra": 6.32, "bawaria": 4.51,
+		"tik": 1.8, "wektor": 3.61, "kropka": 4.51, "lipa": 1.8, "szosa": 1.8,
+		"zajac": 0.9, "stolica_gt": 0.54, "junak": 1.05,
 	},
 	VILLAGE: {
-		"fastback90": 3.0, "hatch90": 6.0, "scout": 4.0, "cross": 2.0, "panel": 4.0, "city_pod": 0.5,
-		"camper": 1.0, "high_van": 1.0, "flatbed": 2.0, "tanker": 0.6, "recovery": 0.3, "orchard": 4.0,
-		"wagon": 14.0, "sedan": 9.0, "hatch": 8.0, "old_sedan": 12.0, "old_wagon": 5.0, "micro": 4.0, "suv": 5.0,
-		"pickup": 7.0, "van_small": 7.0, "van": 2.0, "minibus": 1.5, "tipper": 1.5, "timber": 1.5, "moto_old": 3.0,
-		"scooter": 1.0, "bicycle": 7.0, "tractor_old": 8.0, "tractor_big": 4.0, "@police": 1.0, "@ambulance": 0.3,
+		"brzdac": 1.1, "bis": 1.1, "beskid": 1.1, "mewa": 1.45, "bosto": 1.45,
+		"sport": 0.18, "garbuska": 1.45, "stolica": 1.45, "vistula": 1.45, "kant": 1.1,
+		"kant_k": 1.1, "jamnik": 0.18, "borewicz": 1.1, "mazur": 1.1, "mazur_s": 1.1,
+		"mazur_k": 1.1, "stratos": 0.18, "tarpan": 1.45, "puszcza": 1.45, "piatka": 2.1,
+		"szostka": 2.1, "mis": 2.1, "kropla": 2.1, "plus": 2.1, "fala": 2.1,
+		"fala_s": 2.1, "odra": 0.18, "bursztyn": 2.1, "polo": 2.1, "szlak": 2.1,
+		"camper": 1.0, "high_van": 1.0, "flatbed": 2.0, "tanker": 0.6, "recovery": 0.3,
+		"pickup": 7.0, "van_small": 7.0, "van": 2.0, "minibus": 1.5, "tipper": 1.5,
+		"timber": 1.5, "moto_old": 3.0, "scooter": 1.0, "bicycle": 7.0, "tractor_old": 8.0,
+		"tractor_big": 4.0, "@police": 1.0, "@ambulance": 0.3, "zuk_a": 1.79, "trakt": 4.49,
+		"klin": 7.18, "szlak_s": 6.28, "szlak_x": 2.69, "perla": 6.28, "morawa": 8.08,
+		"morawa_rs": 3.59, "smuga": 3.59, "luk": 1.79, "grot": 0.54, "zar": 0.36,
+		"zar_am": 0.27, "step": 4.49, "iskra": 3.59, "bawaria": 4.49, "tik": 3.59,
+		"wektor": 4.49, "kropka": 4.49, "lipa": 3.59, "szosa": 3.59, "zajac": 0.9,
+		"stolica_gt": 0.36, "junak": 2.1,
 	},
 	RURAL: {
-		"fastback90": 2.0, "hatch90": 3.0, "state_limo": 0.3, "scout": 2.0, "cross": 4.0, "targa": 1.0,
-		"panel": 2.0, "city_pod": 0.4, "camper": 2.0, "high_van": 3.0, "flatbed": 2.0, "tanker": 1.6, "recovery": 0.6, "orchard": 3.0,
-		"sedan": 12.0, "wagon": 16.0, "hatch": 9.0, "suv": 8.0, "old_sedan": 7.0, "old_wagon": 2.0, "pickup": 5.0,
-		"coupe": 1.5, "luxury": 1.5, "van_small": 6.0, "van": 6.0, "minibus": 2.0, "box_truck": 3.0, "curtain": 4.0,
-		"tipper": 2.5, "timber": 3.0, "moto_sport": 2.0, "moto_old": 1.5, "bicycle": 2.0, "tractor_old": 3.0,
-		"tractor_big": 2.0, "@police": 1.5, "@ambulance": 0.4,
+		"brzdac": 1.1, "bis": 1.1, "beskid": 1.1, "mewa": 1.45, "bosto": 1.45,
+		"sport": 0.18, "garbuska": 1.45, "stolica": 1.45, "vistula": 1.45, "kant": 1.1,
+		"kant_k": 1.1, "jamnik": 0.18, "borewicz": 1.1, "mazur": 1.1, "mazur_s": 1.1,
+		"mazur_k": 1.1, "stratos": 0.18, "tarpan": 1.45, "puszcza": 1.45, "piatka": 2.1,
+		"szostka": 2.1, "mis": 2.1, "kropla": 2.1, "plus": 2.1, "fala": 2.1,
+		"fala_s": 2.1, "odra": 0.18, "bursztyn": 2.1, "polo": 2.1, "szlak": 2.1,
+		"camper": 2.0, "high_van": 3.0, "flatbed": 2.0, "tanker": 1.6, "recovery": 0.6,
+		"pickup": 5.0, "van_small": 6.0, "van": 6.0, "minibus": 2.0, "box_truck": 3.0,
+		"curtain": 4.0, "tipper": 2.5, "timber": 3.0, "moto_sport": 2.0, "moto_old": 1.5,
+		"bicycle": 2.0, "tractor_old": 3.0, "tractor_big": 2.0, "@police": 1.5, "@ambulance": 0.4,
+		"zuk_a": 1.67, "trakt": 4.16, "klin": 6.66, "szlak_s": 5.83, "szlak_x": 2.5,
+		"perla": 5.83, "morawa": 7.49, "morawa_rs": 3.33, "smuga": 3.33, "luk": 1.67,
+		"grot": 0.5, "zar": 0.33, "zar_am": 0.25, "step": 4.16, "iskra": 3.33,
+		"bawaria": 4.16, "tik": 3.33, "wektor": 4.16, "kropka": 4.16, "lipa": 3.33,
+		"szosa": 3.33, "zajac": 0.83, "stolica_gt": 0.33, "junak": 1.05,
 	},
 }
 
 const PARKED := {
 	CITY: {
-		"fastback90": 1.0, "hatch90": 2.0, "state_limo": 0.5, "cross": 7.0, "targa": 1.0, "panel": 1.0,
-		"city_pod": 6.0, "camper": 0.5, "high_van": 1.0,
-		"hatch": 20.0, "sedan": 16.0, "wagon": 16.0, "suv": 12.0, "mpv": 7.0, "coupe": 2.0, "luxury": 3.0,
-		"old_sedan": 3.0, "micro": 1.5, "van_small": 7.0, "van": 3.0, "pickup": 1.0, "@taxi": 2.5, "@police": 1.0,
-		"@school": 1.0,
+		"brzdac": 1.1, "bis": 1.1, "beskid": 1.1, "mewa": 0.4, "bosto": 0.4,
+		"sport": 0.18, "garbuska": 0.4, "stolica": 0.4, "vistula": 0.4, "kant": 1.1,
+		"kant_k": 1.1, "jamnik": 0.18, "borewicz": 1.1, "mazur": 1.1, "mazur_s": 1.1,
+		"mazur_k": 1.1, "stratos": 0.18, "tarpan": 0.4, "puszcza": 0.4, "piatka": 2.1,
+		"szostka": 2.1, "mis": 2.1, "kropla": 2.1, "plus": 2.1, "fala": 2.1,
+		"fala_s": 2.1, "odra": 0.18, "bursztyn": 2.1, "polo": 2.1, "szlak": 2.1,
+		"camper": 0.5, "high_van": 1.0, "van_small": 7.0, "van": 3.0, "pickup": 1.0,
+		"@taxi": 2.5, "@police": 1.0, "@school": 1.0, "zuk_a": 3.16, "trakt": 6.31,
+		"klin": 9.47, "szlak_s": 4.21, "szlak_x": 6.31, "perla": 9.47, "morawa": 8.42,
+		"morawa_rs": 7.36, "smuga": 6.31, "luk": 4.21, "grot": 0.74, "zar": 0.42,
+		"zar_am": 0.42, "step": 2.1, "iskra": 7.36, "bawaria": 5.26, "tik": 2.1,
+		"wektor": 4.21, "kropka": 5.26, "lipa": 2.1, "szosa": 2.1, "zajac": 1.05,
+		"stolica_gt": 0.63, "junak": 0.7,
 	},
 	TOWN: {
-		"fastback90": 3.0, "hatch90": 4.0, "state_limo": 0.5, "scout": 1.0, "cross": 4.0, "targa": 0.4,
-		"panel": 2.0, "city_pod": 2.0, "camper": 1.0, "high_van": 2.0,
-		"hatch": 15.0, "sedan": 14.0, "wagon": 18.0, "suv": 8.0, "mpv": 5.0, "old_sedan": 7.0, "old_wagon": 3.0,
-		"micro": 2.0, "pickup": 4.0, "van_small": 8.0, "van": 3.0, "luxury": 1.0, "@taxi": 1.5, "@police": 0.8,
+		"brzdac": 1.1, "bis": 1.1, "beskid": 1.1, "mewa": 0.4, "bosto": 0.4,
+		"sport": 0.18, "garbuska": 0.4, "stolica": 0.4, "vistula": 0.4, "kant": 1.1,
+		"kant_k": 1.1, "jamnik": 0.18, "borewicz": 1.1, "mazur": 1.1, "mazur_s": 1.1,
+		"mazur_k": 1.1, "stratos": 0.18, "tarpan": 0.4, "puszcza": 0.4, "piatka": 2.1,
+		"szostka": 2.1, "mis": 2.1, "kropla": 2.1, "plus": 2.1, "fala": 2.1,
+		"fala_s": 2.1, "odra": 0.18, "bursztyn": 2.1, "polo": 2.1, "szlak": 2.1,
+		"camper": 1.0, "high_van": 2.0, "pickup": 4.0, "van_small": 8.0, "van": 3.0,
+		"@taxi": 1.5, "@police": 0.8, "zuk_a": 2.87, "trakt": 5.73, "klin": 8.6,
+		"szlak_s": 3.82, "szlak_x": 5.73, "perla": 8.6, "morawa": 7.64, "morawa_rs": 6.69,
+		"smuga": 5.73, "luk": 3.82, "grot": 0.67, "zar": 0.38, "zar_am": 0.38,
+		"step": 1.91, "iskra": 6.69, "bawaria": 4.78, "tik": 1.91, "wektor": 3.82,
+		"kropka": 4.78, "lipa": 1.91, "szosa": 1.91, "zajac": 0.96, "stolica_gt": 0.57,
+		"junak": 0.7,
 	},
 	VILLAGE: {
-		"fastback90": 4.0, "hatch90": 6.0, "scout": 4.0, "cross": 2.0, "panel": 4.0, "city_pod": 0.5,
-		"camper": 1.0, "high_van": 1.0, "orchard": 3.0,
-		"wagon": 16.0, "sedan": 10.0, "hatch": 8.0, "old_sedan": 12.0, "old_wagon": 6.0, "micro": 4.0, "suv": 6.0,
-		"pickup": 9.0, "van_small": 8.0, "van": 2.0, "tractor_old": 6.0, "tractor_big": 2.0,
+		"brzdac": 1.1, "bis": 1.1, "beskid": 1.1, "mewa": 1.45, "bosto": 1.45,
+		"sport": 0.18, "garbuska": 1.45, "stolica": 1.45, "vistula": 1.45, "kant": 1.1,
+		"kant_k": 1.1, "jamnik": 0.18, "borewicz": 1.1, "mazur": 1.1, "mazur_s": 1.1,
+		"mazur_k": 1.1, "stratos": 0.18, "tarpan": 1.45, "puszcza": 1.45, "piatka": 2.1,
+		"szostka": 2.1, "mis": 2.1, "kropla": 2.1, "plus": 2.1, "fala": 2.1,
+		"fala_s": 2.1, "odra": 0.18, "bursztyn": 2.1, "polo": 2.1, "szlak": 2.1,
+		"camper": 1.0, "high_van": 1.0, "pickup": 9.0, "van_small": 8.0, "van": 2.0,
+		"tractor_old": 6.0, "tractor_big": 2.0, "zuk_a": 1.91, "trakt": 4.77, "klin": 7.63,
+		"szlak_s": 6.67, "szlak_x": 2.86, "perla": 6.67, "morawa": 8.58, "morawa_rs": 3.81,
+		"smuga": 3.81, "luk": 1.91, "grot": 0.57, "zar": 0.38, "zar_am": 0.29,
+		"step": 4.77, "iskra": 3.81, "bawaria": 4.77, "tik": 3.81, "wektor": 4.77,
+		"kropka": 4.77, "lipa": 3.81, "szosa": 3.81, "zajac": 0.95, "stolica_gt": 0.38,
+		"junak": 0.7,
 	},
 	RURAL: {
-		"fastback90": 3.0, "hatch90": 4.0, "scout": 3.0, "cross": 2.0, "panel": 3.0, "city_pod": 0.5,
-		"camper": 2.0, "high_van": 1.0, "orchard": 3.0,
-		"wagon": 16.0, "sedan": 10.0, "hatch": 8.0, "old_sedan": 12.0, "old_wagon": 6.0, "micro": 4.0, "suv": 6.0,
-		"pickup": 9.0, "van_small": 8.0, "van": 2.0, "tractor_old": 6.0, "tractor_big": 2.0,
+		"brzdac": 1.1, "bis": 1.1, "beskid": 1.1, "mewa": 1.45, "bosto": 1.45,
+		"sport": 0.18, "garbuska": 1.45, "stolica": 1.45, "vistula": 1.45, "kant": 1.1,
+		"kant_k": 1.1, "jamnik": 0.18, "borewicz": 1.1, "mazur": 1.1, "mazur_s": 1.1,
+		"mazur_k": 1.1, "stratos": 0.18, "tarpan": 1.45, "puszcza": 1.45, "piatka": 2.1,
+		"szostka": 2.1, "mis": 2.1, "kropla": 2.1, "plus": 2.1, "fala": 2.1,
+		"fala_s": 2.1, "odra": 0.18, "bursztyn": 2.1, "polo": 2.1, "szlak": 2.1,
+		"camper": 2.0, "high_van": 1.0, "pickup": 9.0, "van_small": 8.0, "van": 2.0,
+		"tractor_old": 6.0, "tractor_big": 2.0, "zuk_a": 1.79, "trakt": 4.49, "klin": 7.18,
+		"szlak_s": 6.28, "szlak_x": 2.69, "perla": 6.28, "morawa": 8.08, "morawa_rs": 3.59,
+		"smuga": 3.59, "luk": 1.79, "grot": 0.54, "zar": 0.36, "zar_am": 0.27,
+		"step": 4.49, "iskra": 3.59, "bawaria": 4.49, "tik": 3.59, "wektor": 4.49,
+		"kropka": 4.49, "lipa": 3.59, "szosa": 3.59, "zajac": 0.9, "stolica_gt": 0.36,
+		"junak": 0.7,
 	},
 }
 
-const TAXI_MODELS := [["sedan", 45.0], ["wagon", 30.0], ["hatch", 20.0], ["old_sedan", 5.0]]
+const TAXI_MODELS := [["morawa", 45.0], ["szlak", 30.0], ["klin", 20.0], ["wektor", 5.0]]
 const TAXI_SCHEMES := ["taxi_w", "taxi_y", "taxi_k"]
-const POLICE_MODELS := ["sedan", "wagon", "suv", "van_small", "cross"]
+const POLICE_MODELS := ["morawa", "szlak", "trakt", "van_small", "iskra"]
 
 var r_village := 80.0
 
@@ -190,7 +262,7 @@ func _spec_of(key: String) -> Dictionary:
 	if key == "@ambulance":
 		return VehicleModels.spec("van")
 	if key.begins_with("@"):
-		return VehicleModels.spec("sedan")
+		return VehicleModels.spec("morawa")
 	return VehicleModels.spec(key)
 
 
@@ -256,7 +328,7 @@ func _resolve(key: String, area: int, rng: RandomNumberGenerator, town: String) 
 			var m := _taxi_model(rng.randf())
 			return {"model": m, "livery": _taxi_livery(m, town, rng.randf()), "role": "traffic"}
 		"@school":
-			return {"model": "hatch" if rng.randf() < 0.7 else "sedan", "livery": "school", "role": "traffic"}
+			return {"model": "klin" if rng.randf() < 0.7 else "morawa", "livery": "school", "role": "traffic"}
 		"@police":
 			return {"model": "", "livery": "police", "role": "police"}
 		"@ambulance":
@@ -286,7 +358,7 @@ func _taxi_model(h: float) -> String:
 		r -= float(e[1])
 		if r <= 0.0:
 			return e[0]
-	return "sedan"
+	return "morawa"
 
 
 func _taxi_livery(model: String, town: String, h: float) -> String:
@@ -329,8 +401,8 @@ func parked_pick(area: int, h: float, h2: float) -> Dictionary:
 			var m := _taxi_model(h2)
 			return {"model": m, "livery": _taxi_livery(m, "", fposmod(h2 * 7.31, 1.0))}
 		"@school":
-			return {"model": "hatch" if h2 < 0.7 else "sedan", "livery": "school"}
+			return {"model": "klin" if h2 < 0.7 else "morawa", "livery": "school"}
 		"@police":
 			var id: String = POLICE_MODELS[mini(int(h2 * POLICE_MODELS.size()), POLICE_MODELS.size() - 1)]
-			return {"model": id, "livery": "patrol" if id == "cross" else "police"}
+			return {"model": id, "livery": "patrol" if id == "iskra" else "police"}
 	return {"model": key, "livery": ""}

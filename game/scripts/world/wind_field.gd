@@ -167,13 +167,6 @@ func cycle_level() -> String:
 	return "Wind: " + LEVEL_NAMES[_level]
 
 
-func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("wind_cycle"):
-		var msg := cycle_level()
-		if _hud != null and is_instance_valid(_hud):
-			_hud.toast(msg)
-
-
 func _pick_target() -> void:
 	var band: Vector2 = BANDS[_level]
 	_target_speed = _rng.randf_range(band.x, band.y)
@@ -246,7 +239,8 @@ func _physics_process(_delta: float) -> void:
 	while i >= 0:
 		var b := _loose[i]
 		if not is_instance_valid(b):
-			_loose[i] = _loose[_loose.size() - 1]
+			if i != _loose.size() - 1:
+				_loose[i] = _loose[_loose.size() - 1]
 			_loose.pop_back()
 			i -= 1
 			continue

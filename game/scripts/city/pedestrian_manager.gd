@@ -11,7 +11,7 @@ const SPAWN_SAMPLE := 12.0
 const WALKER_GAP := 0.72
 const CROWD_R := 4.0
 const PAIR_LEAD_GAP := 1.1
-const PED_GAP := 0.56
+const PED_GAP := 0.84
 
 var streamer: WorldStreamer
 var traffic: TrafficManager
@@ -228,6 +228,32 @@ func _peds_step(delta: float) -> void:
 			if has_walker:
 				ped.separate_from(walker, WALKER_GAP)
 			_vehicle_check(ped, cars, check_avoid)
+	_resolve_contacts()
+
+
+# Run after movement, including reactions and fleeing between crowd planning ticks.
+# Sweep along X so separated walkers never need a distance or terrain check.
+func _resolve_contacts() -> void:
+	var active: Array[Pedestrian] = []
+	for ped: Pedestrian in peds:
+		if is_instance_valid(ped) and ped.state != Pedestrian.State.DOWN and ped.state != Pedestrian.State.KNOCKED:
+			active.append(ped)
+	active.sort_custom(func(a: Pedestrian, b: Pedestrian) -> bool: return a.global_position.x < b.global_position.x)
+	for i in active.size():
+		var a := active[i]
+		for j in range(i + 1, active.size()):
+			var b := active[j]
+			var rel := b.pos2() - a.pos2()
+			if rel.x >= PED_GAP:
+				break
+			if rel.length_squared() >= PED_GAP * PED_GAP or absf(a.global_position.y - b.global_position.y) > 1.0:
+				continue
+			var dist := rel.length()
+			var normal := rel / dist if dist > 0.001 else Vector2.RIGHT
+			var half := normal * (PED_GAP - dist) * 0.5
+			var moved := a.shove(-half)
+			if not b.shove(half if moved else half * 2.0) and moved:
+				a.shove(-half)
 
 
 func _process(delta: float) -> void:
@@ -579,16 +605,6 @@ func _update_crowd() -> void:
 					if d2 > CROWD_R * CROWD_R:
 						continue
 					var dist := sqrt(d2)
-					if dist < PED_GAP:
-						var apart := rel / dist if dist > 0.01 else Vector2.from_angle(_rng.randf() * TAU)
-						var half := (PED_GAP - dist) * 0.5
-						list[i].shove(-apart * half)
-						list[j].shove(apart * half)
-						pos[i] -= apart * half
-						pos[j] += apart * half
-						rel = pos[j] - pos[i]
-						d2 = rel.length_squared()
-						dist = sqrt(d2)
 					var mates := list[i].leader == list[j] or list[j].leader == list[i]
 					if mates and dist > 0.5:
 						continue

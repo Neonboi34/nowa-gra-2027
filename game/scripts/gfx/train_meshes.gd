@@ -55,7 +55,7 @@ class Builder:
 		var size := Vector3(width, height if height > 0.0 else width, a.distance_to(b))
 		box((a+b)*0.5, size, color, Basis.looking_at(axis, up))
 
-	func cylinder(a: Vector3, b: Vector3, radius: float, color: Color, sides: int = 12, end_radius: float = -1.0) -> void:
+	func cylinder(a: Vector3, b: Vector3, radius: float, color: Color, sides: int = 20, end_radius: float = -1.0) -> void:
 		var axis := a.direction_to(b)
 		var u := axis.cross(Vector3.RIGHT if absf(axis.y) > 0.99 else Vector3.UP).normalized()
 		var v := axis.cross(u)
@@ -159,7 +159,7 @@ static func _underframe(b: Builder, spec: Dictionary) -> void:
 			for s: float in [-1.0, 1.0]:
 				var out := Vector3.RIGHT*s
 				var wheel := axle + out*WHEEL_X
-				b.cylinder(wheel-out*0.078, wheel+out*0.078, 0.46, RUBBER, 16)
+				b.cylinder(wheel-out*0.078, wheel+out*0.078, 0.46, RUBBER, 32)
 				b.cylinder(wheel+out*0.078, wheel+out*0.094, 0.35, STEEL)
 				b.cylinder(axle+out*1.01, axle+out*1.22, 0.175, FRAME, 8)
 				b.cylinder(axle+out*1.22, axle+out*1.24, 0.095, STEEL, 8)
@@ -441,7 +441,7 @@ static func coal_wagon(livery: String = "baltic", variant: int = 0) -> ArrayMesh
 		b.box(Vector3(0, 1.91, 0), Vector3(2.96, 1.67, half*2.0-0.2), RUBBER)
 		for i in 8:
 			var z := (i-3.5)*(half-0.12)/4.0
-			b.cylinder(Vector3(0, 2.71, z), Vector3(0, 3.17+0.13*sin(i*7.0), z), 1.38, FRAME, 7, 0.42)
+			b.cylinder(Vector3(0, 2.71, z), Vector3(0, 3.17+0.13*sin(i*7.0), z), 1.38, FRAME, 18, 0.42)
 	return b.finish()
 
 

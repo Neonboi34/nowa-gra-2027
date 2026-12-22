@@ -10,6 +10,9 @@ signal edits_changed
 const REVEAL_WAIT_MS := 1500
 
 var region: Dictionary = {}
+const Track = preload("res://scripts/world/test_track.gd")
+var track_center := Vector2.ZERO
+var has_track := false
 var region_dir := ""
 var chunk_size := 256.0
 var bounds := Rect2()
@@ -98,6 +101,10 @@ func load_region(dir: String) -> bool:
 
 
 func _finish_load() -> bool:
+	var testbed := region_dir.ends_with("/test/testbed")
+	has_track = testbed or region_dir.ends_with("/normal/podlasie_south")
+	track_center = Track.TEST_CENTER if testbed else Track.CENTER
+	Terrain.track_center = track_center if has_track else Vector2.INF
 	_surfaces = region.get("surfaces", [])
 	edits = MapEdits.load_for(region_dir)
 	roads = edits.apply_roads(roads_base)
@@ -196,7 +203,7 @@ func _base_grid(r: Rect2, step: float) -> ArrayMesh:
 		for i in row:
 			var x := r.position.x + float(i) * step
 			var z := r.position.y + float(j) * step
-			verts.append(Vector3(x, Terrain.height(x, z), z))
+			verts.append(Vector3(x, Terrain.base_height(x, z), z))
 			normals.append(Terrain.normal(x, z, step))
 			uv.append(Vector2.ZERO)
 	for j in nz:
@@ -243,6 +250,10 @@ func chunk_at(pos: Vector3) -> WorldChunk:
 
 
 func surface_at(pos: Vector3) -> Dictionary:
+	if has_track and Track.GRAVEL.has_point(Vector2(pos.x, pos.z) - track_center):
+		return {"name": "gravel", "grip": 0.58, "roll": 2.8}
+	if has_track and Track.paved(Vector2(pos.x, pos.z), track_center):
+		return {"name": "asphalt", "grip": 1.0, "roll": 1.0}
 	var rd := nearest_road(pos, 14.0)
 	if not rd.is_empty():
 		var half: float = float(rd["edge"]["w"]) * 0.5
@@ -369,6 +380,13 @@ func chunk_path(k: Vector2i) -> String:
 	return path
 
 
+func _exit_tree() -> void:
+	# A track start can leave terrain jobs running during a quick restart.
+	for task in _pending.values():
+		WorkerThreadPool.wait_for_task_completion(task)
+	_pending.clear()
+
+
 func _build_task(k: Vector2i, path: String, ctx: Dictionary, with_src: bool, zones: Dictionary) -> void:
 	var t0 := Prof.t()
 	var txt := ""
@@ -389,6 +407,8 @@ func _build_task(k: Vector2i, path: String, ctx: Dictionary, with_src: bool, zon
 		if not zones.is_empty():
 			data["trees"] = _clear_items(data.get("trees", []), data["origin"], zones, 0.35, [])
 			data["props"] = _clear_items(data.get("props", []), data["origin"], zones, 0.3, CLEAR_KINDS)
+		if has_track:
+			Track.patch(data, track_center)
 		built = ChunkBuilder.build(data)
 		built["origin"] = data["origin"]
 		built["yard_anim"] = _yard_anim_points(data)

@@ -294,9 +294,9 @@ func _spawn_car(lane: int, d: float, p: Vector2, dir: Vector2) -> bool:
 		if pk["role"] != "police" or _patrol_ok():
 			break
 	if pk["role"] == "police" and not _patrol_ok():
-		pk = {"model": "hatch", "livery": "", "role": "traffic"}
+		pk = {"model": "klin", "livery": "", "role": "traffic"}
 	var police: bool = pk["role"] == "police"
-	var model: String = pk["model"] if not police else "sedan"
+	var model: String = pk["model"] if not police else "morawa"
 	if _occupied(p, 28.0 + float(VehicleModels.spec(model)["L"]) * 0.5):
 		return false
 	_seed += 1

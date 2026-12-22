@@ -1,4 +1,4 @@
-﻿extends SceneTree
+extends SceneTree
 
 var _failures: int = 0
 
@@ -37,11 +37,8 @@ func _check_site_occlusion() -> void:
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
-	if args.is_empty():
-		push_error("Pass the generated region directory after --.")
-		quit(1)
-		return
-	var region := args[0]
+	var testbed := args.is_empty()
+	var region := "res://data/worlds/test/testbed" if testbed else args[0]
 	var metadata: Variant = JSON.parse_string(FileAccess.get_file_as_string(region.path_join("region.json")))
 	if not metadata is Dictionary or not Terrain.load_region(region, metadata.get("terrain", {})):
 		push_error("Cannot load generated region terrain.")
@@ -64,6 +61,11 @@ func _run() -> void:
 			continue
 		var data: Dictionary = json
 		var records: Array = data.get("sites", [])
+		# The bundled testbed has standalone shops only. Exercise a shopfront
+		# in memory there, keeping explicit generated-region audits strict.
+		if testbed and walls == 0 and not records.is_empty() and not data.has("site_walls"):
+			data["site_walls"] = [[10, 20, 20, 20, 0, 3.2, "pharmacy", 0]]
+			print("Added one test shopfront in memory to ", file)
 		var fronts: Array = data.get("site_walls", [])
 		sites += records.size()
 		walls += fronts.size()

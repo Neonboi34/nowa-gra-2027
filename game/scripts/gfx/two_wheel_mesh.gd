@@ -16,7 +16,7 @@ func _quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, color: Color, normal:
 	_tri(a, c, d, color, normal)
 
 
-func _tube(a: Vector3, b: Vector3, r: float, role: String, sides := 5, caps := false) -> void:
+func _tube(a: Vector3, b: Vector3, r: float, role: String, sides := 10, caps := false) -> void:
 	var axis := (b - a).normalized()
 	var u := axis.cross(Vector3.UP if absf(axis.y) < 0.9 else Vector3.RIGHT).normalized() * r
 	var col := VehicleBody.role_color(role, 1.0, 0.0)
@@ -118,6 +118,18 @@ func _bicycle(variant: int, stem: Vector3) -> void:
 
 
 func _motor(id: String, stem: Vector3) -> void:
+	if id == "junak":
+		# Open tubular pillion rack, behind the saddle.
+		for side: float in [-1.0, 1.0]:
+			_tube(Vector3(side*0.119, 0.544, 0.601), Vector3(side*0.119, 0.798, 0.924), 0.015, "chrome")
+			_tube(Vector3(side*0.119, 0.743, 0.604), Vector3(side*0.119, 0.798, 0.924), 0.014, "chrome")
+		for i in 4:
+			var anchor := Vector3(0, 0.765+i*0.011, 0.737+i*0.061)
+			_tube(anchor-Vector3.RIGHT*0.119, anchor+Vector3.RIGHT*0.119, 0.012, "chrome")
+	elif id == "moto_old":
+		_shell([[-0.676, 0.18, 0.902, 0.927], [-0.613, 0.244, 0.92, 1.064], [-0.559, 0.202, 1.052, 1.127]], "glass")
+		for side: float in [-1.0, 1.0]:
+			_tube(Vector3(side*0.052, 0.835, -0.643), Vector3(side*0.197, 1.12, -0.566), 0.011, "chrome")
 	var scooter := id == "scooter"
 	var sport := id == "moto_sport"
 	var front := Vector3(0, 0.275, -0.65) if scooter else Vector3(0, 0.30, -0.72) if sport else Vector3(0, 0.31, -0.7)
@@ -180,7 +192,7 @@ func bars(half: float, scale_factor: float) -> ArrayMesh:
 
 
 func wheel(r: float, w: float, pedal: bool) -> ArrayMesh:
-	var segments := 16
+	var segments := 32
 	var rim := r * (0.887 if pedal else 0.713)
 	var inner := rim - r * 0.066
 	var half := w * 0.5
@@ -197,8 +209,8 @@ func wheel(r: float, w: float, pedal: bool) -> ArrayMesh:
 			var d := x * s
 			_quad(u * r + d, v * r + d, v * rim + d, u * rim + d, Color("#292930"), d)
 			_quad(u * rim + d, v * rim + d, v * inner + d, u * inner + d, metal, d)
-		if pedal or i % 2 == 0:
-			_tube(Vector3.ZERO, u * inner, 0.0055 if pedal else 0.021, "#a9afb8", 3 if pedal else 4)
+		if i % (2 if pedal else 4) == 0:
+			_tube(Vector3.ZERO, u * inner, 0.0055 if pedal else 0.021, "#a9afb8", 5 if pedal else 7)
 	var hub := Vector3.RIGHT * (half + 0.012)
 	_tube(-hub, hub, r * (0.093 if pedal else 0.31), "#595d66", 8, true)
 	return VehicleBody._surface(_v, _n, _c)

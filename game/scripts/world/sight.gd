@@ -221,6 +221,46 @@ static func density(p: Vector2, radius: float) -> float:
 	return score / maxf(total, 1.0)
 
 
+# Expand the footprint for balconies and the camera near plane. Start gaining
+# altitude before reaching the hard margin, including across chunk boundaries.
+static func camera_lift(eye_pos: Vector3, anticipate := true) -> float:
+	const MARGIN_XZ := 2.5
+	const APPROACH := 6.0
+	const ROOF_PAD := 5.0
+	var p := Vector2(eye_pos.x, eye_pos.z)
+	var pad := Vector2.ONE * APPROACH
+	var low := ((p - pad) / CELL).floor()
+	var high := ((p + pad) / CELL).floor()
+	var lift := 0.0
+	var checked := {}
+	for x in range(int(low.x), int(high.x) + 1):
+		for z in range(int(low.y), int(high.y) + 1):
+			var chunk: Dictionary = chunks.get(Vector2i(x >> 4, z >> 4), {})
+			if chunk.is_empty():
+				continue
+			var ids: PackedInt32Array = chunk["rcells"][(z & 15) * CELLS + (x & 15)]
+			for id in ids:
+				var key := Vector2i(chunk["uid"], id)
+				if checked.has(key):
+					continue
+				checked[key] = true
+				var ring: PackedVector2Array = chunk["rings"][id]
+				var roof := Terrain.height(ring[0].x, ring[0].y) + float(chunk["hts"][id])
+				var raise_by := roof + ROOF_PAD - eye_pos.y
+				if raise_by <= lift:
+					continue
+				var distance := APPROACH
+				if Geometry2D.is_point_in_polygon(p, ring):
+					distance = 0.0
+				else:
+					for i in ring.size():
+						var q := Geometry2D.get_closest_point_to_segment(p, ring[i - 1], ring[i])
+						distance = minf(distance, p.distance_to(q))
+				if anticipate or distance <= MARGIN_XZ:
+					lift = maxf(lift, raise_by * (1.0 - smoothstep(MARGIN_XZ, APPROACH, distance)))
+	return lift
+
+
 static func height_at(p: Vector2) -> float:
 	var ent: Dictionary = chunks.get(Vector2i(floori(p.x / CHUNK), floori(p.y / CHUNK)), {})
 	if ent.is_empty():

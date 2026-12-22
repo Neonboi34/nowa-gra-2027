@@ -40,10 +40,14 @@ func _inspect(built: Dictionary, label: String, minimum: Vector3, maximum: Vecto
 			var winding := (vertices[b] - vertices[a]).cross(vertices[c] - vertices[a])
 			geometry_valid = geometry_valid and normals[a].is_finite() and winding.dot(normals[a]) < 0.0
 		triangles += floori(indices.size() / 3.0)
+	# Facility pads extend to -0.85 m below grade. Check the visible top
+	# and the foundation separately so taller buildings still fail.
+	var foundation := maxf(-bounds.position.y, 0.0)
+	_check(foundation <= 0.851, label + " foundation depth")
 	var size := bounds.size
 	_check(has_vertices and geometry_valid and triangles > 0 and triangles <= 1400, label + " finite, outward-facing, low-poly mesh")
 	_check(size.is_finite() and size.x >= minimum.x and size.y >= minimum.y and size.z >= minimum.z, label + " minimum AABB")
-	_check(size.x <= maximum.x and size.y <= maximum.y and size.z <= maximum.z, label + " maximum AABB")
+	_check(size.x <= maximum.x and size.y - foundation <= maximum.y and size.z <= maximum.z, label + " maximum AABB")
 	var boxes: Array = built["colliders"]
 	_check(not boxes.is_empty(), label + " colliders")
 	for box: Dictionary in boxes:

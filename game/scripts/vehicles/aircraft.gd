@@ -258,7 +258,7 @@ func has_entry_door(_side := 0.0) -> bool:
 	return false
 
 
-func set_entry_door(_angle: float) -> void:
+func set_entry_door(_angle: float, _side := 0.0) -> void:
 	pass
 
 

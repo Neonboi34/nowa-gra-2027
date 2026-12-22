@@ -102,6 +102,9 @@ func _test_collision() -> void:
 		var props: Dictionary = built["props"]
 		var faces: PackedVector3Array = built["faces"]
 		var face_count := faces.size() - empty_faces.size()
+		var rails: PackedVector3Array = built["rail_faces"]
+		_check(rails.size() == (30 if kind == 69 else 0), "only the railing uses the vault collision layer")
+		face_count += rails.size()
 		var breakable := kind <= 58 or (kind >= 64 and kind <= 68)
 		var parts: Array = props["breakables"]
 		for entry: Dictionary in parts:

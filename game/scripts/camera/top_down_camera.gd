@@ -24,8 +24,11 @@ const CHASE_FOV := 42.0
 const CHASE_DIST := 0.72
 const CHASE_AHEAD := 0.13
 const CHASE_MAX_PITCH := 70.0
-const CHASE_OMEGA_FOOT := 3.4
-const CHASE_OMEGA_VEH := 2.2
+const CHASE_OMEGA_FOOT := 4.3
+const FOOT_TURN_DELAY := 0.19
+const FOOT_BACK_DELAY := 0.42
+const FOOT_TURN_LIMIT := 138.0
+const CHASE_OMEGA_VEH := 3.6
 const CHASE_FOOT_SPEED := 1.2
 const CHASE_VEH_SPEED := 1.5
 const CHASE_TIME := 0.6
@@ -67,6 +70,11 @@ const AIR_FAR_MAX := 4200.0
 const SAMPLE_FRACS: Array[float] = [0.0, 0.34, 0.67, 1.0]
 const SAMPLE_WEIGHTS: Array[float] = [2.0, 1.5, 1.0, 0.7]
 
+var _stride := Vector2.ZERO
+var _stride_time := 0.0
+var _frame_ahead := 0.0
+var _clearance_pitch := 0.0
+var _roof_lift := 0.0
 var target: Node3D
 var zoom := 1.0
 var _zoom_s := 1.0
@@ -78,6 +86,11 @@ var _iso_goal := 0.0
 var _iso_p := 0.0
 var _chase := false
 var _chase_p := 0.0
+var _drive_mix := 0.0
+var _road_pitch := -48.0
+var _drive_zoom := 0.0
+var _drive_trim := 0.0
+var _drive_side := 0.0
 var _chase_goal := 45.0
 var _yaw_vel := 0.0
 var _e := 0.0
@@ -145,6 +158,10 @@ func add_shake(amount: float) -> void:
 var _ground := 0.0
 
 
+func effective_zoom() -> float:
+	return _zoom_s
+
+
 func focus_height() -> float:
 	return _ground
 
@@ -190,7 +207,7 @@ func set_mode(m: int, instant := false) -> void:
 
 
 func _base_pitch() -> float:
-	return lerpf(iso_pitch, CHASE_PITCH, smoothstep(0.0, 1.0, _chase_p))
+	return lerpf(iso_pitch, lerpf(CHASE_PITCH, _road_pitch, _drive_mix), smoothstep(0.0, 1.0, _chase_p))
 
 
 func _base_fov() -> float:
@@ -214,6 +231,9 @@ func steep_amount() -> float:
 
 
 func adjust_tilt(amount: float) -> void:
+	if is_chase() and _drive_mix > 0.5:
+		_drive_trim = clampf(_drive_trim + amount * 32.0, -9.0, 12.0)
+		return
 	Settings.iso_tilt = clampf(Settings.iso_tilt + amount, 0.0, 1.0)
 	_tilt_dirty = true
 
@@ -343,13 +363,43 @@ func _tpos() -> Vector3:
 
 
 func snap() -> void:
+	_roof_lift = 0.0
+	_clearance_pitch = 0.0
+	_hold_heading()
+	_frame_ahead = CHASE_AHEAD if _current_vehicle() else 0.035
+	_shake = 0.0
+	_lead = Vector3.ZERO
 	if target:
-		_ground = _tpos().y
-		_fxz = Vector2(_tpos().x, _tpos().z)
-		_place(Vector2.ZERO)
+		var pos := target.global_position
+		_ground = pos.y
+		_fxz = Vector2(pos.x, pos.z)
+		_place(Vector2.ZERO, 0.0, true)
 
 
-func _place(shake_off: Vector2) -> void:
+# Check the actual boom after zoom, follow lag and look-ahead. The broad
+# neighbourhood scan alone can miss a facade between its sample distances.
+func _building_limit(actor: Vector3, eye: Vector3) -> float:
+	var span := Vector2(eye.x - actor.x, eye.z - actor.z)
+	var length := span.length()
+	if length < 0.1:
+		return INF
+	var origin := Vector2(actor.x, actor.z)
+	var steps := clampi(ceili(length / 0.45), 1, 96)
+	for i in range(1, steps + 1):
+		var t := float(i) / steps
+		var point := origin + span * t
+		var h := Sight.height_at(point)
+		if h <= 0.0:
+			continue
+		var roof := Terrain.height(point.x, point.y) + h + 1.0
+		if roof > lerpf(actor.y, eye.y, t):
+			# Stay on the player's side even when the roof exceeds boom length.
+			var gap := maxf(length * (i - 1.0) / steps - 2.1, 0.0)
+			return gap
+	return INF
+
+
+func _place(shake_off: Vector2, delta := 0.0, instant := false) -> void:
 	var e := _e
 	var pitch := lerpf(-90.0, pitch_for(_tilt, _base_pitch()), e)
 	var yaw := lerpf(0.0, _yaw, e)
@@ -360,11 +410,41 @@ func _place(shake_off: Vector2) -> void:
 		var alt := maxf(_dist * sin(deg_to_rad(-pitch)), 1.0)
 		_dist *= lerpf(1.0, clampf(_lift_s / alt, 1.0, LIFT_MAX), e)
 	var f := Vector3(_fxz.x + shake_off.x, _ground, _fxz.y + shake_off.y)
-	var ahead := CHASE_AHEAD * _dist * smoothstep(0.0, 1.0, _chase_p) * e * (1.0 - _tilt)
+	var ahead := _frame_ahead * _dist * smoothstep(0.0, 1.0, _chase_p) * e * (1.0 - _tilt)
 	if ahead > 0.0:
 		var yr := deg_to_rad(yaw)
 		f += Vector3(-sin(yr), 0.0, -cos(yr)) * ahead
-	global_position = f + global_basis.z * _dist
+	var eye := f + global_basis.z * _dist
+	if target and e > 0.0 and not interior and not _flying:
+		var actor := target.global_position if instant else _tpos()
+		var limit := _building_limit(actor + Vector3.UP, eye)
+		var offset := eye - actor
+		var span := Vector2(offset.x, offset.z).length()
+		if span > 0.001:
+			# Scale the complete horizontal offset so lateral lag cannot push
+			# the corrected eye back across a corner.
+			var ratio := minf(limit / span, 1.0)
+			var required := rad_to_deg(acos(cos(deg_to_rad(pitch)) * ratio)) if ratio < 1.0 else 0.0
+			_clearance_pitch = maxf(required, _clearance_pitch - 32.0 * delta)
+			if _clearance_pitch > -pitch + 0.001 and pitch > -89.999:
+				var scale_xz := cos(deg_to_rad(_clearance_pitch)) / cos(deg_to_rad(pitch))
+				rotation_degrees = Vector3(-_clearance_pitch, yaw, 0.0)
+				eye = actor + offset * Vector3(scale_xz, 1.0, scale_xz)
+				eye.y += _dist * (sin(deg_to_rad(_clearance_pitch)) - sin(deg_to_rad(-pitch)))
+	else:
+		_clearance_pitch = 0.0
+	# Check the final eye even at vertical pitch, where the boom has no XZ span.
+	if target and not interior and not _flying:
+		var needed := Sight.camera_lift(eye)
+		_roof_lift = maxf(needed, move_toward(_roof_lift, 0.0, 12.0 * delta))
+		if _roof_lift > 0.0:
+			var boom := global_basis.z * _dist + Vector3.UP * _roof_lift
+			eye.y += _roof_lift
+			_dist = boom.length()
+			rotation_degrees = Vector3(-rad_to_deg(asin(clampf(boom.y / _dist, 0.0, 1.0))), yaw, 0.0)
+	else:
+		_roof_lift = 0.0
+	global_position = eye
 
 
 func _process(delta: float) -> void:
@@ -494,7 +574,23 @@ func _camera_step(delta: float) -> void:
 		zoom = clampf(zoom - delta * 0.8, zoom_min, zoom_max)
 	elif Input.is_action_pressed("zoom_out") and not Input.is_mouse_button_pressed(MOUSE_BUTTON_WHEEL_DOWN):
 		zoom = clampf(zoom + delta * 0.8, zoom_min, zoom_max)
-	_zoom_s = lerpf(_zoom_s, zoom, 1.0 - exp(-8.0 * delta))
+	var v := _current_vehicle()
+	var driving := v != null and not (v is Aircraft) and not interior
+	var speed := Vector2(v.linear_velocity.x, v.linear_velocity.z).length() if driving else 0.0
+	var cruise := smoothstep(3.0, 22.0, speed)
+	if driving:
+		# Open the view along a straight road. Recover peripheral vision in tight turns.
+		var turn := smoothstep(0.22, 1.05, absf(v.angular_velocity.y))
+		var backing := smoothstep(0.0, 3.0, v.linear_velocity.dot(v.global_basis.z))
+		var desired := lerpf(lerpf(-46.0, -40.0, cruise), -57.0, maxf(turn, backing))
+		desired = clampf(desired - _drive_trim, -64.0, -36.0)
+		_road_pitch = lerpf(_road_pitch, desired, 1.0 - exp(-2.8 * delta))
+	else:
+		_drive_trim = 0.0
+		_drive_side = 0.0
+	_drive_mix = lerpf(_drive_mix, 1.0 if driving and _chase else 0.0, 1.0 - exp(-3.5 * delta))
+	_drive_zoom = lerpf(_drive_zoom, 0.76 + 0.12 * cruise if driving else 0.0, 1.0 - exp(-4.0 * delta))
+	_zoom_s = lerpf(_zoom_s, maxf(zoom, _drive_zoom), 1.0 - exp(-8.0 * delta))
 	_tilt_step(delta)
 	_iso_p = move_toward(_iso_p, _iso_goal, delta / maxf(iso_time, 0.01))
 	_e = smoothstep(0.0, 1.0, _iso_p)
@@ -505,13 +601,6 @@ func _camera_step(delta: float) -> void:
 	_chase_yaw_step(delta)
 	var vel := Vector3.ZERO
 	var want_h := base_height
-	var v: Vehicle = null
-	if target is Player and (target as Player).vehicle:
-		v = (target as Player).vehicle
-	elif target is Player and (target as Player).riding:
-		v = (target as Player).riding
-	elif target is Vehicle:
-		v = target as Vehicle
 	var ac := v as Aircraft
 	var cap := max_height
 	var lead_k := lead
@@ -523,24 +612,44 @@ func _camera_step(delta: float) -> void:
 		lead_k = AIR_LEAD
 	elif v:
 		vel = v.linear_velocity
-		want_h = vehicle_height + vel.length() * speed_height
+		want_h = vehicle_height + Vector2(vel.x, vel.z).length() * speed_height
 	_flying = ac != null and ac.airborne
 	_air_alt = lerpf(_air_alt, maxf(ac.altitude, 0.0) if ac else 0.0, 1.0 - exp(-3.0 * delta))
 	if interior:
 		want_h = interior_height
 	want_h = minf(want_h, cap)
 	_height = lerpf(_height, want_h, 1.0 - exp(-(height_sharpness * (0.8 if ac else 1.0)) * delta))
-	_lead = _lead.lerp(Vector3(vel.x, 0, vel.z) * lead_k, 1.0 - exp(-2.0 * delta))
+	var ahead := Vector3(vel.x, 0, vel.z) * lead_k
+	# Limit displacement at close zoom, including the transition out of a car.
+	var framing := CHASE_AHEAD if v else 0.035
+	if driving:
+		framing = lerpf(0.06, CHASE_AHEAD, cruise) * (1.0 - smoothstep(0.0, 3.0, vel.dot(v.global_basis.z)))
+	var response := 3.5
+	var follow := follow_sharpness
+	if not v and target is Player:
+		var player := target as Player
+		if not player.dead and not player.rolling() and not player.velocity.is_zero_approx():
+			var actual := player.get_real_velocity()
+			var planar := Vector3(actual.x, 0, actual.z).limit_length(player.run_speed)
+			ahead = planar * (0.12 if player.aiming or interior else 0.26)
+			if not player.aiming and not interior:
+				framing += 0.035 * smoothstep(player.walk_speed, player.run_speed, planar.length())
+		response = 10.0 if ahead.dot(_lead) <= 0.0 else 6.0
+		follow = 18.0
+	_frame_ahead = lerpf(_frame_ahead, framing, 1.0 - exp(-4.0 * delta))
+	if not ac:
+		var visible_span := 2.0 * _dist * tan(deg_to_rad(fov * 0.5))
+		ahead = ahead.limit_length(visible_span * (0.20 if v else 0.10))
+	_lead = _lead.lerp(ahead, 1.0 - exp(-response * delta))
 	var goal := _tpos() + _lead
-	var k := 1.0 - exp(-follow_sharpness * delta)
+	var k := 1.0 - exp(-follow * delta)
 	var shake_off := Vector2.ZERO
 	if _shake > 0.01:
 		shake_off = Vector2(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1)) * _shake * 0.6
 		_shake = maxf(0.0, _shake - delta * 2.5)
 	_ground = lerpf(_ground, _tpos().y, 1.0 - exp(-(6.0 if ac else 3.0) * delta))
 	_fxz = Vector2(lerpf(_fxz.x, goal.x, k), lerpf(_fxz.y, goal.z, k))
-	_place(shake_off)
-	_fxz += shake_off
+	_place(shake_off, delta)
 	var want_far := AIR_FAR_MIN
 	if ac:
 		want_far = clampf((_dist + _air_alt) * 2.4 + 400.0, AIR_FAR_MIN, AIR_FAR_MAX)
@@ -569,31 +678,75 @@ static func chase_goal_for(vel: Vector2, fwd: Vector2, cur_deg: float, goal_deg:
 
 static func spring_angle(cur: float, vel: float, goal: float, omega: float, delta: float) -> Vector2:
 	var d := wrapf(goal - cur, -180.0, 180.0)
-	var acc := omega * omega * d - 2.0 * omega * vel
-	vel += acc * delta
-	return Vector2(cur + vel * delta, vel)
+	# Exact critically damped solution, in degrees and seconds.
+	var decay := exp(-omega * delta)
+	var c := vel - omega * d
+	return Vector2(cur + d + (c * delta - d) * decay, (vel - omega * c * delta) * decay)
+
+
+func _hold_heading() -> void:
+	_stride = Vector2.ZERO
+	_stride_time = 0.0
+	_chase_goal = _yaw
+	_yaw_vel = 0.0
+
+
+func _follow_stride(player: Player, delta: float) -> bool:
+	var intent := player.move_intent
+	if player.aiming or player.dead or player.rolling() or intent.length() < 0.25:
+		_hold_heading()
+		return false
+	var direction := intent.normalized()
+	if _stride.dot(direction) < 0.86:
+		_hold_heading()
+		_stride = direction
+	var actual := player.get_real_velocity()
+	if Vector2(actual.x, actual.z).dot(direction) < CHASE_FOOT_SPEED:
+		_hold_heading()
+		return false
+	_stride_time += delta
+	var forward := Vector2.UP.rotated(-deg_to_rad(_yaw))
+	var delay := FOOT_BACK_DELAY if forward.dot(direction) < -0.5 else FOOT_TURN_DELAY
+	return _stride_time >= delay
 
 
 func _chase_yaw_step(delta: float) -> void:
 	if not _chase or target == null or interior or _yaw_p < 1.0 or _iso_goal < 0.5:
-		_yaw_vel = 0.0
+		_hold_heading()
 		return
 	var v := _current_vehicle()
 	var vel := Vector2.ZERO
 	var fwd := Vector2.ZERO
-	var aiming := false
 	if v:
+		_stride = Vector2.ZERO
 		vel = Vector2(v.linear_velocity.x, v.linear_velocity.z)
 		var f := -v.global_basis.z
 		fwd = Vector2(f.x, f.z).normalized()
+		if vel.dot(fwd) < -0.15:
+			_hold_heading()
+			return
+	elif target is Player:
+		var player := target as Player
+		if not _follow_stride(player, delta):
+			return
+		# Wall sliding must not steer the view.
+		vel = player.move_intent.normalized() * player.walk_speed
 	elif target is CharacterBody3D:
 		var b := target as CharacterBody3D
 		vel = Vector2(b.velocity.x, b.velocity.z)
-		if target is Player:
-			aiming = (target as Player).aiming
 	var omega := CHASE_OMEGA_VEH if v else CHASE_OMEGA_FOOT
-	_chase_goal = chase_goal_for(vel, fwd, _yaw, _chase_goal, v != null, aiming)
+	_chase_goal = chase_goal_for(vel, fwd, _yaw, _chase_goal, v != null, false)
+	if v and not (v is Aircraft) and not fwd.is_zero_approx():
+		# Pick the closer rear quarter once. Swapping shoulders mid-turn is disorienting.
+		var heading := rad_to_deg(atan2(-fwd.x, -fwd.y))
+		if _drive_side == 0.0:
+			_drive_side = -1.0 if wrapf(_yaw - heading, -180.0, 180.0) < 0.0 else 1.0
+		var quarter := 23.0 * (1.0 - smoothstep(2.0, 11.0, vel.length()))
+		_chase_goal = heading + _drive_side * quarter
 	var r := spring_angle(_yaw, _yaw_vel, _chase_goal, omega, minf(delta, 0.1))
+	if not v:
+		r.x = clampf(r.x, _yaw - FOOT_TURN_LIMIT * delta, _yaw + FOOT_TURN_LIMIT * delta)
+		r.y = clampf(r.y, -FOOT_TURN_LIMIT, FOOT_TURN_LIMIT)
 	_yaw = r.x
 	_yaw_vel = r.y
 	_yaw_goal = _yaw
@@ -601,7 +754,7 @@ func _chase_yaw_step(delta: float) -> void:
 
 
 func _tilt_goal() -> float:
-	var g := Settings.iso_tilt
+	var g := Settings.iso_tilt * (1.0 - _drive_mix)
 	if Settings.iso_auto_tilt:
 		g = maxf(g, _steep)
 	return g
@@ -638,7 +791,7 @@ func _steep_step(delta: float) -> void:
 		return
 	_steep_t = STEEP_CHECK
 	var scan := _scan_occluders()
-	_steep_raw = steep_for(scan.x, _base_pitch(), lerpf(STEEP_MAX_PITCH, CHASE_MAX_PITCH, smoothstep(0.0, 1.0, _chase_p)))
+	_steep_raw = steep_for(scan.x, _base_pitch(), lerpf(STEEP_MAX_PITCH, lerpf(CHASE_MAX_PITCH, 59.0, _drive_mix), smoothstep(0.0, 1.0, _chase_p)))
 	_lift_raw = scan.y
 	var r := steep_goal_step(_steep, _steep_raw, _steep_hold, STEEP_CHECK)
 	_steep = r.x

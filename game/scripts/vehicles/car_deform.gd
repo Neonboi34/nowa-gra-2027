@@ -169,7 +169,7 @@ func _capture(body: MeshInstance3D) -> bool:
 		for q in verts:
 			bottom = minf(bottom, q.y)
 		_skins.append({"mi": mi, "mesh": m, "orig": verts, "verts": verts.duplicate(), "cols": arr[Mesh.ARRAY_COLOR],
-			"onrm": _face_normals(verts), "bottom": bottom})
+			"shading": arr[Mesh.ARRAY_NORMAL], "onrm": _face_normals(verts), "bottom": bottom})
 	return not _skins.is_empty()
 
 
@@ -197,11 +197,13 @@ func _refine(s: Dictionary, c: Vector2, r: float) -> void:
 	var orig: PackedVector3Array = s["orig"]
 	var verts: PackedVector3Array = s["verts"]
 	var cols: PackedColorArray = s["cols"]
+	var shading: PackedVector3Array = s["shading"]
 	var l2 := MAX_EDGE * MAX_EDGE
 	for _pass in 6:
 		var no := PackedVector3Array()
 		var nv := PackedVector3Array()
 		var nc := PackedColorArray()
+		var ns := PackedVector3Array()
 		var changed := false
 		for t in range(0, orig.size() - 2, 3):
 			var o0 := orig[t]
@@ -220,6 +222,8 @@ func _refine(s: Dictionary, c: Vector2, r: float) -> void:
 				nc.append(cols[t])
 				nc.append(cols[t + 1])
 				nc.append(cols[t + 2])
+				for j in 3:
+					ns.append(shading[t + j])
 				continue
 			var po: Array[Vector3] = [o0, o1, o2]
 			var split: Array[bool] = [s0, s1, s2]
@@ -254,11 +258,17 @@ func _refine(s: Dictionary, c: Vector2, r: float) -> void:
 					no.append(po[ei] if ei < 3 else mo[ei - 3])
 					nv.append(pv[ei] if ei < 3 else mv[ei - 3])
 					nc.append(pc[ei] if ei < 3 else mc[ei - 3])
+					if ei < 3:
+						ns.append(shading[t + ei])
+					else:
+						ns.append((shading[t + ei - 3] + shading[t + (ei + 1) % 3]).normalized())
 		orig = no
 		verts = nv
 		cols = nc
+		shading = ns
 		if not changed or orig.size() > MAX_VERTS:
 			break
+	s["shading"] = shading
 	s["orig"] = orig
 	s["verts"] = verts
 	s["cols"] = cols
@@ -314,9 +324,13 @@ func _commit_skin(s: Dictionary) -> void:
 	var onrm: PackedVector3Array = s["onrm"]
 	var out_v := verts.duplicate()
 	var out_c := cols.duplicate()
-	var norms := PackedVector3Array()
-	norms.resize(verts.size())
+	# Retain the original curved finish wherever the impact left a face intact.
+	var shading: PackedVector3Array = s["shading"]
+	var orig: PackedVector3Array = s["orig"]
+	var norms := shading.duplicate()
 	for t in range(0, verts.size() - 2, 3):
+		if verts[t] == orig[t] and verts[t+1] == orig[t+1] and verts[t+2] == orig[t+2]:
+			continue
 		var n := _face_n(verts[t], verts[t + 1], verts[t + 2])
 		var on := onrm[t / 3]
 		if n.length_squared() < 1e-12:

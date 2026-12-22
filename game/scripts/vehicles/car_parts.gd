@@ -13,6 +13,7 @@ const SUSP_C := 19.0
 
 static var _cycle_material: StandardMaterial3D
 static var _rubber: StandardMaterial3D
+static var _alloy: StandardMaterial3D
 static var _trim: StandardMaterial3D
 static var _chrome: StandardMaterial3D
 static var _glass: StandardMaterial3D
@@ -75,7 +76,11 @@ func setup(v: Vehicle) -> void:
 		var hx: float = ax["x"]
 		var pair: int = ax["pair"]
 		var wk := "wheel_%.2f_%.2f" % [r, float(ax["w"]) * (2.2 if ax["dual"] else 1.0)]
-		if v.two_wheel:
+		if VehicleBody.COACHWORK.has(v.model):
+			wk = "rim_" + v.model
+			if not _cache.has(wk):
+				_cache[wk] = _wheel_mesh(r, ax["w"], v.model)
+		elif v.two_wheel:
 			wk = "cycle_%.6f_%.6f" % [r, float(ax["w"])]
 			if not _cache.has(wk):
 				_cache[wk] = TwoWheelMesh.new().wheel(r, ax["w"], v.kind == "bike")
@@ -90,20 +95,36 @@ func setup(v: Vehicle) -> void:
 				mi.name = "wheel_front" if pair == 0 else "wheel_rear"
 			else:
 				mi.rotation = Vector3(0, 0, PI * 0.5)
+				if VehicleBody.COACHWORK.has(v.model):
+					mi.material_override = _alloy
 			if pair < 0:
 				extras.append(mi)
 				continue
 			parts.append({"kind": WHEEL, "node": mi, "pos": mi.position, "hp": PART_HP[WHEEL] * hpk, "index": pair * 2 + si, "lie": r * 0.35, "single": hx == 0.0, "half_width": float(ax["w"]) * 0.5, "r": r, "spin": 0.0})
 	var bs: Dictionary = sp["bumpers"]
 	if bs["style"] != "none":
-		var bk := "bumper_%.2f" % float(bs["w"])
+		var shaped := VehicleBody.COACHWORK.has(v.model)
+		var bk := "bumper_" + v.model if shaped else "bumper_%.2f" % float(bs["w"])
 		if not _cache.has(bk):
-			var bm := BoxMesh.new()
-			bm.size = Vector3(float(bs["w"]), 0.2, 0.2)
-			_cache[bk] = bm
+			var half := float(bs["w"]) * 0.5
+			var depth := 0.56 if v.model == "zuk_a" else 0.23
+			if v.model in ["plus", "luk", "beskid", "zar_am", "smuga", "perla", "fala"]:
+				half *= 0.88
+				depth = 0.355
+			elif v.model in ["kropka", "szostka", "stratos", "bursztyn", "bawaria", "fala_s", "mazur"]:
+				half *= 0.94
+				depth = 0.29
+			var height := 0.058 if v.model == "brzdac" else 0.076
+			_cache[bk] = _rounded_part(half, height, -0.072, depth, depth * 0.49) if shaped else _rounded_part(half, 0.1, -0.1, 0.1, 0.067)
 		var bumper: Mesh = _cache[bk]
 		for bz in bs["z"]:
-			var mi := _mesh(bumper, _chrome if bs["style"] == "chrome" else _trim, Vector3(0, bs["y"], bz))
+			var bumper_y: float = 0.39 if v.model == "sport" else bs["y"]
+			var finish := _chrome if bs["style"] == "chrome" or v.model == "sport" else _trim
+			if v.model in ["luk", "morawa_rs", "perla", "smuga", "bawaria", "stolica_gt", "kropka", "szostka", "fala", "fala_s", "plus"]:
+				finish = _paint
+			var mi := _mesh(bumper, finish, Vector3(0, bumper_y, bz))
+			if shaped and bz > 0.0:
+				mi.rotation.y = PI
 			parts.append({"kind": BUMPER, "node": mi, "pos": mi.position, "hp": PART_HP[BUMPER] * hpk, "lie": 0.1})
 	for mp: Array in sp["mirrors"]:
 		var pos := Vector3(mp[0], mp[1], mp[2])
@@ -113,6 +134,10 @@ func setup(v: Vehicle) -> void:
 			var bars: Array = sp["ride"]["bars"]
 			mount = _bars.position + Vector3.RIGHT * side * (float(bars[2]) - 0.061 * float(sp["visual_scale"]))
 			pos.y = maxf(pos.y, mount.y + 0.13)
+		elif v.model in ["stolica_gt", "morawa_rs"]:
+			var gt := v.model == "stolica_gt"
+			mount = Vector3(side * 0.92, 1.025 if gt else 1.143, -0.811 if gt else -1.13)
+			pos = mount + Vector3(side * 0.246, 0.159, 0)
 		else:
 			var belt: float = sp["belt"]
 			var half := VehicleModels.surface_half(sp, pos.z, belt)
@@ -120,7 +145,7 @@ func setup(v: Vehicle) -> void:
 		var key := "mirror_%s_%s" % [v.model, side]
 		if not _cache.has(key):
 			_cache[key] = _mirror_mesh(mount - pos)
-		var mi := _mesh(_cache[key], _paint, pos)
+		var mi := _mesh(_cache[key], _chrome if v.model == "brzdac" else _paint, pos)
 		if v.two_wheel:
 			mi.reparent(_bars, false)
 			mi.position -= _bars.position
@@ -132,14 +157,46 @@ func setup(v: Vehicle) -> void:
 	heads_left = v.lamp_heads().size()
 
 
+# Horizontal contours keep the end caps planar while rolling both edges.
+static func _rounded_part(half: float, height: float, front: float, back: float, radius: float) -> ArrayMesh:
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var cols := PackedColorArray()
+	var prev := PackedVector3Array()
+	var bevel := minf(height * 0.42, radius * 0.64)
+	for row: Vector2 in [Vector2(-1, 1), Vector2(-0.88, 0.28), Vector2(-0.58, 0),
+			Vector2(0.58, 0), Vector2(0.88, 0.28), Vector2(1, 1)]:
+		var inset := row.y * bevel
+		var outline := VehicleBody._ring(-half+inset, half-inset, front+inset, back-inset,
+			radius-inset, 6, PackedFloat32Array(), PackedInt32Array())
+		var ring := PackedVector3Array()
+		for p in outline:
+			ring.append(Vector3(p.x, row.x*height, p.y))
+		var center := Vector3(0, row.x*height, (front+back)*0.5)
+		for i in ring.size():
+			var j := (i+1) % ring.size()
+			if absf(row.x) == 1.0:
+				VehicleBody._tri(verts, norms, cols, center, ring[i], ring[j], Color.WHITE, Vector3.UP*row.x)
+			if not prev.is_empty():
+				var n := (ring[j]-ring[i]).cross(ring[i]-prev[i]).normalized()
+				_quad(verts, norms, cols, prev[i], prev[j], ring[j], ring[i], -n, Color.WHITE)
+		prev = ring
+	return VehicleBody._surface(verts, norms, cols)
+
+
 static func _mirror_mesh(offset: Vector3) -> ArrayMesh:
-	var housing := BoxMesh.new()
-	housing.size = Vector3(0.16, 0.09, 0.13)
-	var stalk := BoxMesh.new()
-	stalk.size = Vector3(0.038, 0.038, offset.length())
+	var housing := _rounded_part(0.08, 0.045, -0.065, 0.065, 0.048)
+	var stalk := CylinderMesh.new()
+	stalk.top_radius = 0.015
+	stalk.bottom_radius = 0.023
+	stalk.height = offset.length()
+	stalk.radial_segments = 10
+	stalk.rings = 0
 	var surface := SurfaceTool.new()
 	surface.append_from(housing, 0, Transform3D.IDENTITY)
-	surface.append_from(stalk, 0, Transform3D(Basis.looking_at(offset), offset * 0.5))
+	# CylinderMesh is indexed. Include the housing in that same index buffer.
+	surface.index()
+	surface.append_from(stalk, 0, Transform3D(Basis(Quaternion(Vector3.UP, offset.normalized())), offset * 0.5))
 	return surface.commit()
 
 
@@ -150,6 +207,9 @@ static func _shared() -> void:
 	_rubber.albedo_color = Color(0.07, 0.07, 0.08)
 	_rubber.roughness = 0.9
 	_rubber.vertex_color_use_as_albedo = true
+	_alloy = StandardMaterial3D.new()
+	_alloy.vertex_color_use_as_albedo = true
+	_alloy.roughness = 0.54
 	_trim = StandardMaterial3D.new()
 	_trim.albedo_color = Color(0.17, 0.17, 0.18)
 	_trim.roughness = 0.7
@@ -167,17 +227,23 @@ static func _shared() -> void:
 	_shard_mesh.size = Vector3(0.09, 0.015, 0.07)
 
 
-static func _wheel_mesh(r: float, w: float) -> ArrayMesh:
-	var segs := 10
+static func _wheel_mesh(r: float, w: float, model := "") -> ArrayMesh:
+	var segs := 40 if model != "" else 28
 	var spoked := w < 0.08
 	if spoked:
-		segs = 12
+		segs = 24
 	var hw := w * 0.5
+	var tread := hw if spoked else hw * 0.73
 	var tyre := Color(0.07, 0.07, 0.08)
-	var wall := Color(0.13, 0.13, 0.14)
+	var wall := Color(0.065, 0.069, 0.077)
 	var rim := Color(0.62, 0.63, 0.66)
 	var hub := Color(0.16, 0.16, 0.17)
 	var rr := r * 0.62
+	if model in ["luk", "morawa_rs", "smuga", "bawaria", "stolica_gt", "zar_am"]:
+		rr = r * 0.735
+		rim = Color("#a4b0ba")
+	elif model in ["brzdac", "bis", "kant", "kant_k", "tik"]:
+		rr = r * 0.56
 	var hr := r * 0.22
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
@@ -188,7 +254,7 @@ static func _wheel_mesh(r: float, w: float) -> ArrayMesh:
 		var c0 := Vector2(cos(a0), sin(a0))
 		var c1 := Vector2(cos(a1), sin(a1))
 		var nm := Vector3(cos((a0 + a1) * 0.5), 0.0, sin((a0 + a1) * 0.5))
-		_quad(verts, norms, cols, Vector3(c0.x * r, -hw, c0.y * r), Vector3(c1.x * r, -hw, c1.y * r), Vector3(c1.x * r, hw, c1.y * r), Vector3(c0.x * r, hw, c0.y * r), nm, tyre)
+		_quad(verts, norms, cols, Vector3(c0.x * r, -tread, c0.y * r), Vector3(c1.x * r, -tread, c1.y * r), Vector3(c1.x * r, tread, c1.y * r), Vector3(c0.x * r, tread, c0.y * r), nm, tyre)
 		for sgn in [-1.0, 1.0]:
 			var y: float = sgn * hw
 			var ny := Vector3(0.0, sgn, 0.0)
@@ -203,12 +269,49 @@ static func _wheel_mesh(r: float, w: float) -> ArrayMesh:
 					var tp := Vector3(-c0.y, 0.0, c0.x) * 0.012
 					_quad(verts, norms, cols, sp * r * 0.1 + tp + Vector3(0.0, ys, 0.0), sp * r2 + tp + Vector3(0.0, ys, 0.0), sp * r2 - tp + Vector3(0.0, ys, 0.0), sp * r * 0.1 - tp + Vector3(0.0, ys, 0.0), ny, rim)
 				continue
+			var u := Vector3(c0.x, 0, c0.y)
+			var v := Vector3(c1.x, 0, c1.y)
+			var shoulder := r * 0.91
+			var edge := r * 0.978
+			var lip := ny * (hw + 0.004)
+			_quad(verts, norms, cols, u*r + ny*tread, v*r + ny*tread,
+				v*edge + ny*hw*0.93, u*edge + ny*hw*0.93, (nm + ny*0.42).normalized(), tyre)
+			_quad(verts, norms, cols, u*edge + ny*hw*0.93, v*edge + ny*hw*0.93,
+				v*shoulder + ny*hw, u*shoulder + ny*hw, (ny + nm*0.44).normalized(), wall)
+			_quad(verts, norms, cols, u*rr + ny*hw, v*rr + ny*hw, v*rr + lip, u*rr + lip, nm, rim)
 			var yr: float = y + sgn * 0.004
-			_quad(verts, norms, cols, Vector3(c0.x * r, y, c0.y * r), Vector3(c1.x * r, y, c1.y * r), Vector3(c1.x * rr, y, c1.y * rr), Vector3(c0.x * rr, y, c0.y * rr), ny, wall)
-			_quad(verts, norms, cols, Vector3(c0.x * rr, yr, c0.y * rr), Vector3(c1.x * rr, yr, c1.y * rr), Vector3(c1.x * hr, yr, c1.y * hr), Vector3(c0.x * hr, yr, c0.y * hr), ny, rim)
+			_quad(verts, norms, cols, u*shoulder + ny*hw, v*shoulder + ny*hw, Vector3(c1.x * rr, y, c1.y * rr), Vector3(c0.x * rr, y, c0.y * rr), ny, wall)
+			if model != "":
+				var sector := i >> 1
+				var mid := rr * (0.79 if model == "brzdac" else 0.89)
+				var spoke := Color("#bf934e") if model in ["zar", "zar_am"] else rim
+				var inset := hub if sector % 2 == 0 else spoke
+				if model == "brzdac":
+					inset = Color("#d5d3c7") if sector % 4 != 0 else Color("#646464")
+				elif model == "sport":
+					inset = Color("#e6d9bb")
+				elif model in ["kant", "kant_k", "jamnik", "bis", "tik", "zajac"]:
+					inset = Color("#d4d0c7") if sector % 4 != 0 else hub
+				elif model == "stolica_gt":
+					inset = Color("#d5c6a9") if sector % 4 < 3 else hub
+				elif model == "morawa_rs":
+					inset = Color("#515967") if sector % 2 == 0 else hub
+				elif model in ["grot", "stratos"]:
+					inset = spoke if sector % 4 < 2 else hub
+				elif model in ["zuk_a", "szlak_s", "piatka", "lipa", "borewicz", "mazur_s", "mazur_k"]:
+					inset = Color("#98a1aa") if sector % 4 < 2 else rim
+				_quad(verts, norms, cols, Vector3(c0.x*rr,yr,c0.y*rr), Vector3(c1.x*rr,yr,c1.y*rr),
+					Vector3(c1.x*mid,yr,c1.y*mid), Vector3(c0.x*mid,yr,c0.y*mid), ny, rim)
+				var dish := ny * (hw - r*0.083)
+				_quad(verts, norms, cols, u*mid + lip, v*mid + lip, v*mid + dish, u*mid + dish, -nm, rim)
+				_quad(verts, norms, cols, u*mid + dish, v*mid + dish, v*hr + lip, u*hr + lip,
+					(ny + nm*0.22).normalized(), inset)
+			else:
+				_quad(verts, norms, cols, Vector3(c0.x * rr, yr, c0.y * rr), Vector3(c1.x * rr, yr, c1.y * rr), Vector3(c1.x * hr, yr, c1.y * hr), Vector3(c0.x * hr, yr, c0.y * hr), ny, rim)
 			var yh: float = y + sgn * 0.008
 			var h0 := Vector3(c0.x * hr, yh, c0.y * hr)
 			var h1 := Vector3(c1.x * hr, yh, c1.y * hr)
+			_quad(verts, norms, cols, u*hr + lip, v*hr + lip, h1, h0, nm, rim)
 			if (h1 - Vector3(0.0, yh, 0.0)).cross(h0 - Vector3(0.0, yh, 0.0)).dot(ny) < 0.0:
 				var t := h0
 				h0 = h1
@@ -330,7 +433,10 @@ func suspend(tilt: Transform3D, dt: float, snap: bool) -> bool:
 		var target := 0.0
 		if upright:
 			var w := tilt * Vector3(node.position.x, 0.0, node.position.z)
-			target = clampf((Terrain.height(w.x, w.z) - w.y) / up.y, -SUSP_DOWN, SUSP_UP)
+			var axis_y := (tilt.basis * node.basis.y).y
+			var edge := float(p["half_width"]) * absf(axis_y)
+			var floor_y := WorldChunk.ground_height(w.x, w.z)
+			target = clampf((floor_y + edge - w.y) / up.y, -SUSP_DOWN, SUSP_UP)
 		var t := travel[i]
 		if snap:
 			t = target
@@ -348,7 +454,7 @@ func suspend(tilt: Transform3D, dt: float, snap: bool) -> bool:
 		t = clampf(t, -SUSP_DOWN, SUSP_UP)
 		travel[i] = t
 		var pos := node.position
-		pos.y = float(p["pos"].y) + t
+		pos.y = float(p["pos"].y) + maxf(t, target - 0.006)
 		node.position = pos
 	return moving
 

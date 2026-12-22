@@ -826,16 +826,17 @@ func separate_from(p: Vector2, min_d: float) -> void:
 	global_position = Vector3(out.x, global_position.y, out.y)
 
 
-func shove(by: Vector2) -> void:
-	if mode == Mode.SIT or state != State.WALK:
-		return
+func shove(by: Vector2) -> bool:
+	if mode == Mode.SIT or state == State.DOWN or state == State.KNOCKED:
+		return false
 	var out := pos2() + by
 	if Sight.inside_building(out):
-		return
-	if manager.on_road(out) and not crossing():
-		return
+		return false
+	if manager.on_road(out) and not crossing() and not manager.on_road(pos2()):
+		return false
 	_pos = out
 	global_position = Vector3(out.x, global_position.y, out.y)
+	return true
 
 
 func _recover_building(delta: float) -> bool:

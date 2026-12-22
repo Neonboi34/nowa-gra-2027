@@ -11,8 +11,8 @@ enum CamMode { TOP, ISO, CHASE, COUNT }
 
 const CAM_REV := 3
 
-static var pixel := 360
-static var style := 2
+static var pixel := 0
+static var style := LookStyle.INK
 static var volume := 0.8
 static var radio_volume := 0.4
 static var ambient_volume := 0.6
@@ -36,14 +36,8 @@ static var difficulty := Difficulty.NORMAL
 static func load_all() -> void:
 	var cf := ConfigFile.new()
 	if cf.load(PATH) == OK:
-		pixel = int(cf.get_value("video", "pixel", pixel))
 		fullscreen = bool(cf.get_value("video", "fullscreen", fullscreen))
 		vsync = bool(cf.get_value("video", "vsync", vsync))
-		style = clampi(int(cf.get_value("video", "style", style)), 0, LookStyle.COUNT - 1)
-		if int(cf.get_value("video", "style_rev", 0)) < 1 and style == LookStyle.CRISP:
-			style = LookStyle.INK
-		outline = bool(cf.get_value("video", "outline", outline))
-		char_read = clampi(int(cf.get_value("video", "char_read", char_read)), 0, 2)
 		look = bool(cf.get_value("video", "look", look))
 		grass_quality = clampi(int(cf.get_value("video", "grass", grass_quality)), 0, 3)
 		sight = bool(cf.get_value("video", "sight", sight))
@@ -62,8 +56,11 @@ static func load_all() -> void:
 		adaptive_difficulty = bool(cf.get_value("gameplay", "adaptive_difficulty", true))
 		var preset: Variant = cf.get_value("gameplay", "difficulty", Difficulty.NORMAL)
 		difficulty = preset as Difficulty if preset is int and Difficulty.values().has(preset) else Difficulty.NORMAL
-	if not PIXEL_PRESETS.has(pixel):
-		pixel = 360
+	# Ignore retired style overrides from older settings files.
+	style = LookStyle.INK
+	pixel = 0
+	outline = true
+	char_read = 2
 	apply()
 
 

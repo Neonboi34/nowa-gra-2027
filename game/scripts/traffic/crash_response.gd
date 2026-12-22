@@ -179,6 +179,8 @@ func _npc_exit_vehicle(driver: TrafficDriver, vehicle: Vehicle, urgent: bool) ->
 		f.inspect_time = 1.3
 	else:
 		f.inspect_time = 5.0
+		f.home_car = vehicle
+		f.return_driver = driver
 	var layer := f.collision_layer
 	f.collision_layer = 0
 	f.set_physics_process(false)

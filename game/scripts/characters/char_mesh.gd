@@ -42,7 +42,7 @@ var _w := PackedFloat32Array()
 var _bone := PackedInt32Array()
 var _flex := PackedByteArray()
 var _flex_on := false
-var _hs := 1.0
+var _scale := 1.0
 
 
 static func material() -> ShaderMaterial:
@@ -223,106 +223,17 @@ static func mesh(l: CharLook) -> ArrayMesh:
 
 func _build(l: CharLook) -> ArrayMesh:
 	var s := l.body_scale()
-	var hs := l.head_size
-	var b := l.belly
-	var sh := l.shoulders
-	var hp := l.hips
-	var lt := l.limbs
-	var f := 1.0 if l.fem else 0.0
-	var top_col := l.jacket
-	var arm_col := l.skin if l.short_sleeves else l.jacket
-	var pelvis_col := l.jacket if l.lower == CharLook.Lower.COAT else l.trousers
-	_flex_on = true
-	_tube(HIPS, 0.0, [[0.84, 0.125 * hp, 0.09, 0.01], [0.92, 0.158 * hp, 0.1 + f * 0.005, 0.005],
-		[1.0, 0.148 * hp + b * 0.02, 0.098 + b * 0.03, -b * 0.01], [1.07, 0.135 + b * 0.03, 0.094 + b * 0.04, -b * 0.015]], 8, pelvis_col, s)
-	if l.lower == CharLook.Lower.SKIRT:
-		_tube(HIPS, 0.0, [[0.6, 0.2 * hp, 0.17, 0.0], [0.8, 0.175 * hp, 0.13, 0.0], [0.95, 0.158 * hp, 0.105, 0.0]], 10, l.trousers, s)
-	elif l.lower == CharLook.Lower.COAT:
-		_tube(HIPS, 0.0, [[0.7, 0.185 * hp + b * 0.02, 0.15 + b * 0.02, 0.0], [0.86, 0.17 * hp + b * 0.02, 0.12 + b * 0.03, -b * 0.01],
-			[0.98, 0.16 * hp + b * 0.02, 0.105 + b * 0.03, -b * 0.01]], 10, top_col, s)
-	_tube(SPINE, 0.0, [[1.05, 0.137 + b * 0.03 - f * 0.012, 0.094 + b * 0.04, -b * 0.02], [1.14, 0.133 + b * 0.05 - f * 0.015, 0.098 + b * 0.075, -b * 0.045],
-		[1.235, 0.143 * sh + b * 0.035, 0.104 + b * 0.055, -b * 0.025]], 8, top_col, s)
-	_tube(CHEST, 0.0, [[1.22, 0.146 * sh + b * 0.025, 0.104 + b * 0.045, -0.005 - b * 0.02], [1.31, 0.158 * sh, 0.114 + f * 0.012, -0.012 - f * 0.012],
-		[1.4, 0.152 * sh, 0.104, 0.0], [1.47, 0.085, 0.065, 0.012]], 8, top_col, s)
-	_clothing(l, s)
-	if l.backpack:
-		_box(CHEST, Vector3(0, 1.28, 0.15 + b * 0.05) * s, Vector3(0.27, 0.34, 0.12) * s, l.pack_color)
-	for side in [-1.0, 1.0]:
-		var cl := CLAV_L if side < 0.0 else CLAV_R
-		_box(cl, Vector3(side * 0.115 * sh, 1.435, 0.0) * s, Vector3(0.13 * sh, 0.065, 0.115) * s, top_col)
-	_tube(NECK, 0.0, [[1.43, 0.054 - f * 0.006, 0.057 - f * 0.005, 0.015], [1.56, 0.049 - f * 0.005, 0.052, 0.01]], 8, l.skin, s)
-	_flex_on = false
-	_hs = hs
-	_tube(HEAD, 0.0, [[_hy(1.52), 0.05 * hs, 0.06 * hs, -0.02], [_hy(1.57), 0.071 * hs, 0.09 * hs, -0.005],
-		[_hy(1.64), 0.078 * hs, 0.1 * hs, 0.0], [_hy(1.705), 0.075 * hs, 0.097 * hs, 0.005], [_hy(1.75), 0.048 * hs, 0.062 * hs, 0.01]], 8, l.skin, s)
-	_box(HEAD, Vector3(0, _hy(1.615), -0.1 * hs) * s, Vector3(0.024, 0.042, 0.03) * s, l.skin.darkened(0.1))
-	for side in [-1.0, 1.0]:
-		_box(HEAD, Vector3(side * 0.078 * hs, _hy(1.63), 0.008) * s, Vector3(0.016, 0.05, 0.03) * s, l.skin.darkened(0.06))
-	var top: float = _hy(1.75)
-	match l.hair_style:
-		CharLook.Hair.SHORT, CharLook.Hair.LONG, CharLook.Hair.BUN:
-			_tube(HEAD, 0.0, [[_hy(1.635), 0.083 * hs, 0.1 * hs, 0.016], [_hy(1.71), 0.081 * hs, 0.101 * hs, 0.014],
-				[top + 0.018, 0.055 * hs, 0.07 * hs, 0.016]], 8, l.hair, s)
-			if l.hair_style == CharLook.Hair.LONG:
-				var ln := 1.44 if l.fem else 1.52
-				_box(HEAD, Vector3(0, (ln + _hy(1.68)) * 0.5, 0.075 * hs) * s, Vector3(0.15 * hs, _hy(1.68) - ln, 0.06 * hs) * s, l.hair)
-			elif l.hair_style == CharLook.Hair.BUN:
-				_tube(HEAD, 0.0, [[top - 0.035, 0.04 * hs, 0.04 * hs, 0.085 * hs], [top + 0.025, 0.036 * hs, 0.036 * hs, 0.09 * hs]], 6, l.hair, s)
-		CharLook.Hair.CAP:
-			_tube(HEAD, 0.0, [[_hy(1.665), 0.085 * hs, 0.104 * hs, 0.008], [top + 0.02, 0.058 * hs, 0.074 * hs, 0.01]], 8, l.hat, s)
-			_box(HEAD, Vector3(0, _hy(1.668), -0.128 * hs) * s, Vector3(0.15 * hs, 0.016, 0.09 * hs) * s, l.hat.darkened(0.2))
-		CharLook.Hair.HAT:
-			_tube(HEAD, 0.0, [[_hy(1.69), 0.16 * hs, 0.17 * hs, 0.0], [_hy(1.705), 0.16 * hs, 0.17 * hs, 0.0]], 10, l.hat.darkened(0.15), s)
-			_tube(HEAD, 0.0, [[_hy(1.7), 0.085 * hs, 0.1 * hs, 0.0], [top + 0.06, 0.078 * hs, 0.09 * hs, 0.0]], 8, l.hat, s)
-	_head_details(l, s * hs)
+	_scale = s
 	var jp := joints(l)
-	for side in [-1.0, 1.0]:
-		var cl := CLAV_L if side < 0.0 else CLAV_R
-		var ua := cl + 1
-		var x: float = jp[ua].x / s
-		_flex_on = true
-		_tube(ua, x, [[1.1, 0.034 * lt, 0.037 * lt, 0.0], [1.125, 0.046 * lt, 0.05 * lt, 0.0], [1.27, 0.053 * lt * (1.0 - f * 0.1), 0.057 * lt, 0.0],
-			[1.39, 0.062 * lt * sh, 0.064 * lt, 0.0], [1.45, 0.05 * lt, 0.055 * lt, 0.0], [1.475, 0.03 * lt, 0.033 * lt, 0.0]], 8, l.skin if l.outfit == CharLook.Outfit.TANK else top_col, s)
-		if l.outfit == CharLook.Outfit.TRACK:
-			_box(ua, Vector3(x + side * 0.051 * lt, 1.28, 0) * s, Vector3(0.019, 0.313, 0.036) * s, _trim(l))
-		var x2: float = jp[ua + 1].x / s
-		_tube(ua + 1, x2, [[0.85, 0.026 * lt, 0.031 * lt, 0.0], [0.87, 0.032 * lt, 0.038 * lt, 0.0], [1.0, 0.042 * lt, 0.048 * lt, 0.0],
-			[1.125, 0.044 * lt, 0.048 * lt, 0.0], [1.15, 0.031 * lt, 0.034 * lt, 0.0]], 8, arm_col, s)
-		var x3: float = jp[ua + 2].x / s
-		_box(ua + 2, Vector3(x3, 0.79, -0.005) * s, Vector3(0.038, 0.15, 0.076) * s, l.skin)
-		_flex_on = false
-		_box(ua + 2, Vector3(x3 - side * 0.014, 0.825, -0.044) * s, Vector3(0.026, 0.06, 0.028) * s, l.skin.darkened(0.05))
+	_outfit(l)
+	_portrait(l)
+	for side: int in [-1, 1]:
+		_limbs(l, side)
 		if l.carry != CharLook.Carry.NONE and (side < 0 or l.carry == CharLook.Carry.TWO):
-			_item(l, ua + 2, x3, s)
-		var ul := ULEG_L if side < 0.0 else ULEG_R
-		var lx: float = jp[ul].x / s
-		_flex_on = true
-		var leg_col := l.skin if l.lower == CharLook.Lower.SKIRT or l.shorts else l.trousers
-		if l.shorts:
-			_tube(ul, lx, [[0.59, 0.072 * lt, 0.073 * lt, -0.01], [0.72, 0.082 * lt, 0.083 * lt, -0.006], [0.96, 0.086 * lt * hp, 0.091 * lt, 0]], 8, l.trousers, s)
-		if l.outfit == CharLook.Outfit.TRACK:
-			_box(ul, Vector3(lx + side * 0.066 * lt, 0.721, 0) * s, Vector3(0.025, 0.355, 0.041) * s, _trim(l))
-			_box(ul + 1, Vector3(lx + side * 0.046 * lt, 0.315, 0) * s, Vector3(0.018, 0.35, 0.034) * s, _trim(l))
-		_tube(ul, lx, [[0.083, 0.036 * lt, 0.041 * lt, 0.0], [0.16, 0.039 * lt, 0.044 * lt, 0.007],
-			[0.31, 0.054 * lt, 0.061 * lt, 0.014], [0.43, 0.051 * lt, 0.052 * lt, -0.003],
-			[0.50, 0.053 * lt, 0.055 * lt, -0.014], [0.56, 0.058 * lt, 0.059 * lt, -0.012],
-			[0.71, 0.072 * lt * (1.0 + f * 0.08), 0.077 * lt, -0.006],
-			[0.88, 0.08 * lt * hp, 0.084 * lt, 0.0], [0.97, 0.072 * lt, 0.079 * lt, 0.0]], 8, leg_col, s)
-		_flex_on = false
-		var sock := Color("ddd9cc")
-		if l.foot == CharLook.Foot.BOOTS:
-			_tube(ul, lx, [[0.067, 0.047 * lt, 0.059 * lt, 0], [0.33, 0.064 * lt, 0.072 * lt, 0.013]], 8, l.shoes, s)
-		elif l.foot == CharLook.Foot.SANDALS:
-			_tube(ul, lx, [[0.065, 0.043 * lt, 0.05 * lt, 0], [0.206, 0.049 * lt, 0.057 * lt, 0.01]], 8, sock, s)
-			for z: float in [-0.125, -0.052]:
-				_box(ul + 2, Vector3(lx, 0.043, z) * s, Vector3(0.104, 0.06, 0.034) * s, Color("65442f"))
-		elif l.foot == CharLook.Foot.HEELS:
-			_box(ul + 2, Vector3(lx, 0.048, 0.048) * s, Vector3(0.034, 0.096, 0.036) * s, l.shoes)
-			_tube(ul + 2, lx, [[0, 0.044, 0.068, -0.119], [0.048, 0.05, 0.125, -0.062], [0.109, 0.041, 0.06, 0]], 8, l.shoes, s)
-			continue
-		_tube(ul + 2, lx, [[SHOE_SOLE.x, SHOE_SOLE.y, SHOE_SOLE.z, SHOE_SOLE.w], [0.019, 0.052, 0.144, -0.055],
-			[0.041, 0.05, 0.14, -0.054], [0.066, 0.045, 0.098, -0.032],
-			[0.103, 0.038, 0.047, 0.002]], SHOE_SIDES, sock if l.foot == CharLook.Foot.SANDALS else l.shoes, s)
+			var hand := HAND_L if side < 0 else HAND_R
+			_item(l, hand, jp[hand].x / s, s)
+	_clothing(l, s)
+	_head_details(l, s * l.head_size)
 	_skin(jp, s, l)
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
@@ -409,7 +320,7 @@ func _clothing(l: CharLook, s: float) -> void:
 
 func _head_details(l: CharLook, s: float) -> void:
 	var h := l.hair_style
-	var y := _hy(1.64) / l.head_size
+	var y := (1.52 + 0.12 * l.head_size) / l.head_size
 	var ink := Color("29252a")
 	var c := l.hat if h >= CharLook.Hair.BEANIE else l.hair
 	if h >= CharLook.Hair.MOHAWK:
@@ -503,10 +414,6 @@ func _smooth_dirs() -> PackedFloat32Array:
 	return t
 
 
-func _hy(y: float) -> float:
-	return 1.52 + (y - 1.52) * _hs
-
-
 func _vert(p: Vector3, n: Vector3, c: Color, bone: int) -> void:
 	_v.append(p)
 	_n.append(n)
@@ -519,12 +426,20 @@ func _skin(jp: PackedVector3Array, s: float, l: CharLook) -> void:
 	var nv := _v.size()
 	_b.resize(nv * 4)
 	_w.resize(nv * 4)
-	var drape := 0.42 if l.lower != CharLook.Lower.NONE else 0.22
+	var drape := 0.97 if l.lower != CharLook.Lower.NONE else 0.22
 	for i in nv:
 		var bone := _bone[i]
 		# Each leg is one surface. Choose the skinning region at the knee.
 		if (bone == ULEG_L or bone == ULEG_R) and _v[i].y < jp[bone + 1].y:
 			bone += 1
+		if bone == SPINE:
+			if _v[i].y > jp[CHEST].y:
+				bone = CHEST
+			elif _v[i].y < jp[SPINE].y:
+				bone = HIPS
+		if bone == UARM_L or bone == UARM_R:
+			if _v[i].y < jp[bone + 1].y:
+				bone += 1
 		var ids := PackedInt32Array([bone, 0, 0, 0])
 		var ws := PackedFloat32Array([1.0, 0.0, 0.0, 0.0])
 		if _flex[i] == 1:
@@ -553,8 +468,8 @@ func _skin(jp: PackedVector3Array, s: float, l: CharLook) -> void:
 					own -= wc
 					n += 1
 			if bone == HIPS and n < 4:
-				var side_k := clampf(absf(p.x) / (0.07 * s), 0.0, 1.0)
-				var wl := clampf((0.9 * s - p.y) / (0.28 * s), 0.0, 1.0) * drape * side_k * own
+				var side_k := clampf(absf(p.x) / (0.045 * s), 0.0, 1.0)
+				var wl := clampf((0.94 * s - p.y) / (0.167 * s), 0.0, 1.0) * drape * side_k * own
 				if wl > 0.001:
 					ids[n] = ULEG_L if p.x < 0.0 else ULEG_R
 					ws[n] = wl
@@ -678,3 +593,166 @@ func _box(bone: int, c: Vector3, size: Vector3, col: Color) -> void:
 		var col2 := col.darkened(0.1) if n.y < 0.0 else col
 		_tri(o - du - dv, o + du - dv, o + du + dv, col2, col2, col2, bone, n)
 		_tri(o - du - dv, o + du + dv, o - du + dv, col2, col2, col2, bone, n)
+
+# Profiles use anatomical height, half-width, front and back depths,
+# and an optional lateral displacement. All dimensions are in metres.
+func _profile(bone: int, x: float, rows: Array, color: Color, count := 8, flat := 1.0) -> void:
+	count += 4 if count >= 8 else 2
+	var prev := PackedVector3Array()
+	for k in rows.size():
+		var row: Array = rows[k]
+		var center := Vector3(x + (float(row[4]) if row.size() > 4 else 0.0), row[0], (row[3] - row[2]) * 0.5)
+		var radius := Vector3(row[1], 0, (row[3] + row[2]) * 0.5)
+		var ring := PackedVector3Array()
+		for j in count:
+			var a := TAU * (j + 0.5) / count
+			var u := cos(a)
+			var v := sin(a)
+			var unit := Vector3(signf(u) * pow(absf(u), flat), 0, signf(v) * pow(absf(v), flat))
+			ring.append((center + radius * unit) * _scale)
+		center *= _scale
+		var tint := color.darkened(0.08 * (1.0 - float(k) / rows.size()))
+		for j in count:
+			var h := (j + 1) % count
+			if k == 0 or k == rows.size() - 1:
+				_tri(center, ring[j], ring[h], tint, tint, tint, bone, Vector3.DOWN if k == 0 else Vector3.UP)
+			if k > 0:
+				var normal := ring[j] + ring[h] - center * 2.0
+				_tri(prev[j], ring[j], ring[h], tint, color, color, bone, normal)
+				_tri(prev[j], ring[h], prev[h], tint, color, tint, bone, normal)
+		prev = ring
+
+
+func _detail(bone: int, pos: Vector3, size: Vector3, color: Color, flat := 0.75) -> void:
+	var r := size * 0.5
+	_profile(bone, pos.x, [[pos.y-r.y, r.x*0.68, r.z*0.72-pos.z, r.z*0.72+pos.z],
+		[pos.y, r.x, r.z-pos.z, r.z+pos.z],
+		[pos.y+r.y, r.x*0.74, r.z*0.78-pos.z, r.z*0.78+pos.z]], color, 6, flat)
+
+
+func _outfit(l: CharLook) -> void:
+	_flex_on = true
+	var waist := 0.149 + l.belly * 0.046 - (0.016 if l.fem else 0.0)
+	var hip := l.hips * 0.166
+	var shoulder := l.shoulders * 0.192
+	var front := 0.116 + l.belly * 0.108
+	var coat := l.lower == CharLook.Lower.COAT
+	var hem := 0.751 if coat else 0.996
+	var width := maxf(hip+0.034, hip_x(l)+0.097*l.limbs) if coat else hip+0.011
+	var depth := front+0.039 if coat else front+0.012
+	_profile(HIPS, 0, [[0.855, hip*0.86, 0.083, 0.105], [0.935, hip, 0.099, 0.132],
+		[1.055, waist, front*0.94, 0.098]], l.trousers, 10)
+	if l.lower == CharLook.Lower.SKIRT:
+		_profile(HIPS, 0, [[0.587, 0.214, 0.18, 0.167], [0.78, hip+0.026, 0.137, 0.16],
+			[0.948, hip+0.01, 0.11, 0.141], [1.046, waist, front, 0.099]], l.trousers, 12)
+	# A single continuous surface from hem to trapezius.
+	_profile(SPINE, 0, [[hem, width, depth, 0.161 if coat else 0.122],
+		[0.937 if coat else 1.021, hip+0.024 if coat else waist+0.018, depth, 0.153 if coat else 0.119],
+		[1.044, waist+0.016, front+0.012, 0.116], [1.107, waist, front, 0.098],
+		[1.187, waist+0.006, front*0.95, 0.105], [1.316, shoulder*0.91, 0.144 if l.fem else 0.129, 0.117],
+		[1.398, shoulder, 0.109, 0.111], [1.442, shoulder*0.93, 0.078, 0.09],
+		[1.482, 0.092, 0.065, 0.076]], l.jacket, 12)
+	_profile(SPINE, 0, [[hem-0.009, width+0.001, depth+0.002, 0.163 if coat else 0.124],
+		[hem+0.019, width+0.002, depth+0.003, 0.164 if coat else 0.125]], l.jacket.darkened(0.24), 12)
+	if coat:
+		# Folded lapels follow the same chest and spine weights as the coat.
+		var chest_depth := 0.144 if l.fem else 0.129
+		for side: int in [-1,1]:
+			_profile(SPINE, 0, [[1.179,0.006,front*0.99,-front*0.87,side*0.009],
+				[1.316,0.023,chest_depth+0.005,-chest_depth+0.021,side*0.039],
+				[1.393,0.033,0.111,-0.072,side*0.061], [1.441,0.021,0.088,-0.048,side*0.074],
+				[1.479,0.016,0.068,-0.036,side*0.058]], l.jacket.lightened(0.124), 6, 0.5)
+		for y: float in [1.153,1.079,1.006]:
+			_detail(SPINE,Vector3(0.015,y,-front*(0.924 if y>1.1 else 1.018)),Vector3(0.016,0.016,0.024),l.jacket.darkened(0.56))
+	_profile(NECK, 0, [[1.429, 0.072, 0.063, 0.081], [1.516, 0.051, 0.054, 0.056],
+		[1.584, 0.057, 0.074, 0.048]], l.skin)
+	_profile(CHEST, 0, [[1.455, 0.112, 0.085, 0.083], [1.487, 0.082, 0.076, 0.078],
+		[1.501, 0.075, 0.063, 0.07]], l.jacket.darkened(0.26), 10)
+	if l.backpack:
+		_detail(CHEST, Vector3(0,1.276,0.158), Vector3(0.316,0.388,0.181), l.pack_color, 0.48)
+		_detail(CHEST, Vector3(0,1.221,0.239), Vector3(0.232,0.152,0.066), l.pack_color.darkened(0.18))
+		for side in [-1,1]:
+			_profile(CHEST, side*0.113, [[1.174,0.017,0.09,-0.056], [1.329,0.02,0.121,-0.086],
+				[1.426,0.021,0.092,-0.048], [1.479,0.019,0.046,0.063]], l.pack_color.darkened(0.32), 6)
+
+
+func _limbs(l: CharLook, side: int) -> void:
+	var leg := ULEG_L if side < 0 else ULEG_R
+	var arm := UARM_L if side < 0 else UARM_R
+	var x := hip_x(l)*side
+	var t := l.limbs
+	var fabric := l.trousers if l.lower != CharLook.Lower.SKIRT else l.skin
+	_flex_on = true
+	_profile(leg,x,[[0.079,0.044*t,0.042,0.054], [0.141,0.049*t,0.043,0.062],
+		[0.209,0.046*t,0.043,0.06], [0.355,0.061*t,0.044,0.088,side*0.005],
+		[0.454,0.053*t,0.063,0.046], [0.511,0.056*t,0.081,0.042],
+		[0.574,0.062*t,0.079,0.062], [0.758,0.08*t,0.099,0.087],
+		[0.857,0.078*t,0.08,0.096], [0.907,0.064*t,0.06,0.077]],fabric)
+	_flex_on = false
+	_profile(leg+2,x,[[SHOE_SOLE.x,SHOE_SOLE.y,0.192,0.082], [0.024,0.054,0.194,0.083]],
+		l.shoes.lightened(0.13),SHOE_SIDES,0.74)
+	_profile(leg+2,x,[[0.022,0.053,0.193,0.081], [0.054,0.052,0.184,0.077],
+		[0.072,0.048,0.121,0.069], [0.112,0.044,0.048,0.057]],l.shoes,8,0.76)
+	var a := side*shoulder_x(l)
+	var wrist := side*0.017
+	_flex_on = true
+	var sleeve := 1.265 if l.short_sleeves else 0.893
+	_profile(arm,a,[[0.832,0.023*t,0.031,0.027,wrist], [0.921,0.031*t,0.041,0.034,wrist],
+		[1.062,0.044*t,0.045,0.049,side*0.011], [1.121,0.038*t,0.031,0.054,side*0.01],
+		[1.244,0.047*t,0.052,0.053], [1.339,0.046*t,0.051,0.055]],l.skin)
+	var rows := [[sleeve,0.055*t if l.short_sleeves else 0.039*t,0.052,0.05,side*0.012]]
+	if not l.short_sleeves:
+		rows.append_array([[1.05,0.05*t,0.051,0.056,side*0.012], [1.126,0.048*t,0.044,0.066,side*0.01]])
+	rows.append_array([[1.31,0.056*t,0.069,0.063], [1.397,0.067*t,0.076,0.079],
+		[1.437,0.054*t,0.062,0.067,-side*0.012], [1.455,0.032*t,0.041,0.046,-side*0.038]])
+	_profile(arm,a,rows,l.jacket)
+	_profile(arm,a+side*0.012,[[sleeve-0.014,rows[0][1],0.053,0.051],
+		[sleeve+0.015,rows[0][1]+0.003,0.056,0.054]],l.jacket.darkened(0.22))
+	_profile(arm+2,a+wrist,[[0.699,0.011,0.024,0.019,-side*0.019], [0.735,0.018,0.039,0.036,-side*0.007],
+		[0.792,0.022,0.051,0.037], [0.852,0.023,0.032,0.032]],l.skin,8,0.76)
+	_flex_on = false
+	_detail(arm+2,Vector3(a,0.789,-0.043),Vector3(0.032,0.075,0.029),l.skin)
+	if l.bag and l.carry == CharLook.Carry.NONE and side < 0:
+		_detail(arm+2,Vector3(a,0.609,0),Vector3(0.089,0.247,0.271),l.bag_color,0.43)
+		_detail(arm+2,Vector3(a,0.733,0),Vector3(0.015,0.101,0.128),l.bag_color.darkened(0.31))
+
+
+func _portrait(l: CharLook) -> void:
+	_flex_on = false
+	var base := Vector3(0,1.526,-0.014)
+	var h := l.head_size
+	var jaw := 0.052 if l.fem else 0.062
+	var rows := [[0,0.034,0.094,-0.024], [0.032,jaw,0.107,0.043], [0.093,0.081,0.111,0.081],
+		[0.137,0.083,0.108,0.096], [0.192,0.077,0.099,0.088], [0.222,0.046,0.064,0.061]]
+	for row: Array in rows:
+		row[0] = base.y + row[0]*h
+		row[1] *= h
+		row[2] = row[2]*h-base.z
+		row[3] = row[3]*h+base.z
+	_profile(HEAD,0,rows,l.skin,12,0.86)
+	for side in [-1,1]:
+		_detail(HEAD,base+Vector3(side*0.081,0.103,-0.002)*h,Vector3(0.024,0.058,0.034)*h,l.skin.darkened(0.08))
+		_detail(HEAD,base+Vector3(side*0.032,0.112,-0.101)*h,Vector3(0.021,0.011,0.016)*h,l.skin.darkened(0.78))
+		_detail(HEAD,base+Vector3(side*0.033,0.13,-0.1)*h,Vector3(0.037,0.008,0.017)*h,l.hair.darkened(0.25))
+	_detail(HEAD,base+Vector3(0,0.088,-0.109)*h,Vector3(0.026,0.056,0.034)*h,l.skin.darkened(0.06))
+	_detail(HEAD,base+Vector3(0,0.047,-0.107)*h,Vector3(0.041,0.007,0.011)*h,l.skin.darkened(0.35))
+	if l.hair_style == CharLook.Hair.BALD:
+		return
+	var covered := l.hair_style in [CharLook.Hair.HAT,CharLook.Hair.CAP]
+	var color := l.hat if covered else l.hair
+	_profile(HEAD,0,[[base.y+0.084*h,0.082*h,0.028*h,0.099*h],
+		[base.y+0.159*h,0.091*h,0.129*h,0.102*h], [base.y+0.209*h,0.085*h,0.113*h,0.095*h],
+		[base.y+0.231*h,0.067*h,0.089*h,0.071*h,-0.007*h],
+		[base.y+0.249*h,0.034*h,0.057*h,0.045*h,-0.012*h]],color,12)
+	if not covered:
+		_detail(HEAD,base+Vector3(-0.02,0.194,-0.079)*h,Vector3(0.139,0.092,0.109)*h,l.hair,0.94)
+		_detail(HEAD,base+Vector3(0.045,0.178,-0.077)*h,Vector3(0.083,0.076,0.09)*h,l.hair.lightened(0.028))
+	match l.hair_style:
+		CharLook.Hair.LONG:
+			_detail(HEAD,base+Vector3(0,0.031,0.082)*h,Vector3(0.184,0.292,0.102)*h,l.hair)
+		CharLook.Hair.BUN:
+			_detail(HEAD,base+Vector3(0,0.176,0.113)*h,Vector3(0.108,0.096,0.095)*h,l.hair)
+		CharLook.Hair.CAP:
+			_detail(HEAD,base+Vector3(0,0.158,-0.138)*h,Vector3(0.176,0.015,0.111)*h,color)
+		CharLook.Hair.HAT:
+			_detail(HEAD,base+Vector3(0,0.163,0)*h,Vector3(0.341,0.021,0.382)*h,color.darkened(0.18))

@@ -57,6 +57,9 @@ var _fan_eye := Vector2(INF, INF)
 var _fan_r := 0.0
 var _fan_ver := -1
 var _now := 0.0
+var _recent_facades := {}
+var _facade_version := -1
+var _facade_refresh := INF
 var _act_t := 0.0
 var _purge_t := 0.0
 var _seen_at: Dictionary = {}
@@ -189,6 +192,8 @@ func _process(delta: float) -> void:
 			rays_ms = lerpf(rays_ms, float(Time.get_ticks_usec() - t) / 1000.0, 0.1)
 			_fan_ver = Sight.version
 			_update_seen()
+		elif _now >= _facade_refresh:
+			_update_seen()
 	_update_mask(e)
 	RenderingServer.global_shader_parameter_set("los_eye", Vector4(e.x, e.y, _light_r, 1.0))
 	_act_t -= delta
@@ -278,8 +283,25 @@ func _update_seen() -> void:
 	var anchor := Vector2(floorf(_fan_eye.x / Sight.CHUNK) * Sight.CHUNK, floorf(_fan_eye.y / Sight.CHUNK) * Sight.CHUNK)
 	_seen_root.position = anchor
 	var shift := Transform2D(0.0, -anchor)
-	var n := 0
+	# Keep grazing rays from toggling an entire facade at the visibility boundary.
+	# This cache is visual only. NPC visibility still uses the current ray fan.
+	if _facade_version != Sight.version:
+		_recent_facades.clear()
+		_facade_version = Sight.version
 	for key in Sight.seen:
+		_recent_facades[key] = [Sight.seen[key], _now]
+	_facade_refresh = INF
+	var keys := Sight.seen.keys()
+	for key in _recent_facades.keys():
+		if Sight.seen.has(key):
+			continue
+		if _now - float(_recent_facades[key][1]) >= 0.45:
+			_recent_facades.erase(key)
+		else:
+			keys.append(key)
+			_facade_refresh = _now + 0.05
+	var n := 0
+	for key in keys:
 		if n >= MAX_SEEN:
 			break
 		if n >= _pool.size():
@@ -288,7 +310,8 @@ func _update_seen() -> void:
 			_seen_root.add_child(pg)
 			_pool.append(pg)
 		var node := _pool[n]
-		node.polygon = shift * (Sight.seen[key] as PackedVector2Array)
+		node.polygon = shift * (_recent_facades[key][0] as PackedVector2Array)
+		node.color.a = 1.0 - smoothstep(0.20, 0.45, _now - float(_recent_facades[key][1]))
 		node.visible = true
 		n += 1
 	for i in range(n, _pool_used):

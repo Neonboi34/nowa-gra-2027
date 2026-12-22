@@ -15,6 +15,7 @@ var impacts := 0
 
 
 func _initialize() -> void:
+	rng.seed = 22
 	LookPool.prime(LookPool.Mode.RANDOM)
 	streamer = WorldStreamer.new()
 	root.add_child(streamer)
@@ -105,12 +106,14 @@ func _run() -> void:
 func _scenario(jam: bool) -> void:
 	impacts = 0
 	var d0 := 4.0
+	# Main normally sets the physics focus. Keep this interaction in view.
+	Vehicle.focus = Terrain.at2(RoadNetwork.sub_line(tm.net.lane_points(lane), d0 + 36.0, d0 + 39.0)[0])
 	var bike := VehicleFactory.make("bicycle", rng)
 	_place(bike, d0 + 36.0, 0.0 if jam else 4.0, 1.2 if jam else 0.0)
 	var bike_drv: TrafficDriver = null
 	if jam:
 		var hold := Node.new()
-		root.add_child(hold)
+		bike.add_child(hold)
 		bike.driver = hold
 		tm.obstacles.append(bike)
 	else:
@@ -120,6 +123,9 @@ func _scenario(jam: bool) -> void:
 		ahead = VehicleFactory.make("hatch", rng)
 		_place(ahead, d0 + 46.0, 0.0)
 		ahead.freeze = true
+		# A stopped driver is waiting in the queue. An empty car triggers a bypass.
+		ahead.driver = Node.new()
+		ahead.add_child(ahead.driver)
 		tm.obstacles.append(ahead)
 	var car := VehicleFactory.make("sedan", rng)
 	_place(car, d0, 7.0)
@@ -131,7 +137,6 @@ func _scenario(jam: bool) -> void:
 	var rest_lat := INF
 	for i in int(24.0 / DT):
 		await physics_frame
-		tm.time += DT
 		var rel := bike.global_position - car.global_position
 		var fwd := car.forward()
 		var along := rel.dot(fwd)

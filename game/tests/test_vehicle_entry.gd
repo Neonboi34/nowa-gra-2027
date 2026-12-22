@@ -127,6 +127,7 @@ func _run() -> void:
 
 	player.place_at(Vector3(10, 0, 10))
 	van.queue_free()
+	await _test_inspection()
 	player.queue_free()
 	pedestrians.queue_free()
 	combat.queue_free()
@@ -140,12 +141,28 @@ func _run() -> void:
 	quit.call_deferred(1 if failures else 0)
 
 
+func _test_inspection() -> void:
+	var car := _spawn_vehicle("kant")
+	car.position.x = 16.0
+	var driver := TrafficDriver.new()
+	car.add_child(driver)
+	driver.set_physics_process(false)
+	driver.vehicle = car
+	car.driver = driver
+	await _frames(3)
+	_check(driver.response._npc_exit_vehicle(driver, car, false), "Driver should leave to inspect damage")
+	_check(car.driver == null and not driver.enabled, "Traffic must pause during inspection")
+	await _frames(9 * Engine.physics_ticks_per_second)
+	_check(car.driver == driver and driver.enabled and not car.handbrake, "After inspection the same driver must resume the route")
+	car.queue_free()
+
+
 func _test_coupe_clearance_and_cancel() -> void:
 	var mesh := player.body.skel.get_node("Mesh") as MeshInstance3D
 	var normal_material := mesh.material_override
 	var coupe := _spawn_vehicle("coupe")
 	coupe.position.x = 24.0
-	player.place_at(coupe.to_global(coupe.entry_stand(-1.0)))
+	player.place_at(coupe.to_global(coupe.entry_stand(1.0)))
 	await _frames(3)
 	_press_entry()
 	var roof_error := 0.0
@@ -155,6 +172,7 @@ func _test_coupe_clearance_and_cancel() -> void:
 		if player.body._entry_active and player.body._entry_mount > 0.04:
 			roof_error = maxf(roof_error, _mesh_roof_penetration(coupe))
 			if player.body._entry_mount >= 0.66:
+				_check(coupe._door.transform == Transform3D.IDENTITY and coupe._passenger_door.transform != Transform3D.FLIP_X, "Only the passenger door opens for right-side entry")
 				advanced = true
 				break
 	_check(advanced, "Coup? test should reach the middle of the entry")

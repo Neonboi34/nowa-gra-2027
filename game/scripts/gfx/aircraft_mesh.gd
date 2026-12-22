@@ -68,7 +68,7 @@ class Buf:
 		var yaxis := zaxis.cross(xaxis)
 		box((a + b) * 0.5, Vector3(thick, thick, len), col, Basis(xaxis, yaxis, zaxis))
 
-	func cyl(ctr: Vector3, axis: Vector3, radius: float, width: float, col: Color, col2: Color, sides := 10) -> void:
+	func cyl(ctr: Vector3, axis: Vector3, radius: float, width: float, col: Color, col2: Color, sides := 20) -> void:
 		var ax := axis.normalized()
 		var ref := Vector3.UP if absf(ax.y) < 0.9 else Vector3.FORWARD
 		var u := ref.cross(ax).normalized()
@@ -139,7 +139,7 @@ static func shadow_material() -> StandardMaterial3D:
 	return m
 
 
-static func _loft(b: Buf, st: Array, body: Color, accent: Color, sides := 8) -> void:
+static func _loft(b: Buf, st: Array, body: Color, accent: Color, sides := 20) -> void:
 	var rings: Array = []
 	for s: Array in st:
 		var ring: Array = []
@@ -236,7 +236,7 @@ static func plane_parts(style: Dictionary) -> Dictionary:
 	return parts
 
 
-static func disc_mesh(radius: float, segs := 20) -> ArrayMesh:
+static func disc_mesh(radius: float, segs := 40) -> ArrayMesh:
 	var key := "disc_%.2f" % radius
 	if _cache.has(key):
 		return _cache[key]

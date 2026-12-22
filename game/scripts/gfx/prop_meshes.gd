@@ -212,7 +212,7 @@ static func _box(st: SurfaceTool, c: Vector3, size: Vector3, col: Color) -> void
 			st.add_vertex(p[i])
 
 
-static func _cyl(st: SurfaceTool, base: Vector3, r0: float, r1: float, h: float, col: Color, seg: int = 6) -> void:
+static func _cyl(st: SurfaceTool, base: Vector3, r0: float, r1: float, h: float, col: Color, seg: int = 12) -> void:
 	for i in seg:
 		var a0 := TAU * i / seg
 		var a1 := TAU * (i + 1) / seg
@@ -301,7 +301,7 @@ static func _gable(st: SurfaceTool, base: Vector3, w: float, h: float, d: float,
 	_tri(st, a, e, r0, col, Vector3.LEFT)
 
 
-static func _hcyl(st: SurfaceTool, c: Vector3, r: float, len: float, col: Color, along_z: bool, seg: int = 8, cap: Color = Color(0, 0, 0, 0)) -> void:
+static func _hcyl(st: SurfaceTool, c: Vector3, r: float, len: float, col: Color, along_z: bool, seg: int = 14, cap: Color = Color(0, 0, 0, 0)) -> void:
 	var axis := Vector3(0, 0, 1) if along_z else Vector3(1, 0, 0)
 	var u := Vector3(0, 1, 0)
 	var v := axis.cross(u)

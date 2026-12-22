@@ -90,15 +90,22 @@ func _update_rects() -> void:
 		for sk in CharMesh.ringed:
 			if rects.size() >= RECT_MAX:
 				break
-			if not is_instance_valid(sk) or not sk.is_inside_tree():
+			if not is_instance_valid(sk) or not sk.is_inside_tree() or not sk.is_visible_in_tree():
 				continue
 			var origin := sk.global_position
+			var body := sk.get_parent() as CharBody
+			var radius := RECT_R
+			var bottom := -0.4
+			if body and body.is_ragdoll():
+				origin = body.ground_pos()
+				radius = 2.45
+				bottom = -radius
 			var lo := Vector2(INF, INF)
 			var hi := Vector2(-INF, -INF)
 			var ok := true
-			for dx: float in [-RECT_R, RECT_R]:
-				for dz: float in [-RECT_R, RECT_R]:
-					for dy: float in [-0.4, RECT_H]:
+			for dx: float in [-radius, radius]:
+				for dz: float in [-radius, radius]:
+					for dy: float in [bottom, RECT_H]:
 						var wp := origin + Vector3(dx, dy, dz)
 						if cam.is_position_behind(wp):
 							ok = false

@@ -59,9 +59,6 @@ static func vec(v: Vector3, step := 0.01) -> Array:
 
 
 func _ready() -> void:
-	if not OS.is_debug_build():
-		queue_free()
-		return
 	inst = self
 	layer = 100
 	process_mode = Node.PROCESS_MODE_ALWAYS

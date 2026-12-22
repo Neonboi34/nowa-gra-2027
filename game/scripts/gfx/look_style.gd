@@ -36,9 +36,9 @@ const CRISP_P := {
 
 const INK_P := {
 	"height": 0, "mode": 2, "hard": true, "levels": 32.0, "dither": 0.0, "vignette": 0.3,
-	"grain": 0.05, "hatch": 1.0, "paper": 1.0, "sat": 0.92, "ink_bands": 5.0,
-	"line_width": 1.0, "line_strength": 1.0, "line_tint": 0.12, "line_color": Color(0.07, 0.05, 0.08),
-	"line_dist": 0.8, "line_wobble": 0.8, "depth_th": 0.013, "normal_th": 0.45, "line_fade_end": 900.0,
+	"grain": 0.023, "hatch": 0.42, "paper": 0.64, "sat": 0.97, "ink_bands": 14.0,
+	"line_width": 1.0, "line_strength": 0.72, "line_tint": 0.24, "line_color": Color(0.07, 0.05, 0.08),
+	"line_dist": 0.4, "line_wobble": 0.25, "depth_th": 0.013, "normal_th": 0.45, "line_fade_end": 900.0,
 	"line_grass": false,
 	"ssao_radius": 1.1, "ssao_intensity": 1.2, "ssao_power": 1.5, "ssao_light_affect": 0.15,
 	"glow": 0.1, "exposure": 1.0, "env_sat": 0.95, "env_con": 1.0, "shadow_blur": 0.6,

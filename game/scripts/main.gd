@@ -46,6 +46,7 @@ var jobs: OddJobs
 var interiors: InteriorManager
 var outside_doors: OutsideDoors
 var phone: JobPhone
+@export var start_at_track := true
 var spawn_point := Vector3.ZERO
 var _focus_timer := 0.0
 var _plant_bend := PlantBend.new()
@@ -69,14 +70,14 @@ func _ready() -> void:
 	SaveGame.world = "" if world_name == DEFAULT_WORLD else world_name
 	InputSetup.ensure()
 	Settings.load_all()
-	if OS.is_debug_build():
+	if InputSetup.dev_tools():
 		perf = PerfTracker.new()
 		perf.name = "PerfTracker"
 		add_child(perf)
-		snap = DebugSnap.new()
-		snap.name = "DebugSnap"
-		snap.state_provider = _debug_state
-		add_child(snap)
+	snap = DebugSnap.new()
+	snap.name = "DebugSnap"
+	snap.state_provider = _debug_state
+	add_child(snap)
 	sfx = Sfx.new()
 	sfx.name = "Sfx"
 	add_child(sfx)
@@ -127,6 +128,9 @@ func _ready() -> void:
 	if edited_spawn.size() == 2:
 		player.global_position = Terrain.at2(Vector2(edited_spawn[0], edited_spawn[1]))
 		spawn = player.global_position
+	if start_at_track and streamer.has_track:
+		var station_pos := streamer.track_center + WorldStreamer.Track.STATION - WorldStreamer.Track.CENTER
+		player.global_position = Terrain.at2(station_pos + Vector2(3, 2))
 	player._snap_ground(0.0)
 
 	cam = TopDownCamera.new()
@@ -154,8 +158,6 @@ func _ready() -> void:
 	pause_menu = PauseMenu.new()
 	pause_menu.name = "PauseMenu"
 	add_child(pause_menu)
-	pause_menu.pixel_changed.connect(pixel.set_height)
-	pause_menu.outline_changed.connect(outline.set_enabled)
 	pause_menu.cam_mode_changed.connect(_set_cam_mode)
 	atmosphere.camera = cam
 	atmosphere.setup_places(streamer.region)
@@ -308,12 +310,19 @@ func _ready() -> void:
 	else:
 		hud.minimap.setup_pieces(streamer.world_pieces.pieces)
 	hud.minimap.player = player
+	if streamer.has_track:
+		var station := preload("res://scripts/world/vehicle_station.gd").new()
+		add_child(station)
+		station.setup(player, _hook_vehicle, streamer.track_center)
+		hud.minimap.markers.append([station, Color.GOLD, false, "Tor testowy"])
 	if not hud.minimap.apply_road_edits(streamer.road_edits()):
 		hud.minimap.overlay_roads = streamer.overlay_polylines()
 	if bus:
 		hud.minimap.markers.append([bus, BUS_COLOR])
 	if airstrip.plane != null:
 		hud.minimap.markers.append([airstrip.plane, Color(0.35, 0.85, 1.0)])
+	if streamer.has_track:
+		hud.minimap.overlay_roads.append_array(WorldStreamer.Track.map_lines(streamer.track_center))
 	var rail_net := RailNetwork.from_region(streamer.region)
 	if rail_net != null:
 		trains = TrainSystem.new()
@@ -323,7 +332,7 @@ func _ready() -> void:
 		trains.wanted = wanted
 		trains.peds = pedestrians
 		hud.minimap.rail = trains
-	if OS.is_debug_build():
+	if InputSetup.dev_tools():
 		hud.minimap.debug_teleport = true
 		hud.minimap.teleport_requested.connect(_debug_teleport)
 	shop_menu = ShopMenu.new()
@@ -460,7 +469,8 @@ func _debug_state() -> Dictionary:
 			"rain": snappedf(Atmosphere.rain, 0.01), "wetness": snappedf(Atmosphere.wetness, 0.01),
 			"night": snappedf(Atmosphere.night, 0.01), "lights_on": Atmosphere.lights_on}
 	if cam:
-		d["camera"] = {"zoom": snappedf(cam.zoom, 0.01), "pos": DebugSnap.vec(cam.global_position),
+		d["camera"] = {"zoom": snappedf(cam.zoom, 0.01), "effective_zoom": snappedf(cam.effective_zoom(), 0.01),
+			"mode": Settings.cam_mode_label(cam.mode()), "pos": DebugSnap.vec(cam.global_position),
 			"rot_deg": DebugSnap.vec(cam.global_rotation_degrees, 0.1)}
 	if wanted:
 		d["wanted"] = {"level": snappedf(wanted.level, 0.01), "stars": wanted.stars()}
@@ -502,30 +512,6 @@ func _hook_vehicle(v: Vehicle) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("time_skip"):
 		atmosphere.skip_hours(1.0)
-	elif event.is_action_pressed("toggle_rain"):
-		atmosphere.toggle_rain()
-	elif event.is_action_pressed("pixel_filter") and pixel:
-		var msg := pixel.cycle()
-		if hud:
-			hud.toast(msg)
-	elif event.is_action_pressed("style_cycle") and pixel:
-		var smsg := pixel.cycle_style()
-		if hud:
-			hud.toast(smsg)
-	elif event.is_action_pressed("toggle_outline") and outline:
-		var omsg := outline.toggle()
-		if hud:
-			hud.toast(omsg)
-	elif event.is_action_pressed("char_readability") and pixel:
-		var cmsg := pixel.cycle_char_read()
-		if hud:
-			hud.toast(cmsg)
-	elif event.is_action_pressed("toggle_look"):
-		Settings.look = not Settings.look
-		Settings.save_all()
-		Settings.apply_look()
-		if hud:
-			hud.toast("Look: Readable" if Settings.look else "Look: Classic")
 	elif event.is_action_pressed("toggle_view") and cam:
 		_set_cam_mode((cam.mode() + 1) % Settings.CamMode.COUNT)
 	elif event.is_action_pressed("rotate_view_left") and cam:
@@ -537,11 +523,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		Settings.save_all()
 		if hud:
 			hud.toast("Auto tilt: On" if Settings.iso_auto_tilt else "Auto tilt: Off")
-	elif event.is_action_pressed("toggle_sight"):
-		Settings.sight = not Settings.sight
-		Settings.save_all()
-		if hud:
-			hud.toast("Line of sight: On" if Settings.sight else "Line of sight: Off")
 	elif event.is_action_pressed("quick_save"):
 		_quick_save()
 	elif event.is_action_pressed("quick_load"):
@@ -607,7 +588,10 @@ func _quick_save() -> void:
 func _quick_load() -> void:
 	var data := SaveGame.read(1)
 	if data.is_empty():
-		hud.toast("No saved game.")
+		hud.toast("Could not read saved game." if SaveGame.exists(1) else "No saved game.")
+		return
+	if not SaveGame.valid_player(data):
+		hud.toast("Invalid player data in saved game.")
 		return
 	if player.dead:
 		_respawn_t = -1.0
@@ -747,7 +731,7 @@ func _process(delta: float) -> void:
 		return
 	Vehicle.focus = player.global_position
 	_plant_bend.update(player, delta)
-	grass.update(player.global_position, _plant_bend, delta, cam.zoom if cam else 1.0)
+	grass.update(player.global_position, _plant_bend, delta, cam.effective_zoom() if cam else 1.0)
 	if _respawn_t > 0.0:
 		_respawn_t -= delta
 		if _respawn_t <= 0.0:

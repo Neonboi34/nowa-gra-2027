@@ -137,9 +137,7 @@ func _ready() -> void:
 	_help.offset_right = -270
 	_help.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_help.modulate = Color(1, 1, 1, 0.75)
-	_help.text = "WASD move / drive   S brake / reverse   Shift run / sprint pedal   F enter / exit\nMouse aim   LMB fire   RMB aim   R reload   Q/E or 1-7 weapons\nSpace dodge / handbrake   H horn   G board bus   Wheel or +/- zoom   V camera view   Z/C rotate view (iso)   U/J tilt view   N auto tilt   M map   P phone\nEsc menu   F5 save   F9 load   F6 look   F7/L outlines   F8/O pixels   F1/I style   F2/K characters   T +1 hour   Y rain   F3 debug"
-	if OS.is_debug_build():
-		_help.text += "   F4 perf mark"
+	_help.text = "WASD move / drive   S brake / reverse   Shift run / sprint pedal   F enter / exit\nMouse aim   LMB fire   RMB aim   R reload   Q/E or 1-7 weapons\nSpace dodge / handbrake   H horn   G board bus   Wheel or +/- zoom   V camera view   Z/C rotate view (iso)   U/J tilt view   N auto tilt   M map   P phone\nEsc menu   F5 save   F9 load   I bag   T +1 hour   F3 debug   F12 snapshot"
 	_help.text += "\n, / . radio station"
 	refresh_help()
 	_font = ThemeDB.fallback_font
@@ -189,7 +187,7 @@ func set_radio_text(text: String) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("toggle_debug"):
+	if InputMap.has_action("toggle_debug") and event.is_action_pressed("toggle_debug"):
 		_debug_on = not _debug_on
 		_debug.visible = _debug_on
 	elif event.is_action_pressed("toggle_map"):
@@ -354,7 +352,7 @@ func _draw_overlay() -> void:
 		var a3 := clampf(_big_t / 0.6, 0.0, 1.0)
 		_note(_big, 34, Color(_big_col, a3))
 		_note(_big_sub, 18, Color(1, 1, 1, a3))
-	if not player.dead and not player.phone_input_locked and _crosshair_on():
+	if not player.dead and not player.phone_input_locked and not player.browsing and _crosshair_on():
 		var mp := c.get_local_mouse_position()
 		var col2 := Color(1, 1, 1, 0.85)
 		c.draw_arc(mp, 9.0, 0, TAU, 20, col2, 1.5)

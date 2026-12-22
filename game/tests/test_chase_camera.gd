@@ -22,9 +22,7 @@ func _frames(n: int) -> void:
 
 
 func _wait_s(sec: float) -> void:
-	var t0 := Time.get_ticks_msec()
-	while Time.get_ticks_msec() - t0 < int(sec * 1000.0):
-		await process_frame
+	await create_timer(sec).timeout
 
 
 func _run() -> void:
@@ -61,6 +59,12 @@ func _test_math() -> void:
 	for i in 90:
 		u = TopDownCamera.spring_angle(u.x, u.y, 180.0, TopDownCamera.CHASE_OMEGA_FOOT, 1.0 / 60.0)
 	_check(absf(wrapf(u.x - 180.0, -180.0, 180.0)) < 20.0, "foot spring swings 180 degrees in 1.5 s (%.1f)" % u.x)
+	var reference := TopDownCamera.spring_angle(172.0, 10.0, -160.0, 4.3, 0.5)
+	for fps in [30, 60, 144]:
+		var state := Vector2(172.0, 10.0)
+		for frame in int(fps / 2):
+			state = TopDownCamera.spring_angle(state.x, state.y, -160.0, 4.3, 1.0 / fps)
+		_check(state.distance_to(reference) < 0.001, "same turn through north at %d FPS" % fps)
 	_test_settings_file()
 
 
@@ -93,7 +97,10 @@ func _test_boot() -> void:
 	Settings.iso_auto_rotate = false
 	var packed := load("res://scenes/testmap.tscn") as PackedScene
 	var main := packed.instantiate()
+	main.set("start_at_track", false)
 	root.add_child(main)
+	Settings.iso_tilt = 0.0
+	Settings.iso_auto_rotate = false
 	var player: Player = main.get("player")
 	var streamer: WorldStreamer = main.get("streamer")
 	var cam: TopDownCamera = main.get("cam")
@@ -121,6 +128,57 @@ func _test_boot() -> void:
 	cam.set_mode(Settings.CamMode.CHASE, true)
 	await _frames(30)
 
+	# Testowo, debug snap 2026-12-19_22-44-29_368.
+	var spawn := player.global_position
+	var facing := player.rotation.y
+	player.place_at(Vector3(282.28, 0.0, 329.82))
+	player.rotation.y = deg_to_rad(64.7)
+	player.reset_physics_interpolation()
+	cam.set_mode(Settings.CamMode.CHASE, true)
+	cam.snap()
+	var actor := player.global_position + Vector3.UP
+	var blocked := cam._building_limit(actor, Vector3(293.23, 20.76, 335.0))
+	_check(blocked < 12.0, "recorded facade obstructs original view (%.1f)" % blocked)
+	_check(cam._building_limit(actor, cam.global_position) == INF, "corrected camera clears facade immediately at %s" % str(cam.global_position))
+	for zoom_value in [0.45, 1.0, 2.6]:
+		cam._zoom_s = zoom_value
+		cam.snap()
+		var clear := true
+		for sample in range(1, 101):
+			var q := actor.lerp(cam.global_position, sample * 0.01)
+			if Sight.height_at(Vector2(q.x, q.z)) > q.y:
+				clear = false
+				break
+		_check(clear, "unobstructed Testowo sightline at zoom %.2f" % zoom_value)
+	_check(Sight.camera_lift(Vector3(273.74, 24.42, 332.66)) > 0.0, "F12 balcony intersects old camera clearance")
+	for pose in [Vector3(272.24, 71.0, 332.14), Vector3(269.08, 67.3, 331.83),
+			Vector3(294.28, -101.9, 332.65), Vector3(297.35, -133.6, 335.4)]:
+		player.place_at(Vector3(pose.x, 0, pose.z))
+		player.rotation.y = deg_to_rad(pose.y)
+		cam.set_mode(Settings.CamMode.CHASE, true)
+		cam._zoom_s = 1.0
+		cam.snap()
+		var safe := true
+		for i in 181:
+			cam._yaw = pose.y + i * 2.0
+			cam._zoom_s = 1.0 + 0.55 * sin(i * 0.1)
+			cam._place(Vector2.ZERO, 1.0 / 60.0, true)
+			if Sight.camera_lift(cam.global_position, false) > 0.001:
+				safe = false
+				break
+		_check(safe, "full orbit clears balconies near %s" % pose)
+	cam._zoom_s = cam.zoom
+	player.place_at(spawn)
+	player.rotation.y = facing
+	player.reset_physics_interpolation()
+	cam.set_mode(Settings.CamMode.CHASE, true)
+	cam.snap()
+	var initial := cam.yaw_deg()
+	Input.action_press("move_down")
+	await _wait_s(0.2)
+	Input.action_release("move_down")
+	await _wait_s(0.4)
+	_check(is_equal_approx(initial, cam.yaw_deg()), "short backstep does not swing the camera")
 	var p0 := player.global_position
 	Input.action_press("move_left")
 	await _wait_s(0.6)
@@ -140,12 +198,18 @@ func _test_boot() -> void:
 	main.add_child(car)
 	car.global_position = player.global_position + Vector3(0.0, 1.0, 0.0)
 	car.rotation.y = deg_to_rad(120.0)
+	cam.zoom = cam.zoom_min
+	var old_tilt := Settings.iso_tilt
+	Settings.iso_tilt = 1.0
 	player._finish_enter(car)
 	player.visible = false
 	cam.snap()
 	await _frames(20)
 	var car_heading := cam.chase_heading_deg(car)
 	await _drive(car, 10.0, 5.0)
+	_check(cam._zoom_s > 0.75 and cam.zoom == cam.zoom_min, "driving widens a close view without overwriting foot zoom")
+	_check(cam._base_pitch() > -49.0 and cam._tilt_goal() < 0.6, "cruising releases the overhead tilt")
+	Settings.iso_tilt = old_tilt
 	var d1 := absf(angle_difference(deg_to_rad(cam.yaw_deg()), deg_to_rad(car_heading)))
 	_check(d1 < deg_to_rad(8.0), "yaw settles behind a moving car (diff %.1f deg)" % rad_to_deg(d1))
 	car.rotation.y += deg_to_rad(-80.0)
@@ -161,6 +225,7 @@ func _test_boot() -> void:
 	var held := cam.yaw_deg()
 	car.rotation.y += deg_to_rad(40.0)
 	await _drive(car, -6.0, 2.0)
+	_check(cam._base_pitch() < -54.0, "backing up raises the viewing angle")
 	_check(absf(angle_difference(deg_to_rad(cam.yaw_deg()), deg_to_rad(held))) < deg_to_rad(3.0), "yaw holds while reversing")
 
 

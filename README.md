@@ -7,7 +7,13 @@ Top-down 2.5D open world (w duchu pierwszych GTA) w jednej wielkiej Polsce 2027,
 1. Otwórz `game/project.godot` w `E:\Godot_double\Godot_v4.7.2_double.exe` (nie w zwykłym Godocie: projekt wymaga builda `precision=double`).
 2. F5.
 
-Sterowanie: WASD chód / jazda, Shift bieg, F wsiądź / wysiądź, Spacja ręczny, kółko myszy zoom, trzymaj F3 debug.
+Sterowanie: WASD chód / jazda, Shift bieg, F wsiądź / wysiądź, Spacja ręczny, kółko myszy zoom, I otwiera torbę na postoju (pieszo).
+
+### Torba ramienna
+
+Postać ma torbę na stałe od początku gry. Na suchym lądzie zatrzymaj się, zakończ celowanie lub przeładowanie i wciśnij I. I lub Esc zamyka torbę.
+
+Zebrana broń trafia na siatkę 8 × 5. Gdy brakuje miejsca w jednym kawałku, gra automatycznie porządkuje zawartość. Kliknij broń LPM, obróć ją klawiszem R i kliknij ponownie, by ją odłożyć. Zielony obrys oznacza wolne miejsce, czerwony oznacza kolizję lub wyjście poza siatkę. PPM anuluje przenoszenie. Poza przenoszeniem PPM lub dwuklik wybiera broń.
 
 ## Struktura
 

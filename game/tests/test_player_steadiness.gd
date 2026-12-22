@@ -74,13 +74,26 @@ func _scenario(scene: Node, player: Player, start: Vector2, w: Vector2, label: S
 	var sk := player.body.skel
 	var pos := []
 	var head := []
+	var last_frame := -1
+	var first_tick := 0
+	var last_tick := 0
 	for i in 240:
 		_press_world(player, w)
 		await physics_frame
 		pos.append(player.global_position)
-		head.append(sk.global_transform * sk.get_bone_global_pose(CharMesh.HEAD).origin)
+		# CharBody updates bones once per rendered frame, not once per physics tick.
+		var frame := Engine.get_process_frames()
+		if frame != last_frame:
+			if head.is_empty():
+				first_tick = i
+			last_tick = i
+			last_frame = frame
+			head.append(sk.global_transform * sk.get_bone_global_pose(CharMesh.HEAD).origin)
 	var pr := _rms(pos)
-	var hr := _rms(head)
+	# Second differences scale with the square of the sample interval.
+	var ticks_per_pose := float(last_tick - first_tick) / maxf(head.size() - 1, 1)
+	var hr := _rms(head) / maxf(ticks_per_pose * ticks_per_pose, 1.0)
+	_check(head.size() >= 3, label + ": enough animation samples")
 	var fl := _flips(pos)
 	_check(pr < MAX_POS_RMS and hr < MAX_HEAD_RMS and fl < MAX_FLIPS,
 		"%s: position jerk %.2f mm, head jerk %.2f mm, alternating run %d" % [label, pr, hr, fl])

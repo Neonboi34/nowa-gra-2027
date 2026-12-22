@@ -1,6 +1,8 @@
 class_name Terrain
 extends RefCounted
 
+const Track = preload("res://scripts/world/test_track.gd")
+static var track_center := Vector2.INF
 static var data := PackedFloat32Array()
 static var ox := 0.0
 static var oz := 0.0
@@ -23,6 +25,7 @@ static var _world_water := false
 
 
 static func load_region(dir: String, info: Dictionary) -> bool:
+	track_center = Vector2.INF
 	_pieces.clear()
 	_world_water = false
 	data = PackedFloat32Array()
@@ -105,6 +108,13 @@ static func loaded() -> bool:
 
 
 static func height(x: float, z: float) -> float:
+	var base := base_height(x, z)
+	if absf(x - track_center.x) > 73.0 or absf(z - track_center.y - 11.5) > 10.5:
+		return base
+	return base + Track.relief(x - track_center.x, z - track_center.y)
+
+
+static func base_height(x: float, z: float) -> float:
 	if _pieces.is_empty():
 		return _sample(Vector2(x - ox, z - oz), cell, w, h, data, false)
 	var p := Vector2(x, z)

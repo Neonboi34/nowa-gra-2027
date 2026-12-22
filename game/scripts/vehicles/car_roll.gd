@@ -42,7 +42,7 @@ func setup(v: Vehicle) -> void:
 	_static = v.two_wheel
 	_lean_offset = v.width * 0.22
 	_half_wb = (v.cg_to_front + v.cg_to_rear) * 0.5
-	_lean_lim = 0.7 if v.model in ["moto_sport", "moto_old"] else 0.45
+	_lean_lim = 0.7 if v.model in ["moto_sport", "moto_old", "junak"] else 0.45
 	var sp := VehicleModels.spec(v.model)
 	var heavy := v.heavy
 	var w := v.width * 0.5
@@ -194,7 +194,7 @@ func _two_wheel_step(dt: float, a_lat: float) -> void:
 		var c := 16.0
 		if a > 0.5:
 			k = 26.0
-			c = 8.0
+			c = 11.0
 		omega += ((target - phi) * k - omega * c) * dt
 		if a > 0.5:
 			omega = clampf(omega, -1.7, 1.7)
