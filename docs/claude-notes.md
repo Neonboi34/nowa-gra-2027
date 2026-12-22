@@ -668,3 +668,12 @@ The breakable chunk hooks cover streamed props and tree trunks, including kind 2
 - Vehicle entry: upright reach is _entry_posture (arm, then hips, then slight torso twist); test_vehicle_entry keeps hand within 0.18 m.
 - Cars without a passenger door: pick the door side that exists, else set_entry_door swings the driver door.
 - Preview 14 people with E:/n22/tools/group.gd (windowed --script).
+
+## Night round n22 integration (2026-12-22)
+- `ArrivalFill` (city/arrival_fill.gd): parking, traffic and pedestrians may spawn in view for 4 s after the start or a jump over 45 m; call `step` before any early return, otherwise a long drive looks like a jump.
+- Test map parking comes from `town_life.kerb_parking` ("kerb", half on the pavement) and `Placer.car` ("drive", courtyards). `test_kerb_flow` checks jams and hits.
+- Tenement blocks: `tenement_paving` gives street paving (plaza) and trodden yards (gravel) with grass islands.
+- `build_testmap.py` stops on errors before writing: check its exit code before trusting later tests.
+- Bikes: `CarRoll.rest_on_stand` only after a calm `VehicleExit` step; a bike whose rider vanished still falls (`test_two_wheel`).
+- Flowers are 0.46-0.72 wide and grow in pairs; bigger ones looked larger than heads.
+- `test_chase_camera` "yaw follows" varies 1-11 deg between runs (limit 8); rerun before suspecting the camera.
