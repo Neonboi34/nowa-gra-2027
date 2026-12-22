@@ -659,3 +659,12 @@ The breakable chunk hooks cover streamed props and tree trunks, including kind 2
 - Birds advance only above `Sight.height_at` of what is ahead, so flight never crosses a building box.
 - Bins (kinds 5, 16, 54-58) break into `world/bin_manager.gd`; `Breakables.restore` puts them back out of sight.
 - A script parse error in a preloaded manager makes headless tests hang until the timeout: run `--check-only` first.
+
+## Character mesh, faces and vehicle entry (night n22 round 2)
+- CharLook.face/extra come from a hash of the look (derive_traits); anything that changes the mesh must be in key().
+- Vertex COLOR.a tags drive char_entry.gdshader via instance "soft_move": LID_A closes eyelids, HEM_A lags coat/skirt hems.
+- _panel/_surface_z follow torso_rows; change both profile shape and the u exponent together.
+- Coats: trousers hip profile is shrunk and jacket-coloured, or it pokes through when legs bend.
+- Vehicle entry: upright reach is _entry_posture (arm, then hips, then slight torso twist); test_vehicle_entry keeps hand within 0.18 m.
+- Cars without a passenger door: pick the door side that exists, else set_entry_door swings the driver door.
+- Preview 14 people with E:/n22/tools/group.gd (windowed --script).

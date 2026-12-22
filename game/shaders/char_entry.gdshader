@@ -6,6 +6,7 @@ global uniform float night;
 instance uniform float outline_a : instance_index(0) = 0.0;
 instance uniform vec4 entry_plane : instance_index(1) = vec4(0.0, 0.0, 0.0, 1.0);
 instance uniform float tint_a : instance_index(2) = 0.0;
+instance uniform vec4 soft_move : instance_index(3) = vec4(0.0);
 uniform float glow_mix = 0.45;
 uniform float glow_emit = 0.35;
 uniform float fill = 0.0;
@@ -17,6 +18,12 @@ uniform vec3 ground_fill : source_color = vec3(0.55, 0.42, 0.32);
 varying float entry_distance;
 
 void vertex() {
+	if (COLOR.a < 0.5) {
+		VERTEX.y -= soft_move.z;
+		VERTEX += NORMAL * soft_move.z * 0.15;
+	} else if (COLOR.a < 0.9) {
+		VERTEX.xz += soft_move.xy * clamp((1.6 - VERTEX.y) / 0.7, 0.0, 1.0);
+	}
 	entry_distance = dot(entry_plane, vec4(VERTEX, 1.0));
 }
 

@@ -469,7 +469,7 @@ func _fighter_step(delta: float) -> void:
 		body.set_aim(false)
 		body.set_crouch(0.0)
 		body.set_mood(0.0, 0.5 if team == "rage" and give_up > 0.0 else 0.05, 0.0)
-		if is_instance_valid(return_driver) and _home_ready(24.0) and return_driver.vehicle == home_car and home_car.linear_velocity.length() < 1.0:
+		if is_instance_valid(return_driver) and _home_ready(60.0) and return_driver.vehicle == home_car and home_car.linear_velocity.length() < 1.0:
 			_board_walk(delta, 0.55)
 			return
 		if team == "police" and _home_ready(60.0):
