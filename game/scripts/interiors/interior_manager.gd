@@ -13,17 +13,8 @@ const MIN_AREA := 24.0
 const MIN_EDGE := 3.0
 const INSIDE_STEP := 2.2
 const CAM_HEIGHT := 19.0
-const ACT_REACH := 2.3
-const AMBIENT_ON := 0.75
-const AMBIENT_OFF := 0.2
-const FRIDGE_LINES: Array[String] = [
-	"Half a sausage, pickles and a lonely egg.",
-	"Cold soup in a jar. You leave it alone.",
-	"Milk, still fine. Probably.",
-	"Beer, mustard and a suspicious container.",
-	"Empty except for the light and a magnet.",
-]
-
+const ACT_REACH := 1.5
+const SEARCH_REACH := 0.95
 var player: Player
 var streamer: WorldStreamer
 var cam: TopDownCamera
@@ -41,6 +32,7 @@ var door_out := Vector2(0, 1)
 
 var _rec := {}
 var _door_cache := {}
+var _title_cache := {}
 var _near := {}
 var _scan_t := 0.0
 var _fade: ColorRect
@@ -75,15 +67,16 @@ func _ready() -> void:
 	layer.add_child(_fade)
 	_env = Environment.new()
 	_env.background_mode = Environment.BG_COLOR
-	_env.background_color = Color.BLACK
+	_env.background_color = Color(0.012, 0.02, 0.04)
 	_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	_env.ambient_light_color = Color(0.62, 0.58, 0.54)
-	_env.ambient_light_energy = 0.75
-	_env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	_env.ambient_light_color = Color(0.6, 0.62, 0.7)
+	_env.ambient_light_energy = 0.4
+	_env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	_env.tonemap_exposure = 1.05
 	_env.ssao_enabled = true
-	_env.ssao_radius = 1.2
-	_env.ssao_intensity = 1.6
-	_env.ssao_light_affect = 0.3
+	_env.ssao_radius = 1.0
+	_env.ssao_intensity = 2.4
+	_env.ssao_light_affect = 0.35
 
 
 func is_inside() -> bool:
@@ -220,13 +213,16 @@ func _scan() -> void:
 			_near = {"rec": rec, "door": d}
 	if not _near.is_empty():
 		var rec: Dictionary = _near["rec"]
-		var lay := InteriorLayout.generate(int(rec["hs"]), String(rec["k"]), _footprint_size(rec))
-		_near["title"] = lay.title
-		if InteriorPopulation.closed(lay, Atmosphere.hour):
+		var key: int = rec["hs"]
+		if not _title_cache.has(key):
+			var lay := InteriorLayout.generate(key, String(rec["k"]), _footprint_size(rec))
+			_title_cache[key] = lay.title.get_slice(" ", lay.title.get_slice_count(" ") - 1)
+		_near["title"] = _title_cache[key]
+		if not open_now(rec):
 			_near = {}
 			prompt_text = "Closed"
 		else:
-			prompt_text = "[F] Enter %s" % lay.title
+			prompt_text = "[F] Enter %s" % _title_cache[key]
 
 
 static func _footprint_size(rec: Dictionary) -> Vector2:
@@ -331,8 +327,6 @@ func _do_enter() -> void:
 	if _fade_goal > 0.0:
 		_fade_to(0.0)
 	entered.emit(layout.title)
-	if hud != null:
-		hud.toast(layout.title)
 
 
 func _spawn_arrival(info: Dictionary) -> void:
@@ -403,8 +397,6 @@ func change_floor(f: int) -> void:
 	_stair_cd = 1.0
 	_act = {}
 	_refresh_view(1000.0)
-	if hud != null:
-		hud.toast("%s, floor %d" % [layout.title, f + 1] if f > 0 else layout.title)
 
 
 func _check_stairs(local: Vector2) -> void:
@@ -413,9 +405,24 @@ func _check_stairs(local: Vector2) -> void:
 	var up: Dictionary = layout.stairs_up
 	var down: Dictionary = layout.stairs_down
 	if not up.is_empty() and (up["zone"] as Rect2).has_point(local):
-		change_floor(floor_now + 1)
+		_take_stairs(floor_now + 1)
 	elif not down.is_empty() and (down["zone"] as Rect2).has_point(local):
-		change_floor(floor_now - 1)
+		_take_stairs(floor_now - 1)
+
+
+func _take_stairs(f: int) -> void:
+	if f < 0 or f >= layout.floors:
+		return
+	if f < floor_scenes.size() and floor_scenes[f] != null:
+		change_floor(f)
+		return
+	_busy = true
+	_fade_a = 1.0
+	_fade.color.a = 1.0
+	_fade_to(1.0, func() -> void:
+		_busy = false
+		change_floor(f)
+		_fade_to(0.0))
 
 
 func _do_exit() -> void:
@@ -424,7 +431,6 @@ func _do_exit() -> void:
 	residents.clear()
 	_arrivals.clear()
 	_act = {}
-	_env.ambient_light_energy = AMBIENT_ON
 	var outpos := exit_xz()
 	InteriorState.active = false
 	player.place_at(Terrain.at2(outpos))
@@ -478,9 +484,15 @@ func _refresh_view(delta: float) -> void:
 			actors.append(r.local2())
 	scene.tick_doors(delta, actors, _cam_dir())
 	scene.tick_fx(delta)
+	scene.tick_containers(delta)
 	if scene.current >= 0:
-		var goal := AMBIENT_ON if scene.lit[scene.current] else AMBIENT_OFF
-		_env.ambient_light_energy = lerpf(_env.ambient_light_energy, goal, 1.0 - exp(-6.0 * delta))
+		var night := clampf(Atmosphere.night, 0.0, 1.0)
+		var on: bool = scene.lit[scene.current]
+		var goal := lerpf(0.5, 0.3, night) if on else lerpf(0.22, 0.045, night)
+		var tint := Color(0.66, 0.7, 0.8).lerp(Color(0.62, 0.56, 0.56), night) if on else Color(0.55, 0.62, 0.8).lerp(Color(0.3, 0.4, 0.75), night)
+		var k := 1.0 - exp(-6.0 * delta)
+		_env.ambient_light_energy = lerpf(_env.ambient_light_energy, goal, k)
+		_env.ambient_light_color = _env.ambient_light_color.lerp(tint, k)
 
 
 func _process(delta: float) -> void:
@@ -540,6 +552,24 @@ func _night_now() -> bool:
 	return Atmosphere.hour >= 21.0 or Atmosphere.hour < 5.0
 
 
+func _edge_dist(f: Dictionary, p: Vector2) -> float:
+	var r := layout.footprint_of(f["type"], f["yaw"], f["pos"])
+	return Vector2(maxf(maxf(r.position.x - p.x, p.x - r.end.x), 0.0), maxf(maxf(r.position.y - p.y, p.y - r.end.y), 0.0)).length()
+
+
+func _loot_id(furn: int) -> String:
+	return "%d:%d:%d" % [layout.hs, layout.floor_i, furn]
+
+
+func _switch_spot(d: Dictionary, cur: int) -> Vector2:
+	var c := (layout.rooms[cur]["rect"] as Rect2).get_center()
+	var p: Vector2 = d["pos"]
+	var off := InteriorLayout.DOOR_W * 0.5 + 0.38
+	if int(d["axis"]) == 0:
+		return p + Vector2(0.5 * signf(c.x - p.x), off if c.x > p.x else -off)
+	return p + Vector2(off if c.y < p.y else -off, 0.5 * signf(c.y - p.y))
+
+
 func _scan_inside(local: Vector2) -> void:
 	_act = {}
 	if _busy or player.interact == null or player.interact.holding() or not player.can_interact():
@@ -554,39 +584,45 @@ func _scan_inside(local: Vector2) -> void:
 			continue
 		best = d
 		if s["type"] == "bed" and _night_now():
-			_act = {"kind": "sleep", "pos": s["lie"], "yaw": s["yaw"], "label": "[F] Sleep until morning"}
+			_act = {"kind": "sleep", "pos": s["lie"], "yaw": s["yaw"], "label": "[F] Sleep"}
 		else:
 			_act = {"kind": "sit", "pos": s["pos"], "yaw": s["yaw"], "lift": s["lift"], "label": "[F] Sit"}
-	for f in layout.furniture:
+	for i in layout.furniture.size():
+		var f := layout.furniture[i]
 		if f["room"] != cur:
 			continue
-		var d2 := local.distance_to(f["pos"])
-		if f["type"] == "fridge" and d2 < best:
-			best = d2
-			_act = {"kind": "fridge", "label": "[F] Open the fridge", "at": f["pos"]}
-		elif f["type"] == "lamp" and d2 < best:
-			best = d2
-			_act = {"kind": "light", "room": cur, "label": "[F] Switch the light"}
+		var edge := _edge_dist(f, local)
+		if f["type"] == "lamp" and edge < SEARCH_REACH and edge < best:
+			best = edge
+			_act = {"kind": "light", "room": cur, "label": "[F] Light"}
+		elif InteriorFurniture.CONTAINERS.has(f["type"]) and edge < SEARCH_REACH and edge < best and not InteriorLoot.searched(_loot_id(i)):
+			best = edge
+			_act = {"kind": "fridge" if f["type"] == "fridge" else "search", "furn": i, "label": "[F] Search"}
 	for i in scene.fx.size():
 		var fxd: Dictionary = scene.fx[i]
 		if fxd["room"] != cur:
 			continue
-		var df := local.distance_to(layout.furniture[fxd["furn"]]["pos"])
-		if df < minf(best, 2.2):
+		var df := _edge_dist(layout.furniture[fxd["furn"]], local)
+		if df < minf(best, SEARCH_REACH):
 			best = df
 			_act = {"kind": "fx", "idx": i, "label": scene.fx_label(i)}
 	for lk in layout.locked:
 		var dl := local.distance_to(lk["pos"])
-		if lk["room"] == cur and dl < minf(best, 2.2):
+		if lk["room"] == cur and dl < minf(best, 1.6):
 			best = dl
-			_act = {"kind": "locked", "label": "[F] Locked door"}
-	for dr in layout.doors:
+			_act = {"kind": "locked", "label": "Locked"}
+	for i in layout.doors.size():
+		var dr: Dictionary = layout.doors[i]
 		if dr["a"] != cur and dr["b"] != cur:
 			continue
+		var sw := local.distance_to(_switch_spot(dr, cur))
+		if sw < minf(best, 0.9):
+			best = sw
+			_act = {"kind": "light", "room": cur, "label": "[F] Light"}
 		var d3 := local.distance_to(dr["pos"])
-		if d3 < minf(best, 1.6):
+		if d3 < minf(best, 1.5):
 			best = d3
-			_act = {"kind": "light", "room": cur, "label": "[F] Switch the light"}
+			_act = {"kind": "door", "idx": i, "label": "[F] Open" if scene.doors[i]["held"] else "[F] Close"}
 
 
 func _do_act() -> void:
@@ -597,15 +633,19 @@ func _do_act() -> void:
 		"sleep":
 			player.interact.lie_at(_act["pos"], _act["yaw"])
 			_sleep()
-		"fridge":
-			var h := int(layout.hs) + int((_act["at"] as Vector2).x * 7.0)
+		"search", "fridge":
+			var furn: int = _act["furn"]
+			scene.open_container(furn)
+			var found := InteriorLoot.take(_loot_id(furn))
+			var money: int = found.get("money", 0)
+			player.money += money
 			if hud != null:
-				hud.toast(FRIDGE_LINES[absi(h) % FRIDGE_LINES.size()])
+				hud.toast("+%d zł" % money if money > 0 else "Empty")
 		"fx":
 			scene.toggle_fx(_act["idx"])
-		"locked":
-			if hud != null:
-				hud.toast("Locked.")
+		"door":
+			var d: Dictionary = scene.doors[_act["idx"]]
+			d["held"] = not d["held"]
 		"light":
 			var rm: int = _act["room"]
 			scene.set_lit(rm, not scene.lit[rm])
@@ -623,8 +663,6 @@ func _sleep() -> void:
 		var dt := fposmod(7.0 - Atmosphere.hour, 24.0)
 		if atmosphere != null:
 			atmosphere.skip_hours(dt)
-		if hud != null:
-			hud.toast("You slept until morning.")
 		_busy = false
 		_fade_to(0.0))
 
