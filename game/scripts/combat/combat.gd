@@ -315,9 +315,11 @@ func fire(shooter: Node3D, origin: Vector3, dir2: Vector2, w: int, accuracy: flo
 	if heavy:
 		var forward := Vector3(base.x, 0, base.y)
 		var barrel := Callable()
+		var follow := Callable()
 		if by_player:
 			barrel = (shooter as Player).rifle.muzzle
-		shot_fx().shot(vis, forward, barrel)
+			follow = (shooter as Player).rifle.muzzle_xf
+		shot_fx().shot(vis, forward, barrel, follow)
 		Sfx.shot(origin, sound_space(origin))
 		if by_player and struck:
 			shot_fx().hit_stop()

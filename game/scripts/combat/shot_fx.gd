@@ -15,6 +15,9 @@ var _light_t := PackedFloat32Array()
 var _next_light := 0
 var _flash: MeshInstance3D
 var _flash_frames := 0
+var _flash_at := Callable()
+var _flash_roll := 0.0
+var _flash_size := 1.0
 var _pools: Dictionary = {}
 var _used: Dictionary = {}
 var _brass: Array[Dictionary] = []
@@ -27,6 +30,8 @@ var _puff_mats: Dictionary = {}
 
 
 func _ready() -> void:
+	process_priority = 10
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_rng.randomize()
 	_light_t.resize(LIGHTS)
 	for i in LIGHTS:
@@ -181,15 +186,30 @@ func puff(kind: String, at: Vector3, dir: Vector3) -> void:
 	fx.emitting = true
 
 
-func shot(muzzle: Vector3, dir: Vector3, barrel: Callable = Callable()) -> void:
+func flash_position() -> Vector3:
+	return _flash.global_position
+
+
+func flashing() -> bool:
+	return _flash.visible
+
+
+func _place_flash(at: Vector3, dir: Vector3) -> void:
+	_flash.global_transform = Transform3D(Basis.looking_at(dir.normalized()) * Basis(Vector3.BACK, _flash_roll), at)
+	_flash.scale = Vector3.ONE * _flash_size
+
+
+func shot(muzzle: Vector3, dir: Vector3, barrel: Callable = Callable(), follow: Callable = Callable()) -> void:
 	var i := _next_light
 	_next_light = (_next_light + 1) % LIGHTS
 	lights[i].global_position = muzzle + dir * 0.5 + Vector3(0, 0.15, 0)
 	lights[i].light_energy = LIGHT_ENERGY
 	lights[i].visible = true
 	_light_t[i] = LIGHT_TIME
-	_flash.global_transform = Transform3D(Basis.looking_at(dir.normalized()) * Basis(Vector3.BACK, _rng.randf() * TAU), muzzle)
-	_flash.scale = Vector3.ONE * _rng.randf_range(0.95, 1.2)
+	_flash_at = follow
+	_flash_roll = _rng.randf() * TAU
+	_flash_size = _rng.randf_range(0.95, 1.2)
+	_place_flash(muzzle, dir)
 	_flash.visible = true
 	_flash_frames = FLASH_FRAMES
 	puff("smoke", muzzle + dir * 0.35, dir)
@@ -243,7 +263,11 @@ func _process(delta: float) -> void:
 		if _flash_frames <= 0:
 			_flash.visible = false
 		elif _flash_frames == 1:
-			_flash.scale *= 0.7
+			_flash_size *= 0.7
+			_flash.scale = Vector3.ONE * _flash_size
+		if _flash.visible and _flash_at.is_valid():
+			var xf: Transform3D = _flash_at.call()
+			_place_flash(xf.origin, -xf.basis.z)
 	if _barrel_t > 0.0:
 		_barrel_t -= delta
 		var live := _barrel_t > 0.0 and _barrel_at.is_valid() and _barrel_t < 1.25

@@ -26,6 +26,8 @@ func _tap(action: String) -> void:
 	Input.action_press(action)
 	await physics_frame
 	await physics_frame
+	await process_frame
+	await process_frame
 	Input.action_release(action)
 
 

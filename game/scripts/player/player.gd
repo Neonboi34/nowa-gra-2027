@@ -43,6 +43,26 @@ const CARRY_VAULT := 1.15
 const SHOT_PUSH := 3.6
 const LEVER_OPEN_AT := 0.17
 const LEVER_CLOSE_AT := 0.52
+const LEVER_DONE_AT := 0.72
+const QUICK_CUT := 0.11
+const CLICK_BUFFER := 0.15
+const SHOT_ON_TARGET := 0.06
+const SHOT_WAIT := 0.25
+const SHOT_GIVE_UP := 1.0
+const BLOCK_TIME := 0.2
+const BLOCK_ENTER := 0.08
+const BLOCK_LEAVE := 0.25
+const FOCUS_TIME := 1.0
+const FOCUS_DECAY := 6.0
+const FOCUS_MOVE := 0.4
+const CHEST_AT := 1.1
+var focus := 0.0
+var _focus_on: CharBody
+var _click := false
+var _dry := false
+var _shot_w := -1
+var _shot_t := 0.0
+var _gun_blocked := false
 var dead := false
 var invuln := 0.0
 var hurt_t := 0.0
@@ -159,6 +179,8 @@ func _ready() -> void:
 	CharMesh.set_outline(body.skel, 1.0)
 	body.settled.connect(_on_body_settled)
 	rifle.setup(body)
+	rifle.shot_ready = _shot_ready
+	rifle.shot_go = _release_shot
 	inventory.shell_loaded.connect(func() -> void: Sfx.play_at("shell_in", global_position, -6.0))
 
 
@@ -178,7 +200,9 @@ func _update_rifle(delta: float) -> void:
 		gun_aim = 0.0
 		_cycle = -1.0
 	var holding := rifle_selected()
-	var ready := holding and not browsing and not rolling() and _vault_t < 0.0
+	var climb_hands := _vault_t >= 0.0 and not _ledge.is_empty()
+	var one_hand := holding and (rolling() or (_vault_t >= 0.0 and _ledge.is_empty()))
+	var ready := holding and not browsing and not climb_hands
 	if ready and gun_draw == 0.0:
 		Sfx.play_at("draw", global_position, -8.0)
 	var quick := Input.is_action_pressed("aim") or _stick_aim
@@ -188,13 +212,25 @@ func _update_rifle(delta: float) -> void:
 	gun_aim = move_toward(gun_aim, 1.0 if settling else 0.0, delta / (SETTLE_TIME if settling else 0.2))
 	var unsteady := clampf(Vector2(velocity.x, velocity.z).length() / (walk_speed * AIM_PACE), 0.0, 1.0)
 	bloom = move_toward(bloom, unsteady, delta * (4.0 if unsteady > bloom else 1.3))
-	if not ready:
+	if not ready or one_hand:
 		inventory.cancel_reload()
+	if _shot_w >= 0:
+		_shot_t += delta
+		if not aiming or not ready or one_hand or _shot_t > SHOT_GIVE_UP:
+			inventory.mag[_shot_w] += 1
+			inventory.cooldown = 0.0
+			inventory.changed.emit()
+			_shot_w = -1
 	_step_lever(delta)
+	var working := _shot_w >= 0 or (_cycle >= 0.0 and _cycle < LEVER_DONE_AT)
+	if working and holding and inventory.reload_t > 0.0:
+		inventory.reload_t = float(WeaponDefs.get_def(WeaponDefs.LEVER)["reload"])
 	rifle.draw = gun_draw
 	rifle.aim = gun_aim
 	rifle.cycle_t = _cycle
-	rifle.reloading = holding and inventory.reload_t > 0.0
+	rifle.reloading = holding and inventory.reload_t > 0.0 and not working
+	rifle.one_hand_on = one_hand
+	rifle.blocked = move_toward(rifle.blocked, 1.0 if _gun_blocked and holding else 0.0, delta / BLOCK_TIME)
 	var climbing := _exit != null or (is_instance_valid(_entry_car) and _entry_time >= 0.0)
 	rifle.set_state(carrying() and not climbing, global_basis.inverse() * velocity, delta)
 	body.stride_k = 1.0 - 0.2 * gun_aim
@@ -225,7 +261,7 @@ func _update_body() -> void:
 	if aiming and on_foot and not rolling():
 		body.look_at_point(aim_point, 0.25)
 	if aiming and gun and on_foot:
-		body.set_aim_target(aim_point)
+		body.set_aim_target(aim_point.lerp(_chest_of(_focus_on), smoothstep(0.0, 1.0, focus)) if focus > 0.0 and is_instance_valid(_focus_on) else aim_point)
 	else:
 		body.clear_aim_target()
 
@@ -504,6 +540,7 @@ func _update_aim(delta: float) -> void:
 	if phone_input_locked:
 		aiming = false
 		_aim_hold = 0.0
+		_gun_blocked = false
 		return
 	var stick := Input.get_vector("aim_left", "aim_right", "aim_up", "aim_down")
 	var origin := target_position()
@@ -528,15 +565,79 @@ func _update_aim(delta: float) -> void:
 	if able and not rifle_selected() and carrying() and Input.is_action_just_pressed("aim"):
 		inventory.select(WeaponDefs.LEVER)
 	if rifle_selected():
-		aiming = able and gun_draw >= AIM_FROM and (Input.is_action_pressed("aim") or (_stick_aim and _aim_hold > 0.0))
+		var want := able and (Input.is_action_pressed("aim") or (_stick_aim and _aim_hold > 0.0))
+		_probe_gun(able, want)
+		aiming = want and gun_draw >= AIM_FROM and not _gun_blocked
 	else:
+		_gun_blocked = false
 		aiming = (Input.is_action_pressed("aim") or Input.is_action_pressed("fire") or _aim_hold > 0.0) and water_state != WaterState.SWIM and _vault_t < 0.0
+
+
+func _probe_gun(able: bool, want: bool) -> void:
+	if not able:
+		_gun_blocked = false
+		return
+	var unit: float = rifle.unit
+	var fwd := Vector3(_aim_dir.x, 0.0, _aim_dir.y) if want else -global_basis.z
+	var right := fwd.cross(Vector3.UP).normalized()
+	var from := global_position + right * 0.11 * unit + Vector3.UP * 1.545 * unit
+	var to := from + fwd * 1.08 * unit
+	if not want:
+		from = global_position + right * 0.13 * unit + Vector3.UP * 1.065 * unit
+		to = global_position - right * 0.27 * unit + Vector3.UP * 1.065 * unit + fwd * 0.93 * unit
+	to += (to - from).normalized() * (BLOCK_LEAVE if _gun_blocked else BLOCK_ENTER)
+	_gun_blocked = false
+	for side: float in [0.0, -0.05, 0.05]:
+		if _gun_ray(from + right * side, to + right * side):
+			_gun_blocked = true
+			break
+	if _gun_blocked:
+		var over := global_position + fwd * 0.3
+		rifle.overhead = _gun_ray(over + Vector3.UP * 1.4 * unit, over + Vector3.UP * 2.1 * unit)
+
+
+func _gun_ray(from: Vector3, to: Vector3) -> bool:
+	var q := PhysicsRayQueryParameters3D.create(from, to, 1 | 2, [get_rid()])
+	return not get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+
+
+func _chest_of(b: CharBody) -> Vector3:
+	if b.is_riding() and b.get_parent() is BikeRider:
+		return (b.get_parent() as BikeRider).chest_position()
+	return b.global_position + Vector3(0.0, CHEST_AT * CharLook.VIS, 0.0)
+
+
+func _update_focus(delta: float) -> void:
+	if not is_instance_valid(_focus_on):
+		_focus_on = null
+		focus = 0.0
+	var on := aiming and rifle_selected() and target != null and gun_aim >= 1.0 and gun_draw >= 1.0
+	if on and (target == _focus_on or focus <= 0.0):
+		_focus_on = target
+		var cap := 1.0 - FOCUS_MOVE * clampf(Vector2(velocity.x, velocity.z).length() / (walk_speed * AIM_PACE), 0.0, 1.0)
+		focus = move_toward(focus, cap, delta / FOCUS_TIME if cap > focus else delta * 2.0)
+	else:
+		focus = move_toward(focus, 0.0, delta * FOCUS_DECAY)
+	rifle.focus = smoothstep(0.0, 1.0, focus) if _focus_on != null else 0.0
+	if rifle.focus <= 0.0:
+		return
+	rifle.focus_point = _chest_of(_focus_on)
+	var to := Vector2(rifle.focus_point.x - global_position.x, rifle.focus_point.z - global_position.z)
+	if aiming and to.length() > 0.2:
+		_aim_dir = _aim_dir.slerp(to.normalized(), rifle.focus).normalized()
+
+
+func shot_accuracy() -> float:
+	var spread := float(WeaponDefs.get_def(WeaponDefs.LEVER)["spread"])
+	return lerpf(1.0 - bloom * 0.45, (2.0 * spread + 0.12) / (spread + 0.12), focus)
 
 
 func _update_target(delta: float) -> void:
 	var prev := target
 	target = null
 	var keep := is_instance_valid(prev) and not prev.dead and prev.is_visible_in_tree()
+	if _gun_blocked:
+		_target_hold = 0.0
 	if aiming:
 		_target_hold = 0.3
 	else:
@@ -559,6 +660,7 @@ func _update_target(delta: float) -> void:
 			if dd < best:
 				best = dd
 				target = b
+	_update_focus(delta)
 	if target and not _marks.has(target):
 		_marks[target] = 0.0
 	for k in _marks.keys():
@@ -997,29 +1099,63 @@ func _attack_on_foot() -> void:
 
 
 func _fire_rifle() -> void:
-	if not Input.is_action_just_pressed("fire") or Combat.inst == null or not aiming or gun_aim < 1.0 or gun_draw < 1.0:
+	var held := Input.is_action_pressed("fire")
+	var pressed := Input.is_action_just_pressed("fire")
+	if not held:
+		_dry = false
+	if Combat.inst == null or not aiming or gun_aim < 1.0 or gun_draw < 1.0 or _shot_w >= 0:
+		_click = false
 		return
 	var w := inventory.current
+	var early := float(WeaponDefs.get_def(w)["rate"]) * QUICK_CUT
+	var left := inventory.cooldown
+	if pressed and left <= early + CLICK_BUFFER:
+		_click = true
+	var clicked := _click and left <= early
+	var repeat := held and not _dry and left <= 0.0 and inventory.mag[w] > 0 and inventory.reload_t <= 0.0
+	if not clicked and not repeat:
+		return
+	_click = false
+	inventory.cooldown = 0.0
 	if not inventory.try_use():
-		if inventory.mag[w] == 0 and inventory.cooldown <= 0.0:
+		if inventory.mag[w] == 0:
+			_dry = true
 			Sfx.play_at("dry_click", global_position, -2.0)
 		return
+	_shot_w = w
+	_shot_t = 0.0
+
+
+func _off_target() -> float:
+	return absf(angle_difference(rotation.y, atan2(-_aim_dir.x, -_aim_dir.y)))
+
+
+func _shot_ready() -> bool:
+	if _shot_w < 0 or Combat.inst == null or not aiming or gun_aim < 1.0 or gun_draw < 1.0 or not rifle.steady():
+		return false
+	return _off_target() <= SHOT_ON_TARGET or _shot_t >= SHOT_WAIT
+
+
+func _release_shot() -> void:
+	var w := _shot_w
+	_shot_w = -1
 	var def := WeaponDefs.get_def(w)
-	var goal := atan2(-_aim_dir.x, -_aim_dir.y)
 	var dir := _aim_dir
-	if absf(angle_difference(rotation.y, goal)) > 0.05:
+	if _off_target() > SHOT_ON_TARGET:
 		dir = Vector2(-sin(rotation.y), -cos(rotation.y))
 	var muzzle := global_position + Vector3(0, 1.3, 0) + Vector3(dir.x, 0, dir.y) * 0.6
 	var aim_at := Vector3.INF
-	if is_instance_valid(target) and target.is_riding() and target.get_parent() is BikeRider:
+	if focus >= 0.99 and is_instance_valid(_focus_on) and not _focus_on.dead:
+		aim_at = _chest_of(_focus_on)
+	elif is_instance_valid(target) and target.is_riding() and target.get_parent() is BikeRider:
 		aim_at = (target.get_parent() as BikeRider).chest_position()
 	var air := _air_target(muzzle, float(def["range"]))
 	if air.is_finite():
 		aim_at = air
-	Combat.inst.fire(self, muzzle, dir, w, 1.0 - bloom * 0.45, "player", rifle.muzzle(), aim_at)
+	Combat.inst.fire(self, muzzle, dir, w, shot_accuracy(), "player", rifle.muzzle(), aim_at)
+	inventory.cooldown = float(def["rate"])
 	_cycle = 0.0
 	bloom = 1.0
-	rifle.kick()
 	body.recoil(1.4)
 	_knock -= Vector3(dir.x, 0, dir.y) * SHOT_PUSH
 	if Combat.inst.camera:
