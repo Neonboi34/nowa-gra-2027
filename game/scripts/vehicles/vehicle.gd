@@ -501,6 +501,9 @@ func _make_lightbar() -> void:
 		ry = anchor[4]
 		half = clampf((float(anchor[2]) - float(anchor[0])) * 0.25, 0.32, 0.6)
 	var amber := _bar_kind == "amber"
+	var anchor_pos: Vector3 = _entry_geometry.get("lightbar", Vector3(cx, ry+0.01, cz))
+	if _entry_geometry.has("lightbar"):
+		half = 0.32
 	var bq := BoxMesh.new()
 	bq.size = Vector3(0.22, 0.14, 0.22) if amber else Vector3(0.55, 0.12, 0.26)
 	for sx in ([0.0] if amber else [-1.0, 1.0]):
@@ -510,7 +513,7 @@ func _make_lightbar() -> void:
 		var mi := MeshInstance3D.new()
 		mi.mesh = bq
 		mi.material_override = m
-		mi.position = Vector3(cx + sx * half, ry + bq.size.y * 0.5 + 0.01, cz)
+		mi.position = anchor_pos + Vector3(sx * half, bq.size.y * 0.5, 0)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_tilt.add_child(mi)
 		_bar_mats.append(m)

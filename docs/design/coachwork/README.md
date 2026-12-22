@@ -1,6 +1,6 @@
 # Nadwozia z Blendera
 
-[Porównanie prowadzenia 39 samochodów](prowadzenie.md) · [Brzdąc z przodu i z tyłu](brzdac.png)
+[Porównanie prowadzenia pierwszych 39 samochodów](prowadzenie.md) · [Brzdąc z przodu i z tyłu](brzdac.png)
 
 ## Rozpoznawanie aut z góry
 
@@ -8,7 +8,7 @@
 
 Po lewej jest Stolica GT z długą maską, dwoma zestawami szczelin nad błotnikami i dzieloną tylną szybą. Po prawej stoi Morawa RS z długim czarnym dachem, trójkątnymi okienkami za tylnymi drzwiami i niską lotką. Każdy model ma osobną funkcję budującą nadwozie w Blenderze.
 
-Na planszach wszystkie pojazdy mają ten sam lakier bazowy. W każdym rzędzie nazwy podano od lewej do prawej. Oznaczenia odpowiadają identyfikatorom w grze.
+Wszystkie 53 lokalne modele mają nadwozia z Blendera. Na planszach porównawczych `shapes`, `local` i `base` pojazdy mają ten sam lakier bazowy. W każdym rzędzie nazwy podano od lewej do prawej. Oznaczenia odpowiadają identyfikatorom w grze.
 
 ### [39 aut z Blendera](shapes.png) · [Poprzedni wygląd](shapes-before.png)
 
@@ -21,7 +21,15 @@ Na planszach wszystkie pojazdy mają ten sam lakier bazowy. W każdym rzędzie n
 
 W modelach Miś, Kant Kombi, Mazur Kombi i Bursztyn F wyposażenie na dachu jest częścią siatki. Widać je w każdym egzemplarzu danego modelu. Nie zajmuje ono miejsca w ekwipunku.
 
-### [14 nadwozi generowanych w Godocie](local.png)
+### [14 kolejnych nadwozi z Blendera](series14-18-top.png) · [Dawne nadwozia z Godota](local.png)
+
+| Rząd | Identyfikatory na nowej planszy |
+| --- | --- |
+| 1 | morawa, iskra, trakt, wektor, step |
+| 2 | kropla, odra, mewa, bosto, garbuska |
+| 3 | stolica, vistula, tarpan, puszcza |
+
+Kolejność na archiwalnej planszy `local.png`
 
 | Rząd | Identyfikatory |
 | --- | --- |
@@ -121,13 +129,44 @@ Zrzuty z katalogu głównego projektu można odtworzyć poleceniem
 & 'E:/Godot_double/Godot_v4.7.2_double.console.exe' --path game --resolution 1400x1000 --disable-vsync --script res://tests/preview_coachwork.gd
 ```
 
-### Brzdąc
+## Serie 14–18
+
+[Przód](series14-18-front.png) · [Tył](series14-18-rear.png) · [Z góry](series14-18-top.png) · [Otwarte drzwi](series14-18-doors.png) · [Malowania](series14-18-liveries.png)
+
+| Seria | Pierwszy model | Drugi model | Trzeci model |
+| --- | --- | --- | --- |
+| 14 | [morawa](../../../tools/morawa.blend) | [iskra](../../../tools/iskra.blend) | [trakt](../../../tools/trakt.blend) |
+| 15 | [wektor](../../../tools/wektor.blend) | [step](../../../tools/step.blend) | [kropla](../../../tools/kropla.blend) |
+| 16 | [odra](../../../tools/odra.blend) | [mewa](../../../tools/mewa.blend) | [bosto](../../../tools/bosto.blend) |
+| 17 | [garbuska](../../../tools/garbuska.blend) | [stolica](../../../tools/stolica.blend) | [vistula](../../../tools/vistula.blend) |
+| 18 | [tarpan](../../../tools/tarpan.blend) | [puszcza](../../../tools/puszcza.blend) | — |
+
+### Regeneracja i podgląd
+
+Pierwsze polecenie nadpisuje tylko te 14 plików Blendera i ich [dane JSON](../../../game/data/coachwork/). Aby wygenerować jedną serię, zastąp `--series14-18` np. przez `--series16`. Drugie polecenie zapisuje pięć plansz w tym katalogu.
+
+```powershell
+& 'C:/Program Files/Blender Foundation/Blender 5.3/blender.exe' --background --factory-startup --python-exit-code 1 --python tools/coachwork.py -- --series14-18
+& 'E:/Godot_double/Godot_v4.7.2_double.console.exe' --path game --resolution 1500x1000 --disable-vsync --script res://tests/preview_coachwork.gd -- --fleet14
+```
+
+`fleet_body` pobiera wymiary z `LOCAL_MODELS`. Rozstaw osi wynosi 61% długości auta po przeskalowaniu w poziomie przez 1,14. Promień bazowy opony dla stylów `field` i `panel` wynosi 0,35 m. W pozostałych autach to 17% szerokości przed skalowaniem, w granicach 0,25–0,32 m. Mnożnik promienia wynosi `(1 + 1,85 × 1,09) / 2`. Nadkole ma 46 mm luzu względem opony.
+
+`traditional_body` buduje zaokrąglone błotniki i opadający tył Garbuski, osobny bagażnik Stolicy oraz długi dach Vistuli. Bosto i Tarpan mają pełne boki przestrzeni ładunkowej. Zapas Stepa, lampy dachowe Odry i właz Puszczy są częścią siatki. Licząc trójkąty całego nadwozia w grze, do korpusu dodaj dwukrotność liczby trójkątów lewych drzwi.
+
+### Malowania
+
+Na [planszy malowań](series14-18-liveries.png) pierwsze cztery rzędy to Szlak, Klin, Morawa i Wektor. Kolumny pokazują kolejno `taxi_w`, `taxi_y`, `taxi_k`, `taxi_mint`, `police` i `school`. W ostatnim rzędzie stoją Iskra w wersjach `police` i `patrol`, policyjne Szlak i Klin z otwartymi drzwiami oraz Trakt w wersjach `police` i `patrol`.
+
+`VehicleBody.entry_meshes` przechowuje jedną parę siatek dla każdego modelu i malowania. Pasy w kolorze `paint2` i szachownice powstają z przyciętych trójkątów lakieru. Wzór na drzwiach obraca się razem z nimi po obu stronach auta. Wysokość znaku i podstawy belki wynika z przecięcia pionowego promienia z dachem. Sama belka pozostaje osobnym elementem sterowanym przez `Vehicle`.
+
+## Brzdąc
 
 Sylwetka nawiązuje do wczesnego Fiata 126p. Bazowe wymiary przed skalowaniem gry to 3,054 m długości, 1,377 m szerokości i 1,84 m rozstawu osi według [danych wersji 600](https://www.automobile-catalog.com/make/polski_fiat/126_p/126_p/1976.html). Wygląd, przebieg momentu obrotowego i rozkład masy są dostosowane do gry. W Blenderze opcja `-- --brzdac` odtwarza tylko ten model. W podglądzie Godota opcja `-- --brzdac` pokazuje dwa ujęcia, a `-- --series1` odtwarza zrzuty pierwszej trójki.
 
-### Prowadzenie i detale
+## Prowadzenie i detale
 
-Tabela `ROAD_TUNING` w [vehicle_models.gd](../../../game/scripts/vehicles/vehicle_models.gd) określa skręt, przyczepność, reakcję nadwozia na obrót, hamulce, czas zmiany biegów, przyspieszenie i oś napędową. Funkcja `_road_tuning` ustala też położenie środka masy i parametry silników. W generatorze nadwozi serii 4–13 tabela `profiles` określa kształt i wyposażenie każdego modelu.
+Tabela `ROAD_TUNING` w [vehicle_models.gd](../../../game/scripts/vehicles/vehicle_models.gd) określa skręt, przyczepność, reakcję nadwozia na obrót, hamulce, czas zmiany biegów, przyspieszenie i oś napędową. Funkcja `_road_tuning` ustala też położenie środka masy i parametry silników. W generatorze nadwozi serii 4–18 tabela `profiles` określa kształt i wyposażenie modeli budowanych przez `fleet_body`.
 
 Kontrola prowadzenia w Godocie z katalogu projektu
 

@@ -324,6 +324,20 @@ const ROAD_TUNING := {
 	"szlak_s":    [0.62, 3.08, 1.16, 1.09, 1.12, 10.6, 0.21, 1.21, false],
 	"szlak_x":    [0.60, 3.18, 1.24, 1.13, 1.26, 11.6, 0.14, 1.26, false],
 	"sport":      [0.65, 3.92, 1.12, 1.04, 0.86, 9.7, 0.23, 1.24, false],
+	"morawa":     [0.62, 3.39, 1.19, 1.09, 1.05, 11.0, 0.17, 1.24, false],
+	"iskra":      [0.63, 3.24, 1.18, 1.12, 1.12, 11.2, 0.12, 1.25, false],
+	"trakt":      [0.59, 3.52, 1.26, 1.06, 1.12, 11.9, 0.13, 1.29, true],
+	"wektor":     [0.62, 3.01, 1.11, 1.09, 1.08, 10.1, 0.24, 1.20, false],
+	"step":       [0.58, 2.31, 1.04, 1.12, 1.36, 9.1, 0.29, 1.14, true],
+	"kropla":     [0.70, 3.84, 1.15, 1.09, 0.89, 10.4, 0.20, 1.23, false],
+	"odra":       [0.61, 2.53, 1.02, 1.10, 1.23, 8.8, 0.32, 1.14, true],
+	"mewa":       [0.65, 2.89, 0.96, 1.09, 1.05, 8.2, 0.37, 1.07, false],
+	"bosto":      [0.63, 2.68, 0.95, 1.12, 1.18, 8.0, 0.40, 1.05, false],
+	"garbuska":   [0.57, 2.17, 0.93, 1.07, 1.35, 7.8, 0.41, 1.04, true],
+	"stolica":    [0.59, 2.39, 0.98, 1.06, 1.27, 8.3, 0.36, 1.10, true],
+	"vistula":    [0.58, 2.26, 0.98, 1.11, 1.34, 8.2, 0.38, 1.08, true],
+	"tarpan":     [0.58, 2.22, 0.97, 1.12, 1.37, 8.2, 0.39, 1.09, true],
+	"puszcza":    [0.56, 2.06, 0.98, 1.13, 1.44, 8.0, 0.42, 1.06, true],
 }
 
 
@@ -342,7 +356,7 @@ static func _road_tuning(id: String, s: Dictionary) -> void:
 		s["engine"] = {"cyl": 2, "sound": "petrol"}
 		p.merge({"peak_rpm": 2950.0, "redline": 5200.0, "brake_front_bias": 0.57,
 			"gears": PackedFloat32Array([3.25, 2.07, 1.30, 0.87]), "stability": 1.35}, true)
-	elif id in ["tik", "plus", "beskid", "sport"]:
+	elif id in ["tik", "plus", "beskid", "sport", "mewa", "bosto"]:
 		s["engine"] = {"cyl": 3, "sound": "petrol"}
 	elif id in ["zar", "grot", "zar_am", "stolica_gt"]:
 		s["engine"] = {"cyl": 8, "sound": "petrol"}

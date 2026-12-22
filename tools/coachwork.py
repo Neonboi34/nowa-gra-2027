@@ -96,26 +96,35 @@ def interp(rows,y):
     return rows[-1][1:]
 
 
-def hull(stations, axle, radius, opening, arch):
+def hull(stations, axle, radius, opening, arch, tyre=None, wings=False, cladding=False):
     start,end = opening
     ys = {start,end,*[s[0] for s in stations]}
     for sign in (-1,1):
+        if tyre:
+            for edge in (-1,1):
+                ys.add(sign*axle+edge*(radius+.025))
         for i in range(25):
-            ys.add(round(sign*axle+radius*cos(i*pi/24),5))
+            y = sign*axle+radius*cos(i*pi/24)
+            ys.add(y if tyre else round(y,5))
     ys = sorted(ys)
     def section(y,side):
         w,h,crown = interp(stations,y)
         d = abs(abs(y)-axle)/radius
         arc = sqrt(max(0,1-d*d))
         low = .35 + (radius+.035)*arc
+        if tyre and d<1.00001:
+            low = tyre+radius*arc
+        if wings:
+            h += .107*max(0,1-(d*.55)**2)
         flare = arch*arc
         outer = w+flare
         lip = .018*arc
         outer -= lip
+        mid = max(low+.082,(low+h)*.5) if tyre else (low+h)*.5
         return [(side*x,y,z) for x,z in [
             (outer-.075,low),(outer-.012+lip,low+.014),
             (outer+lip,low+.031),(outer+lip,low+.052),
-            (outer,low+.077),(outer,(low+h)*.5),
+            (outer,low+.077),(outer,mid),
             (outer+lip,h-.09),(outer+lip-.008,h-.053),
             (outer+lip-.026,h-.023),(w-.052+flare*.85,h),
             (w-.094+flare*.4,h+.026),(w-.16,h+.045),
@@ -127,7 +136,7 @@ def hull(stations, axle, radius, opening, arch):
             for j in range(len(a)-1):
                 if moving and side==1 and j<11:
                     continue
-                face(T if j==0 else P,[a[j],b[j],b[j+1],a[j+1]],
+                face(T if j==0 or (cladding and j<4) else P,[a[j],b[j],b[j+1],a[j+1]],
                      (side,0,1 if j>=7 else 0), moving and j<11)
             if not moving:
                 face(D,[a[0],b[0],(side*.43,y1,b[0][2]),(side*.43,y0,a[0][2])],(0,0,-1))
@@ -572,7 +581,14 @@ series = {
     11: [('szosa','slat','band','982934','bright'), ('perla','blade','arc','5b778c','bright'), ('smuga','shield','dots','b32536','lip')],
     12: [('bawaria','kidney','arc','234675','rails'), ('morawa_rs',None,None,'7eb745',None), ('luk','shield','hook','978b79','bright')],
     13: [('grot','twin','band','b8251f','stripes'), ('zar_am','hidden','band','282531','scoop'), ('stolica_gt',None,None,'48769a',None)],
+    14: [('morawa','slat','block','49799a','plain'), ('iskra','blade','hook','32a095','rails'), ('trakt','shield','arc','485566','bright')],
+    15: [('wektor','flush','band','843848','plain'), ('step','square','stack','275748','rails'), ('kropla','round','stack','f5d894','bright')],
+    16: [('odra','quad','block','c8612c','rack'), ('mewa','round','stack','74b6bf','bright'), ('bosto','round','stack','dda950','bright')],
+    17: [('garbuska','round','dots','753637','bright'), ('stolica','round','block','497488','bright'), ('vistula','round','stack','63947c','rack')],
+    18: [('tarpan','square','block','b5412a','plain'), ('puszcza','round','stack','596340','plain')],
 }
+
+fleet14 = {car[0] for n in range(14,19) for car in series[n]}
 
 
 def fascia(model, nose, lamps, end, w, h):
@@ -713,6 +729,20 @@ profiles = {
     'luk':        ( .062,-.122,.339,.128,.187,'panorama','sport'),
     'grot':       (-.004,-.096,.354,.058,.203,'louvre','vents'),
     'zar_am':     ( .012,-.058,.328,.085,.186,'targa','gold'),
+    'morawa':     ( .022, .000,.237,.075,.123,'gutter','rib'),
+    'iskra':      ( .010, .000,.268,.116,.153,'panorama','chin'),
+    'trakt':      ( .041, .000,.303,.093,.122,'panorama','blade'),
+    'wektor':     ( .017, .000,.222,.056,.136,'hatch','plain'),
+    'step':       (-.122, .000,.161,.015,.069,'hatch','field'),
+    'kropla':     (-.034, .000,.283,.054,.148,'dome','plain'),
+    'odra':       ( .027, .000,.178,.035,.092,'ribbed','field'),
+    'mewa':       (-.070, .000,.231,.008,.163,'gutter','classic'),
+    'bosto':      (-.087, .000,.185,.000,.129,'gutter','classic'),
+    'garbuska':   (-.018, .000,.274,.007,.155,'gutter','classic'),
+    'stolica':    (-.021, .000,.246,.024,.146,'gutter','classic'),
+    'vistula':    (-.035, .000,.219,.014,.134,'gutter','classic'),
+    'tarpan':     (-.123, .000,.144,.000,.055,'plain','field'),
+    'puszcza':    (-.165, .000,.128,.000,.053,'plain','field'),
 }
 
 
@@ -778,7 +808,10 @@ def greenhouse(model,rows,roles,sides):
         'fala':(.062,.019,.106),'fala_s':(.074,0,.038),'kropka':(.102,.011,.036),
         'szosa':(.031,0,.079),'perla':(.084,.017,.127),'smuga':(.075,.019,.162),
         'bawaria':(.025,0,.064),'luk':(.114,.026,.188),
-        'grot':(.021,0,.14),'zar_am':(.062,0,.066)
+        'grot':(.021,0,.14),'zar_am':(.062,0,.066),
+        'morawa':(.034,.009,.094), 'iskra':(.081,.012,.139),
+        'trakt':(.083,.017,.127), 'wektor':(.036,0,.057),
+        'kropla':(.136,.008,.142)
     }
     front,center,rear = taper[model]
     first,last = rows[0][0],rows[-1][0]
@@ -1074,6 +1107,10 @@ def shape_overhangs(model, end, axle):
         'perla': (.149,.076), 'smuga': (.106,.151), 'luk': (.168,.186),
         'bawaria': (.075,.042), 'stratos': (.096,.064), 'zar_am': (.17,.063),
         'mazur': (.053,.115), 'bursztyn': (.085,.036),
+        'morawa': (.066,.047), 'iskra': (.109,.069), 'trakt': (.099,.117),
+        'wektor': (.123,.084), 'kropla': (.172,.158),
+        'mewa': (.121,.118), 'bosto': (.096,.015), 'garbuska': (.122,.178),
+        'stolica': (.092,.083), 'vistula': (.084,.023),
     }
     if model not in tapers:
         return
@@ -1087,18 +1124,252 @@ def shape_overhangs(model, end, axle):
         groups[0][i] = role,[taper(p) for p in points]
 
 
+def classic_face(model,end,w,h,lamps):
+    small = model in ('mewa','bosto','kropla')
+    city = model=='kropla'
+    level = h-(.218 if small else .207)
+    if city:
+        box(C,0,-end-.027,level,.679,.033,.041)
+        ellipse(C,0,-end-.053,level,.087,.086)
+        ellipse('#842c39',0,-end-.061,level,.066,.066)
+        box(T,0,-end-.022,.692,1.08,.054,.126)
+    else:
+        half = w*(.447 if small else .469)
+        if small:
+            ellipse(C,0,-end-.019,level-.054,half,.154)
+            ellipse(D,0,-end-.026,level-.054,half-.023,.131)
+            for i in range(-4,5):
+                box(C,i*.069,-end-.032,level-.054,.015,.013,.236-.009*i*i)
+        else:
+            box(T,0,-end-.014,level-.063,2*half,.049,.309)
+            for i in range(4):
+                box(C,0,-end-.045,level-.19+i*.081,2*half-.046*abs(i-2),.021,.031)
+            box(C,0,-end-.058,level-.064,.067,.028,.332)
+    for s in (-1,1):
+        x = s*(w-.269)
+        r = .147 if small else .171
+        lamp_bucket(x,-end-.043,level,r+.022,r+.022,.17)
+        ellipse(C,x,-end-.049,level,r,r,.17)
+        ellipse('light',x,-end-.058,level,r-.023,r-.023,.17)
+        ellipse('amber',x,-end-.038,level-.213,.063,.042)
+        x = s*(w-.231)
+        if lamps=='dots':
+            ellipse(C,x,end+.021,h-.228,.124,.124)
+            ellipse('red',x,end+.03,h-.228,.092,.092)
+            ellipse('amber',x,end+.03,h-.379,.063,.04)
+        else:
+            dx,dz = (.306,.148) if lamps=='block' else (.169,.261)
+            box(C,x,end+.012,h-.188,dx+.034,.036,dz+.033)
+            box('red',x,end+.036,h-.188,dx,.027,dz)
+            box('amber',x,end+.055,h-.188+dz*.23,dx-.013,.012,.046)
+    box(T,0,end+.017,.778,.532,.045,.147)
+    box('white',0,end+.046,.778,.484,.017,.114)
+
+
+def spare(end,h):
+    cx = .17
+    rings = [(.393,0),(.449,.034),(.449,.179),(.408,.213),(.261,.213),(.241,.184),(.107,.184)]
+    def at(i,ring):
+        radius,offset = ring
+        return (cx+radius*cos(i*pi/14),end+offset,h+.128+radius*sin(i*pi/14))
+    for j,(r,t) in enumerate(zip(rings,rings[1:])):
+        for i in range(28):
+            mid = (i+.5)*pi/14
+            hint = ((t[1]-r[1])*cos(mid),r[0]-t[0],(t[1]-r[1])*sin(mid))
+            face([T,D,T,D,C,'#7f8485'][j],[at(i,r),at(i+1,r),at(i+1,t),at(i,t)],hint)
+    ellipse(T,cx,end+.19,h+.128,.112,.112)
+
+
+def field_gear(model,rows,start,peak,v,z,h,end,w):
+    if model=='step':
+        spare(end,h)
+        roof_details(model,rows,'hatch',start,peak,z,v)
+    if model in ('step','odra'):
+        for y in (start+.228,peak-.234):
+            for s in (-1,1):
+                box(T,s*(v-.105),y,z+.046,.078,.115,.133)
+            box(C if model=='step' else T,0,y,z+.124,2*v,.079,.047)
+        if model=='odra':
+            for i in range(4):
+                x = (i-1.5)*.298
+                box(T,x,start+.206,z+.234,.243,.119,.18)
+                box('#ffdd96',x,start+.144,z+.234,.192,.019,.136)
+            box(P,0,-end+.819,h+.063,.588,.743,.122)
+            box(T,0,-end+.438,h+.074,.475,.029,.063)
+        else:
+            for s in (-1,1):
+                box(T,s*(v-.105),(start+peak)/2,z+.083,.052,peak-start-.238,.055)
+    if model=='puszcza':
+        box('#363c31',0,start+.729,z+.073,.872,.841,.06)
+        box('#6e745b',0,start+.729,z+.109,.792,.766,.032)
+        for s in (-1,1):
+            box(T,s*.615,-end-.048,.805,.07,.07,.503)
+            box(T,s*.594,peak-.566,z+.055,.134,.687,.063)
+        box(T,0,-end-.059,1.043,1.29,.054,.058)
+        for i in range(-3,4):
+            box(T,i*.085,-end+.504,h+.028,.034,.351,.054)
+        r,t = rows[:2]
+        strip(P,(0,r[0],r[2]+.055),(0,t[0],t[2]+.055),.047)
+    if model=='tarpan':
+        for i in range(4):
+            y = .601+i*.559
+            box('#353831',0,y,z+.045,1.79,.041,.046)
+            length = .135 if i in (1,2) else .346
+            for s in (-1,1):
+                box(T,s*(w+(.027 if i==2 else .002)),y,h-.045-length*.5,.04,.043,length)
+        box(T,0,end+.015,h-.021,1.713,.026,.037)
+
+
+def traditional_body(row,model,nose,lamps,trim,ax,tyre,radius,end,w,a,b,h,z):
+    style,_,_,_,front,rear,slope,rake,corner = row[:9]
+    _,_,inset,rise,drop,finish,detail = profiles[model]
+    classic = detail=='classic'
+    panel = style=='panel'
+    hump = model=='garbuska'
+    long_roof = panel or style in ('field','estate')
+    v = w-inset
+    u = w-.146
+    profile = [(-end,w-min(.139,corner*.57),h-drop,h-drop+.064),
+               (-end+corner,w-.036,h-drop*.5,h-drop*.5+.082),
+               (-ax,w-.013,h-.029,h+(.095 if classic else .028)),
+               (a,w,h,h+.064),(b,w,h,h+.064),(ax,w,h+rise,h+rise+.064),
+               (end-.252,w-.021,h+rise,h+rise+.051),
+               (end,w-(.127 if not long_roof else .067),h-(.082 if hump else .013),h+.024)]
+    hull(profile,ax,radius,(a,b),.046 if classic else .048,tyre,classic,not classic)
+    start = a+slope*1.14
+    base = min(end-.083,rear*1.14)
+    peak = base-max(.127,rake*1.14)
+    wind = min(front*1.14,a-.095)
+    belt = h+.046
+    cowl = interp(profile,wind)[1]+.044
+    cab = z-(.315 if panel else 0)
+    rows = [(wind,u-.012,cowl,wind,u-.012,cowl),
+            (start-.064,v-.022,cab-(.136 if classic else .068),a,u,belt),
+            (start+.051,v,cab-.042,a+.088,u,belt),
+            (b-.042,v,cab,b,u,belt),(b+.059,v,cab-.003,b+.097,u,belt)]
+    sides = [P,P,G,T if not panel else P]
+    if panel:
+        rows.extend([(b+.217,v+.034,z-.056,b+.165,u,belt),
+                     (b+.287,v+.034,z,b+.269,u,belt)])
+        sides.extend([P,P])
+    elif long_roof:
+        for i in (0,.101):
+            rows.append((ax-.435+i,v,z,ax-.372+i,u,belt+rise))
+        sides.extend([G,P])
+    if hump:
+        rows.extend([(.996,v-.064,z-.142,1.317,u-.019,belt+.054),
+                     (1.312,v-.113,z-.283,1.548,u-.041,belt+.061),
+                     (1.778,v-.15,z-.54,1.979,u-.096,belt+.047),
+                     (2.116,v-.23,z-.798,2.211,u-.193,belt),
+                     (base,u-.312,h+.041,base,u-.312,h+.041)])
+        sides.extend([G,P,P,P,P])
+    else:
+        shoulder = base-(.213 if long_roof else .365)
+        rows.extend([(peak-.128,v-.01,z-(.016 if long_roof else .059),shoulder,u-.01,belt+rise),
+                     (peak,v-.026,z-(.075 if long_roof else .169),base-.113,u-.045,belt+rise),
+                     (base,u-.055,h+rise+.04,base,u-.055,h+rise+.04)])
+        sides.extend([P if panel else G,P,P])
+    roof_color = {'mewa':'#f1deb1','bosto':'#ddd6bd','stolica':'#523b32',
+                  'puszcza':'#454c3d'}.get(model,P)
+    roles = [G]+[roof_color]*(len(rows)-2)
+    if panel:
+        roles[1:4] = [P]*3
+        roles[-1] = P
+        if model=='tarpan':
+            roles[4:] = ['#56584a']*(len(roles)-4)
+            sides[4:] = ['#56584a']*(len(sides)-4)
+    elif hump:
+        roles[-3] = G
+    else:
+        roles[-1] = G
+    if classic:
+        for i in range(1,len(rows)-1):
+            y,x,top,base_y,bw,bh = rows[i]
+            bow = max(0,1-(y-start)/.64)**2 if not panel else 0
+            if not long_roof:
+                bow += max(0,1-(peak-y)/.72)**2 if not hump else 0
+            rows[i] = (y,x-.052*bow,top-.026*bow,base_y,bw,bh)
+    cabin(rows,roles,sides,range(1,3))
+    if classic:
+        classic_face(model,end,w,h,lamps)
+        roof_details(model,rows,finish,start,peak,z,v)
+        for r,t in zip(profile[:3],profile[1:4]):
+            strip(C,(0,r[0],r[3]+.005),(0,t[0],t[3]+.005),.025)
+        if not panel:
+            for s in (-1,1):
+                for i in range(1,len(sides)):
+                    if sides[i]!=G or (i==2 and s>0):
+                        continue
+                    r,t = rows[i:i+2]
+                    strip(C,(s*(r[4]+.012),r[3],r[5]-.012),(s*(t[4]+.012),t[3],t[5]-.012),.023,i==2)
+        if model in ('garbuska','stolica','vistula'):
+            for s in (-1,1):
+                for y in (-end-.043,end+.048):
+                    box(C,s*.531,y,.614,.071,.061,.284)
+                for i in range(5):
+                    y = -ax+.223+i*.055
+                    top = interp(profile,y)[2]
+                    strip(T,(s*.201,y,top-.002),(s*.403,y,top-.008),.014)
+        if hump:
+            for r,t in zip(rows[-3:],rows[-2:]):
+                strip(C,(0,r[0],r[2]+.057),(0,t[0],t[2]+.057),.027)
+        if model=='vistula':
+            for y in (start+.344,peak-.381):
+                box(C,0,y,z+.092,2*v,.057,.046)
+                for s in (-1,1):
+                    box(T,s*(v-.074),y,z+.028,.063,.097,.092)
+            for s in (-1,1):
+                box('#9e633c',s*.343,(start+peak)/2,z+.141,.203,peak-start-.21,.058)
+    else:
+        fascia(model,nose,lamps,end,w,h)
+        field_gear(model,rows,start,peak,v,z,h,end,w)
+    if panel:
+        strip(T,(0,peak,rows[-2][2]+.055),(0,base,rows[-1][2]+.055),.021)
+        box(T,0,end+.018,h-.262,.021,.027,.519)
+        if model=='bosto':
+            for i in range(3):
+                box(C,0,b+.557+i*.463,z+.049,1.165,.046,.039)
+            for s in (-1,1):
+                for i in (0,.101):
+                    box(P,s*(u+.02),b+.871,h+.319+i,.054,1.008,.037)
+    for s in (-1,1):
+        if not panel and model!='mewa':
+            seam = ax-radius-.035
+            box(T,s*w,seam,h-.326,.014,.017,.487)
+            box(C if classic else T,s*(w+.014),seam-.131,h-.137,.043,.186,.045)
+        for lo,hi,moving in [(a,b,True),(b,ax-radius-.021,False)]:
+            if (moving and s>0) or hi-lo<.036:
+                continue
+            box(C if classic else T,s*(w+.009),(lo+hi)/2,h-.275 if classic else .429,
+                .026,hi-lo-.022,.036 if classic else .105,moving)
+    shape_overhangs(model,end,ax)
+    if model=='step':
+        for i,(role,points) in enumerate(groups[0]):
+            groups[0][i] = role,[(x,y-.159*min(1,max(0,(y-ax-radius)/(end-ax-radius))),height)
+                                for x,y,height in points]
+    return [round(n,5) for n in (a,b,w,h-.134)]
+
+
 def fleet_body(row, model, nose, lamps, trim):
     style,length,width,roof,front,rear,slope,rake,corner = row[:9]
     end,w,ax = length*.57-.038,width*.57,length*.3477
-    radius = max(.25,min(.32,width*.17))*1.50825+.046
+    scale_y = 1.85*1.09
+    tyre = (.35 if style in ('field','panel') else max(.25,min(.32,width*.17)))*(1+scale_y)/2
+    radius = tyre+.046
+    new = model in fleet14
     coupe = style=='coupe'
-    long_door = coupe or style in ('mini','vent') or model in ('beskid','zajac')
+    long_door = coupe or style in ('mini','vent','panel') or model in ('beskid','zajac','mewa','kropla')
     wagon = style in ('estate','rails')
     a = max(front*1.14,-ax+radius+.039)
     b = min(ax-radius-.054,a+(1.414 if coupe else 1.197 if long_door else 1.071))
     shoulder,roof_shift,inset,rise,drop,finish,detail = profiles[model]
     h = max(roof*1.013+shoulder,radius+.56)
     z = roof*2.0165-.332+roof_shift
+    if new:
+        z = .26+(roof-.26)*scale_y-.055+roof_shift
+        h = max(h,tyre+radius+.223)
+        if detail in ('classic','field'):
+            return traditional_body(row,model,nose,lamps,trim,ax,tyre,radius,end,w,a,b,h,z)
     u,v = w-.151,w-inset
     rounded = finish in ('canopy','dome','panorama')
     nose_width = w-min(.206,corner*(.94 if rounded else .66))
@@ -1107,7 +1378,7 @@ def fleet_body(row, model, nose, lamps, trim):
           (-ax,w-.008,h-.043,h+.019),(a,w,h,h+.064),(b,w,h,h+.064),
           (ax,w,h+rise,h+rise+.061),(end-.174,w-.015,h+rise,h+rise+.061),
           (end,w-.105,h-.019,h+.037)]
-    hull(profile,ax,radius,(a,b),.044 if coupe else .029)
+    hull(profile,ax,radius,(a,b),.044 if coupe else .029,tyre if new else None,cladding=model=='iskra')
     base = min(end-.096,rear*1.14)
     peak = max(b+.37,base-rake*1.14)
     start = min(a+slope*1.14,b-.386)
@@ -1181,6 +1452,8 @@ def fleet_body(row, model, nose, lamps, trim):
         sides.insert(0,P)
         door_indices = range(2,4)
     greenhouse(model,rows,roof_roles,sides)
+    if model=='kropla':
+        roof_roles = ['#842c39' if role==P else role for role in roof_roles]
     cabin(rows,roof_roles,sides,door_indices)
     for r,t in zip(rows[door_indices.stop:],rows[door_indices.stop+1:]):
         for side in (-1,1):
@@ -1193,7 +1466,24 @@ def fleet_body(row, model, nose, lamps, trim):
     roof_details(model,rows,finish,start,peak,z,v)
     roof_load(model,start,peak,z,v)
     equipment(model,detail,profile,ax,radius,a,b,w,h)
-    fascia(model,nose,lamps,end,w,h)
+    if model=='kropla':
+        for i in range(4):
+            r = rows[-4]
+            y = r[0]-.065-i*.065
+            top = interp([p[:3] for p in rows],y)[1]
+            box('#572133',0,y,top+.057,.73,.027,.014)
+        classic_face(model,end,w,h,lamps)
+    else:
+        fascia(model,nose,lamps,end,w,h)
+    if model=='morawa':
+        for i in range(-5,6):
+            box(C,i*.064,-end-.048,h-.24,.017,.016,.17)
+        box(C,0,-end-.049,h-.134,.795,.017,.023)
+    if model=='iskra':
+        box(T,0,peak-.083,z-.016,1.51,.226,.059)
+        box('#93222c',0,peak+.03,z-.022,.88,.014,.024)
+    if model=='wektor':
+        box(T,0,end-.108,h+rise+.06,1.41,.119,.052)
     seam = min(ax-radius+.009,base-.336)
     if style=='limo':
         seam = mid+.154
@@ -1280,7 +1570,9 @@ def export_series(numbers):
 if '--brzdac' in sys.argv:
     build('brzdac', small, 'e55124')
 elif '--series4-13' in sys.argv:
-    export_series(series)
+    export_series(range(4,14))
+elif '--series14-18' in sys.argv:
+    export_series(range(14,19))
 elif any(f'--series{i}' in sys.argv for i in series):
     export_series(i for i in series if f'--series{i}' in sys.argv)
 elif '--series3' in sys.argv:
