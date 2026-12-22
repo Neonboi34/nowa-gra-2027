@@ -56,6 +56,19 @@ Przykład właściciela: w Bydgoszczy gracz dostaje zadanie rozbić deal narkoty
 - Przed wielką bitwą nie da się ani przegrać, ani wygrać. Wielka bitwa to zawsze finał (może jakieś zakończenie-easter egg).
 - Czy gra trwa po zakończeniu: zdecydujemy później (to duży wysiłek).
 
+### Rozwój postaci (2026-12-22)
+Cztery warstwy, każda od czegoś innego:
+- **Traity**: wybór na starcie, na stałe. Jedna przeszłość bohatera (w naszym świecie) i do 2 dziwactw. Każdy trait ma plus i minus. Twarz i imię bohatera zostają stałe.
+- **Skille (0-100)**: rosną od używania, bez rozdawania punktów. Powtarzanie tego samego daje coraz mniej. Otwierają opcje w świecie i w dialogach. Lista: Driving, Two Wheels, Mechanics, Guns, Brawling, Sneaking, Burglary, Speech, Survival.
+- **Perki**: zmieniają zasady gry, wymagają skilli.
+- **Umiejętności**: nowe czynności, których wcześniej nie dało się zrobić (naprawa konkretnych części, linka wspinaczkowa, wytrych). Bardzo różnorodne, bez nudnych „+ do statystyki”.
+
+Poziom postaci rośnie z questów i rozwoju skilli razem. Limit 20. Na zmianę: poziom parzysty daje umiejętność, nieparzysty perk. Pula ma być dużo większa niż liczba wyborów, żeby nie dało się mieć wszystkiego.
+
+Zdrowie, stamina i oddech rosną tylko przez zawody i konkursy sportowe, nigdy z poziomu.
+
+Wszystkie nazwy, opisy i liczby do balansu: `game/data/rpg/growth.json`.
+
 ### Mapa i regiony
 - Mapa to wielki archipelag: wyspy odcinają regiony, każdy region ma własny, unikalny feel.
 - Świat wzoruje się na prawdziwej geografii i urbanistyce, ale tylko wzoruje: jest bardziej karykaturalny, dosadny i szalony niż w rzeczywistości.
@@ -154,3 +167,4 @@ Najpierw mały, kompletny wycinek aktu 1 (np. Białystok, Hajnówka, Biebrza) z 
 
 1. Kim jest bohater i dlaczego trafia do tego świata? (W.I.P. u właściciela.)
 2. Odpowiedzi na sekcję 3 (notes i nawigacja, technika dialogów, styl tuszem, pozostałe motywy).
+3. Ukryty reżyser trudności (`game/scripts/core/director.gd`): właściciel nie jest pewien, czy pasuje do gry. Nie rozbudowywać do decyzji.

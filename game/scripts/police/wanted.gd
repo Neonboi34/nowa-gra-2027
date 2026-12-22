@@ -72,6 +72,7 @@ func stars() -> int:
 func crime(sev: float, pos: Vector3) -> void:
 	if sev <= 0.0 or player == null or player.dead:
 		return
+	sev *= Growth.mod("crime")
 	if cop_sees_player():
 		level = clampf(maxf(level + sev * 0.7, 1.0 if sev >= 0.3 else level), 0.0, 5.0)
 		seen = true

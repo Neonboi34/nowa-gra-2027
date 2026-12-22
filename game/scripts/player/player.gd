@@ -49,6 +49,8 @@ const CLICK_BUFFER := 0.15
 const SHOT_ON_TARGET := 0.06
 const SHOT_WAIT := 0.25
 const SHOT_GIVE_UP := 1.0
+const SHAKE_ACCURACY := 0.3
+const STUNT_FALL_CAP := 10.0
 const BLOCK_TIME := 0.2
 const BLOCK_ENTER := 0.08
 const BLOCK_LEAVE := 0.25
@@ -458,8 +460,9 @@ func _player_step(delta: float) -> void:
 	if browsing:
 		velocity = Vector3.ZERO
 		return
-	if calm_t > 5.0 and hp < max_hp * 0.25:
-		hp = minf(hp + 4.0 * delta, max_hp * 0.25)
+	var care := max_hp * Growth.mod("self_care", 0.25)
+	if calm_t > 5.0 and hp < care:
+		hp = minf(hp + 4.0 * delta, care)
 	if _busy:
 		return
 	if _entry_requested:
@@ -632,7 +635,8 @@ func _update_focus(delta: float) -> void:
 
 func shot_accuracy() -> float:
 	var spread := float(WeaponDefs.get_def(WeaponDefs.LEVER)["spread"])
-	return lerpf(1.0 - bloom * 0.45, (2.0 * spread + 0.12) / (spread + 0.12), focus)
+	var accuracy := lerpf(1.0 - bloom * 0.45, (2.0 * spread + 0.12) / (spread + 0.12), focus)
+	return minf(accuracy, SHAKE_ACCURACY) if Growth.shaking() else accuracy
 
 
 func _update_target(delta: float) -> void:
@@ -816,12 +820,14 @@ func _move_on_foot(delta: float) -> void:
 	move_intent = dir
 	var free_stride := not aiming and not duel.committed() and duel.recovery <= 0.0 and duel.guard <= 0.0
 	var running := free_stride and Input.is_action_pressed("run") and dir.length() > 0.1 and not _exhausted and water_state == WaterState.DRY
+	var night := Atmosphere.night > 0.5
+	var run_cost := Growth.mod("night_run_cost") if night else 1.0
 	if running:
-		stamina = maxf(0.0, stamina - 12.0 * delta)
+		stamina = maxf(0.0, stamina - 12.0 * run_cost * delta)
 		if stamina <= 0.0:
 			_exhausted = true
 	else:
-		stamina = minf(100.0, stamina + 18.0 * delta)
+		stamina = minf(100.0, stamina + 18.0 * (1.0 if night else Growth.mod("day_recovery")) * delta)
 		if stamina > 25.0:
 			_exhausted = false
 	var spd := run_speed * (CARRY_PACE if carrying() else 1.0) if running else walk_speed
@@ -836,7 +842,7 @@ func _move_on_foot(delta: float) -> void:
 	spd *= slope_speed(_slope, dir)
 	spd *= 1.0 - clampf((inventory.weight() - 4.0) / 60.0, 0.0, 0.12)
 	if running:
-		stamina = maxf(0.0, stamina - 14.0 * maxf(_slope.dot(dir), 0.0) * delta)
+		stamina = maxf(0.0, stamina - 14.0 * run_cost * maxf(_slope.dot(dir), 0.0) * delta)
 	var frame := Engine.get_physics_frames()
 	if frame - _loco_frame > 2:
 		_loco.snap(rotation.y)
@@ -1236,6 +1242,8 @@ func take_damage(amount: float, info: Dictionary) -> void:
 	calm_t = 0.0
 	close_bag()
 	var d := amount
+	if String(info.get("kind", "")) == "fall" and Growth.has("stuntman"):
+		d = minf(d, STUNT_FALL_CAP)
 	if armor > 0.0:
 		var a := minf(d, armor)
 		armor -= a
@@ -1332,6 +1340,8 @@ func _reset_actions() -> void:
 func respawn(pos: Vector3, was_busted: bool) -> int:
 	_reset_actions()
 	var fee := int(money * (0.12 if was_busted else 0.08))
+	if was_busted:
+		fee = clampi(int(money * 0.12 * Growth.mod("fine")), 0, maxi(money, 0))
 	money -= fee
 	hp = max_hp
 	if was_busted:
@@ -1583,7 +1593,8 @@ func _animate_entry(v: Vehicle, delta: float) -> void:
 	var mount_start := pull_end if _entry_had_driver else (0.78 if door else 0.23)
 	var mount_end := mount_start + (1.02 if door else 0.72)
 	var previous := _entry_time
-	_entry_time = maxf(0.0, _entry_time + delta * (-2.8 if _entry_reversing else 1.0))
+	var pace := Growth.mod("mount_speed") if v.two_wheel else 1.0
+	_entry_time = maxf(0.0, _entry_time + delta * pace * (-2.8 if _entry_reversing else 1.0))
 	if _entry_time == 0.0 and _entry_reversing:
 		_cancel_entry()
 		return
@@ -1687,8 +1698,13 @@ func _finish_enter(best: Vehicle) -> void:
 		best.siren = false
 		Wanted.crime_at(0.6, best.global_position)
 	var alarm := best.get_node_or_null("Alarm") as CarAlarm
-	if alarm and not _entry_taken and best.driver == null and alarm.on_entry():
-		Wanted.crime_at(0.35, best.global_position)
+	if alarm and best.driver == null:
+		if alarm.untouched:
+			Growth.gain("burglary", Growth.value("gains", "parked_car"))
+		if not _entry_taken and not Growth.has("hotwire") and alarm.on_entry():
+			if best.police or not Growth.has("professional_courtesy"):
+				Wanted.crime_at(0.35, best.global_position)
+		alarm.untouched = false
 	if best.two_wheel:
 		best.clear_mount()
 	best.driver = self

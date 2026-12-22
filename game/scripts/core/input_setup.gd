@@ -27,6 +27,8 @@ static func ensure() -> void:
 	_key("inventory", [KEY_I])
 	_key("phone", [KEY_P])
 	_key("board_bus", [KEY_G])
+	_key("work", [KEY_K])
+	_key("character", [KEY_L])
 	_mouse("fire", MOUSE_BUTTON_LEFT)
 	_key("fire", [KEY_CTRL])
 	_mouse("aim", MOUSE_BUTTON_RIGHT)

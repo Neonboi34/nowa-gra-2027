@@ -1,0 +1,78 @@
+{
+	"levels": {"cap": 20, "xp_base": 100, "xp_step": 40, "xp_per_skill_point": 10, "xp_mission": 150, "xp_job": 25},
+	"skill_cost": {"base": 8.0, "per_point": 0.4},
+	"freshness": {"cell": 128.0, "decay": 0.5, "floor": 0.1},
+	"gains": {
+		"drive_per_100m": 1.0,
+		"drive_min_speed": 5.0,
+		"repair_full_part": 20.0,
+		"container": 6.0,
+		"parked_car": 8.0,
+		"lock": 20.0
+	},
+	"work": {"repair_time": 4.0, "lock_time": 3.0, "repair_to": 0.7, "full_repair_skill": 50, "lock_crime": 0.3},
+	"quirk_limit": 2,
+	"skills": {
+		"driving": {"name": "Driving", "desc": "Grows with distance in cars, faster on roads you have not driven much."},
+		"two_wheels": {"name": "Two Wheels", "desc": "Grows with distance on bikes and motorcycles."},
+		"mechanics": {"name": "Mechanics", "desc": "Grows with repairs. From 50 you restore parts fully."},
+		"burglary": {"name": "Burglary", "desc": "Grows with searched homes, picked locks and taken cars."}
+	},
+	"traits": {
+		"motorcycle_champion": {
+			"name": "Motorcycle Champion", "kind": "past",
+			"good": "Mounts two-wheelers in half the time and is much harder to throw off.",
+			"bad": "Steers anything with four wheels slowly.",
+			"skills": {"two_wheels": 40},
+			"mods": {"mount_speed": 2.0, "bike_eject": 1.4, "car_steer_rate": 0.75}
+		},
+		"ex_paramedic": {
+			"name": "Ex-Paramedic", "kind": "past",
+			"good": "Patches up to 60% health with no supplies when out of danger.",
+			"bad": "Hands shake for 90 seconds after taking a life.",
+			"mods": {"self_care": 0.6, "shake_time": 90.0}
+		},
+		"repo_man": {
+			"name": "Repo Man", "kind": "past",
+			"good": "Knows how to hotwire from the start.",
+			"bad": "The police have the file: every crime weighs half as much again.",
+			"skills": {"burglary": 25},
+			"abilities": ["hotwire"],
+			"mods": {"crime": 1.5}
+		},
+		"home_remedies": {
+			"name": "Home Remedies", "kind": "quirk",
+			"good": "Food heals twice as much.",
+			"bad": "Bandages and first aid kits heal half as much.",
+			"mods": {"food_heal": 2.0, "medicine_heal": 0.5}
+		},
+		"night_owl": {
+			"name": "Night Owl", "kind": "quirk",
+			"good": "Running at night costs no stamina.",
+			"bad": "Stamina returns half as fast by day.",
+			"mods": {"night_run_cost": 0.0, "day_recovery": 0.5}
+		},
+		"sticky_fingers": {
+			"name": "Sticky Fingers", "kind": "quirk",
+			"good": "Always finds something, even where others see nothing.",
+			"bad": "Fines are doubled when arrested.",
+			"flags": ["always_find"],
+			"mods": {"fine": 2.0}
+		}
+	},
+	"perks": {
+		"professional_courtesy": {"name": "Professional Courtesy", "desc": "Nobody calls the police over a parked car you take.", "needs": {"burglary": 30}},
+		"second_look": {"name": "Second Look", "desc": "Places you have searched can be searched once more.", "needs": {"burglary": 45}},
+		"bumper_cars": {"name": "Bumper Cars", "desc": "Crashes no longer break the radiator or steering of a car you drive.", "needs": {"driving": 30}},
+		"stuntman": {"name": "Stuntman", "desc": "Falling off or out of a vehicle never costs more than 10 health.", "needs": {"two_wheels": 30}},
+		"limp_home": {"name": "Limp Home", "desc": "A car with a dead engine or gearbox still crawls for you.", "needs": {"mechanics": 25}},
+		"long_fuse": {"name": "Long Fuse", "desc": "A burning car does not explode while you are driving it.", "needs": {"mechanics": 45}}
+	},
+	"abilities": {
+		"repair_engine": {"name": "Engine Work", "desc": "Repair an engine or radiator on the spot. Needs a wrench.", "parts": [0, 1], "item": "wrench"},
+		"repair_drive": {"name": "Drivetrain Work", "desc": "Repair a gearbox or steering on the spot. Needs a wrench.", "parts": [2, 3], "item": "wrench"},
+		"patch_tank": {"name": "Tank Patching", "desc": "Seal a leaking fuel tank. Needs a wrench.", "parts": [4], "item": "wrench"},
+		"hotwire": {"name": "Hotwire", "desc": "Take parked cars without setting off the alarm."},
+		"lockpicking": {"name": "Lockpicking", "desc": "Open shops that are closed for the night."}
+	}
+}

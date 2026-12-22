@@ -48,6 +48,8 @@ var jobs: OddJobs
 var interiors: InteriorManager
 var outside_doors: OutsideDoors
 var phone: JobPhone
+var growth: Growth
+var trait_screen: TraitScreen
 @export var start_at_track := true
 var spawn_point := Vector3.ZERO
 var _focus_timer := 0.0
@@ -105,6 +107,10 @@ func _ready() -> void:
 	player = Player.new()
 	player.name = "Player"
 	add_child(player)
+	growth = Growth.new()
+	growth.name = "Growth"
+	growth.player = player
+	add_child(growth)
 	player.inventory.give(WeaponDefs.LEVER, DEV_ROUNDS if OS.is_debug_build() else START_ROUNDS)
 	var road := streamer.nearest_road(spawn, 60.0)
 	if not road.is_empty():
@@ -311,6 +317,13 @@ func _ready() -> void:
 	interiors.outside = [streamer, traffic, pedestrians, birds, wind_litter, wind_props, clouds, airstrip, aircraft, yard_animals, parking, special, grass, pickups]
 	add_child(interiors)
 	interact.interiors = interiors
+	var field_work := FieldWork.new()
+	field_work.name = "FieldWork"
+	field_work.player = player
+	field_work.interiors = interiors
+	field_work.hud = hud
+	add_child(field_work)
+	interact.field_work = field_work
 	pedestrians.doors = interiors
 	outside_doors = OutsideDoors.new()
 	outside_doors.name = "OutsideDoors"
@@ -368,6 +381,17 @@ func _ready() -> void:
 	phone = JobPhone.new()
 	phone.jobs = jobs
 	add_child(phone)
+	var character := CharacterScreen.new()
+	character.name = "CharacterScreen"
+	character.player = player
+	character.hud = hud
+	add_child(character)
+	trait_screen = TraitScreen.new()
+	trait_screen.name = "TraitScreen"
+	trait_screen.load_requested.connect(func() -> void:
+		if _quick_load():
+			trait_screen.close())
+	add_child(trait_screen)
 	streamer.update_focus(player.global_position)
 	_setup_perf()
 	if Bench.wanted():
@@ -385,6 +409,8 @@ func _ready() -> void:
 		st.name = "ShotTour"
 		add_child(st)
 		st.setup(self, player, streamer, cam, atmosphere, hud)
+	if TraitScreen.wanted():
+		trait_screen.show_screen()
 
 
 func _pick_world() -> String:
@@ -590,7 +616,7 @@ func _quick_save() -> void:
 		hud.toast("You can't save during a mission.")
 		return
 	var data := {"player": player.to_dict(), "hour": Atmosphere.hour, "date": GameDate.to_dict(), "raining": atmosphere.raining,
-		"kills": combat.kills, "wrecks": combat.wrecks, "missions": missions.to_dict(), "jobs_phone": jobs.to_dict()}
+		"kills": combat.kills, "wrecks": combat.wrecks, "missions": missions.to_dict(), "jobs_phone": jobs.to_dict(), "growth": growth.to_dict()}
 	if interiors.is_inside():
 		(data["player"] as Dictionary)["pos"] = [interiors.exit_xz().x, interiors.exit_xz().y]
 	if SaveGame.write(1, data):
@@ -600,14 +626,14 @@ func _quick_save() -> void:
 		hud.toast("Saving failed.")
 
 
-func _quick_load() -> void:
+func _quick_load() -> bool:
 	var data := SaveGame.read(1)
 	if data.is_empty():
 		hud.toast("Could not read saved game." if SaveGame.exists(1) else "No saved game.")
-		return
+		return false
 	if not SaveGame.valid_player(data):
 		hud.toast("Invalid player data in saved game.")
-		return
+		return false
 	if player.dead:
 		_respawn_t = -1.0
 		player.respawn(spawn_point, false)
@@ -616,6 +642,7 @@ func _quick_load() -> void:
 	var pd: Dictionary = data.get("player", {})
 	var pos: Array = pd.get("pos", [spawn_point.x, spawn_point.z])
 	player.place_at(Vector3(float(pos[0]), 0, float(pos[1])))
+	growth.from_dict(data.get("growth", {}))
 	player.from_dict(pd)
 	Atmosphere.hour = float(data.get("hour", Atmosphere.hour))
 	GameDate.from_dict(data.get("date", {}))
@@ -628,6 +655,7 @@ func _quick_load() -> void:
 	streamer.update_focus(player.global_position)
 	hud.toast("Game loaded.")
 	Prof.event("quick load")
+	return true
 
 
 func _make_bus() -> RouteDriver:

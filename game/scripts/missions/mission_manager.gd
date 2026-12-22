@@ -465,6 +465,7 @@ func _pass() -> void:
 	var id := String(mission["id"])
 	if not completed.has(id):
 		completed.append(id)
+		Growth.award("xp_mission")
 	player.money += _reward
 	hud.show_big("MISSION PASSED", "+%d zł" % _reward if _reward > 0 else "", 4.5, Color(1.0, 0.8, 0.25))
 	Sfx.play_at("pass", player.global_position, 0.0)

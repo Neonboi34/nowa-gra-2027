@@ -5,6 +5,7 @@ enum { ENGINE, RADIATOR, GEARBOX, STEERING, FUEL }
 
 const NAMES := ["ENGINE", "RADIATOR", "GEARBOX", "STEERING", "FUEL TANK"]
 const SENS := [1.0, 0.8, 0.9, 0.7, 1.0]
+const LIMP_POWER := 0.2
 
 var hp := PackedFloat32Array([1.0, 1.0, 1.0, 1.0, 1.0])
 var pos := PackedVector2Array()
@@ -15,9 +16,11 @@ var misfire := 0.0
 var _pull_sign := 0.0
 var _warn := ""
 var _dirty := true
+var _car: Vehicle
 
 
 func setup(v: Vehicle) -> void:
+	_car = v
 	var l := v.length
 	var w := v.width
 	if v.kind == "bus":
@@ -41,7 +44,10 @@ func reset() -> void:
 
 func crush(p: Vector2, dir: Vector2, prev: float, target: float, radius: float) -> void:
 	var perp := Vector2(-dir.y, dir.x)
+	var guarded := _player_driving() and Growth.has("bumper_cars")
 	for i in hp.size():
+		if guarded and (i == RADIATOR or i == STEERING):
+			continue
 		var rel := pos[i] - p
 		var s := rel.dot(dir)
 		var w := CarDeform.falloff(absf(rel.dot(perp)), radius)
@@ -89,17 +95,41 @@ func tick(dt: float, running: bool, throttle: float) -> void:
 		damage(ENGINE, (0.7 - hp[RADIATOR]) * 0.016 * (0.3 + throttle) * dt)
 
 
+func repair_part(i: int, target: float) -> void:
+	hp[i] = maxf(hp[i], target)
+	if i == STEERING:
+		pull = 0.0
+		_pull_sign = 0.0
+	if i == FUEL:
+		tank_ruptured = false
+	_dirty = true
+
+
+func _player_driving() -> bool:
+	return is_instance_valid(_car) and _car.driver is Player
+
+
+func _limping() -> bool:
+	if hp[ENGINE] > 0.0 and hp[GEARBOX] > 0.0:
+		return false
+	return _player_driving() and not _car.two_wheel and _car.kind != "plane" and Growth.has("limp_home")
+
+
 func alive() -> bool:
-	return hp[ENGINE] > 0.0
+	return hp[ENGINE] > 0.0 or _limping()
 
 
 func power() -> float:
+	if _limping():
+		return LIMP_POWER
 	if hp[ENGINE] <= 0.0 or hp[GEARBOX] <= 0.0:
 		return 0.0
 	return (0.25 + 0.75 * hp[ENGINE]) * (0.08 if misfire > 0.0 else 1.0)
 
 
 func max_gear(n: int) -> int:
+	if _limping():
+		return 1
 	var g := hp[GEARBOX]
 	if g >= 0.6:
 		return n

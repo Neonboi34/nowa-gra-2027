@@ -329,6 +329,8 @@ func take_damage(amount: float, info: Dictionary) -> void:
 	var kind := String(info.get("kind", ""))
 	_push = push
 	if hp <= 0.0:
+		if by_player:
+			Growth.took_life()
 		_die(push, kind)
 		return
 	var hit_k := clampf(d / 30.0, 0.2, 1.0)

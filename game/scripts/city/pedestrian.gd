@@ -626,6 +626,8 @@ func take_damage(amount: float, info: Dictionary) -> void:
 		if Combat.inst and by_player:
 			Combat.inst.kills += 1
 		if by_player:
+			Growth.took_life()
+		if by_player:
 			Wanted.crime_at(1.0, global_position)
 		return
 	if by_player:
