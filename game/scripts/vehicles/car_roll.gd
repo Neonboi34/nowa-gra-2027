@@ -58,8 +58,8 @@ func setup(v: Vehicle) -> void:
 		_wheel.append(int(p[2]))
 	_rp.resize(_pts.size())
 	_i_cg = (4.0 * w * w + top * top) / 12.0
-	_lean_grad = deg_to_rad(6.5 if heavy else (3.2 if v.police else 4.2))
-	_pitch_grad = deg_to_rad(2.2 if heavy else 2.6)
+	_lean_grad = deg_to_rad(6.5 if heavy else (3.2 if v.police else 4.2)) * v.quirk_lean
+	_pitch_grad = deg_to_rad(2.2 if heavy else 2.6) / sqrt(v.quirk_soft)
 	_assist = 0.5 if heavy else 2.0
 
 

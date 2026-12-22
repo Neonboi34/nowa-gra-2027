@@ -212,7 +212,10 @@ func _spawn(i: int, p: Vector2, dir: Vector2) -> void:
 	h -= floorf(h)
 	var h2 := sin(float(i) * 31.417 + 5.3) * 24634.6345
 	h2 -= floorf(h2)
-	var pk := _mix.parked_pick(_mix.area_at(p), h, h2)
+	var rd := streamer.nearest_road(Vector3(p.x, 0, p.y), 40.0)
+	var cls := "tertiary" if rd.is_empty() else String(rd["edge"]["cls"])
+	var zone := RoadProfile.resolve(_mix, streamer.region.get("road_zones", []), p, cls)
+	var pk := _mix.parked_pick(zone.table, h, h2)
 	var spot: Array = _spots[i]
 	var spec := VehicleModels.spec(pk["model"])
 	var kerb: bool = spot.size() > 4 and spot[4] == "kerb"

@@ -290,6 +290,7 @@ func _dent_skin(s: Dictionary, p: Vector2, dir: Vector2, prev: float, target: fl
 	var cols: PackedColorArray = s["cols"]
 	var bottom: float = s["bottom"]
 	var gain := target - prev
+	var wheels := _wheel_wells()
 	for i in verts.size():
 		var q := verts[i]
 		var q2 := Vector2(q.x, q.z)
@@ -310,12 +311,40 @@ func _dent_skin(s: Dictionary, p: Vector2, dir: Vector2, prev: float, target: fl
 		var y := q.y
 		if y > bottom + 0.05:
 			y = maxf(o.y * 0.62, y - (y - bottom) * 0.16 * k * minf(gain * 1.5, 1.0))
-		verts[i] = Vector3(q2.x, y, q2.y)
+		verts[i] = _clear_of_wheels(Vector3(q2.x, y, q2.y), o, wheels)
 		if inc * g > 0.002:
 			cols[i] = cols[i].darkened(0.12 * k)
 	s["verts"] = verts
 	s["cols"] = cols
 	_commit_skin(s)
+
+
+func _wheel_wells() -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	if vehicle.two_wheel or vehicle.parts == null:
+		return out
+	for p: Dictionary in vehicle.parts.parts:
+		if p["kind"] != CarParts.WHEEL or not p.has("node"):
+			continue
+		var at: Vector3 = p["pos"]
+		out.append_array(PackedFloat32Array([at.x, at.y, at.z, float(p["r"]), float(p["half_width"])]))
+	return out
+
+
+static func _clear_of_wheels(v: Vector3, rest: Vector3, wheels: PackedFloat32Array) -> Vector3:
+	for i in range(0, wheels.size(), 5):
+		var x := wheels[i]
+		if v.x * x <= 0.0 or absf(v.x) < absf(x) - wheels[i + 4] * 1.2:
+			continue
+		var hub := Vector2(wheels[i + 2], wheels[i + 1])
+		var clear := minf(wheels[i + 3] + 0.015, Vector2(rest.z, rest.y).distance_to(hub))
+		var from := Vector2(v.z, v.y) - hub
+		if from.length() >= clear:
+			continue
+		var out := from.normalized() if from.length() > 0.001 else Vector2(0, 1)
+		var moved := hub + out * clear
+		v = Vector3(v.x, moved.y, moved.x)
+	return v
 
 
 func _commit_skin(s: Dictionary) -> void:

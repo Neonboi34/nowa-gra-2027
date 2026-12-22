@@ -26,6 +26,7 @@ func _initialize() -> void:
 	root.add_child(tm)
 	tm.setup(streamer, focus, null)
 	tm.max_cars = 0
+	tm.despawn_dist = 10000.0
 	var best := 0.0
 	for l in tm.net.edges.size() * 2:
 		var pts := tm.net.lane_points(l)
