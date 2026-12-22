@@ -41,14 +41,27 @@ void panel_surface(int ptype, vec2 uv, vec3 wp, vec3 tint, float seed, float gra
 		c = tint * groove * rib * (0.92 + 0.1 * grain);
 		rough = 0.45;
 		spec = 0.45;
+	} else if (ptype == 6) {
+		float slat = fract(wp.y*9.5);
+		c = tint * mix(0.52, 1.0, smoothstep(0.0,0.24,slat));
+		float cut = abs(uv.x-0.5) + 1.4*abs(uv.y-0.53);
+		c *= mix(0.16,1.0,smoothstep(0.12,0.14,cut));
+	} else if (ptype == 8 || ptype == 9) {
+		float seam = step(fract(uv.x*3.0),0.034);
+		c = tint * mix(0.93,0.48,seam);
+		if (ptype == 8) {
+			c += vec3(0.04,0.08,0.12) * (1.0 + 0.6*sin(wp.x+wp.z+wp.y*2.0));
+			rough = 0.16;
+			spec = 0.75;
+		}
 	} else if (ptype == 2 || ptype == 3) {
 		float h = clamp(uv.y * 0.5 + 0.2, 0.0, 1.0);
 		vec3 gl = mix(vec3(0.09, 0.11, 0.14), vec3(0.34, 0.4, 0.46), h);
 		if (ptype == 3) {
 			gl = mix(vec3(0.2, 0.28, 0.33), vec3(0.55, 0.65, 0.72), h);
 		}
-		float step_m = ptype == 2 ? 1.1 : 0.85;
-		float bar = step(fract(along / step_m), 0.04) + step(abs(fract(wp.y * 0.55) - 0.5), 0.015);
+		
+		float bar = step(fract(uv.x * (ptype == 3 ? 4.0 : 3.0)), 0.06) + step(abs(fract(wp.y * 0.55) - 0.5), 0.015);
 		c = mix(gl, tint * 0.8, clamp(bar, 0.0, 1.0));
 		rough = 0.12;
 		spec = 0.8;
@@ -139,6 +152,8 @@ vec3 facade_finish(int fin, int kd, vec3 base, vec3 vcol, vec3 wp, vec2 uv, floa
 		}
 		vec3 panel = pr < 0.34 ? t1 : (pr < 0.67 ? t2 : t3);
 		float band = step(fract(uv.y), 0.14);
+		float field = mod(floor(uv.y / 2.0)+floor(uv.x/3.0),3.0);
+		panel = mix(panel, vcol*0.68, step(1.5,field)*0.74);
 		c = mix(base, panel * (0.9 + 0.12 * grain), 0.75);
 		c = mix(c, base * 0.8, band * 0.5 * step(0.5, bh(seed, 27.0)));
 	} else if (fin == 8) {
@@ -187,7 +202,11 @@ vec3 facade_wear(int wear, vec3 base, vec3 wp, vec2 uv, float seed, float grain,
 	if ((wear & 4) != 0) {
 		float soot = 0.78 + 0.22 * streak;
 		float patch = smoothstep(0.62, 0.7, texture_noise(wp, along));
-		c = mix(c * soot, vec3(0.5, 0.47, 0.42) * 0.9, patch * 0.6);
+		float shell = smoothstep(0.71,0.78,texture_noise(wp,along)+0.31*(grain-0.5));
+		float row = floor(wp.y*10.0);
+		float joint = min(step(fract(wp.y*10.0),0.11) + step(fract(along*3.25+mod(row,2.0)*0.5),0.07),1.0);
+		c = mix(c * soot, vec3(0.37, 0.31, 0.25), patch * 0.49);
+		c = mix(c,vec3(0.33,0.13,0.08)+joint*0.15,shell*0.8);
 	}
 	if ((wear & 8) != 0) {
 		float moss = smoothstep(0.58, 0.68, texture_noise(wp * 1.7 + vec3(7.0), along * 1.7));
@@ -204,6 +223,18 @@ void vertex() {
 
 void fragment() {
 	egg_cut(wpos, FRAGCOORD.xy);
+	if (info.x < 0.0) {
+		ivec2 pixel = clamp(ivec2(UV * vec2(5.0,7.0)),ivec2(0),ivec2(4,6));
+		int bit = 5*pixel.y + 4-pixel.x;
+		int word = bit < 20 ? int(-info.x)-1 : (int(info.y) & 32767);
+		if (((word >> (bit % 20)) & 1) == 0) {
+			discard;
+		}
+		int mode = int(info.y) >> 15;
+		ALBEDO = COLOR.rgb;
+		ROUGHNESS = 0.54;
+		EMISSION = COLOR.rgb * (0.17 + smoothstep(0.1,0.6,night)*(mode==1 ? 0.36 : (mode==2 ? 2.4 : 1.45)));
+	} else {
 	int kdc = int(info.x + 0.5);
 	int wear = kdc / 32;
 	kdc -= wear * 32;
@@ -231,6 +262,9 @@ void fragment() {
 	int light_seed = int(round(COLOR.a * 255.0));
 	vec3 base = COLOR.rgb * (0.88 + 0.16 * grain) * (0.92 + 0.12 * streak);
 	if (kd == 5) {
+		if (int(st+0.5)==7 && fract(UV.x*14.0)>0.21) {
+			discard;
+		}
 		vec3 p_alb;
 		float p_rough;
 		float p_spec;
@@ -246,7 +280,7 @@ void fragment() {
 		}
 	} else {
 	bool wallsurf = !nowin || gable;
-	if (wallsurf && (kd == 0 || kd == 1 || kd == 2 || kd == 6)) {
+	if (wallsurf && (kd != 7 || floor(st)==3.0 || floor(st)==4.0)) {
 		base = facade_finish(fin, kd, base, COLOR.rgb, wpos, UV, seed, grain, along);
 		base = facade_wear(wear, base, wpos, UV, seed, grain, along, streak);
 	}
@@ -254,9 +288,9 @@ void fragment() {
 	base *= 1.0 - 0.2 * dirt * (0.4 + grain);
 	base *= 1.0 - 0.5 * (1.0 - smoothstep(0.0, 0.7, UV.y)) * (0.8 + 0.4 * grain);
 
-	if (kd == 1 && !nowin) {
+	if (kd == 1 && !nowin && fin == 0) {
 		float seam = min(step(f.x, 0.025) + step(f.y, 0.03), 1.0);
-		base *= 1.0 - 0.1 * seam;
+		base *= 1.0 - 0.28 * seam;
 	}
 	if (kd == 4) {
 		base *= 0.88 + 0.14 * (0.5 + 0.5 * sin(along * 14.0));
@@ -267,7 +301,7 @@ void fragment() {
 		base *= (0.82 + 0.3 * hash(vec3(plank, 0.0, seed))) * mix(0.65, 1.0, edge);
 	}
 
-	if (kd == 0 && st < 1.95) {
+	if (kd == 0 && st < 1.95 && fin == 0) {
 		float cl = bh(seed, 8.0);
 		if (cl < 0.1) {
 			float bd = fract(wpos.y * 4.5);
@@ -387,6 +421,23 @@ void fragment() {
 			arch = true;
 		}
 	}
+	if (winv == 10) {
+		ww = 0.89;
+		wh = 0.90;
+		sill = 0.05;
+		arch = false;
+		xbar = kd == 2;
+		fover = COLOR.rgb;
+	} else if (winv == 11) {
+		ww = 0.78;
+		wh = 0.72;
+		sill = 0.06;
+		xbar = true;
+	} else if (winv == 12) {
+		ww = 0.96;
+		wh = 0.94;
+		sill = 0.04;
+	}
 	bool can = !nowin && kd != 6 && cell.y > -0.5 && lmrow;
 	if (kd == 4 && !ground) {
 		can = false;
@@ -401,14 +452,14 @@ void fragment() {
 	float inwin = 0.0;
 	float frame = 0.0;
 	float fw = (0.035 + 0.012 * bh(seed, 2.0)) * fwk;
-	bool deco = !rynek && !shopwin && (kd == 0 || kd == 2);
+	bool deco = winv < 10 && !rynek && !shopwin && (kd == 0 || kd == 2);
 	float mull = 0.0;
 	if (can) {
 		inwin = step(wx, hwin) * step(0.0, wy) * step(wy, wh);
 		float fo = step(wx, hwin + fw) * step(-fw, wy) * step(wy, wh + fw);
 		frame = fo * (1.0 - inwin);
 		if (kd == 0 || kd == 2 || kd == 1) {
-			float mk = bh(seed, 3.0);
+			float mk = winv == 10 ? 0.1 : bh(seed, 3.0);
 			float vbar = step(wx, 0.012) * step(mk, 0.45);
 			float hbar = step(abs(wy - wh * 0.68), 0.012) * step(0.45, mk) * step(mk, 0.7);
 			mull = inwin * max(vbar, hbar);
@@ -532,7 +583,18 @@ void fragment() {
 	}
 	float curtain = step(0.74, hash(vec3(cell, seed + 7.0)));
 	vec3 ccol = mix(vec3(0.5, 0.44, 0.34), vec3(0.4, 0.46, 0.44), hash(vec3(cell, seed + 11.0)));
-	glass = mix(glass, ccol, curtain * 0.8 * (shopwin ? 0.0 : 1.0));
+	float pane_y = clamp(wy / max(0.01,wh),0.0,1.0);
+	float pane_x = (f.x-0.5)/ww;
+	float fabric = smoothstep(0.21,0.26,abs(pane_x)+0.08*cos(4.5*pane_y));
+	float room = hash(vec3(cell,seed+31.0));
+	float blind = step(0.82,room)*step(0.32+0.42*hash(vec3(cell,seed+20.0)),pane_y);
+	float cover = max(blind,curtain*fabric)*(shopwin ? 0.0 : 1.0);
+	ccol *= 0.83 + 0.16*cos((blind>0.5 ? pane_y : pane_x)*66.0);
+	glass = mix(glass*0.72,ccol,cover);
+	float pot = step(room,0.17)*step(abs(pane_x+0.19),0.072)*step(pane_y,0.13);
+	float leaves = step(room,0.17)*step(length(vec2(pane_x+0.19,pane_y-0.17)),0.09+0.03*sin(pane_x*93.0));
+	glass = mix(glass,vec3(0.31,0.11,0.05),pot);
+	glass = mix(glass,vec3(0.065,0.21,0.055),leaves);
 	float gt = bh(seed, 12.0);
 	glass *= vec3(0.9 + 0.2 * gt, 1.0, 1.1 - 0.2 * gt);
 	inwin *= 1.0 - mull;
@@ -555,11 +617,24 @@ void fragment() {
 	SPECULAR = mix(0.3, 0.6, inwin);
 
 	float lit = window_random(ivec3(ivec2(cell), light_seed)) >= (shopwin ? 35 : 55) ? 1.0 : 0.0;
-	bool cool = window_random(ivec3(ivec2(cell.yx), 3)) >= 86;
-	vec3 lamp = cool ? vec3(0.8, 0.88, 1.0) : vec3(1.0, 0.66, 0.34);
-	EMISSION = lamp * recess * inwin * lit * smoothstep(0.15, 0.6, night) * 1.0;
+	bool cool = window_random(ivec3(ivec2(cell.yx), 3)) >= 93;
+	vec3 lamp = cool ? vec3(0.62, 0.8, 1.0) : mix(vec3(1.0, 0.5, 0.17), vec3(1.0, 0.68, 0.3), hash(vec3(cell, seed + 41.0)));
+	lamp *= 0.55 + 0.6 * hash(vec3(cell, seed + 43.0));
+	if (shopwin) {
+		float shelf = floor(pane_y * 5.0);
+		float slot = floor((f.x + hash(vec3(shelf, seed, 1.0))) * 11.0);
+		float item_h = 0.35 + 0.5 * hash(vec3(slot, shelf, seed));
+		float item = step(fract(pane_y * 5.0), item_h) * step(shelf, 2.5) * step(0.22, hash(vec3(slot, shelf, seed + 5.0)));
+		vec3 goods = 0.35 + 0.65 * cos(vec3(0.0, 2.1, 4.2) + 6.28 * hash(vec3(slot, shelf, seed + 9.0)));
+		lamp *= mix(vec3(0.62 + 0.5 * pane_y), 0.25 + 0.55 * goods, item);
+		lamp *= 1.0 - 0.6 * step(fract(pane_y * 5.0), 0.07) * step(shelf, 2.5);
+	}
+	float tv = step(0.71,room)*step(room,0.81)*(0.55+0.45*sin(TIME*9.2+seed)*sin(TIME*3.8));
+	lamp = mix(lamp,vec3(0.28,0.54,1.0),tv*0.84);
+	EMISSION = lamp * recess * inwin * lit * smoothstep(0.15, 0.6, night) * (1.0 - 0.67*cover) * (1.0-max(pot,leaves));
 	vec3 wnorm = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	float refl_sun = pow(clamp(dot(wnorm, normalize(vec3(sun_dir.x, 0.0, sun_dir.z) + vec3(0.0001))), 0.0, 1.0), 2.5);
 	EMISSION += sun_glow.rgb * sun_glow.a * recess * inwin * refl_sun * (shopwin ? 0.5 : 0.8) * (1.0 - lit * smoothstep(0.15, 0.6, night));
 	}
+}
 }
