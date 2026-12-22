@@ -69,6 +69,13 @@ ROADS = [
      "pts": [(1472, 185), (1300, 185), (1300, 275), (1472, 275)]},
 ]
 
+ROAD_ZONES = [
+    {"profile": "CITY", "rect": [150.0, 150.0, 490.0, 490.0]},
+    {"profile": "TOWN", "rect": [140.0, 140.0, 670.0, 670.0]},
+    {"profile": "VILLAGE", "rect": [40.0, 1010.0, 690.0, 1110.0]},
+    {"profile": "WILD", "rect": [1150.0, 0.0, 1600.0, 1600.0]},
+    {"profile": "RURAL", "rect": [0.0, 0.0, 1150.0, 1600.0]},
+]
 PAD = (120.0, 1070.0, 320.0, 1270.0)
 PAD_GRID = 25.0
 AIR_RUNWAY = (570.0, 967.5, 1020.0, 1002.5)
@@ -134,6 +141,7 @@ ISOLATED = [
 ISOLATED_SIZE = (10.0, 8.5, 4.6)
 RAIL_FENCE_CLEAR = 3.0
 TREE_SPACING = 26.0
+GATE_OPENING = 2.7
 
 
 def r2(v):
@@ -667,7 +675,7 @@ def house_plots(buildings, road_zone, hidden, rail_clip=None):
         garden_kind = garden_cycle[house_i % len(garden_cycle)]
         house_i += 1
         gw = 0.95 + 0.4 * prng.random()
-        dw = pk.drive_width(drive_kind, prng.random())
+        dw = min(pk.drive_width(drive_kind, prng.random()), GATE_OPENING - 0.15)
         inward = -front
         length = abs((door[1] - front * 1.8) - frontage)
         pts = None
@@ -730,7 +738,7 @@ def house_plots(buildings, road_zone, hidden, rail_clip=None):
         assert items
         yards.extend(items)
         hseed = prng.randrange(1, 65535)
-        recs.append(pk.record(drive_kind, hseed, dw, pts, w0=pk.flare_width(drive_kind, dw), tier=tier))
+        recs.append(pk.record(drive_kind, hseed, dw, pts, w0=min(pk.flare_width(drive_kind, dw), GATE_OPENING), tier=tier))
         apron = gw + (1.2 if garden_kind in (pk.G_PAVER, pk.G_BRICK, pk.G_STEP) else 1.7)
         start = (door[0], door[1] + front * 0.25)
         route = [start, reach] if fence_mode == "none" else [start, gate, reach]
@@ -1508,7 +1516,7 @@ def main():
         "places": [{"name": TOWN["name"], "type": TOWN["kind"], "pos": list(TOWN["pos"])}],
         "centers": [{"name": TOWN["name"], "kind": TOWN["kind"], "pos": list(TOWN["pos"]), "core": TOWN["core"]}],
         "rail": rail_data,
-        "bus_stops": [], "stations": [], "bus_routes": [], "landmarks": [], "plazas": [], "pins": [],
+        "bus_stops": [], "stations": [], "bus_routes": [], "landmarks": [], "plazas": [], "pins": [], "road_zones": ROAD_ZONES,
         "minimap": mm, "attribution": "", "sandbox": True, "surfaces": SURFACES, "airstrips": airstrip_region(),
         "terrain": {"file": "height.bin", "origin": list(TERRAIN_ORIGIN), "cell": TERRAIN_CELL, "w": tw, "h": th,
                     "min": round(min(heights), 3), "max": round(max(heights), 3), "source": "flat test terrain with hills, a slope zone and carved water",

@@ -634,3 +634,11 @@ The breakable chunk hooks cover streamed props and tree trunks, including kind 2
 - Floor build is 50-230 ms on the main thread, hidden by the enter/stairs fade; it is not spread over frames.
 - Tests: `test_interiors`, `test_interior_quality`. Shots: `tools/shots/spots_n22_int.json`, `spots_n22_int2.json`.
 
+
+## Camera clearance, ring mark, tyre marks (n22-snaps)
+
+- The white character ring is keyed on ROUGHNESS 0.4314 in the normal buffer: any other surface near that value gets ringed (wet roads, car edges). World shaders must pass roughness through `unmarked()`; the screen-space roughness limiter stays off.
+- Camera clearance is `Sight.camera_lift` (also checks buildings spilling over a chunk edge and towers) plus `_lift_step`, which lifts ahead of yaw/zoom/motion and lets the eye lag instead of jumping. Checked by `tests/test_camera_clear.gd`.
+- `TopDownCamera` screenshots and tests of the town need `start_at_track` false; the testmap starts at the test track.
+- Tyre marks are `blend_mul` so fog and shadows cannot end up lighter than the mark.
+- Test map driveways are capped to the 2.7 m gate opening; `ROAD_ZONES` in `build_testmap.py` forces road profiles.

@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode blend_mix, depth_draw_never, cull_disabled;
 
+#include "res://shaders/unmarked.gdshaderinc"
+
 #include "res://shaders/sight_inc.gdshaderinc"
 
 global uniform vec4 sun_glow;
@@ -159,7 +161,7 @@ void fragment() {
 	ALBEDO = sight_dim(col * 0.7, vis, night);
 	ALPHA = clamp(alpha, 0.0, 1.0);
 	NORMAL = nv;
-	ROUGHNESS = mix(0.32, 0.7, foam);
+	ROUGHNESS = unmarked(mix(0.32, 0.7, foam));
 	SPECULAR = 0.35 * mix(0.25, 1.0, vis);
 	METALLIC = 0.0;
 	EMISSION = (col * 0.3 * mix(1.0, 0.2, night) + mix(vec3(1.0, 0.97, 0.9), sun_glow.rgb * 1.2, sun_glow.a) * glint * (0.5 + sun_glow.a * 0.6)) * mix(0.3, 1.0, vis);

@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode cull_back;
 
+#include "res://shaders/unmarked.gdshaderinc"
+
 varying vec2 info;
 
 float h21(vec2 p) {
@@ -209,6 +211,6 @@ void fragment() {
 		c *= 0.965 + 0.07 * vnoise(uv * 3.0);
 	}
 	ALBEDO = pow(c, vec3(1.9));
-	ROUGHNESS = rough;
+	ROUGHNESS = unmarked(rough);
 	SPECULAR = spec;
 }

@@ -8,6 +8,9 @@ const CHUNK := 256.0
 const MARGIN := 1.0
 const MIN_AREA := 0.5
 const SPILL := 8.0
+const CAM_MARGIN := 2.5
+const CAM_APPROACH := 6.0
+const CAM_ROOF_PAD := 5.0
 const INV_STEP := float(RAYS) / TAU
 
 static var chunks: Dictionary = {}
@@ -56,6 +59,8 @@ static func build_index(blds: Array, origin: Array) -> Dictionary:
 	var cells: Array = []
 	var rcells: Array = []
 	var hts := PackedFloat32Array()
+	var spill := PackedInt32Array()
+	var towers: Array = []
 	for i in CELLS * CELLS:
 		cells.append(PackedInt32Array())
 		rcells.append(PackedInt32Array())
@@ -90,6 +95,15 @@ static func build_index(blds: Array, origin: Array) -> Dictionary:
 		rings.append(world)
 		hts.append(ChunkBuilder.visual_height(float(b.get("h", 6.0)), String(b.get("k", ""))))
 		_add_cells(rcells, bid, lo, hi)
+		if lo.x < 0.0 or lo.y < 0.0 or hi.x > CHUNK or hi.y > CHUNK:
+			spill.append(bid)
+		var tw: Array = b.get("tw", [])
+		if tw.size() >= 3:
+			var side := maxf(float(tw[2]), 2.0) + 0.4
+			var h := hts[bid]
+			var mast := float(b.get("hx", 0.0))
+			var rise := maxf(h + 2.5, mast - side * 2.0) if mast > h + 1.0 else h * 1.8
+			towers.append([Vector2(float(tw[0]) + ox, float(tw[1]) + oz), side * 0.75, rise + side * 2.4])
 		for i in n:
 			var a := loc[i]
 			var c := loc[(i + 1) % n]
@@ -125,7 +139,7 @@ static func build_index(blds: Array, origin: Array) -> Dictionary:
 	shadow[Mesh.ARRAY_TEX_UV] = su
 	shadow[Mesh.ARRAY_COLOR] = sc
 	shadow[Mesh.ARRAY_INDEX] = si
-	return {"rings": rings, "edges": edges, "eb": eb, "cells": cells, "rcells": rcells, "hts": hts, "stamp": stamp, "org": Vector2(ox, oz), "shadow": shadow}
+	return {"rings": rings, "edges": edges, "eb": eb, "cells": cells, "rcells": rcells, "hts": hts, "stamp": stamp, "org": Vector2(ox, oz), "shadow": shadow, "spill": spill, "towers": towers}
 
 
 static func _add_cells(grid: Array, id: int, lo: Vector2, hi: Vector2) -> void:
@@ -222,11 +236,8 @@ static func density(p: Vector2, radius: float) -> float:
 
 
 static func camera_lift(eye_pos: Vector3, anticipate := true) -> float:
-	const MARGIN_XZ := 2.5
-	const APPROACH := 6.0
-	const ROOF_PAD := 5.0
 	var p := Vector2(eye_pos.x, eye_pos.z)
-	var pad := Vector2.ONE * APPROACH
+	var pad := Vector2.ONE * CAM_APPROACH
 	var low := ((p - pad) / CELL).floor()
 	var high := ((p + pad) / CELL).floor()
 	var lift := 0.0
@@ -242,21 +253,44 @@ static func camera_lift(eye_pos: Vector3, anticipate := true) -> float:
 				if checked.has(key):
 					continue
 				checked[key] = true
-				var ring: PackedVector2Array = chunk["rings"][id]
-				var roof := Terrain.height(ring[0].x, ring[0].y) + float(chunk["hts"][id])
-				var raise_by := roof + ROOF_PAD - eye_pos.y
-				if raise_by <= lift:
-					continue
-				var distance := APPROACH
-				if Geometry2D.is_point_in_polygon(p, ring):
-					distance = 0.0
-				else:
-					for i in ring.size():
-						var q := Geometry2D.get_closest_point_to_segment(p, ring[i - 1], ring[i])
-						distance = minf(distance, p.distance_to(q))
-				if anticipate or distance <= MARGIN_XZ:
-					lift = maxf(lift, raise_by * (1.0 - smoothstep(MARGIN_XZ, APPROACH, distance)))
+				lift = _ring_lift(chunk, id, p, eye_pos.y, anticipate, lift)
+	var home := Vector2i(floori(p.x / CHUNK), floori(p.y / CHUNK))
+	for x in range(home.x - 1, home.x + 2):
+		for z in range(home.y - 1, home.y + 2):
+			var chunk: Dictionary = chunks.get(Vector2i(x, z), {})
+			if chunk.is_empty():
+				continue
+			for id: int in chunk.get("spill", PackedInt32Array()):
+				if not checked.has(Vector2i(chunk["uid"], id)):
+					lift = _ring_lift(chunk, id, p, eye_pos.y, anticipate, lift)
+			for tower: Array in chunk.get("towers", []):
+				var at: Vector2 = tower[0]
+				var distance := maxf(p.distance_to(at) - float(tower[1]), 0.0)
+				var raise_by := Terrain.height(at.x, at.y) + float(tower[2]) + CAM_ROOF_PAD - eye_pos.y
+				lift = maxf(lift, _faded(raise_by, distance, anticipate))
 	return lift
+
+
+static func _ring_lift(chunk: Dictionary, id: int, p: Vector2, eye_y: float, anticipate: bool, lift: float) -> float:
+	var ring: PackedVector2Array = chunk["rings"][id]
+	var roof := Terrain.height(ring[0].x, ring[0].y) + float(chunk["hts"][id])
+	var raise_by := roof + CAM_ROOF_PAD - eye_y
+	if raise_by <= lift:
+		return lift
+	var distance := CAM_APPROACH
+	if Geometry2D.is_point_in_polygon(p, ring):
+		distance = 0.0
+	else:
+		for i in ring.size():
+			var q := Geometry2D.get_closest_point_to_segment(p, ring[i - 1], ring[i])
+			distance = minf(distance, p.distance_to(q))
+	return maxf(lift, _faded(raise_by, distance, anticipate))
+
+
+static func _faded(raise_by: float, distance: float, anticipate: bool) -> float:
+	if not anticipate and distance > CAM_MARGIN:
+		return 0.0
+	return raise_by * (1.0 - smoothstep(CAM_MARGIN, CAM_APPROACH, distance))
 
 
 static func height_at(p: Vector2) -> float:
