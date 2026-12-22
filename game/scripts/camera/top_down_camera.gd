@@ -46,7 +46,8 @@ const GROUND_CLEAR := 2.4
 const LIFT_AHEAD: Array[float] = [0.2, 0.4, 0.6]
 const LIFT_RISE := 7.0
 const SOON_STEP := 0.05
-const LIFT_HOLD := 0.55
+const LIFT_HOLD := 0.6
+const MODE_SETTLE := 0.5
 const LIFT_DROP := 13.0
 const LIFT_RATE := 70.0
 const TELEPORT := 20.0
@@ -210,6 +211,8 @@ func mode() -> int:
 
 
 func set_mode(m: int, instant := false) -> void:
+	_soon = 0.0
+	_soon_t = MODE_SETTLE
 	_roof_hold = 0.0
 	var was_iso := is_iso()
 	_chase = m == Settings.CamMode.CHASE
