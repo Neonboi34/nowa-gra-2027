@@ -677,3 +677,10 @@ The breakable chunk hooks cover streamed props and tree trunks, including kind 2
 - Bikes: `CarRoll.rest_on_stand` only after a calm `VehicleExit` step; a bike whose rider vanished still falls (`test_two_wheel`).
 - Flowers are 0.46-0.72 wide and grow in pairs; bigger ones looked larger than heads.
 - `test_chase_camera` "yaw follows" varies 1-11 deg between runs (limit 8); rerun before suspecting the camera.
+## Fleet geometry (n22, 2026-12-22)
+- The coachwork files use X, longitudinal Z, height Y. Transform the shell, door and wiper rails together. Keep lamp origins in the original coordinates.
+- BodyStyle profiles in body_style.gd control windscreen rake, rear rake, crown lift, rear drop, waist rise and roof taper in that order.
+- VehicleBody clips the solid belt deck inside the cabin before adding furniture. A translucent windscreen alone exposes the painted deck.
+- Keep the glass triangles in the deformable mesh. The shared second shader pass draws those triangles with transparency. It adds rendering work even though stored geometry is shared.
+- Visual wheel radii come from the lifted axle specs. The drivetrain radius can be smaller. VehicleFactory binds the visual cut to the shell and both doors.
+- test_fleet_unique compares 48 sections per body and counts complete vehicle meshes including detachable parts. The original 76 base vehicles averaged 11605 triangles.

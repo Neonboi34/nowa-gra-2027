@@ -215,7 +215,7 @@ static func _shared() -> void:
 	if _rubber:
 		return
 	_rubber = StandardMaterial3D.new()
-	_rubber.albedo_color = Color(0.07, 0.07, 0.08)
+	_rubber.albedo_color = Color("#d0d4da")
 	_rubber.roughness = 0.9
 	_rubber.vertex_color_use_as_albedo = true
 	_alloy = StandardMaterial3D.new()
@@ -239,7 +239,10 @@ static func _shared() -> void:
 
 
 static func _wheel_mesh(r: float, w: float, model := "") -> ArrayMesh:
+	var spokes: int = VehicleBody.Style.SPOKES.get(model, 0)
 	var segs := 40 if model != "" else 28
+	if spokes > 0:
+		segs = spokes * maxi(3, roundi(40.0/spokes))
 	var spoked := w < 0.08
 	if spoked:
 		segs = 24
@@ -314,6 +317,14 @@ static func _wheel_mesh(r: float, w: float, model := "") -> ArrayMesh:
 					inset = spoke if sector % 4 < 2 else hub
 				elif model in ["zuk_a", "szlak_s", "piatka", "lipa", "borewicz", "mazur_s", "mazur_k"]:
 					inset = Color("#98a1aa") if sector % 4 < 2 else rim
+				if spokes > 0:
+					var step := segs / spokes
+					var slot := i % step
+					var polished := model in ["perla","bawaria","wektor","kropka","szlak_x"]
+					spoke = Color("#d5d9de") if polished else Color("#828e99")
+					inset = spoke if slot < step/2 else Color("#222630")
+					if model in ["bawaria","trakt","szlak_x"] and slot == step-2:
+						inset = Color("#b5bcc6")
 				_quad(verts, norms, cols, Vector3(c0.x*rr,yr,c0.y*rr), Vector3(c1.x*rr,yr,c1.y*rr),
 					Vector3(c1.x*mid,yr,c1.y*mid), Vector3(c0.x*mid,yr,c0.y*mid), ny, rim)
 				var dish := ny * (hw - r*0.083)
@@ -321,7 +332,10 @@ static func _wheel_mesh(r: float, w: float, model := "") -> ArrayMesh:
 				_quad(verts, norms, cols, u*mid + dish, v*mid + dish, v*hr + lip, u*hr + lip,
 					(ny + nm*0.22).normalized(), inset)
 			else:
-				_quad(verts, norms, cols, Vector3(c0.x * rr, yr, c0.y * rr), Vector3(c1.x * rr, yr, c1.y * rr), Vector3(c1.x * hr, yr, c1.y * hr), Vector3(c0.x * hr, yr, c0.y * hr), ny, rim)
+				var ring := rr * 0.84
+				var vent := hub if i % 4 == 0 else rim
+				_quad(verts, norms, cols, u*rr+lip, v*rr+lip, v*ring+lip, u*ring+lip, ny, rim)
+				_quad(verts, norms, cols, u*ring+lip, v*ring+lip, v*hr+lip, u*hr+lip, ny, vent)
 			var yh: float = y + sgn * 0.008
 			var h0 := Vector3(c0.x * hr, yh, c0.y * hr)
 			var h1 := Vector3(c1.x * hr, yh, c1.y * hr)
