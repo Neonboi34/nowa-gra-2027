@@ -350,15 +350,14 @@ func _slab(bone: int, pos: Vector3, size: Vector3, color: Color) -> void:
 
 
 static func _shape(l: CharLook) -> Dictionary:
-	var teen := l.age < 0.14
 	var old := l.age > 0.72
 	var belly := l.belly
 	var thin := l.limbs < 0.85
-	var shoulder := l.shoulders * (0.19 if l.fem else 0.212) * (0.94 if teen or old else 1.0)
+	var shoulder := l.shoulders * (0.19 if l.fem else 0.212) * (0.94 if old else 1.0)
 	var chest := l.shoulders * (0.156 if l.fem else 0.174) + belly * 0.012
 	var waist := (0.108 if l.fem else 0.136) + belly * 0.072 + (l.limbs - 1.0) * 0.05
-	var hip := l.hips * (0.172 if l.fem else 0.152) + belly * 0.02 - (0.012 if teen else 0.0)
-	var chest_front := (0.138 if l.fem and not teen else 0.116) + belly * 0.02 - (0.012 if thin else 0.0)
+	var hip := l.hips * (0.172 if l.fem else 0.152) + belly * 0.02
+	var chest_front := (0.138 if l.fem else 0.116) + belly * 0.02 - (0.012 if thin else 0.0)
 	var belly_front := (0.084 if l.fem else 0.094) + belly * 0.13
 	var butt := (0.152 if l.fem else 0.128) + belly * 0.025 - (0.022 if old or thin else 0.0)
 	var back := 0.102 + (0.04 if old else 0.0) + belly * 0.02
