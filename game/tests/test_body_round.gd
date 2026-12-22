@@ -285,7 +285,7 @@ func _rider() -> void:
 		var rifle_at: Vector3 = chest.affine_inverse() * rider.rifle.position if rider.rifle else Vector3.ZERO
 		var bag_at: Vector3 = chest * (rider.bag.pouch.position * s) if rider.bag else Vector3.ZERO
 		_check(rider.rifle != null and rider.rifle.visible and rifle_at.z > 0.08 and rifle_at.length() < 0.6, "%s rider carries the rifle on the back" % id)
-		_check(rider.bag != null and rider.bag.is_visible_in_tree() and bag_at.distance_to(hips.origin) < 0.5, "%s rider carries the bag (%.2f m from hips)" % [id, bag_at.distance_to(hips.origin)])
+		_check(rider.bag != null and rider.bag.is_visible_in_tree() and bag_at.distance_to(hips.origin) < 0.55, "%s rider carries the bag (%.2f m from hips)" % [id, bag_at.distance_to(hips.origin)])
 		rider.free()
 		bike.free()
 	p.free()

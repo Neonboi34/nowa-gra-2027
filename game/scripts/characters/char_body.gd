@@ -88,6 +88,7 @@ var ledge_to := Vector3.ZERO
 var ledge_low := false
 var _normals := PackedVector3Array([Vector3.UP, Vector3.UP])
 var _normal_goals := PackedVector3Array([Vector3.UP, Vector3.UP])
+var _ground_at := PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
 var _lean := Vector2.ZERO
 var _lean_goal := Vector2.ZERO
 var _brush_t := -1.0
@@ -1281,9 +1282,12 @@ func _plan_contacts(dt: float, travel: Vector3, weight: float, pivot: float) -> 
 		_normals[i] = goal if _pose_snap else _normals[i].slerp(goal, 1.0 - exp(-14.0 * dt))
 		var up := (inv.basis * _normals[i]).normalized()
 		_soles[i] = Quaternion(Vector3.UP, up) * foot * Quaternion(Vector3.RIGHT, pitch)
-		var ground := clampf(_idle_surfaces[i]-xf.origin.y,-0.27*_s,0.27*_s) if grounded else 0.0
-		slope += ground * clampf((point-neutral).dot(travel)/maxf(half,0.1),-1.0,1.0)
 		var center_off := foot * Vector3.BACK * CharMesh.SHOE_SOLE.w * _s
+		var moved := xf * (point + center_off) - _ground_at[i]
+		var tilt := _normal_goals[i]
+		var surface := _idle_surfaces[i] - (tilt.x * moved.x + tilt.z * moved.z) / tilt.y
+		var ground := clampf(surface-xf.origin.y,-0.27*_s,0.27*_s) if grounded else 0.0
+		slope += ground * clampf((point-neutral).dot(travel)/maxf(half,0.1),-1.0,1.0)
 		var ankle_h := _jp[leg+2].y
 		var seat := (ankle_h + up.x * center_off.x + up.z * center_off.z) / maxf(up.y, 0.7) - ankle_h
 		point.y += ground + seat + clearance + absf(sin(pitch)) * (0.19 if pitch < 0.0 else 0.08) * _s
@@ -1317,6 +1321,7 @@ func _sample_ground(i: int, xf: Transform3D, center: Vector3, foot: Quaternion) 
 		normal = (xf.basis * local).normalized()
 	_idle_surfaces[i] = floor_y
 	_normal_goals[i] = normal
+	_ground_at[i] = at
 
 
 func _solve_contacts(dt: float) -> void:

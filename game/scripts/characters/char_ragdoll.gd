@@ -351,21 +351,41 @@ func _hold_tone(delta: float) -> void:
 				want = axis.normalized() * minf(2.0 * acos(clampf(err.w, -1.0, 1.0)) * 12.0, 8.0) * tone
 		var change := (want - (b.angular_velocity - a.angular_velocity)) * blend
 		var share := a.mass / (a.mass + b.mass)
+		b.angular_velocity += change * share
+		a.angular_velocity -= change * (1.0 - share)
 
 
 func _stitch() -> void:
+	var lin := PackedVector3Array()
+	var spin := PackedVector3Array()
+	var arm_a := PackedVector3Array()
+	var arm_b := PackedVector3Array()
+	var gaps := PackedVector3Array()
+	var shares := PackedFloat32Array()
+	for rb in parts:
+		lin.append(rb.linear_velocity)
+		spin.append(rb.angular_velocity)
+	for joint: Array in anchors:
+		var a := parts[joint[0]]
+		var b := parts[joint[2]]
+		var from_a := a.global_basis * (joint[1] as Vector3)
+		var from_b := b.global_basis * (joint[3] as Vector3)
+		arm_a.append(from_a)
+		arm_b.append(from_b)
+		gaps.append((b.global_position + from_b - a.global_position - from_a) * STITCH_RATE)
+		shares.append(a.mass / (a.mass + b.mass))
+	for i in anchors.size():
+		arm_a[i] = spin[anchors[i][0]].cross(arm_a[i])
+		arm_b[i] = spin[anchors[i][2]].cross(arm_b[i])
 	for pass_i in STITCH_PASSES:
-		for joint: Array in anchors:
-			var a := parts[joint[0]]
-			var b := parts[joint[2]]
-			var from_a := a.global_transform * (joint[1] as Vector3) - a.global_position
-			var from_b := b.global_transform * (joint[3] as Vector3) - b.global_position
-			var gap := b.global_position + from_b - a.global_position - from_a
-			var drift := b.linear_velocity + b.angular_velocity.cross(from_b) - a.linear_velocity - a.angular_velocity.cross(from_a)
-			var pull := (drift + gap * STITCH_RATE) * STITCH
-			var share := a.mass / (a.mass + b.mass)
-			b.linear_velocity -= pull * share
-			a.linear_velocity += pull * (1.0 - share)
+		for i in anchors.size():
+			var ia: int = anchors[i][0]
+			var ib: int = anchors[i][2]
+			var pull := (lin[ib] + arm_b[i] - lin[ia] - arm_a[i] + gaps[i]) * STITCH
+			lin[ib] -= pull * shares[i]
+			lin[ia] += pull * (1.0 - shares[i])
+	for p in parts.size():
+		parts[p].linear_velocity = lin[p]
 
 
 func finish() -> void:
