@@ -30,7 +30,7 @@ const TROUSERS := [
 	Color(0.24, 0.36, 0.56), Color(0.52, 0.48, 0.42), Color(0.36, 0.26, 0.18),
 ]
 const SHOES := [Color(0.08, 0.07, 0.07), Color(0.3, 0.2, 0.12), Color(0.85, 0.85, 0.82), Color(0.2, 0.2, 0.24)]
-const VIS := 1.6
+const VIS := 1.45
 const GAIT_CAD := 0.5
 
 const YOUNG := [Color("ba5160"), Color("327995"), Color("cb823d"), Color("6774ae"), Color("39917e")]

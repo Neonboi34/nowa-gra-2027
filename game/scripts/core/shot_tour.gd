@@ -298,6 +298,7 @@ func _shoot(nm: String, spot: Dictionary) -> String:
 	var mode := String(spot.get("mode", "top"))
 	var hour := float(spot.get("hour", 12.0))
 	var weather := String(spot.get("weather", "clear"))
+	DayMood.forced = int(spot.get("mood", 0))
 	var with_player := bool(spot.get("player", true))
 	var zoom := float(spot.get("zoom", 1.0))
 	var yaw := float(spot.get("yaw", 45.0))

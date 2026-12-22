@@ -29,6 +29,7 @@ static var cam_mode := CamMode.CHASE
 static var iso_auto_rotate := false
 static var iso_tilt := 0.0
 static var iso_auto_tilt := true
+static var sun_beams := true
 static var adaptive_difficulty := true
 static var difficulty := Difficulty.NORMAL
 
@@ -44,6 +45,7 @@ static func load_all() -> void:
 		iso_auto_rotate = bool(cf.get_value("video", "iso_auto_rotate", iso_auto_rotate))
 		iso_tilt = clampf(float(cf.get_value("video", "iso_tilt", iso_tilt)), 0.0, 1.0)
 		iso_auto_tilt = bool(cf.get_value("video", "iso_auto_tilt", iso_auto_tilt))
+		sun_beams = bool(cf.get_value("video", "sun_beams", sun_beams))
 		if int(cf.get_value("video", "cam_rev", 0)) < 1:
 			iso_auto_rotate = false
 			iso_auto_tilt = true
@@ -83,6 +85,7 @@ static func save_all() -> void:
 	cf.set_value("video", "iso_auto_rotate", iso_auto_rotate)
 	cf.set_value("video", "iso_tilt", iso_tilt)
 	cf.set_value("video", "iso_auto_tilt", iso_auto_tilt)
+	cf.set_value("video", "sun_beams", sun_beams)
 	cf.set_value("audio", "volume", volume)
 	cf.set_value("audio", "radio_volume", radio_volume)
 	cf.set_value("audio", "ambient_volume", ambient_volume)

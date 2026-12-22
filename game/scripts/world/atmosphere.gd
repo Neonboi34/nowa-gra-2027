@@ -18,6 +18,8 @@ var env: Environment
 var sun: DirectionalLight3D
 var raining := false
 var gloomy := false
+var indoors := false
+var air: AirLife
 
 var _weather_t := 0.0
 var _places: TrafficMix
@@ -27,8 +29,8 @@ var _rng := RandomNumberGenerator.new()
 var _rain_fx: GPUParticles3D
 var _rain_mat: ParticleProcessMaterial
 
-const MOON := Color(0.66, 0.72, 0.84)
-const MOON_ENERGY := 0.3
+const MOON := Color(0.5, 0.66, 1.0)
+const MOON_ENERGY := 0.42
 const FOG_BASE := 0.0006
 const EXPOSURE := 1.0
 const SHADOW_STEP := 24.0
@@ -38,6 +40,10 @@ static var grade_gain := Color(1.0, 1.0, 1.0)
 static var grade_gamma := 1.0
 static var grade_green := 1.0
 static var grade_curve := 0.0
+static var split_light := Color(1.0, 1.0, 1.0)
+static var split_shade := Color(0.5, 0.5, 0.5)
+static var split_k := 0.0
+static var halation := 0.0
 
 var _shadow_max := 160.0
 var _style_rev := -1
@@ -86,6 +92,8 @@ func _ready() -> void:
 	sun.light_angular_distance = 0.0
 	add_child(sun)
 	_make_rain()
+	air = AirLife.new()
+	add_child(air)
 	_apply(0.0)
 
 
@@ -164,6 +172,8 @@ func _atmosphere_step(delta: float) -> void:
 	else:
 		wetness = maxf(0.0, wetness - delta / 150.0)
 	_apply(delta)
+	if camera is TopDownCamera:
+		air.update(delta, (camera as TopDownCamera).focus_point(), AtmosphereGrade.sun_warm(hour), indoors)
 
 
 func _apply_style() -> void:
@@ -189,7 +199,7 @@ func _apply(_delta: float) -> void:
 	night = 1.0 - smoothstep(0.0, 0.55, light)
 	var overcast := maxf(rain * 0.7, gloom * 0.75)
 	var lk := 1.0 if Settings.look else 0.0
-	var g := AtmosphereGrade.sample(hour)
+	var g := DayMood.apply(AtmosphereGrade.sample(hour), hour, GameDate.day)
 	var depth := AtmosphereGrade.night_depth(hour)
 	var warm := AtmosphereGrade.sun_warm(hour)
 	g = AtmosphereGrade.place_glow(g, depth, pollution * night)
@@ -227,6 +237,11 @@ func _apply(_delta: float) -> void:
 	grade_gamma = float(g[AtmosphereGrade.K.GAMMA]) * (1.0 + 0.04 * overcast)
 	grade_green = float(g[AtmosphereGrade.K.GREEN]) * (1.0 - 0.1 * overcast) if night < 0.9 else 1.0
 	grade_curve = float(g[AtmosphereGrade.K.CURVE]) * (1.0 - 0.5 * overcast)
+	split_light = DayMood.split_light(hour, GameDate.day)
+	split_shade = DayMood.split_shade(hour, GameDate.day)
+	split_k = DayMood.split_amount(hour) * (1.0 - 0.65 * overcast)
+	halation = lerpf(0.16, 0.34, maxf(warm, night)) * (1.0 - 0.3 * overcast)
+	_update_beams(warm, overcast, g[AtmosphereGrade.K.SUN_COLOR])
 	_update_shadow_range()
 	var want_lights := night > 0.2
 	if want_lights != lights_on:
@@ -258,6 +273,26 @@ func _apply(_delta: float) -> void:
 			_rain_fx.global_position = Vector3(cp.x, maxf(cp.y - 4.0, 8.0), cp.z)
 
 
+func _update_beams(warm: float, overcast: float, tint: Color) -> void:
+	var misty := DayMood.mist(GameDate.day, hour)
+	var k := maxf(warm, misty) * (1.0 - overcast)
+	var on := k > 0.04 and Settings.sun_beams and not indoors
+	if env.volumetric_fog_enabled != on:
+		env.volumetric_fog_enabled = on
+	if not on:
+		return
+	env.volumetric_fog_density = 0.0035 * k + 0.004 * misty
+	env.volumetric_fog_albedo = Color(1.0, 0.94, 0.88)
+	env.volumetric_fog_emission = tint
+	env.volumetric_fog_emission_energy = 0.0
+	env.volumetric_fog_anisotropy = 0.35
+	env.volumetric_fog_ambient_inject = 0.0
+	env.volumetric_fog_sky_affect = 0.0
+	env.volumetric_fog_length = clampf(_shadow_max * 0.8, 64.0, 220.0)
+	env.volumetric_fog_detail_spread = 1.4
+	env.volumetric_fog_temporal_reprojection_enabled = true
+
+
 func _update_shadow_range() -> void:
 	if camera == null:
 		return
@@ -272,6 +307,7 @@ func _update_shadow_range() -> void:
 
 
 func set_indoors(on: bool) -> void:
+	indoors = on
 	sun.visible = not on
 	if _rain_fx != null:
 		_rain_fx.visible = not on
