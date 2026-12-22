@@ -784,68 +784,18 @@ func _flash(p: Vector3) -> void:
 
 
 func _burst(p: Vector3, col: Color, amount: int, vel: float) -> void:
-	var fx := CPUParticles3D.new()
-	fx.one_shot = true
-	fx.explosiveness = 1.0
-	fx.amount = amount
-	fx.lifetime = 0.45
-	fx.direction = Vector3.UP
-	fx.spread = 80.0
-	fx.initial_velocity_min = vel * 0.4
-	fx.initial_velocity_max = vel
-	fx.gravity = Vector3(0, -9.0, 0)
-	fx.scale_amount_min = 0.08
-	fx.scale_amount_max = 0.16
-	fx.color = col
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.vertex_color_use_as_albedo = true
-	var bm := BoxMesh.new()
-	bm.size = Vector3.ONE
-	bm.material = m
-	fx.mesh = bm
-	fx.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(fx)
-	fx.global_position = p
-	fx.emitting = true
-	fx.finished.connect(fx.queue_free)
+	var preset := "masonry"
+	if col.r > 0.4 and col.g < 0.2:
+		preset = "blood"
+	elif col.b > col.r:
+		preset = "glass_shards"
+	elif col.g > 0.8 and col.b < 0.5:
+		preset = "metal_sparks"
+	ParticleKit.burst(preset, p, Vector3.UP, clampf(amount / 10.0 * (0.7 + vel * 0.12), 0.3, 2.0))
 
 
 func _explosion_fx(p: Vector3, radius: float) -> void:
-	var fire := CPUParticles3D.new()
-	fire.one_shot = true
-	fire.explosiveness = 0.9
-	fire.amount = 40
-	fire.lifetime = 0.9
-	fire.direction = Vector3.UP
-	fire.spread = 180.0
-	fire.initial_velocity_min = radius * 0.6
-	fire.initial_velocity_max = radius * 1.4
-	fire.damping_min = radius * 1.2
-	fire.damping_max = radius * 1.8
-	fire.gravity = Vector3(0, 2.0, 0)
-	fire.scale_amount_min = 1.6
-	fire.scale_amount_max = 3.4
-	var grad := Gradient.new()
-	grad.set_color(0, Color(1.0, 0.9, 0.5, 1.0))
-	grad.add_point(0.35, Color(1.0, 0.45, 0.1, 0.9))
-	grad.set_color(grad.get_point_count() - 1, Color(0.15, 0.13, 0.12, 0.0))
-	fire.color_ramp = grad
-	var q := QuadMesh.new()
-	q.size = Vector2.ONE
-	var m := StandardMaterial3D.new()
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.vertex_color_use_as_albedo = true
-	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	m.albedo_texture = ProcTex.puff()
-	q.material = m
-	fire.mesh = q
-	fire.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(fire)
-	fire.global_position = p + Vector3(0, 0.8, 0)
-	fire.emitting = true
-	fire.finished.connect(fire.queue_free)
+	ParticleKit.burst("explosion", p + Vector3(0, 0.8, 0), Vector3.UP, clampf(radius / 6.0, 0.6, 1.8))
 	var light := OmniLight3D.new()
 	light.light_color = Color(1.0, 0.6, 0.25)
 	light.light_energy = 9.0

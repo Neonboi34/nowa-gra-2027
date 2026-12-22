@@ -7,6 +7,7 @@ render_mode cull_disabled;
 uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 #include "res://shaders/egg_inc.gdshaderinc"
 #include "res://shaders/window_lights.gdshaderinc"
+#include "res://shaders/window_room.gdshaderinc"
 
 global uniform float night;
 global uniform vec4 sun_glow;
@@ -470,6 +471,9 @@ void fragment() {
 				mull = inwin * max(step(wx, 0.014), step(abs(wy - wh * 0.55), 0.014));
 			}
 		}
+		if (shopwin) {
+			mull = inwin * max(step(wx, 0.008), step(abs(wy - wh * 0.8), 0.011));
+		}
 	}
 
 	vec3 col = base;
@@ -584,18 +588,57 @@ void fragment() {
 	if (shopwin) {
 		glass = mix(vec3(0.07, 0.08, 0.1), vec3(0.2, 0.23, 0.27), clamp((f.y - sill) / max(wh, 0.01), 0.0, 1.0));
 	}
-	float curtain = step(0.74, hash(vec3(cell, seed + 7.0)));
-	vec3 ccol = mix(vec3(0.5, 0.44, 0.34), vec3(0.4, 0.46, 0.44), hash(vec3(cell, seed + 11.0)));
+	float curtain = step(0.6, hash(vec3(cell, seed + 7.0)));
+	vec3 ccol = mix(vec3(0.62, 0.54, 0.4), vec3(0.42, 0.52, 0.5), hash(vec3(cell, seed + 11.0)));
 	float pane_y = clamp(wy / max(0.01,wh),0.0,1.0);
 	float pane_x = (f.x-0.5)/ww;
-	float fabric = smoothstep(0.21,0.26,abs(pane_x)+0.08*cos(4.5*pane_y));
 	float room = hash(vec3(cell,seed+31.0));
-	float blind = step(0.82,room)*step(0.32+0.42*hash(vec3(cell,seed+20.0)),pane_y);
-	float cover = max(blind,curtain*fabric)*(shopwin ? 0.0 : 1.0);
-	ccol *= 0.83 + 0.16*cos((blind>0.5 ? pane_y : pane_x)*66.0);
-	glass = mix(glass*0.72,ccol,cover);
-	float pot = step(room,0.17)*step(abs(pane_x+0.19),0.072)*step(pane_y,0.13);
-	float leaves = step(room,0.17)*step(length(vec2(pane_x+0.19,pane_y-0.17)),0.09+0.03*sin(pane_x*93.0));
+
+	vec3 wn = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	vec3 tan_view = (VIEW_MATRIX * vec4(normalize(cross(vec3(0.0, 1.0, 0.0), wn) + vec3(0.000001, 0.0, 0.0)), 0.0)).xyz;
+	vec3 up_view = (VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz;
+	vec3 dpx = dFdx(VERTEX);
+	vec3 dpy = dFdy(VERTEX);
+	vec2 run_t = vec2(dot(dpx, tan_view), dot(dpy, tan_view));
+	vec2 run_u = vec2(dFdx(UV.x), dFdy(UV.x));
+	vec2 run_h = vec2(dot(dpx, up_view), dot(dpy, up_view));
+	vec2 run_v = vec2(dFdx(UV.y), dFdy(UV.y));
+	float cell_w = length(run_t) / max(length(run_u), 0.000001);
+	float cell_h = length(run_h) / max(length(run_v), 0.000001);
+	float win_m = max(wh * cell_h, 0.05);
+	float px = max(length(dpx), length(dpy)) / win_m;
+	float keep = 1.0 - smoothstep(0.05, 0.11, px);
+	bool roomy = shopwin || (kd != 4 && lk != 3 && lk != 8);
+	float glow = 0.0;
+	float cover = 0.0;
+	if (roomy && inwin > 0.0) {
+		vec3 flat_room = shopwin ? vec3(0.34, 0.3, 0.25) : vec3(0.27, 0.23, 0.19);
+		vec3 inside = flat_room;
+		if (keep > 0.0) {
+			vec3 ray = vec3(dot(-VIEW, tan_view) * sign(dot(run_t, run_u)), dot(-VIEW, up_view), max(dot(VIEW, NORMAL), 0.12));
+			vec2 entry = vec2((f.x - 0.5) * cell_w / win_m, pane_y);
+			float half_w = hwin * cell_w / win_m;
+			vec4 seen = window_room(entry, ray, half_w, shopwin, cell, seed, px);
+			inside = mix(flat_room, seen.rgb, keep);
+			glow = seen.a * keep;
+			if (!shopwin) {
+				float soft = max(px, 0.008);
+				vec2 cp = entry + ray.xy * (0.13 / ray.z);
+				float drape = curtain * smoothstep(-soft, soft, abs(cp.x) - half_w * (0.62 - 0.16 * cp.y * (1.0 - cp.y) * 4.0));
+				inside = mix(inside, ccol * (0.82 + 0.18 * cos(cp.x * 42.0) * keep), drape * keep);
+				vec2 bp = entry + ray.xy * (0.06 / ray.z);
+				float drop = 0.45 + 0.4 * hash(vec3(cell, seed + 20.0));
+				float blind = step(0.8, hash(vec3(cell, seed + 33.0))) * smoothstep(-soft, soft, bp.y - drop);
+				float slat = mix(0.86, 0.7 + 0.3 * smoothstep(0.1, 0.4, fract(bp.y * 14.0)), keep);
+				inside = mix(inside, vec3(0.74, 0.72, 0.64) * slat, blind);
+				cover = max(drape * 0.5, blind * 0.75) * keep;
+			}
+		}
+		float sheen = 0.1 + 0.2 * pane_y + 0.12 * smoothstep(0.1, 0.0, abs(fract((pane_x * ww * cell_w / win_m + pane_y) * 0.55 + hash(vec3(cell, seed + 75.0))) - 0.5) - 0.09) * keep;
+		glass = mix(inside * (shopwin ? 0.82 : 0.66), vec3(0.34, 0.43, 0.54), sheen);
+	}
+	float pot = (shopwin ? 0.0 : 1.0)*step(room,0.17)*step(abs(pane_x+0.19),0.072)*step(pane_y,0.13);
+	float leaves = (shopwin ? 0.0 : 1.0)*step(room,0.17)*step(length(vec2(pane_x+0.19,pane_y-0.17)),0.09+0.03*sin(pane_x*93.0));
 	glass = mix(glass,vec3(0.31,0.11,0.05),pot);
 	glass = mix(glass,vec3(0.065,0.21,0.055),leaves);
 	float gt = bh(seed, 12.0);
@@ -623,19 +666,14 @@ void fragment() {
 	bool cool = window_random(ivec3(ivec2(cell.yx), 3)) >= 93;
 	vec3 lamp = cool ? vec3(0.62, 0.8, 1.0) : mix(vec3(1.0, 0.5, 0.17), vec3(1.0, 0.68, 0.3), hash(vec3(cell, seed + 41.0)));
 	lamp *= 0.55 + 0.6 * hash(vec3(cell, seed + 43.0));
-	if (shopwin) {
-		float shelf = floor(pane_y * 5.0);
-		float slot = floor((f.x + hash(vec3(shelf, seed, 1.0))) * 11.0);
-		float item_h = 0.35 + 0.5 * hash(vec3(slot, shelf, seed));
-		float item = step(fract(pane_y * 5.0), item_h) * step(shelf, 2.5) * step(0.22, hash(vec3(slot, shelf, seed + 5.0)));
-		vec3 goods = 0.35 + 0.65 * cos(vec3(0.0, 2.1, 4.2) + 6.28 * hash(vec3(slot, shelf, seed + 9.0)));
-		lamp *= mix(vec3(0.62 + 0.5 * pane_y), 0.25 + 0.55 * goods, item);
-		lamp *= 1.0 - 0.6 * aa_line(pane_y * 5.0, 0.07) * step(shelf, 2.5);
-	}
 	float tv = step(0.71,room)*step(room,0.81)*(0.55+0.45*sin(TIME*9.2+seed)*sin(TIME*3.8));
 	lamp = mix(lamp,vec3(0.28,0.54,1.0),tv*0.84);
+	if (roomy) {
+		vec3 shown = glass / max(recess, 0.05);
+		lamp *= 0.1 + shown * 1.25 + glow * 0.6;
+	}
 	EMISSION = lamp * recess * inwin * lit * smoothstep(0.15, 0.6, night) * (1.0 - 0.67*cover) * (1.0-max(pot,leaves));
-	vec3 wnorm = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	vec3 wnorm = wn;
 	float refl_sun = pow(clamp(dot(wnorm, normalize(vec3(sun_dir.x, 0.0, sun_dir.z) + vec3(0.0001))), 0.0, 1.0), 2.5);
 	EMISSION += sun_glow.rgb * sun_glow.a * recess * inwin * refl_sun * (shopwin ? 0.5 : 0.8) * (1.0 - lit * smoothstep(0.15, 0.6, night));
 	}

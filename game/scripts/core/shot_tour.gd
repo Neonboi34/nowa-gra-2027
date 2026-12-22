@@ -227,6 +227,15 @@ func _action(nm: String, a: Dictionary) -> void:
 			hv.deform.dent(Vector3(float(a.get("hx", 0.0)), 0.6, float(a.get("hz", -1.0))), float(a.get("dv", 9.0)), hv.body_node())
 			if bool(a.get("scrape", true)):
 				hv._bike_scrape(1.0, 8.0, 1.0)
+	elif a.has("explode"):
+		(_spawned[int(a["explode"])] as Vehicle).explode()
+	elif a.has("damage"):
+		var dv := _spawned[int(a["damage"])] as Vehicle
+		dv.take_damage(dv.max_hp * float(a.get("part", 0.8)), {})
+	elif a.has("fx"):
+		var at2: Array = a["at"]
+		var at3 := Terrain.at2(Vector2(float(at2[0]), float(at2[1]))) + Vector3(0.0, float(a.get("up", 1.0)), 0.0)
+		ParticleKit.burst(String(a["fx"]), at3, Vector3.UP, float(a.get("k", 1.0)))
 	elif a.has("clear_spawned"):
 		for sv in _spawned:
 			if is_instance_valid(sv):
@@ -441,6 +450,7 @@ func _spawn_car(cfg: Dictionary, pos: Vector3) -> Vehicle:
 	var v := VehicleFactory.make(String(cfg.get("model", "sedan")), rng, "", Color.CORAL, 0)
 	main.add_child(v)
 	v.global_position = pos + Vector3(0.0, 0.8, 0.0)
+	v.surface_query = streamer.surface_at
 	v.rotation.y = deg_to_rad(float(cfg.get("heading", 0.0)))
 	player._finish_enter(v)
 	player.visible = false

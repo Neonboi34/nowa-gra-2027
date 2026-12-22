@@ -158,8 +158,8 @@ var _crash_dmg := 0.0
 var _crash_other: Vehicle = null
 var _crash_dv := 0.0
 var _crime_cd := 0.0
-var _dmg_smoke: CPUParticles3D
-var _dmg_fire: CPUParticles3D
+var _dmg_smoke: ParticleStream
+var _dmg_fire: ParticleStream
 var _bar_mats: Array[StandardMaterial3D] = []
 var _siren_t := 0.0
 var parts: CarParts
@@ -1102,45 +1102,10 @@ func _mount_rider() -> void:
 	_tilt.add_child(r)
 
 
-func _make_fx(fire: bool) -> CPUParticles3D:
-	var fx := CPUParticles3D.new()
-	fx.amount = 28 if fire else 22
-	fx.lifetime = 0.7 if fire else 1.8
-	fx.local_coords = false
-	fx.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	fx.emission_box_extents = Vector3(width * 0.3, 0.1, 0.4)
-	fx.direction = Vector3.UP
-	fx.spread = 25.0
-	fx.initial_velocity_min = 1.0 if fire else 1.2
-	fx.initial_velocity_max = 2.5 if fire else 2.6
-	fx.gravity = Vector3(0, 1.5, 0)
-	fx.scale_amount_min = 0.7 if fire else 1.0
-	fx.scale_amount_max = 1.4 if fire else 2.6
-	var curve := Curve.new()
-	curve.add_point(Vector2(0, 0.6 if fire else 0.4))
-	curve.add_point(Vector2(1, 0.2 if fire else 1.8))
-	fx.scale_amount_curve = curve
-	var grad := Gradient.new()
-	if fire:
-		grad.set_color(0, Color(1.0, 0.85, 0.35, 0.95))
-		grad.set_color(1, Color(0.9, 0.2, 0.05, 0.0))
-	else:
-		grad.set_color(0, Color(1, 1, 1, 0.8))
-		grad.set_color(1, Color(1, 1, 1, 0.0))
-	fx.color_ramp = grad
-	var q := QuadMesh.new()
-	q.size = Vector2.ONE
-	var m := StandardMaterial3D.new()
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.vertex_color_use_as_albedo = true
-	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	m.albedo_texture = ProcTex.puff()
-	q.material = m
-	fx.mesh = q
-	fx.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+func _make_fx(fire: bool) -> ParticleStream:
+	var fx := ParticleKit.stream("fire" if fire else "engine_smoke", self)
+	fx.extent = Vector3(width * 0.3, 0.1, 0.4)
 	fx.position = Vector3(0, roof_height + 0.1, -length * 0.32)
-	add_child(fx)
 	return fx
 
 

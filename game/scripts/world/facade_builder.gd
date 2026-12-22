@@ -201,8 +201,40 @@ func _opening(l: float, r: float, low: float, high: float, cell: int, width: flo
 		_glass(left,right,sill,head,back,cell,fl,frame)
 		if fl == 0:
 			_front(x-0.04,x+0.04,sill,head,back+0.055,frame)
+		if c.kid in [0,2]:
+			_dress(left,right,sill,head,back,offset,cell,fl,frame)
 		prev = head
 	_skin(left,right,prev,high,offset,col,cell,0)
+
+
+func _dress(l: float, r: float, sill: float, head: float, back: float, offset: float, cell: int, fl: int, frame: Color) -> void:
+	var roll := ChunkBuilder._window_random(cell,fl+11,seed_v)
+	var rural := type in ["farmhouse","foothills","villa","kostka"]
+	var look := seed_v % 3
+	if look == 0:
+		_ledge(l-0.03,r+0.03,head+0.02,0.18,back,offset+0.1,frame.lerp(STEEL,0.35))
+	if look == 0 and roll < 40 or look == 1 and roll < 55:
+		var top_y := head-0.16 if look == 0 else head
+		var low := top_y-(head-sill)*(0.16+0.09*(roll % 4))
+		var cloth: Color = [Color("d8d2c0"),Color("8a6a4a"),Color("6f7f86"),Color("9c4f3c")][(seed_v >> 3) % 4]
+		_front(l,r,low,top_y,back+0.085,cloth)
+		_front(l,r,low-0.05,low,back+0.095,cloth.darkened(0.35))
+	elif look == 2 and rural and type != "kostka":
+		var paint: Color = [Color("35603f"),Color("6a4329"),Color("40618f"),Color("8a3a2c")][(seed_v >> 2) % 4]
+		var wide := minf(0.3,(r-l)*0.4)
+		for side: float in [-1.0,1.0]:
+			var near := l-0.05 if side < 0.0 else r+0.05
+			var x0 := minf(near,near+wide*side)
+			var x1 := maxf(near,near+wide*side)
+			_front(x0,x1,sill,head,offset+0.045,paint)
+			_front(x0+0.05,x1-0.05,sill+0.09,head-0.09,offset+0.06,paint.darkened(0.22))
+	if rural and fl == 0 and roll >= 68:
+		_ledge(l+0.03,r-0.03,sill-0.09,0.15,offset,offset+0.25,Color("6b452d"))
+		_front(l+0.07,r-0.07,sill-0.09,sill+0.04,offset+0.22,Color("3f6b2f"))
+		var bloom: Color = [Color("c0322f"),Color("d96f9c"),Color("e0b32c"),Color("e9e6d8")][(seed_v >> 4) % 4]
+		for i in 3:
+			var at := lerpf(l+0.14,r-0.14,i/2.0)
+			_front(at-0.06,at+0.06,sill,sill+0.1,offset+0.235,bloom)
 
 
 func _glass(l: float, r: float, low: float, high: float, z: float, cell: int, fl: int, frame: Color) -> void:

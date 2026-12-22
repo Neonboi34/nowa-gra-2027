@@ -55,6 +55,8 @@ const PROFILES := {
 }
 const DECOR_ONLY := [4, 6, 8, 9, 14, 40, 61]
 const BIN_KINDS := [5, 16, 54, 55, 56, 57, 58]
+const LEAF_KINDS := [3, 26, "small_tree"]
+const METAL_KINDS := [1, 2, 16, 17, 31, 33, 36, "light_fence", "bus_stop"]
 const STREET_BOXES := {
 	54: [Vector4(0, 0.26, 0.52, 0.76)],
 	55: [Vector4(0, 0.26, 0.52, 0.98)],
@@ -383,6 +385,7 @@ func _finish_break(prop: Prop, incoming: Vector3) -> void:
 		prop.saved.append(xf)
 		xf.basis = Basis.from_scale(Vector3.ZERO)
 		mm.set_instance_transform(visual[1], xf)
+	_break_fx(prop, incoming)
 	if prop.kind in BIN_KINDS and spill_sink.is_valid():
 		spill_sink.call(prop, incoming)
 		Sfx.play_at("crash", prop.position, -16.0, 1.5)
@@ -390,6 +393,18 @@ func _finish_break(prop: Prop, incoming: Vector3) -> void:
 	for i: int in 3:
 		_spawn_piece(prop, incoming, i)
 	Sfx.play_at("crash", prop.position, -14.0 if prop.profile.x == MaterialClass.SOFT else -8.0, 1.15)
+
+
+static func _break_fx(prop: Prop, incoming: Vector3) -> void:
+	var preset := "wood_splinters"
+	if prop.kind in LEAF_KINDS:
+		preset = "leaves"
+	elif prop.kind in METAL_KINDS:
+		preset = "metal_sparks"
+	var at := prop.position + Vector3(0, 0.6, 0)
+	var dir := incoming.normalized() + Vector3.UP
+	ParticleKit.burst(preset, at, dir)
+	ParticleKit.burst("crash_dust", at, Vector3.UP, 0.5)
 
 
 static func restore(prop: Prop) -> void:
