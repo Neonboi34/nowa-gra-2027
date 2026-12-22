@@ -22,7 +22,7 @@ func _ready() -> void:
 	multimesh = mm
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://shaders/tyre_marks.gdshader")
-	mat.render_priority = -1
+	mat.render_priority = -4
 	material_override = mat
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 

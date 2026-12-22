@@ -618,3 +618,10 @@ The breakable chunk hooks cover streamed props and tree trunks, including kind 2
 - Tests: physics runs at more than 60 Hz here, so wait with `Engine.physics_ticks_per_second`; `Input.action_press` does not reach `_unhandled_input`.
 - Shot tour actions for weapons: `down`/`up` (held input), `fire` (snaps the flash frame), `enter`/`exit`/`lights_off` for interiors.
 - HUD rule: nothing permanent; new text must flash and fade or be tied to a state the player needs.
+## Vehicle weight, character, road profiles (2026-12-22, n22-roads)
+- Terrain steeper than WALL_SLOPE (0.84) is a wall: `_resolve_bank` runs on the ground and in the air; suspension wheel samples ignore it (`_foot`). Without that an airborne side hit was lifted to 7 m.
+- Two-wheelers use a narrow convex hull (`_fit_bike_hull`), rebuilt when the rider or lean reach changes; `_rest_shape` restores it.
+- Loose car wheels roll in `Debris._wheel_step` (mesh axle is local Y, bike wheels local X). Missing wheels sag the body through `sag_target()`.
+- Per-model feel and engine voice: `VehicleCharacter.TABLE` (multipliers on top of ROAD_TUNING). Compare with `tests/bench_handling.gd`.
+- Zone traffic: `RoadProfile.DATA`, weights `TrafficMix.GROUPS/SHARES`, override key `road_zones` in region.json (`{"profile": "WILD", "rect": [x0,z0,x1,z1]}` or `polygon` flat x,z). `TrafficManager.profile_at(p, road_class)`. Check with `tests/bench_road_zones.gd`.
+- AI speed in this map is mostly curve-bound, so posted 90 is only reached on straights.

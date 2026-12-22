@@ -36,6 +36,7 @@ static func _apply(v: Vehicle, id: String, s: Dictionary) -> void:
 	v.ai_vmax = s["ai_vmax"]
 	v.engine_cyl = s["engine"]["cyl"]
 	v.engine_sound = s["engine"]["sound"]
+	v.engine_tune = s["engine"].get("tune", {})
 	v.uses_fuel = s["uses_fuel"]
 	v.two_wheel = s["two_wheel"]
 	v.heavy = s["heavy"]

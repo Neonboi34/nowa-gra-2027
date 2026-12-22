@@ -202,6 +202,7 @@ static func spec(id: String) -> Dictionary:
 			point[1] = minf(point[1], float(d["belt"]) + (0.24 if d["heavy"] else 0.14))
 	_variety(d)
 	_tune(d)
+	VehicleCharacter.apply(id, d)
 	if d["cat"] == "car" or d["cat"] == "van":
 		_size_road_body(d, 1.14 if d["cat"] == "car" else 1.07)
 	d["decals"] = (d["decals"] as Array) + _details(d)

@@ -11,6 +11,7 @@ var heave_speed := 0.0
 var support := 0.0
 var slope := Vector2.ZERO
 var _road_v := 0.0
+var _landed := 0.0
 var axle_grip := Vector2.ONE
 var _last := Vector3.ZERO
 
@@ -21,10 +22,11 @@ func step(car: Vehicle, pose: Transform3D, speed: float, center: float, dt: floa
 	var front := p - pose.basis.z * car.cg_to_front
 	var rear := p + pose.basis.z * car.cg_to_rear
 	var side := pose.basis.x * (0.5 * car.track)
-	var fl := Terrain.height(front.x - side.x, front.z - side.z)
-	var fr := Terrain.height(front.x + side.x, front.z + side.z)
-	var rl := Terrain.height(rear.x - side.x, rear.z - side.z)
-	var rr := Terrain.height(rear.x + side.x, rear.z + side.z)
+	var ref := p.y if airborne else center
+	var fl := _foot(front.x - side.x, front.z - side.z, ref)
+	var fr := _foot(front.x + side.x, front.z + side.z, ref)
+	var rl := _foot(rear.x - side.x, rear.z - side.z, ref)
+	var rr := _foot(rear.x + side.x, rear.z + side.z, ref)
 	var hf := (fl + fr) * 0.5
 	var hr := (rl + rr) * 0.5
 	var wb := car.cg_to_front + car.cg_to_rear
@@ -78,14 +80,20 @@ func step(car: Vehicle, pose: Transform3D, speed: float, center: float, dt: floa
 	if airborne:
 		landing_speed = maxf(0.0, road_v - vy) / sqrt(1.0 + slope.length_squared())
 		var impact := minf(landing_speed, 10.0)
+		if impact > 1.5:
+			heave_speed = -minf((impact - 1.0) * 0.75, 3.2)
 		rates += ((target - angles) * 8.0).limit_length(1.0) * (impact * 0.45)
 		_road_v = vy
 		vy = minf(road_v, 0.0)
+	if airborne and landing_speed > 1.5:
+		_landed = 0.8
 	airborne = false
 	heave_speed += clampf(_road_v - road_v, -5.0, 5.0)
 	_road_v = road_v
-	heave_speed -= (260.0 * heave + 22.0 * heave_speed) * dt
-	heave = clampf(heave + heave_speed * dt, -0.09, maxf(heave, 0.12))
+	var damping := lerpf(22.0, 9.0, clampf(_landed / 0.7, 0.0, 1.0))
+	_landed = maxf(0.0, _landed - dt)
+	heave_speed -= (200.0 * car.quirk_soft * heave + damping * sqrt(car.quirk_soft) * heave_speed) * dt
+	heave = clampf(heave + heave_speed * dt, -0.2, maxf(heave, 0.14))
 	vy = minf(road_v, lerpf(vy, road_v, 1.0 - exp(-16.0 * dt)))
 	rates += ((target - angles) * 340.0 - rates * 29.0) * dt
 	rates = rates.limit_length(3.5)
@@ -97,3 +105,10 @@ func step(car: Vehicle, pose: Transform3D, speed: float, center: float, dt: floa
 			1.0 - smoothstep(0.05, CarParts.SUSP_DOWN, rear_gap))
 	_last.y = floor_y
 	return floor_y
+
+
+func _foot(x: float, z: float, ref: float) -> float:
+	var h := Terrain.height(x, z)
+	if h <= ref + Vehicle.WALL_STEP or Terrain.slope(x, z, 0.2).length_squared() < Vehicle.WALL_SLOPE * Vehicle.WALL_SLOPE:
+		return h
+	return ref

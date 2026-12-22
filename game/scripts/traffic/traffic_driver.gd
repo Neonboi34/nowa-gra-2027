@@ -77,6 +77,12 @@ var _pass_cap_t := 0.0
 var _polite := true
 var _dash := 1.0
 var _style_ready := false
+var headway := 0.4
+var boldness := 0.5
+var overtake := 0.5
+var pull_aside := false
+var honk_rate := 1.0
+var _meet_t := 0.0
 static var _probe_shape: BoxShape3D
 static var _probe: PhysicsShapeQueryParameters3D
 
@@ -90,14 +96,27 @@ func setup(v: Vehicle, n: RoadNetwork, m: TrafficManager, lane: int, start_d: fl
 	_polite = rng.randf() < 0.82
 	v.auto_reverse = false
 	_cls = TurnPaths.class_of(v)
+	boldness = rng.randf()
+	var cls := String(net.edges[lane >> 1]["cls"])
+	var at: Vector2 = net.lane_points(lane)[0]
+	var profile: RoadProfile = manager.profile_at(at, cls) if manager else RoadProfile.of("TOWN")
+	headway = profile.headway
+	overtake = profile.overtake if rng.randf() < 0.25 + profile.overtake else 0.0
+	pull_aside = profile.pull_aside
+	honk_rate = profile.honk
+	aggression = lerpf(profile.temper.x, profile.temper.y, (aggression - 0.85) / 0.3)
 	var pts := net.lane_points(lane)
 	var sub := RoadNetwork.sub_line(pts, start_d, RoadNetwork.line_length(pts))
 	_append(sub)
-	limits.append([0.0, net.speed_of(lane >> 1)])
+	limits.append([0.0, speed_limit_of(lane)])
 	lane_marks.append([0.0, lane])
 	last_lane = lane
 	_add_event_for(lane)
 	_extend()
+
+
+func speed_limit_of(lane: int) -> float:
+	return manager.lane_limit(lane, boldness) if manager else net.speed_of(lane >> 1)
 
 
 func release() -> void:
@@ -154,7 +173,7 @@ func _add_event_for(lane: int) -> void:
 
 func _extend() -> void:
 	var guard := 0
-	while not dead_end and total_len() - progress < 90.0 and guard < 8:
+	while not dead_end and total_len() - progress < 120.0 and guard < 8:
 		guard += 1
 		var room := total_len() - progress - 1.5
 		var plan := _pick_turn()
@@ -170,13 +189,17 @@ func _extend() -> void:
 			events[events.size() - 1]["turn"] = net.lane_end_dir(last_lane).angle_to(net.lane_start_dir(nxt))
 		var da := net.lane_end_dir(last_lane)
 		var npts := net.lane_points(nxt)
-		var junction_speed := 7.0 + 4.0 * maxf(da.dot(net.lane_start_dir(nxt)), 0.0)
+		var straight := da.dot(net.lane_start_dir(nxt))
+		var junction_speed := 7.0 + 4.0 * maxf(straight, 0.0)
+		var onward := speed_limit_of(nxt)
+		if straight > 0.95 and onward > OPEN_ROAD and float(limits[limits.size() - 1][1]) > OPEN_ROAD:
+			junction_speed = minf(onward, float(limits[limits.size() - 1][1])) * 0.85
 		_trim_tail(float(turn_path["a"]))
 		var d0 := total_len()
 		limits.append([d0, junction_speed])
 		_append(turn_path["pts"])
 		_via_events(via, d0)
-		limits.append([total_len(), net.speed_of(nxt >> 1)])
+		limits.append([total_len(), onward])
 		lane_marks.append([total_len(), nxt])
 		_append(RoadNetwork.sub_line(npts, float(turn_path["b"]), RoadNetwork.line_length(npts)))
 		last_lane = nxt
@@ -312,7 +335,7 @@ func resync() -> bool:
 	_append(RoadNetwork.sub_line(pts, d, RoadNetwork.line_length(pts)))
 	if path.size() < 2:
 		_append(pts)
-	limits.append([0.0, net.speed_of(lane >> 1)])
+	limits.append([0.0, speed_limit_of(lane)])
 	lane_marks.append([0.0, lane])
 	last_lane = lane
 	_add_event_for(lane)
@@ -406,6 +429,7 @@ func heading() -> Vector2:
 
 
 const THINK_EVERY := 3
+const OPEN_ROAD := 17.0
 
 var _think_acc := 0.0
 var _think_i := -1
@@ -539,7 +563,7 @@ func _traffic_ai_step(delta: float) -> void:
 		_lead_block_t = 0.0
 	_ot_cool -= delta
 	var fl := _lead_vehicle()
-	if _ot_state == 0 and fl != null and _lead_gap < 25.0:
+	if _ot_state == 0 and fl != null and _lead_gap < 25.0 + maxf(spd, 0.0) * headway:
 		if fl.get_instance_id() == _follow_id:
 			_follow_t += delta
 		else:
@@ -549,7 +573,7 @@ func _traffic_ai_step(delta: float) -> void:
 		_follow_id = 0
 		_follow_t = 0.0
 	if _lead_gap < INF:
-		var free := _lead_gap - 2.2
+		var free := _lead_gap - 2.2 - maxf(spd, 0.0) * headway
 		var v_allow := sqrt(maxf(0.0, 2.0 * 4.0 * free) + maxf(_lead_speed, 0.0) * maxf(_lead_speed, 0.0)) if free > 0.0 else 0.0
 		if v_allow < want:
 			reason = "lead %.1f" % _lead_gap
@@ -559,6 +583,9 @@ func _traffic_ai_step(delta: float) -> void:
 		want = minf(want, 1.65)
 	if pass_active():
 		want = minf(want, 3.0)
+	_meet_t -= delta
+	if _meet_t > 0.0:
+		want = minf(want, maxf(_limit_at(progress) * 0.6, 7.0))
 	_yield_t -= delta
 	if _yield_t > 0.0 and _yield_v < want:
 		want = _yield_v
@@ -665,7 +692,7 @@ func _curve_speed(spd: float, front_off: float) -> float:
 	var acc := 2.4 if vehicle.heavy else 3.0
 	var lim := _limit_at(progress + front_off) * aggression
 	var out := lim * lim
-	var reach := clampf(spd * spd / (2.0 * acc) + 8.0, 10.0, 46.0)
+	var reach := clampf(spd * spd / (2.0 * acc) + 8.0, 10.0, 100.0)
 	var k := -1.0
 	var prev := point_at(maxf(progress + k - 2.0, 0.0))
 	var cur := point_at(progress + k)
@@ -701,7 +728,7 @@ func _kr_target(d: float) -> float:
 	var base := 0.35
 	if vehicle.kind != "tractor":
 		if not vehicle.two_wheel:
-			return 0.0
+			return _aside(d)
 		var lane := _lane_at(d)
 		if lane < 0:
 			return 0.0
@@ -716,6 +743,21 @@ func _kr_target(d: float) -> float:
 	for ev in events:
 		near = minf(near, absf(float(ev["d"]) - d))
 	return base * smoothstep(8.0, 16.0, near)
+
+
+func _aside(d: float) -> float:
+	if _meet_t <= 0.0:
+		return 0.0
+	var lane := _lane_at(d)
+	if lane < 0:
+		return 0.0
+	var e: Dictionary = net.edges[lane >> 1]
+	if int(e.get("ow", 0)) != 0 or float(e["w"]) > 7.0:
+		return 0.0
+	for ev in events:
+		if absf(float(ev["d"]) - d) < 14.0:
+			return 0.0
+	return clampf(float(e["w"]) * 0.5 - net.lane_offset(lane) - vehicle.width * 0.5 + 0.35, 0.0, 0.7)
 
 
 func _update_signal(front_off: float) -> void:
@@ -767,7 +809,7 @@ func _ot_finish() -> void:
 
 func _can_overtake(spd: float) -> bool:
 	var v := vehicle
-	if v.heavy or v.kind == "tractor" or v.model == "bicycle" or v.model == "scooter":
+	if overtake <= 0.0 or v.heavy or v.kind == "tractor" or v.model == "bicycle" or v.model == "scooter":
 		return false
 	if spd < 3.0 or _ot_cool > 0.0 or _recover_t > 0.0 or pass_active() or hold_red or _yield_t > 0.0:
 		return false
@@ -783,7 +825,7 @@ func _overtake_scan(front_off: float, spd: float) -> void:
 	if not _can_overtake(spd):
 		return
 	var lead := _lead_vehicle()
-	if lead == null or _lead_gap >= 25.0 or _follow_t < 1.5 or lead.get_instance_id() != _follow_id:
+	if lead == null or _lead_gap >= 25.0 + maxf(spd, 0.0) * headway or _follow_t < lerpf(3.0, 0.8, overtake) or lead.get_instance_id() != _follow_id:
 		return
 	var fwd := heading()
 	var of3 := lead.forward()
@@ -792,7 +834,7 @@ func _overtake_scan(front_off: float, spd: float) -> void:
 	var my_want := minf(_curve_want, _vmax())
 	if _lead_speed <= 1.0 or my_want < _lead_speed + 2.0:
 		return
-	if not (lead.ai_vmax <= 12.0 or _lead_speed < 0.55 * my_want):
+	if not (lead.ai_vmax <= 12.0 or _lead_speed < lerpf(0.45, 0.85, overtake) * my_want):
 		return
 	var lane := _lane_at(progress)
 	if lane < 0 or int(net.edges[lane >> 1].get("ow", 0)) != 0:
@@ -815,7 +857,7 @@ func _overtake_scan(front_off: float, spd: float) -> void:
 		if absf(d0.angle_to(dk)) > deg_to_rad(14.0):
 			return
 		k += 10.0
-	var reach := minf(span + (spd + 22.0) * (span / maxf(my_want - _lead_speed, 2.0)), 300.0)
+	var reach := minf(span + (spd + 26.0) * (span / maxf(my_want - _lead_speed, 2.0)), 340.0)
 	if _corridor_blocked(lo, reach, lead):
 		return
 	_ot_state = 1
@@ -934,13 +976,13 @@ func _event_limit(spd: float, front_off: float, delta: float) -> float:
 			e["committed"] = true
 			i += 1
 			continue
-		if dist > 60.0:
+		if dist > maxf(60.0, spd * spd / 6.0 + 12.0):
 			break
 		var stop := false
 		var sig: int = e["sig"]
 		var box_full := _lead_gap < dist + 9.0 and _lead_speed < 1.5
 		var held := false
-		if dist < 25.0 and dist > spd * spd / 8.0 + 0.5 and not pass_active():
+		if dist < maxf(25.0, spd * spd / 8.0 + 10.0) and dist > spd * spd / 8.0 + 0.5 and not pass_active():
 			held = _junction_hold(e, delta)
 		if (box_full and dist < 16.0) or held:
 			stop = true
@@ -960,7 +1002,7 @@ func _event_limit(spd: float, front_off: float, delta: float) -> float:
 				if not manager.clear_to_cross(int(e["node"]), self, net.lane_end_dir(int(e["lane"]))):
 					stop = true
 					_hold_blk = manager.refuser
-		elif dist < 14.0 and not pass_active():
+		elif dist < maxf(14.0, spd * spd / 7.0 + 4.0) and not pass_active():
 			var h := net.lane_end_dir(int(e["lane"]))
 			if not e["reserved"]:
 				manager.refuser = null
@@ -1083,7 +1125,7 @@ func _wait_for_person(spd: float, front_off: float, delta: float) -> bool:
 		_lead_block_t += delta
 		if _lead_block_t >= _next_honk:
 			response.honk(self)
-			_next_honk += rng.randf_range(3.0, 5.0)
+			_next_honk += rng.randf_range(3.0, 5.0) / honk_rate
 		if _lead_block_t >= 8.0 and progress >= _creep_until:
 			_start_bypass(front_off)
 			_creep_until = _bypass_to
@@ -1152,7 +1194,8 @@ func _scan_lead(front_off: float) -> void:
 	var my_pos := vehicle.global_position
 	var fwd := heading()
 	var my_hw := vehicle.width * 0.5 + 0.32
-	for o in manager.near_obstacles(Vector2(my_pos.x, my_pos.z), 54.0):
+	var look := clampf(vehicle.speed() * vehicle.speed() / 7.0 + 18.0, 46.0, 100.0)
+	for o in manager.near_obstacles(Vector2(my_pos.x, my_pos.z), look + 8.0):
 		if o == vehicle or not is_instance_valid(o):
 			continue
 		if float(_ignore.get(o.get_instance_id(), -1.0)) > manager.time:
@@ -1160,7 +1203,7 @@ func _scan_lead(front_off: float) -> void:
 		var op: Vector3 = o.global_position
 		var rel := Vector2(op.x - my_pos.x, op.z - my_pos.z)
 		var ahead := rel.dot(fwd)
-		if ahead < -2.0 or ahead > 46.0 or absf(rel.cross(fwd)) > 6.0 + ahead * 0.45:
+		if ahead < -2.0 or ahead > look or absf(rel.cross(fwd)) > 6.0 + minf(ahead, 46.0) * 0.45:
 			continue
 		if o is Vehicle and (o as Vehicle).two_wheel and ahead < 32.0 and _bike_clear(o as Vehicle, fwd, ahead):
 			continue
@@ -1171,6 +1214,8 @@ func _scan_lead(front_off: float) -> void:
 			half_w = o.width * 0.5
 			half_l = o.length * 0.5
 			ov = Vector2(o.linear_velocity.x, o.linear_velocity.z)
+			if pull_aside and ahead > 0.0 and ahead < 45.0 and ov.dot(fwd) < -2.0 and absf(rel.cross(fwd)) < 6.0:
+				_meet_t = 1.0
 		var o2 := Vector2(op.x, op.z)
 		var o3 := o2 + ov * 0.8
 		var ax := Vector2.ZERO
@@ -1179,7 +1224,7 @@ func _scan_lead(front_off: float) -> void:
 			ax = Vector2(of3.x, of3.z).normalized() * maxf(half_l - half_w, 0.0)
 		var lim := half_w + my_hw
 		var k := maxf(front_off, ahead - 8.0 - half_l)
-		var k_end := minf(front_off + 42.0, ahead + 14.0)
+		var k_end := minf(front_off + look - 4.0, ahead + 14.0)
 		while k < k_end:
 			var p := _line_at(progress + k) if progress < _creep_until else point_at(progress + k)
 			var body := Geometry2D.get_closest_point_to_segment(p, o2 - ax, o2 + ax).distance_to(p) < lim

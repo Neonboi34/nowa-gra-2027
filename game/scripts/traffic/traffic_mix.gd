@@ -1,144 +1,70 @@
 class_name TrafficMix
 extends RefCounted
 
-enum { CITY, TOWN, VILLAGE, RURAL }
+enum { CITY, TOWN, VILLAGE, RURAL, WILD }
 
 const GRID := 256.0
 
-const TABLES := {
-	CITY: {
-		"brzdac": 1.1, "bis": 1.1, "beskid": 1.1, "mewa": 0.4, "bosto": 0.4,
-		"sport": 0.18, "garbuska": 0.4, "stolica": 0.4, "vistula": 0.4, "kant": 1.1,
-		"kant_k": 1.1, "jamnik": 0.18, "borewicz": 1.1, "mazur": 1.1, "mazur_s": 1.1,
-		"mazur_k": 1.1, "stratos": 0.18, "tarpan": 0.4, "puszcza": 0.4, "piatka": 2.1,
-		"szostka": 2.1, "mis": 2.1, "kropla": 2.1, "plus": 2.1, "fala": 2.1,
-		"fala_s": 2.1, "odra": 0.18, "bursztyn": 2.1, "polo": 2.1, "szlak": 2.1,
-		"camper": 0.5, "high_van": 2.0, "flatbed": 1.0, "tanker": 0.4, "recovery": 0.5,
-		"pickup": 1.0, "van_small": 7.0, "van": 5.0, "minibus": 1.0, "box_truck": 2.5,
-		"garbage": 0.6, "moto_sport": 1.5, "scooter": 2.5, "bicycle": 3.0, "@taxi": 7.0,
-		"@police": 2.5, "@ambulance": 0.8, "fire_truck": 0.3, "@school": 2.0, "zuk_a": 2.88,
-		"trakt": 5.76, "klin": 8.65, "szlak_s": 3.84, "szlak_x": 5.76, "perla": 8.65,
-		"morawa": 7.69, "morawa_rs": 6.72, "smuga": 5.76, "luk": 3.84, "grot": 0.67,
-		"zar": 0.38, "zar_am": 0.38, "step": 1.92, "iskra": 6.72, "bawaria": 4.8,
-		"tik": 1.92, "wektor": 3.84, "kropka": 4.8, "lipa": 1.92, "szosa": 1.92,
-		"zajac": 0.96, "stolica_gt": 0.58, "junak": 0.7,
-	},
-	TOWN: {
-		"brzdac": 1.1, "bis": 1.1, "beskid": 1.1, "mewa": 0.4, "bosto": 0.4,
-		"sport": 0.18, "garbuska": 0.4, "stolica": 0.4, "vistula": 0.4, "kant": 1.1,
-		"kant_k": 1.1, "jamnik": 0.18, "borewicz": 1.1, "mazur": 1.1, "mazur_s": 1.1,
-		"mazur_k": 1.1, "stratos": 0.18, "tarpan": 0.4, "puszcza": 0.4, "piatka": 2.1,
-		"szostka": 2.1, "mis": 2.1, "kropla": 2.1, "plus": 2.1, "fala": 2.1,
-		"fala_s": 2.1, "odra": 0.18, "bursztyn": 2.1, "polo": 2.1, "szlak": 2.1,
-		"camper": 1.0, "high_van": 2.0, "flatbed": 1.5, "tanker": 0.6, "recovery": 0.5,
-		"pickup": 3.0, "van_small": 7.0, "van": 4.0, "minibus": 2.0, "box_truck": 2.5,
-		"tipper": 1.0, "timber": 1.0, "garbage": 0.4, "moto_old": 1.5, "moto_sport": 1.0,
-		"scooter": 1.5, "bicycle": 4.0, "tractor_old": 1.5, "tractor_big": 0.7, "@taxi": 3.0,
-		"@police": 2.0, "@ambulance": 0.6, "fire_truck": 0.2, "@school": 1.0, "zuk_a": 2.71,
-		"trakt": 5.41, "klin": 8.12, "szlak_s": 3.61, "szlak_x": 5.41, "perla": 8.12,
-		"morawa": 7.22, "morawa_rs": 6.32, "smuga": 5.41, "luk": 3.61, "grot": 0.63,
-		"zar": 0.36, "zar_am": 0.36, "step": 1.8, "iskra": 6.32, "bawaria": 4.51,
-		"tik": 1.8, "wektor": 3.61, "kropka": 4.51, "lipa": 1.8, "szosa": 1.8,
-		"zajac": 0.9, "stolica_gt": 0.54, "junak": 1.05,
-	},
-	VILLAGE: {
-		"brzdac": 1.1, "bis": 1.1, "beskid": 1.1, "mewa": 1.45, "bosto": 1.45,
-		"sport": 0.18, "garbuska": 1.45, "stolica": 1.45, "vistula": 1.45, "kant": 1.1,
-		"kant_k": 1.1, "jamnik": 0.18, "borewicz": 1.1, "mazur": 1.1, "mazur_s": 1.1,
-		"mazur_k": 1.1, "stratos": 0.18, "tarpan": 1.45, "puszcza": 1.45, "piatka": 2.1,
-		"szostka": 2.1, "mis": 2.1, "kropla": 2.1, "plus": 2.1, "fala": 2.1,
-		"fala_s": 2.1, "odra": 0.18, "bursztyn": 2.1, "polo": 2.1, "szlak": 2.1,
-		"camper": 1.0, "high_van": 1.0, "flatbed": 2.0, "tanker": 0.6, "recovery": 0.3,
-		"pickup": 7.0, "van_small": 7.0, "van": 2.0, "minibus": 1.5, "tipper": 1.5,
-		"timber": 1.5, "moto_old": 3.0, "scooter": 1.0, "bicycle": 7.0, "tractor_old": 8.0,
-		"tractor_big": 4.0, "@police": 1.0, "@ambulance": 0.3, "zuk_a": 1.79, "trakt": 4.49,
-		"klin": 7.18, "szlak_s": 6.28, "szlak_x": 2.69, "perla": 6.28, "morawa": 8.08,
-		"morawa_rs": 3.59, "smuga": 3.59, "luk": 1.79, "grot": 0.54, "zar": 0.36,
-		"zar_am": 0.27, "step": 4.49, "iskra": 3.59, "bawaria": 4.49, "tik": 3.59,
-		"wektor": 4.49, "kropka": 4.49, "lipa": 3.59, "szosa": 3.59, "zajac": 0.9,
-		"stolica_gt": 0.36, "junak": 2.1,
-	},
-	RURAL: {
-		"brzdac": 1.1, "bis": 1.1, "beskid": 1.1, "mewa": 1.45, "bosto": 1.45,
-		"sport": 0.18, "garbuska": 1.45, "stolica": 1.45, "vistula": 1.45, "kant": 1.1,
-		"kant_k": 1.1, "jamnik": 0.18, "borewicz": 1.1, "mazur": 1.1, "mazur_s": 1.1,
-		"mazur_k": 1.1, "stratos": 0.18, "tarpan": 1.45, "puszcza": 1.45, "piatka": 2.1,
-		"szostka": 2.1, "mis": 2.1, "kropla": 2.1, "plus": 2.1, "fala": 2.1,
-		"fala_s": 2.1, "odra": 0.18, "bursztyn": 2.1, "polo": 2.1, "szlak": 2.1,
-		"camper": 2.0, "high_van": 3.0, "flatbed": 2.0, "tanker": 1.6, "recovery": 0.6,
-		"pickup": 5.0, "van_small": 6.0, "van": 6.0, "minibus": 2.0, "box_truck": 3.0,
-		"curtain": 4.0, "tipper": 2.5, "timber": 3.0, "moto_sport": 2.0, "moto_old": 1.5,
-		"bicycle": 2.0, "tractor_old": 3.0, "tractor_big": 2.0, "@police": 1.5, "@ambulance": 0.4,
-		"zuk_a": 1.67, "trakt": 4.16, "klin": 6.66, "szlak_s": 5.83, "szlak_x": 2.5,
-		"perla": 5.83, "morawa": 7.49, "morawa_rs": 3.33, "smuga": 3.33, "luk": 1.67,
-		"grot": 0.5, "zar": 0.33, "zar_am": 0.25, "step": 4.16, "iskra": 3.33,
-		"bawaria": 4.16, "tik": 3.33, "wektor": 4.16, "kropka": 4.16, "lipa": 3.33,
-		"szosa": 3.33, "zajac": 0.83, "stolica_gt": 0.33, "junak": 1.05,
-	},
+const GROUPS := {
+	"relic": {"brzdac": 3.0, "bis": 2.0, "mewa": 2.0, "bosto": 1.5, "garbuska": 2.0, "stolica": 1.5, "vistula": 1.5,
+		"kant": 3.0, "kant_k": 2.0, "jamnik": 0.3},
+	"aged": {"borewicz": 2.0, "mazur": 2.0, "mazur_s": 2.0, "mazur_k": 2.0, "piatka": 3.0, "beskid": 1.5},
+	"common": {"szostka": 2.0, "mis": 2.0, "kropla": 2.0, "plus": 1.5, "fala": 2.0, "fala_s": 1.5, "bursztyn": 2.0,
+		"polo": 2.0, "tik": 2.0, "lipa": 1.5, "kropka": 2.0, "szosa": 1.0, "zajac": 1.0, "wektor": 1.5, "sport": 0.2,
+		"stratos": 0.2},
+	"modern": {"morawa": 3.0, "klin": 3.0, "smuga": 2.0, "perla": 2.5, "szlak": 2.0, "szlak_s": 1.5, "iskra": 2.5, "zuk_a": 1.0},
+	"premium": {"trakt": 3.0, "szlak_x": 3.0, "morawa_rs": 2.0, "luk": 2.0, "bawaria": 2.0, "grot": 0.5, "zar": 0.3,
+		"zar_am": 0.3, "stolica_gt": 0.4},
+	"field": {"tarpan": 2.0, "puszcza": 2.0, "odra": 0.5, "step": 1.0},
+	"tractor": {"tractor_old": 2.0, "tractor_big": 1.0},
+	"pickup": {"pickup": 3.0, "flatbed": 1.0},
+	"delivery": {"van_small": 6.0, "van": 3.0, "high_van": 2.0},
+	"freight": {"box_truck": 3.0, "curtain": 3.0, "tanker": 1.0},
+	"site": {"timber": 2.0, "tipper": 1.0},
+	"service": {"garbage": 1.0, "recovery": 1.0, "minibus": 2.0, "camper": 1.0},
+	"taxi": {"@taxi": 1.0},
+	"police": {"@police": 1.0},
+	"ambulance": {"@ambulance": 1.0},
+	"school": {"@school": 1.0},
+	"brigade": {"fire_truck": 1.0},
+	"bicycle": {"bicycle": 1.0},
+	"moped": {"scooter": 1.0},
+	"sportbike": {"moto_sport": 1.0},
+	"oldbike": {"moto_old": 1.0, "junak": 1.0},
 }
 
-const PARKED := {
-	CITY: {
-		"brzdac": 1.1, "bis": 1.1, "beskid": 1.1, "mewa": 0.4, "bosto": 0.4,
-		"sport": 0.18, "garbuska": 0.4, "stolica": 0.4, "vistula": 0.4, "kant": 1.1,
-		"kant_k": 1.1, "jamnik": 0.18, "borewicz": 1.1, "mazur": 1.1, "mazur_s": 1.1,
-		"mazur_k": 1.1, "stratos": 0.18, "tarpan": 0.4, "puszcza": 0.4, "piatka": 2.1,
-		"szostka": 2.1, "mis": 2.1, "kropla": 2.1, "plus": 2.1, "fala": 2.1,
-		"fala_s": 2.1, "odra": 0.18, "bursztyn": 2.1, "polo": 2.1, "szlak": 2.1,
-		"camper": 0.5, "high_van": 1.0, "van_small": 7.0, "van": 3.0, "pickup": 1.0,
-		"@taxi": 2.5, "@police": 1.0, "@school": 1.0, "zuk_a": 3.16, "trakt": 6.31,
-		"klin": 9.47, "szlak_s": 4.21, "szlak_x": 6.31, "perla": 9.47, "morawa": 8.42,
-		"morawa_rs": 7.36, "smuga": 6.31, "luk": 4.21, "grot": 0.74, "zar": 0.42,
-		"zar_am": 0.42, "step": 2.1, "iskra": 7.36, "bawaria": 5.26, "tik": 2.1,
-		"wektor": 4.21, "kropka": 5.26, "lipa": 2.1, "szosa": 2.1, "zajac": 1.05,
-		"stolica_gt": 0.63, "junak": 0.7,
-	},
-	TOWN: {
-		"brzdac": 1.1, "bis": 1.1, "beskid": 1.1, "mewa": 0.4, "bosto": 0.4,
-		"sport": 0.18, "garbuska": 0.4, "stolica": 0.4, "vistula": 0.4, "kant": 1.1,
-		"kant_k": 1.1, "jamnik": 0.18, "borewicz": 1.1, "mazur": 1.1, "mazur_s": 1.1,
-		"mazur_k": 1.1, "stratos": 0.18, "tarpan": 0.4, "puszcza": 0.4, "piatka": 2.1,
-		"szostka": 2.1, "mis": 2.1, "kropla": 2.1, "plus": 2.1, "fala": 2.1,
-		"fala_s": 2.1, "odra": 0.18, "bursztyn": 2.1, "polo": 2.1, "szlak": 2.1,
-		"camper": 1.0, "high_van": 2.0, "pickup": 4.0, "van_small": 8.0, "van": 3.0,
-		"@taxi": 1.5, "@police": 0.8, "zuk_a": 2.87, "trakt": 5.73, "klin": 8.6,
-		"szlak_s": 3.82, "szlak_x": 5.73, "perla": 8.6, "morawa": 7.64, "morawa_rs": 6.69,
-		"smuga": 5.73, "luk": 3.82, "grot": 0.67, "zar": 0.38, "zar_am": 0.38,
-		"step": 1.91, "iskra": 6.69, "bawaria": 4.78, "tik": 1.91, "wektor": 3.82,
-		"kropka": 4.78, "lipa": 1.91, "szosa": 1.91, "zajac": 0.96, "stolica_gt": 0.57,
-		"junak": 0.7,
-	},
-	VILLAGE: {
-		"brzdac": 1.1, "bis": 1.1, "beskid": 1.1, "mewa": 1.45, "bosto": 1.45,
-		"sport": 0.18, "garbuska": 1.45, "stolica": 1.45, "vistula": 1.45, "kant": 1.1,
-		"kant_k": 1.1, "jamnik": 0.18, "borewicz": 1.1, "mazur": 1.1, "mazur_s": 1.1,
-		"mazur_k": 1.1, "stratos": 0.18, "tarpan": 1.45, "puszcza": 1.45, "piatka": 2.1,
-		"szostka": 2.1, "mis": 2.1, "kropla": 2.1, "plus": 2.1, "fala": 2.1,
-		"fala_s": 2.1, "odra": 0.18, "bursztyn": 2.1, "polo": 2.1, "szlak": 2.1,
-		"camper": 1.0, "high_van": 1.0, "pickup": 9.0, "van_small": 8.0, "van": 2.0,
-		"tractor_old": 6.0, "tractor_big": 2.0, "zuk_a": 1.91, "trakt": 4.77, "klin": 7.63,
-		"szlak_s": 6.67, "szlak_x": 2.86, "perla": 6.67, "morawa": 8.58, "morawa_rs": 3.81,
-		"smuga": 3.81, "luk": 1.91, "grot": 0.57, "zar": 0.38, "zar_am": 0.29,
-		"step": 4.77, "iskra": 3.81, "bawaria": 4.77, "tik": 3.81, "wektor": 4.77,
-		"kropka": 4.77, "lipa": 3.81, "szosa": 3.81, "zajac": 0.95, "stolica_gt": 0.38,
-		"junak": 0.7,
-	},
-	RURAL: {
-		"brzdac": 1.1, "bis": 1.1, "beskid": 1.1, "mewa": 1.45, "bosto": 1.45,
-		"sport": 0.18, "garbuska": 1.45, "stolica": 1.45, "vistula": 1.45, "kant": 1.1,
-		"kant_k": 1.1, "jamnik": 0.18, "borewicz": 1.1, "mazur": 1.1, "mazur_s": 1.1,
-		"mazur_k": 1.1, "stratos": 0.18, "tarpan": 1.45, "puszcza": 1.45, "piatka": 2.1,
-		"szostka": 2.1, "mis": 2.1, "kropla": 2.1, "plus": 2.1, "fala": 2.1,
-		"fala_s": 2.1, "odra": 0.18, "bursztyn": 2.1, "polo": 2.1, "szlak": 2.1,
-		"camper": 2.0, "high_van": 1.0, "pickup": 9.0, "van_small": 8.0, "van": 2.0,
-		"tractor_old": 6.0, "tractor_big": 2.0, "zuk_a": 1.79, "trakt": 4.49, "klin": 7.18,
-		"szlak_s": 6.28, "szlak_x": 2.69, "perla": 6.28, "morawa": 8.08, "morawa_rs": 3.59,
-		"smuga": 3.59, "luk": 1.79, "grot": 0.54, "zar": 0.36, "zar_am": 0.27,
-		"step": 4.49, "iskra": 3.59, "bawaria": 4.49, "tik": 3.59, "wektor": 4.49,
-		"kropka": 4.49, "lipa": 3.59, "szosa": 3.59, "zajac": 0.9, "stolica_gt": 0.36,
-		"junak": 0.7,
-	},
+const SHARES := {
+	CITY: {"relic": 1.5, "aged": 4.0, "common": 24.0, "modern": 28.0, "premium": 12.0, "field": 0.3, "pickup": 0.8,
+		"delivery": 11.0, "freight": 2.0, "service": 3.0, "taxi": 9.0, "police": 2.5, "ambulance": 0.8, "school": 2.0,
+		"brigade": 0.3, "bicycle": 3.0, "moped": 3.0, "sportbike": 1.5, "oldbike": 0.2},
+	TOWN: {"relic": 6.0, "aged": 14.0, "common": 30.0, "modern": 18.0, "premium": 4.0, "field": 2.0, "tractor": 0.6,
+		"pickup": 4.0, "delivery": 10.0, "freight": 3.0, "site": 1.0, "service": 3.0, "taxi": 3.0, "police": 2.0,
+		"ambulance": 0.6, "school": 1.0, "brigade": 0.2, "bicycle": 4.0, "moped": 2.0, "sportbike": 1.0, "oldbike": 1.0},
+	VILLAGE: {"relic": 18.0, "aged": 20.0, "common": 14.0, "modern": 3.0, "premium": 0.2, "field": 9.0, "tractor": 12.0,
+		"pickup": 8.0, "delivery": 4.0, "freight": 0.4, "site": 1.0, "service": 0.6, "police": 0.8, "ambulance": 0.3,
+		"bicycle": 11.0, "moped": 6.0, "sportbike": 0.6, "oldbike": 4.0},
+	RURAL: {"relic": 3.0, "aged": 8.0, "common": 20.0, "modern": 22.0, "premium": 6.0, "field": 2.0, "tractor": 0.8,
+		"pickup": 3.0, "delivery": 10.0, "freight": 18.0, "site": 4.0, "service": 3.0, "police": 1.5,
+		"ambulance": 0.4, "bicycle": 0.5, "sportbike": 3.0, "oldbike": 0.5},
+	WILD: {"relic": 36.0, "aged": 18.0, "common": 7.0, "modern": 1.0, "premium": 0.1, "field": 14.0, "tractor": 15.0,
+		"pickup": 10.0, "delivery": 2.0, "site": 9.0, "police": 0.3, "bicycle": 4.0, "moped": 4.0, "oldbike": 5.0},
 }
+
+const PARKED_SHARES := {
+	CITY: {"relic": 2.0, "aged": 5.0, "common": 30.0, "modern": 32.0, "premium": 14.0, "field": 0.3, "pickup": 0.8,
+		"delivery": 9.0, "taxi": 3.0, "police": 1.0, "school": 1.0, "oldbike": 0.2},
+	TOWN: {"relic": 8.0, "aged": 17.0, "common": 36.0, "modern": 20.0, "premium": 4.0, "field": 2.0, "pickup": 4.0,
+		"delivery": 9.0, "taxi": 1.5, "police": 0.8, "oldbike": 0.5},
+	VILLAGE: {"relic": 24.0, "aged": 24.0, "common": 17.0, "modern": 3.0, "premium": 0.2, "field": 10.0, "tractor": 10.0,
+		"pickup": 9.0, "delivery": 4.0, "oldbike": 1.0},
+	RURAL: {"relic": 10.0, "aged": 16.0, "common": 26.0, "modern": 18.0, "premium": 4.0, "field": 6.0, "tractor": 4.0,
+		"pickup": 7.0, "delivery": 9.0, "oldbike": 0.5},
+	WILD: {"relic": 34.0, "aged": 20.0, "common": 6.0, "modern": 0.6, "field": 16.0, "tractor": 14.0, "pickup": 10.0,
+		"delivery": 1.0, "oldbike": 2.0},
+}
+
+static var TABLES := _build(SHARES)
+static var PARKED := _build(PARKED_SHARES)
 
 const TAXI_MODELS := [["morawa", 45.0], ["szlak", 30.0], ["klin", 20.0], ["wektor", 5.0]]
 const TAXI_SCHEMES := ["taxi_w", "taxi_y", "taxi_k"]
@@ -148,6 +74,21 @@ var r_village := 80.0
 
 var _centers: Array = []
 var _villages: Dictionary = {}
+
+
+static func _build(shares: Dictionary) -> Dictionary:
+	var out := {}
+	for area: int in shares:
+		var table := {}
+		for group: String in shares[area]:
+			var members: Dictionary = GROUPS[group]
+			var total := 0.0
+			for key: String in members:
+				total += float(members[key])
+			for key: String in members:
+				table[key] = float(shares[area][group]) * float(members[key]) / total
+		out[area] = table
+	return out
 
 
 func setup(region: Dictionary) -> void:
@@ -241,6 +182,17 @@ func area_at(p: Vector2) -> int:
 	return RURAL
 
 
+func near_village(p: Vector2, stretch: float) -> bool:
+	var cx := floori(p.x / GRID)
+	var cz := floori(p.y / GRID)
+	for ix in range(cx - 1, cx + 2):
+		for iz in range(cz - 1, cz + 2):
+			for v in _villages.get(Vector2i(ix, iz), []):
+				if (v[0] as Vector2).distance_to(p) < float(v[1]) * stretch:
+					return true
+	return false
+
+
 func pedestrian_density(p: Vector2) -> float:
 	var area := area_at(p)
 	var proximity := 1.0
@@ -280,7 +232,7 @@ func _weight(key: String, w: float, area: int, cls: String, lane_w: float, night
 	if fast and (key == "bicycle" or key == "scooter" or cat == "tractor"):
 		return 0.0
 	var small := cls == "residential" or cls == "unclassified"
-	if small and ln >= 9.0:
+	if small and ln >= 9.0 and not (area == WILD and cls == "unclassified"):
 		return 0.0
 	if lane_w < 3.0 and ln >= 7.5:
 		return 0.0

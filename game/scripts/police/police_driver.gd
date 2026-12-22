@@ -53,6 +53,10 @@ static func brake_decel(spd: float, tspeed: float, gap: float) -> float:
 	return closing * closing / (2.0 * maxf(gap - 3.0, 0.5))
 
 
+func speed_limit_of(lane: int) -> float:
+	return maxf(net.speed_of(lane >> 1), super(lane))
+
+
 func hear(pos: Vector3) -> void:
 	if not _los and not deployed:
 		_noise_goal = pos
@@ -165,6 +169,9 @@ func _police_ai_step(delta: float) -> void:
 	var to := Vector2(tp.x - me.x, tp.z - me.z)
 	var dist := to.length()
 	aggression = 1.55 * Wanted.inst.director.aggression()
+	overtake = 1.0
+	headway = 0.1
+	pull_aside = false
 	if (not _los or Wanted.inst.level <= 0.0) and dist < 14.0:
 		_direct = true
 	if not _direct and dist < 30.0 and _los and _direct_cd <= 0.0:
