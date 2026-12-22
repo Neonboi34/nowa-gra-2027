@@ -84,6 +84,13 @@ void fragment() {
 	} else if (nature_season == 3) {
 		grass = mix(grass, vec3(0.27, 0.27, 0.19) * (0.75 + 0.5 * n2), 0.76);
 	}
+	float steep = 1.0 - normalize(wnrm).y;
+	float slope_k = smoothstep(0.004, 0.03, steep + (n3 - 0.5) * 0.008);
+	float crag = smoothstep(0.02, 0.055, steep + (n2 - 0.5) * 0.03);
+	float rise = clamp(wpos.y / 11.0, -0.6, 1.0);
+	grass = mix(grass, grass * vec3(1.32, 1.12, 0.8) + vec3(0.02, 0.012, 0.0), slope_k * 0.55);
+	grass *= mix(vec3(0.82, 0.93, 0.9), vec3(1.16, 1.08, 0.92), smoothstep(-0.5, 0.9, rise));
+	grass = mix(grass, vec3(0.42, 0.32, 0.2) * (0.72 + 0.56 * n4), crag * 0.6);
 	float disturbed = max(sp.r, sp.b);
 	float verge = smoothstep(0.07, 0.24, disturbed) * (1.0 - smoothstep(0.38, 0.75, disturbed));
 	float worn_track = (1.0 - smoothstep(0.018, 0.072, abs(n3 - 0.51))) * smoothstep(0.43, 0.63, n2);

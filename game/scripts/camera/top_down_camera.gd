@@ -42,6 +42,7 @@ const AUTO_COOLDOWN := 3.0
 const MANUAL_SUPPRESS := 8.0
 const WORLD_MASK := 1
 const EGG_CHECK := 0.06
+const GROUND_CLEAR := 2.4
 const EGG_CULL_RADIUS := 36.0
 const TILT_SPEED := 0.6
 const TILT_EASE := 3.0
@@ -429,7 +430,7 @@ func _place(shake_off: Vector2, delta := 0.0, instant := false) -> void:
 	else:
 		_clearance_pitch = 0.0
 	if target and not interior and not _flying:
-		var needed := Sight.camera_lift(eye)
+		var needed := maxf(Sight.camera_lift(eye), Terrain.height(eye.x, eye.z) + GROUND_CLEAR - eye.y)
 		_roof_lift = maxf(needed, move_toward(_roof_lift, 0.0, 12.0 * delta))
 		if _roof_lift > 0.0:
 			var boom := global_basis.z * _dist + Vector3.UP * _roof_lift
