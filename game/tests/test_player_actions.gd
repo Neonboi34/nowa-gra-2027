@@ -18,24 +18,26 @@ func _run() -> void:
 	var player := Player.new()
 	root.add_child(player)
 	var inv := player.inventory
-	var pistol := WeaponDefs.PISTOL
-	inv.give(pistol, 15)
-	inv.give(WeaponDefs.GRENADE, 1)
-	inv.select(WeaponDefs.GRENADE)
+	var lever := WeaponDefs.LEVER
+	inv.give(lever, 15)
+	inv.select(lever)
 	player._roll_t = 0.2
 	player.get_busted()
 	player.respawn(Vector3.ZERO, true)
 	_check(not player.rolling(), "arrest interrupts dodge")
-	_check(inv.rounds_left(pistol) == 7 and inv.mag[pistol] == 7, "arrest counts loaded rounds")
-	_check(inv.current == pistol, "empty grenades switch to a usable weapon")
-	inv.give(pistol, 10)
-	for i in 7:
+	_check(inv.rounds_left(lever) == 7 and inv.mag[lever] == 5, "arrest counts loaded rounds")
+	_check(inv.current == WeaponDefs.FISTS, "respawn leaves the rifle slung")
+	inv.select(lever)
+	for i in 5:
 		inv.tick(1.0)
 		_check(inv.try_use(), "fire loaded rounds")
-	inv.give(pistol, 2)
-	_check(inv.mag[pistol] == 0 and inv.reload_t > 0, "pickup respects active reload")
-	inv.tick(2.0)
-	_check(inv.mag[pistol] == 12 and inv.ammo[pistol] == 0, "reload conserves rounds")
+	inv.tick(1.0)
+	inv.start_reload()
+	inv.give(lever, 2)
+	_check(inv.mag[lever] == 0 and inv.reload_t > 0, "pickup respects active reload")
+	for i in 5:
+		inv.tick(1.0)
+	_check(inv.mag[lever] == 4 and inv.ammo[lever] == 0, "reload conserves rounds")
 	player.stamina = 14
 	player._exhausted = true
 	var saved: Dictionary = JSON.parse_string(JSON.stringify({"player": player.to_dict()}))

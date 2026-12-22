@@ -3,6 +3,9 @@ extends Node
 
 const RATE := 22050
 const POOL := 18
+const RifleSounds := preload("res://scripts/combat/rifle_sfx.gd")
+const DUCK_DB := -13.0
+const DUCK_TIME := 1.6
 
 static var inst: Sfx
 
@@ -12,6 +15,8 @@ var _players: Array[AudioStreamPlayer] = []
 var _next := 0
 var _siren: AudioStreamPlayer
 var _seed := 1
+var _duck := 0.0
+var _duck_fx: AudioEffectAmplify
 
 
 func _enter_tree() -> void:
@@ -19,6 +24,13 @@ func _enter_tree() -> void:
 
 
 func _exit_tree() -> void:
+	if _duck_fx != null:
+		var bus := AudioServer.get_bus_index(Settings.AMBIENT_BUS)
+		for i in AudioServer.get_bus_effect_count(bus) if bus >= 0 else 0:
+			if AudioServer.get_bus_effect(bus, i) == _duck_fx:
+				AudioServer.remove_bus_effect(bus, i)
+				break
+		_duck_fx = null
 	if inst == self:
 		inst = null
 
@@ -63,6 +75,31 @@ func _play(name_s: String, pos: Vector3, volume_db: float, pitch: float) -> void
 	p.play()
 
 
+static func shot(pos: Vector3, space: String) -> void:
+	if inst == null:
+		return
+	inst._play("lever_shot%d" % randi_range(0, RifleSounds.VARIANTS - 1), pos, 1.0, 1.0)
+	inst._play("tail_" + space, pos, -0.5, 1.0)
+	inst._duck_ambient()
+
+
+func _duck_ambient() -> void:
+	var bus := AudioServer.get_bus_index(Settings.AMBIENT_BUS)
+	if bus < 0:
+		return
+	if _duck_fx == null:
+		_duck_fx = AudioEffectAmplify.new()
+		AudioServer.add_bus_effect(bus, _duck_fx)
+	_duck = 1.0
+	_duck_fx.volume_db = DUCK_DB
+
+
+func _process(delta: float) -> void:
+	if _duck > 0.0:
+		_duck = maxf(0.0, _duck - delta / DUCK_TIME)
+		_duck_fx.volume_db = DUCK_DB * smoothstep(0.0, 0.75, _duck)
+
+
 func set_siren(distance: float) -> void:
 	if distance > 120.0:
 		if _siren.playing:
@@ -74,6 +111,7 @@ func set_siren(distance: float) -> void:
 
 
 func _build() -> void:
+	_streams.merge(RifleSounds.build())
 	_streams["pistol"] = _make(0.22, func(t: float, st: Dictionary) -> float:
 		st["ph"] += maxf(180.0 - t * 500.0, 40.0) / RATE
 		st["lp"] += (_rnd() - st["lp"]) * 0.5

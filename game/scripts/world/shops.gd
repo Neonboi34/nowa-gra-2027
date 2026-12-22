@@ -9,12 +9,7 @@ const LABELS := {"fuel": "FUEL", "garage": "GARAGE", "guns": "GUNS"}
 const PAINTS: Array[Color] = [Color(0.12, 0.12, 0.14), Color(0.8, 0.8, 0.78), Color(0.18, 0.28, 0.5), Color(0.45, 0.08, 0.08),
 	Color(0.2, 0.35, 0.22), Color(0.55, 0.5, 0.42), Color(0.75, 0.6, 0.15)]
 const GUN_ITEMS: Array[Dictionary] = [
-	{"type": "weapon", "w": WeaponDefs.BAT, "n": 0, "price": 60},
-	{"type": "weapon", "w": WeaponDefs.PISTOL, "n": 36, "price": 250, "ammo_price": 90},
-	{"type": "weapon", "w": WeaponDefs.SMG, "n": 96, "price": 800, "ammo_price": 220},
-	{"type": "weapon", "w": WeaponDefs.SHOTGUN, "n": 24, "price": 1100, "ammo_price": 240},
-	{"type": "weapon", "w": WeaponDefs.RIFLE, "n": 60, "price": 1800, "ammo_price": 380},
-	{"type": "weapon", "w": WeaponDefs.GRENADE, "n": 3, "price": 450, "ammo_price": 450},
+	{"type": "weapon", "w": WeaponDefs.LEVER, "n": 5, "price": 4200, "ammo_price": 450},
 	{"type": "armor", "price": 300},
 ]
 
@@ -111,10 +106,10 @@ func _leave() -> void:
 func _fuel(delta: float) -> void:
 	var v := player.vehicle
 	if v == null:
-		hud.hint = "Drive in and stop to refuel."
+		hud.hint = "Stop to refuel"
 		return
 	if absf(v.speed()) > 1.0:
-		hud.hint = "Stop to refuel."
+		hud.hint = "Stop to refuel"
 		return
 	if v.fuel >= v.fuel_capacity - 0.01:
 		hud.hint = "Tank full."
@@ -146,7 +141,7 @@ func pp_of() -> Vector3:
 func _garage(delta: float) -> void:
 	var v := player.vehicle
 	if v == null:
-		hud.hint = "Bring a car here to repair and respray it."
+		hud.hint = "Bring a car"
 		return
 	if not _armed:
 		return
@@ -158,7 +153,7 @@ func _garage(delta: float) -> void:
 		_wait = 0.0
 		return
 	if absf(v.speed()) > 1.0:
-		hud.hint = "Stop inside to get the car fixed."
+		hud.hint = "Stop to repair"
 		_wait = 0.0
 		return
 	var wanted := Wanted.inst != null and Wanted.inst.level > 0.0
@@ -190,7 +185,7 @@ func _garage(delta: float) -> void:
 
 func _guns() -> void:
 	if player.vehicle or player.riding:
-		hud.hint = "Get out of the vehicle to shop."
+		hud.hint = "[F] Get out"
 		return
 	hud.hint = ""
 	if not _armed:

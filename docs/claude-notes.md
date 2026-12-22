@@ -611,3 +611,10 @@ The breakable chunk hooks cover streamed props and tree trunks, including kind 2
 - `tools/testmap/town_life.py` dresses courtyards, estates, allotments, verges, groves, hedgerows. Everything goes through `Placer`, which checks `blocked` and earlier footprints.
 - Tenement rows used a 1.0 m gap while the overlap filter dropped anything closer than 1.5 m, so every second one vanished. Rows are now flush with occasional 5 m alleys.
 - The camera keeps `GROUND_CLEAR` above the terrain. In shot spots `tilt` is 0..1; use mode `low` for low angles.
+## Lever rifle and HUD (night n22)
+- Player arms: only fists and the LARGE lever rifle (`WeaponDefs.PLAYER`); PISTOL/SMG/RIFLE are NPC-only (`npc: true`), `Inventory.give` refuses them. `vehicle.gd` still uses `WeaponDefs.PISTOL`.
+- Saves store `inventory.weapons` by key plus `equipped`; old `owned/ammo/mag` arrays load as nothing.
+- Rifle pose is procedural in `player/rifle_carry.gd` via `CharBody.pose_hook` (end of `_animate`), arms by `_ik`; mesh in `gfx/rifle_mesh.gd`, effects in `combat/shot_fx.gd`, sound in `combat/rifle_sfx.gd`.
+- Tests: physics runs at more than 60 Hz here, so wait with `Engine.physics_ticks_per_second`; `Input.action_press` does not reach `_unhandled_input`.
+- Shot tour actions for weapons: `down`/`up` (held input), `fire` (snaps the flash frame), `enter`/`exit`/`lights_off` for interiors.
+- HUD rule: nothing permanent; new text must flash and fade or be tied to a state the player needs.

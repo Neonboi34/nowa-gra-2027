@@ -36,16 +36,7 @@ func setup(p: Player, on_spawn: Callable, center := Track.CENTER) -> void:
 	sign.modulate = Color.GOLD
 	sign.pixel_size = 0.024
 	sign.visibility_range_end = 90
-	sign.text = "TOR TESTOWY\n[Y] Wybierz pojazd\n↙ Próby fizyki"
-	for i in Track.LANES.size():
-		var label := Label3D.new()
-		add_child(label)
-		label.global_position = Terrain.at2(center + Vector2(-82, Track.LANES[i]), 1.6)
-		label.text = Track.TITLES[i] + "  →"
-		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		label.pixel_size = 0.011
-		label.modulate = Color.GOLD
-		label.visibility_range_end = 48
+	sign.text = "[Y] Vehicles"
 	menu.layer = 19
 	menu.visible = false
 	menu.process_mode = Node.PROCESS_MODE_ALWAYS

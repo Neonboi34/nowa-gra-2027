@@ -246,8 +246,6 @@ func _minimap_draw() -> void:
 		draw_string(font, Vector2(24, 34), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 0.55, 1))
 	if not big:
 		draw_string(font, Vector2(size.x * 0.5 - 4, 14), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 1, 1, 0.8))
-		draw_string_outline(font, Vector2(4, size.y + 18), "M: map", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 4, Color(0, 0, 0, 0.8))
-		draw_string(font, Vector2(4, size.y + 18), "M: map", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(1, 1, 1, 0.75))
 
 
 func _draw_rail(to_screen: Callable, area: Rect2) -> void:

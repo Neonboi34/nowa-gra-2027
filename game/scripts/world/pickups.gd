@@ -52,14 +52,10 @@ func _mat(col: Color) -> StandardMaterial3D:
 
 
 func _place_world(start: Vector3) -> void:
-	_add_near(Vector2(start.x, start.z), {"type": "weapon", "w": WeaponDefs.PISTOL, "n": 36}, 6.0, 14.0)
 	_add_near(Vector2(start.x, start.z), {"type": "health", "n": 50}, 10.0, 20.0)
-	_add_near(Vector2(start.x, start.z), {"type": "weapon", "w": WeaponDefs.BAT, "n": 0}, 14.0, 26.0)
 	var table := [
 		[{"type": "health", "n": 50}, 4.0], [{"type": "armor", "n": 50}, 2.5], [{"type": "cash", "n": 150}, 2.0],
-		[{"type": "weapon", "w": WeaponDefs.PISTOL, "n": 36}, 2.0], [{"type": "weapon", "w": WeaponDefs.SMG, "n": 96}, 1.2],
-		[{"type": "weapon", "w": WeaponDefs.SHOTGUN, "n": 24}, 1.0], [{"type": "weapon", "w": WeaponDefs.RIFLE, "n": 60}, 0.6],
-		[{"type": "weapon", "w": WeaponDefs.GRENADE, "n": 3}, 0.7], [{"type": "weapon", "w": WeaponDefs.BAT, "n": 0}, 0.8],
+		[{"type": "weapon", "w": WeaponDefs.LEVER, "n": 3}, 0.7],
 	]
 	var total := 0.0
 	for e in table:
@@ -131,37 +127,21 @@ func _make_node(data: Dictionary) -> Node3D:
 	var mi := MeshInstance3D.new()
 	mi.mesh = _box
 	var col := Color(0.3, 0.85, 0.35)
-	var label := ""
 	match String(data["type"]):
 		"health":
 			col = Color(0.95, 0.2, 0.2)
-			label = "HEALTH"
 		"armor":
 			col = Color(0.25, 0.45, 1.0)
-			label = "ARMOR"
 		"cash":
 			col = Color(0.3, 0.85, 0.35)
-			label = "%d zł" % int(data["n"])
 		"weapon":
 			col = Color(1.0, 0.8, 0.2)
-			label = String(WeaponDefs.get_def(int(data["w"]))["short"])
 	mi.material_override = _mat(col)
 	mi.position = Vector3(0, 0.8, 0)
 	mi.name = "Box"
 	if String(data["type"]) == "cash":
 		mi.scale = Vector3(0.8, 0.35, 0.55)
 	root.add_child(mi)
-	var lb := Label3D.new()
-	lb.text = label
-	lb.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	lb.pixel_size = 0.01
-	lb.font_size = 40
-	lb.outline_size = 10
-	lb.modulate = col.lightened(0.3)
-	lb.position = Vector3(0, 1.55, -0.6)
-	lb.no_depth_test = true
-	Hud.tag_label(lb)
-	root.add_child(lb)
 	return root
 
 
@@ -245,9 +225,9 @@ func _apply(data: Dictionary) -> bool:
 			msg = "+%d zł" % n
 		"weapon":
 			var w: int = data["w"]
-			var had := player.inventory.owned[w]
-			if had and not WeaponDefs.uses_ammo(w):
+			if w not in WeaponDefs.PLAYER:
 				return false
+			var had := player.inventory.owned[w]
 			player.inventory.give(w, n)
 			msg = String(WeaponDefs.get_def(w)["name"]) if not had else "%s ammo +%d" % [String(WeaponDefs.get_def(w)["name"]), n]
 	Sfx.play_at("pickup", player.global_position, -6.0)

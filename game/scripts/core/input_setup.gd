@@ -33,7 +33,7 @@ static func ensure() -> void:
 	_key("reload", [KEY_R])
 	_key("weapon_next", [KEY_E])
 	_key("weapon_prev", [KEY_Q])
-	for i in WeaponDefs.COUNT:
+	for i in WeaponDefs.PLAYER.size():
 		_key("weapon_%d" % (i + 1), [KEY_1 + i])
 	_key("dodge", [KEY_SPACE])
 	_key("quick_save", [KEY_F5])

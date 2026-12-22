@@ -81,6 +81,9 @@ var zoom := 1.0
 var _zoom_s := 1.0
 var _height := 34.0
 var _lead := Vector3.ZERO
+var aim_lead := Vector3.ZERO
+var _aim_lead := Vector3.ZERO
+var _kick := Vector3.ZERO
 var _shake := 0.0
 var _fxz := Vector2.ZERO
 var _iso_goal := 0.0
@@ -154,6 +157,10 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func add_shake(amount: float) -> void:
 	_shake = clampf(_shake + amount, 0.0, 1.5)
+
+
+func kick(push: Vector3) -> void:
+	_kick = (_kick + push).limit_length(1.4)
 
 
 var _ground := 0.0
@@ -370,6 +377,8 @@ func snap() -> void:
 	_frame_ahead = CHASE_AHEAD if _current_vehicle() else 0.035
 	_shake = 0.0
 	_lead = Vector3.ZERO
+	_kick = Vector3.ZERO
+	_aim_lead = Vector3.ZERO
 	if target:
 		var pos := target.global_position
 		_ground = pos.y
@@ -640,6 +649,9 @@ func _camera_step(delta: float) -> void:
 	if _shake > 0.01:
 		shake_off = Vector2(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1)) * _shake * 0.6
 		_shake = maxf(0.0, _shake - delta * 2.5)
+	_kick *= exp(-14.0 * delta)
+	_aim_lead = _aim_lead.lerp(Vector3.ZERO if v else aim_lead, 1.0 - exp(-3.0 * delta))
+	shake_off += Vector2(_kick.x + _aim_lead.x, _kick.z + _aim_lead.z)
 	_ground = lerpf(_ground, _tpos().y, 1.0 - exp(-(6.0 if ac else 3.0) * delta))
 	_fxz = Vector2(lerpf(_fxz.x, goal.x, k), lerpf(_fxz.y, goal.z, k))
 	_place(shake_off, delta)

@@ -23,6 +23,24 @@ var inventory := Inventory.new()
 var bag := preload("res://scripts/player/shoulder_bag.gd").new()
 var bag_ui := preload("res://scripts/ui/bag_grid.gd").new()
 var browsing := false
+var rifle := preload("res://scripts/player/rifle_carry.gd").new()
+var gun_draw := 0.0
+var gun_aim := 0.0
+var bloom := 0.0
+var _cycle := -1.0
+
+const DRAW_TIME := 0.7
+const HOLSTER_TIME := 0.6
+const SETTLE_TIME := 0.35
+const AIM_PACE := 0.35
+const READY_PACE := 0.85
+const CARRY_PACE := 0.94
+const CARRY_TURN := 0.86
+const CARRY_ROLL := 0.82
+const CARRY_VAULT := 1.15
+const SHOT_PUSH := 3.6
+const LEVER_OPEN_AT := 0.17
+const LEVER_CLOSE_AT := 0.52
 var dead := false
 var invuln := 0.0
 var hurt_t := 0.0
@@ -35,7 +53,6 @@ var interact: PlayerInteract
 var body: CharBody
 var _surface := WorldChunk.SurfaceCache.new()
 var _last_push := Vector3.ZERO
-var _gun: MeshInstance3D
 var _audio: EngineAudio
 var phone_input_locked := false
 var _busy := false
@@ -125,49 +142,74 @@ func _ready() -> void:
 	bag_ui.setup(inventory)
 	CharMesh.set_outline(body.skel, 1.0)
 	body.settled.connect(_on_body_settled)
-	_gun = MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(0.09, 0.09, 0.6)
-	_gun.mesh = bm
-	var gm := StandardMaterial3D.new()
-	gm.albedo_color = Color(0.08, 0.08, 0.09)
-	_gun.material_override = gm
-	_gun.rotation_degrees = Vector3(90, 0, 0)
-	_gun.scale = Vector3.ONE * CharLook.VIS
-	body.hand_r().add_child(_gun)
-	inventory.changed.connect(_refresh_gun)
-	_refresh_gun()
+	rifle.setup(body)
+	inventory.shell_loaded.connect(func() -> void: Sfx.play_at("shell_in", global_position, -6.0))
 
 
-func _refresh_gun() -> void:
-	var w := inventory.current
-	_gun.visible = not browsing and not is_instance_valid(_entry_car) and _exit == null and (WeaponDefs.kind_of(w) == WeaponDefs.Kind.GUN or w == WeaponDefs.BAT) and water_state != WaterState.SWIM
-	var bm := _gun.mesh as BoxMesh
-	match w:
-		WeaponDefs.PISTOL:
-			bm.size = Vector3(0.09, 0.09, 0.5)
-		WeaponDefs.BAT:
-			bm.size = Vector3(0.1, 0.1, 0.95)
-		_:
-			bm.size = Vector3(0.1, 0.1, 0.85)
-	_gun.position = Vector3(0, -bm.size.z * 0.32, -0.02) * CharLook.VIS
+func carrying() -> bool:
+	return inventory.owned[WeaponDefs.LEVER]
+
+
+func rifle_selected() -> bool:
+	return inventory.current == WeaponDefs.LEVER
+
+
+func _update_rifle(delta: float) -> void:
+	if dead or vehicle or riding or is_instance_valid(_entry_car) or _exit != null or is_swimming() or body.is_down() or in_train():
+		if rifle_selected():
+			inventory.select(WeaponDefs.FISTS)
+		gun_draw = 0.0
+		gun_aim = 0.0
+		_cycle = -1.0
+	var holding := rifle_selected()
+	var ready := holding and not browsing and not rolling() and _vault_t < 0.0
+	if ready and gun_draw == 0.0:
+		Sfx.play_at("draw", global_position, -8.0)
+	gun_draw = move_toward(gun_draw, 1.0 if ready else 0.0, delta / (DRAW_TIME if ready else HOLSTER_TIME))
+	var settling := aiming and holding and gun_draw >= 1.0
+	gun_aim = move_toward(gun_aim, 1.0 if settling else 0.0, delta / (SETTLE_TIME if settling else 0.2))
+	var unsteady := clampf(Vector2(velocity.x, velocity.z).length() / (walk_speed * AIM_PACE), 0.0, 1.0)
+	bloom = move_toward(bloom, unsteady, delta * (4.0 if unsteady > bloom else 1.3))
+	if not ready:
+		inventory.cancel_reload()
+	_step_lever(delta)
+	rifle.draw = gun_draw
+	rifle.aim = gun_aim
+	rifle.cycle_t = _cycle
+	rifle.reloading = holding and inventory.reload_t > 0.0
+	var climbing := _exit != null or (is_instance_valid(_entry_car) and _entry_time >= 0.0)
+	rifle.set_state(carrying() and not climbing, global_basis.inverse() * velocity, delta)
+	body.stride_k = 1.0 - 0.2 * gun_aim
+	if camera is TopDownCamera:
+		var reach := clampf(Vector2(aim_point.x - global_position.x, aim_point.z - global_position.z).length(), 0.0, 10.0)
+		(camera as TopDownCamera).aim_lead = Vector3(_aim_dir.x, 0.0, _aim_dir.y) * reach * 0.3 * gun_aim
+
+
+func _step_lever(delta: float) -> void:
+	if _cycle < 0.0:
+		return
+	var before := _cycle
+	_cycle += delta
+	if before < LEVER_OPEN_AT and _cycle >= LEVER_OPEN_AT:
+		Sfx.play_at("lever_open", global_position, -3.0)
+		if Combat.inst:
+			Combat.inst.shot_fx().eject(rifle.port(), rifle.right_axis())
+	if before < LEVER_CLOSE_AT and _cycle >= LEVER_CLOSE_AT:
+		Sfx.play_at("lever_close", global_position, -3.0)
+	if _cycle >= float(WeaponDefs.get_def(WeaponDefs.LEVER)["rate"]):
+		_cycle = -1.0
 
 
 func _update_body() -> void:
 	var on_foot := vehicle == null and riding == null
-	var gun := WeaponDefs.kind_of(inventory.current) == WeaponDefs.Kind.GUN
-	body.set_aim(aiming and gun and on_foot and not rolling() and _tumble_t <= 0.0, inventory.current != WeaponDefs.PISTOL)
+	var gun := WeaponDefs.is_gun(inventory.current)
+	body.set_aim(aiming and gun and on_foot and not rolling() and _tumble_t <= 0.0, true)
 	if aiming and on_foot and not rolling():
 		body.look_at_point(aim_point, 0.25)
 	if aiming and gun and on_foot:
 		body.set_aim_target(aim_point)
 	else:
 		body.clear_aim_target()
-
-
-func _muzzle_vis() -> Vector3:
-	var bm := _gun.mesh as BoxMesh
-	return body.hand_r().global_position + Vector3(_aim_dir.x, 0, _aim_dir.y) * bm.size.z * 0.6 * CharLook.VIS
 
 
 func _on_body_settled() -> void:
@@ -252,7 +294,6 @@ func close_bag() -> void:
 	if browsing:
 		browsing = false
 		bag_ui.hide()
-		_refresh_gun()
 
 
 func _input(event: InputEvent) -> void:
@@ -288,9 +329,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		var move := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 		if _bag_available() and move.is_zero_approx() and not Input.is_action_pressed("fire") and not Input.is_action_pressed("aim"):
 			browsing = true
-			_refresh_gun()
 		elif Hud.inst:
-			Hud.inst.toast("Stań w miejscu i zakończ bieżącą czynność, aby otworzyć torbę.")
+			Hud.inst.toast("Stand still")
 		get_viewport().set_input_as_handled()
 		return
 	if event.is_action_pressed("board_bus") and not _busy and vehicle == null and not is_instance_valid(_entry_car):
@@ -310,17 +350,19 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("weapon_prev"):
 		inventory.cycle(-1)
 	elif event.is_action_pressed("reload"):
-		inventory.start_reload()
+		if not rifle_selected() or gun_draw >= 1.0:
+			inventory.start_reload()
 	else:
-		for i in WeaponDefs.COUNT:
+		for i in WeaponDefs.PLAYER.size():
 			if event.is_action_pressed("weapon_%d" % (i + 1)):
-				inventory.select(i)
+				inventory.select(WeaponDefs.PLAYER[i])
 
 
 func _physics_process(delta: float) -> void:
 	move_intent = Vector2.ZERO
 	var t0 := Prof.t()
 	_player_step(delta)
+	_update_rifle(delta)
 	bag.update_pose(body, body.global_basis.inverse() * velocity, browsing, delta)
 	if browsing and bag.progress >= 1.0 and not bag_ui.visible:
 		bag_ui.open()
@@ -388,8 +430,6 @@ func _player_step(delta: float) -> void:
 			_set_collisions(true)
 			return
 		global_position = riding.global_position
-		if not phone_input_locked:
-			_vehicle_fire()
 		return
 	if vehicle:
 		if not is_instance_valid(vehicle):
@@ -411,7 +451,6 @@ func _player_step(delta: float) -> void:
 			vehicle.toggle_indicator(1)
 		if Input.is_action_just_pressed("hazard_lights"):
 			vehicle.toggle_indicator(2)
-		_vehicle_fire()
 		return
 	_update_horn(delta, false)
 	if interact != null and interact.holding():
@@ -464,7 +503,13 @@ func _update_aim(delta: float) -> void:
 			if d.length() > 0.2:
 				_aim_dir = d.normalized()
 	_aim_hold = maxf(0.0, _aim_hold - delta)
-	aiming = (Input.is_action_pressed("aim") or Input.is_action_pressed("fire") or _aim_hold > 0.0) and water_state != WaterState.SWIM and _vault_t < 0.0
+	var able := water_state != WaterState.SWIM and _vault_t < 0.0 and not rolling() and vehicle == null and riding == null and not browsing
+	if able and not rifle_selected() and carrying() and Input.is_action_just_pressed("aim"):
+		inventory.select(WeaponDefs.LEVER)
+	if rifle_selected():
+		aiming = able and gun_draw >= 1.0 and (Input.is_action_pressed("aim") or (_stick_aim and _aim_hold > 0.0))
+	else:
+		aiming = (Input.is_action_pressed("aim") or Input.is_action_pressed("fire") or _aim_hold > 0.0) and water_state != WaterState.SWIM and _vault_t < 0.0
 
 
 func _update_target(delta: float) -> void:
@@ -540,10 +585,7 @@ func _update_water(delta: float) -> void:
 	var p := global_position
 	var ns := WaterState.char_state(WaterState.depth_at(p.x, p.z), water_state)
 	if ns != water_state:
-		var was_swim := water_state == WaterState.SWIM
 		water_state = ns
-		if was_swim or ns == WaterState.SWIM:
-			_refresh_gun()
 		if ns != WaterState.DRY:
 			Splash.burst(p.x, p.z, Splash.Kind.BIG if ns == WaterState.SWIM else Splash.Kind.SPLASH, 0.6)
 	if water_state == WaterState.DRY:
@@ -623,13 +665,13 @@ func _move_on_foot(delta: float) -> void:
 		stamina -= 10.0
 		body.play(CharBody.Gesture.GUARD, duel.guard)
 	if not duel.committed() and duel.recovery <= 0.0 and Input.is_action_just_pressed("dodge") and _roll_cd <= 0.0 and stamina >= 25.0 and dir.length() > 0.2 and water_state == WaterState.DRY:
-		_roll_t = 0.35
+		_roll_t = 0.35 * (CARRY_ROLL if carrying() else 1.0)
 		_roll_cd = 0.7
 		_roll_dir = dir.normalized()
 		_roll_safe = global_position
 		stamina -= 25.0
 		rotation.y = atan2(-_roll_dir.x, -_roll_dir.y)
-		body.play(CharBody.Gesture.ROLL, 0.35)
+		body.play(CharBody.Gesture.ROLL, _roll_t)
 		Sfx.play_at("throw", global_position, -10.0)
 		return
 	move_intent = dir
@@ -643,9 +685,11 @@ func _move_on_foot(delta: float) -> void:
 		stamina = minf(100.0, stamina + 18.0 * delta)
 		if stamina > 25.0:
 			_exhausted = false
-	var spd := run_speed if running else walk_speed
+	var spd := run_speed * (CARRY_PACE if carrying() else 1.0) if running else walk_speed
 	if aiming:
-		spd = minf(spd, walk_speed * 0.95)
+		spd = minf(spd, walk_speed * (AIM_PACE if rifle_selected() else 0.95))
+	elif rifle_selected():
+		spd = minf(spd, run_speed * READY_PACE)
 	if duel.committed() or duel.recovery > 0.0 or duel.guard > 0.0:
 		spd = minf(spd, 1.65)
 	spd *= WaterState.speed_k(water_state, spd)
@@ -654,6 +698,10 @@ func _move_on_foot(delta: float) -> void:
 		_loco.snap(rotation.y)
 	_loco_frame = frame
 	_loco.heading = rotation.y
+	var agility := CARRY_TURN if carrying() else 1.0
+	_loco.turn_idle = 16.0 * agility
+	_loco.turn_run = 9.0 * agility
+	_loco.turn_acc = 135.0 * agility
 	var flow := _loco.step(dir, spd * dir.length(), delta, aiming)
 	var wind_push := WindField.walk_push(global_position)
 	velocity = Vector3(flow.x, 0, flow.y) + _knock + wind_push
@@ -667,7 +715,12 @@ func _move_on_foot(delta: float) -> void:
 		_loco.vel = held
 	_snap_ground(delta)
 	if aiming:
-		rotation.y = atan2(-_aim_dir.x, -_aim_dir.y)
+		var facing := atan2(-_aim_dir.x, -_aim_dir.y)
+		if rifle_selected():
+			var turn := angle_difference(rotation.y, facing) * (1.0 - exp(-12.0 * delta))
+			rotation.y += clampf(turn, -6.5 * delta, 6.5 * delta)
+		else:
+			rotation.y = facing
 		_loco.snap(rotation.y, _loco.vel)
 	elif dir.length() > 0.1:
 		_facing = dir.normalized()
@@ -713,7 +766,7 @@ func _start_vault(fwd: Vector3) -> bool:
 		return false
 	_vault_from = global_position
 	_vault_to = plan["to"]
-	_vault_dur = plan["dur"]
+	_vault_dur = float(plan["dur"]) * (CARRY_VAULT if carrying() else 1.0)
 	_vault_climb = swim
 	_vault_lift = maxf(0.15, float(plan["top"]) + 0.2 - (_vault_from.y + _vault_to.y) * 0.5)
 	_vault_t = 0.0
@@ -767,52 +820,47 @@ func _cancel_vault() -> void:
 func _attack_on_foot() -> void:
 	if not duel.ready() or rolling() or _tumble_t > 0.0 or _vault_t >= 0.0 or water_state == WaterState.SWIM:
 		return
-	var w := inventory.current
-	var def := WeaponDefs.get_def(w)
-	var want := Input.is_action_pressed("fire") if def["auto"] else Input.is_action_just_pressed("fire")
-	if not want or Combat.inst == null:
+	if rifle_selected():
+		_fire_rifle()
+		return
+	if not Input.is_action_pressed("fire") or Combat.inst == null:
 		return
 	rotation.y = atan2(-_aim_dir.x, -_aim_dir.y)
 	_aim_hold = 0.5
-	var k := WeaponDefs.kind_of(w)
-	if k == WeaponDefs.Kind.MELEE:
-		if inventory.try_use():
-			var kind := _combo as Close.Strike if w == WeaponDefs.FISTS else Close.Strike.HOOK
-			duel.start(kind, w, randf_range(0.04, 0.13), body)
-			_combo = (_combo + 1) % 4
-		return
-	if not inventory.try_use():
-		if Input.is_action_just_pressed("fire") and inventory.rounds_left(w) == 0:
-			Sfx.play_at("click", global_position, -4.0)
-		return
-	var muzzle := global_position + Vector3(0, 1.3, 0) + Vector3(_aim_dir.x, 0, _aim_dir.y) * 0.6
-	if k == WeaponDefs.Kind.THROW:
-		body.play(CharBody.Gesture.THROW)
-		Combat.inst.throw_grenade(self, muzzle + Vector3(0, 0.3, 0), aim_point)
-	else:
-		body.recoil(0.15 + float(def["knock"]) * 0.06)
-		var aim_at := Vector3.INF
-		if is_instance_valid(target) and target.is_riding() and target.get_parent() is BikeRider:
-			aim_at = (target.get_parent() as BikeRider).chest_position()
-		var air := _air_target(muzzle, float(def["range"]))
-		if air.is_finite():
-			aim_at = air
-		Combat.inst.fire(self, muzzle, _aim_dir, w, 1.0, "player", _muzzle_vis(), aim_at)
+	if inventory.try_use():
+		duel.start(_combo as Close.Strike, inventory.current, randf_range(0.04, 0.13), body)
+		_combo = (_combo + 1) % 4
 
 
-func _vehicle_fire() -> void:
+func _fire_rifle() -> void:
+	if not Input.is_action_just_pressed("fire") or Combat.inst == null or not aiming or gun_aim < 1.0:
+		return
 	var w := inventory.current
-	if w != WeaponDefs.PISTOL and w != WeaponDefs.SMG:
+	if not inventory.try_use():
+		if inventory.mag[w] == 0 and inventory.cooldown <= 0.0:
+			Sfx.play_at("dry_click", global_position, -2.0)
 		return
 	var def := WeaponDefs.get_def(w)
-	var want := Input.is_action_pressed("fire") if def["auto"] else Input.is_action_just_pressed("fire")
-	if not want or Combat.inst == null:
-		return
-	if not inventory.try_use():
-		return
-	var car: Vehicle = vehicle if vehicle else riding
-	var origin := car.global_position + Vector3(0, 1.3, 0) + Vector3(_aim_dir.x, 0, _aim_dir.y) * (car.width * 0.5 + 0.4)
-	Combat.inst.fire(self, origin, _aim_dir, w, 0.8, "player", origin, _air_target(origin, float(def["range"])))
+	var goal := atan2(-_aim_dir.x, -_aim_dir.y)
+	var dir := _aim_dir
+	if absf(angle_difference(rotation.y, goal)) > 0.05:
+		dir = Vector2(-sin(rotation.y), -cos(rotation.y))
+	var muzzle := global_position + Vector3(0, 1.3, 0) + Vector3(dir.x, 0, dir.y) * 0.6
+	var aim_at := Vector3.INF
+	if is_instance_valid(target) and target.is_riding() and target.get_parent() is BikeRider:
+		aim_at = (target.get_parent() as BikeRider).chest_position()
+	var air := _air_target(muzzle, float(def["range"]))
+	if air.is_finite():
+		aim_at = air
+	Combat.inst.fire(self, muzzle, dir, w, 1.0 - bloom * 0.45, "player", rifle.muzzle(), aim_at)
+	_cycle = 0.0
+	bloom = 1.0
+	rifle.kick()
+	body.recoil(1.4)
+	_knock -= Vector3(dir.x, 0, dir.y) * SHOT_PUSH
+	if Combat.inst.camera:
+		Combat.inst.camera.kick(-Vector3(dir.x, 0, dir.y) * 0.9)
+		Combat.inst.camera.add_shake(0.28)
 
 
 func _air_target(origin: Vector3, reach: float) -> Vector3:
@@ -894,7 +942,6 @@ func die() -> void:
 	velocity = Vector3.ZERO
 	_set_collisions(false)
 	visible = true
-	_gun.visible = false
 	body.ragdoll(_last_push * 1.2, 1.0, 0.4, true)
 	Sfx.play_at("fail", global_position, -2.0)
 	downed.emit(false)
@@ -907,7 +954,6 @@ func get_busted() -> void:
 	dead = true
 	_vault_t = -1.0
 	velocity = Vector3.ZERO
-	_gun.visible = false
 	body.set_aim(false)
 	body.hold(CharBody.Gesture.HANDS_UP)
 	Sfx.play_at("fail", global_position, -2.0)
@@ -932,6 +978,11 @@ func _reset_actions() -> void:
 	target = null
 	inventory.reload_t = 0.0
 	inventory.cooldown = 0.0
+	inventory.select(WeaponDefs.FISTS)
+	gun_draw = 0.0
+	gun_aim = 0.0
+	bloom = 0.0
+	_cycle = -1.0
 
 
 func respawn(pos: Vector3, was_busted: bool) -> int:
@@ -951,13 +1002,12 @@ func respawn(pos: Vector3, was_busted: bool) -> int:
 	_tumble_t = 0.0
 	_last_push = Vector3.ZERO
 	for c in get_children():
-		if c is MeshInstance3D and c != _gun and (c as MeshInstance3D).mesh is QuadMesh:
+		if c is MeshInstance3D and (c as MeshInstance3D).mesh is QuadMesh:
 			c.queue_free()
 	body.reset()
 	_place_on_surface(pos)
 	visible = true
 	_set_collisions(true)
-	_refresh_gun()
 	return fee
 
 
@@ -1075,7 +1125,6 @@ func _try_enter() -> void:
 	body.set_aim(false)
 	body.clear_look()
 	body.stop_gesture()
-	_refresh_gun()
 
 
 func _find_entry_path(v: Vehicle, side: float) -> Array[Vector3]:
@@ -1282,7 +1331,6 @@ func _cancel_entry(restore_position := true) -> void:
 	if is_instance_valid(_entry_car) and _entry_car.jack_claim == self:
 		_entry_car.jack_claim = null
 	_entry_car = null
-	_refresh_gun()
 	velocity = Vector3.ZERO
 
 
@@ -1460,7 +1508,6 @@ func _exit_vehicle() -> void:
 	_exit = VehicleExit.create(body, v, urgent, self)
 	_exit.dive_handler = _exit_dive
 	_exit.finished.connect(_on_exit_finished)
-	_refresh_gun()
 	_exit.start()
 
 
@@ -1476,7 +1523,6 @@ func _on_exit_finished(mode: int) -> void:
 		_place_on_surface(global_position)
 	_set_collisions(true)
 	_busy = false
-	_refresh_gun()
 	if not _exit_hit.is_empty():
 		var hit := _exit_hit
 		_exit_hit = {}
