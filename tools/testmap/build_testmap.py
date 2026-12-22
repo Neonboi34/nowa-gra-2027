@@ -568,6 +568,27 @@ def drive_points(dx, frontage, inward, length, apron, hidden, bend):
     return pts
 
 
+def tenement_paving(road_zone, sidewalk_zone, building_geoms):
+    rng = random.Random(4471)
+    streets, yards = [], []
+    for (bi, bj), plan in sorted(BLOCK_PLAN.items()):
+        if plan != "kamienica":
+            continue
+        x0, x1 = TOWN_XS[bi] + 9.0, TOWN_XS[bi + 1] - 9.0
+        z0, z1 = TOWN_ZS[bj] + 9.0, TOWN_ZS[bj + 1] - 9.0
+        inner = box(x0 + 16.0, z0 + 16.0, x1 - 16.0, z1 - 16.0)
+        streets.append(box(x0 - 9.0, z0 - 9.0, x1 + 9.0, z1 + 9.0).difference(inner))
+        yard = inner
+        for _ in range(11):
+            cx, cz = rng.uniform(x0 + 22, x1 - 22), rng.uniform(z0 + 22, z1 - 22)
+            pts = [(cx + math.cos(k * math.tau / 12) * rng.uniform(3.5, 8.5), cz + math.sin(k * math.tau / 12) * rng.uniform(3.0, 7.0)) for k in range(12)]
+            yard = yard.difference(Polygon(pts).buffer(0))
+        yards.append(yard.simplify(0.3))
+    solid = building_geoms.buffer(-0.05)
+    paved = unary_union(streets).difference(unary_union([road_zone, sidewalk_zone, solid]))
+    return paved, unary_union(yards).difference(solid)
+
+
 def pick_enterable(buildings, road_zone):
     pool = [b for b in buildings if b["k"] == "kamienica" and "door" not in b]
     pool.sort(key=lambda b: math.hypot((b["box"][0] + b["box"][2]) / 2 - SPAWN[0], (b["box"][1] + b["box"][3]) / 2 - SPAWN[1]))
@@ -1399,6 +1420,7 @@ def main():
                           + [Point(m[0], m[1]).buffer(9.0) for m in TELECOM_MASTS] + [Point(s[0], s[1]).buffer(26.0) for s in SITES]
                           + [Point(b["door"]).buffer(5.0) for b in buildings if "door" in b])
     blocks = [(plan, (TOWN_XS[i] + 9.0, TOWN_ZS[j] + 9.0, TOWN_XS[i + 1] - 9.0, TOWN_ZS[j + 1] - 9.0)) for (i, j), plan in sorted(BLOCK_PLAN.items())]
+    street_paving, yard_paving = tenement_paving(road_zone, sidewalk_zone, building_geoms)
     verge = [(LineString(road_path(rd)), rd["w"], rd["cls"]) for rd in ROADS if rd["id"] not in ("loop", "market", "cross", "hill_lane")]
     life_props, life_trees = town_life.dress(props, trees, blocked, blocks, verge, SIZE, sample_relief)
     props += life_props
@@ -1419,7 +1441,7 @@ def main():
     marks = marks.union(unary_union(pad_lines())).union(airstrip_marks())
     geoms = {
         "road": road_zone, "sidewalk": sidewalk_zone, "curb": curb_zone, "marks": marks, "parking_asphalt": pad_poly.difference(road_zone),
-        "plaza": promenade, "water": water_poly,
+        "plaza": unary_union([promenade, street_paving]), "gravel": yard_paving, "water": water_poly,
     }
     geoms.update(meadow_layers)
     layer_names = ["water", "rail", "road", "sidewalk", "curb", "marks", "gravel", "flower", "plaza", "marsh",

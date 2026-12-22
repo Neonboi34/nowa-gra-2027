@@ -50,7 +50,7 @@ static func apply(g: Array, hour: float, day: int) -> Array:
 	var k := golden(hour)
 	var a := after(hour)
 	out[AtmosphereGrade.K.SUN_COLOR] = (g[AtmosphereGrade.K.SUN_COLOR] as Color).lerp(eve["sun"], k * 0.8)
-	out[AtmosphereGrade.K.AMB_COLOR] = (g[AtmosphereGrade.K.AMB_COLOR] as Color).lerp(eve["amb"], maxf(k * 0.85, a * 0.6))
+	out[AtmosphereGrade.K.AMB_COLOR] = (g[AtmosphereGrade.K.AMB_COLOR] as Color).lerp(eve["amb"], maxf(k * 0.85, a * 0.35))
 	var haze: Color = (g[AtmosphereGrade.K.HAZE_COLOR] as Color).lerp(eve["haze"], k * 0.75)
 	out[AtmosphereGrade.K.HAZE_COLOR] = haze.lerp(eve["after"], a * 0.45)
 	out[AtmosphereGrade.K.HAZE_K] = float(g[AtmosphereGrade.K.HAZE_K]) * (1.0 + mist(day, hour) * 2.2)
@@ -60,7 +60,7 @@ static func apply(g: Array, hour: float, day: int) -> Array:
 static func split_light(hour: float, day: int) -> Color:
 	var eve: Dictionary = EVE[evening(day)]
 	var c := Color(1.0, 0.95, 0.84)
-	return c.lerp(eve["light"], golden(hour)).lerp(eve["after"], after(hour) * 0.7)
+	return c.lerp(eve["light"], golden(hour)).lerp(eve["after"], after(hour) * 0.42)
 
 
 static func split_shade(hour: float, day: int) -> Color:
