@@ -1,6 +1,7 @@
 class_name BirdManager
 extends Node3D
 
+const FAR_FLOCK := 22.0
 const MAX_BIRDS := 80
 const MAX_FLOCKS := 12
 const ACTIVE_RADIUS := 72.0
@@ -31,6 +32,7 @@ class Bird:
 	var crumb := Vector2.ZERO
 
 class Flock:
+	var owed := 0.0
 	var crow := false
 	var crumb_t := 0.0
 	var center := Vector2.ZERO
@@ -254,7 +256,12 @@ func _process(delta: float) -> void:
 	var i := _flocks.size() - 1
 	while i >= 0:
 		var f: Flock = _flocks[i]
-		_update_flock(f, delta, pp, day)
+		f.owed += delta
+		if not f.flying and f.center.distance_squared_to(pp) > FAR_FLOCK * FAR_FLOCK and f.owed < 0.06:
+			i -= 1
+			continue
+		_update_flock(f, f.owed, pp, day)
+		f.owed = 0.0
 		if _should_remove(f, pp, day):
 			_flocks.remove_at(i)
 		i -= 1

@@ -15,7 +15,7 @@ var time := 0.0
 var cars: Array = []
 var obstacles: Array = []
 var reservations: Dictionary = {}
-var max_cars := 48
+var max_cars := 34
 var spawn_max := 175.0
 var despawn_dist := 240.0
 var enabled := true
@@ -242,7 +242,7 @@ func _spawn_some() -> void:
 		vr = FILL_GAP
 	var spawned := 0
 	for attempt in 24:
-		if spawned >= 3 or active + spawned >= target:
+		if spawned >= (1 if filling else 3) or active + spawned >= target:
 			break
 		var ei: int = near[_rng.randi() % near.size()]
 		if not net.turns.ready(ei) and active * 3 > target:

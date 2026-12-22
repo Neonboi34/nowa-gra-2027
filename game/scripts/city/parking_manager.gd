@@ -182,7 +182,7 @@ func _parking_step(delta: float) -> void:
 			fv.queue_free()
 			cars.erase(fi)
 		parked.resize(MAX_PARKED)
-	var budget := mini(6, MAX_PARKED - parked.size())
+	var budget := mini(1 if filling else 2, MAX_PARKED - parked.size())
 	if budget <= 0:
 		return
 	var r := int(ceil(spawn_radius / CELL))
@@ -253,13 +253,28 @@ func _spawn(i: int, p: Vector2, dir: Vector2) -> void:
 	car_spawned.emit(car)
 
 
+func _on_course(m: Vehicle, car: Vehicle, cp: Vector2) -> bool:
+	var rel := cp - Vector2(m.global_position.x, m.global_position.z)
+	if m.driver is Player or m.driver == null:
+		return rel.length() < 8.0
+	var vel := Vector2(m.linear_velocity.x, m.linear_velocity.z)
+	var reach := (m.length + car.length) * 0.5 + 1.0
+	if rel.length() > reach + vel.length() * 0.5:
+		return false
+	var dir := vel.normalized()
+	var axis := Vector2(car.global_basis.z.x, car.global_basis.z.z)
+	var span := absf(axis.cross(dir)) * car.length * 0.5 + absf(axis.dot(dir)) * car.width * 0.5
+	var gap := m.width * 0.5 + span + 0.3 + absf(m.angular_velocity.y) * 1.2
+	return rel.dot(dir) > -reach and absf(rel.cross(dir)) < gap
+
+
 func _wake_near() -> void:
 	var movers := []
 	var idle: Array[Vehicle] = []
 	for v in get_tree().get_nodes_in_group("vehicles"):
 		var veh := v as Vehicle
 		if veh.linear_velocity.length() > 1.0:
-			movers.append(Vector2(veh.global_position.x, veh.global_position.z))
+			movers.append(veh)
 		if veh.driver == null and veh != focus:
 			idle.append(veh)
 	var fp := _focus_pos()
@@ -270,8 +285,8 @@ func _wake_near() -> void:
 		var cp := Vector2(car.global_position.x, car.global_position.z)
 		var near := focus.visible and cp.distance_to(fp) < 2.5
 		if not near:
-			for m in movers:
-				if cp.distance_to(m) < 8.0:
+			for m: Vehicle in movers:
+				if m != car and _on_course(m, car, cp):
 					near = true
 					break
 		if car.freeze:

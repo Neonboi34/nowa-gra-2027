@@ -45,6 +45,7 @@ const EGG_CHECK := 0.06
 const GROUND_CLEAR := 2.4
 const LIFT_AHEAD: Array[float] = [0.2, 0.4, 0.6]
 const LIFT_RISE := 7.0
+const SOON_STEP := 0.05
 const LIFT_HOLD := 0.6
 const LIFT_DROP := 13.0
 const LIFT_RATE := 70.0
@@ -84,6 +85,8 @@ var _frame_ahead := 0.0
 var _clearance_pitch := 0.0
 var _roof_lift := 0.0
 var _roof_hold := 0.0
+var _soon := 0.0
+var _soon_t := 0.0
 var _eye_raw := Vector3.INF
 var _focus_last := Vector3.ZERO
 var target: Node3D
@@ -494,6 +497,10 @@ func _lift_step(eye: Vector3, focus: Vector3, delta: float, instant: bool) -> fl
 	if instant or not _eye_raw.is_finite() or focus.distance_to(_focus_last) >= TELEPORT:
 		_roof_hold = LIFT_HOLD
 		return now
+	_soon_t -= delta
+	if _soon_t > 0.0:
+		return _lift_toward(maxf(now, _soon), delta)
+	_soon_t = SOON_STEP
 	var soon := now
 	if delta > 0.0 and eye.distance_to(_eye_raw) < 200.0 * delta:
 		var drift := (eye - _eye_raw) / delta
@@ -504,6 +511,11 @@ func _lift_step(eye: Vector3, focus: Vector3, delta: float, instant: bool) -> fl
 	if _yaw_p < 1.0 or absf(grow - 1.0) > 0.02:
 		for k in [0.2, 0.4, 0.6, 0.8, 1.0]:
 			soon = maxf(soon, _eye_need(focus + (eye - focus).rotated(Vector3.UP, left * k) * lerpf(1.0, grow, k)))
+	_soon = soon
+	return _lift_toward(soon, delta)
+
+
+func _lift_toward(soon: float, delta: float) -> float:
 	var lift := _roof_lift
 	if soon >= lift - 0.05:
 		_roof_hold = LIFT_HOLD

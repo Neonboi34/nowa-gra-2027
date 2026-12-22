@@ -2,6 +2,7 @@ extends BoneAttachment3D
 
 const CANVAS := Color("526941")
 const TRIM := Color("303f29")
+var _strap_frame := -9
 var pouch := Node3D.new()
 var hinge := Node3D.new()
 const OUTLINE := 0.4314
@@ -203,6 +204,10 @@ func update_pose(body: CharBody, motion: Vector3, opening: bool, delta: float) -
 	body.bag_reach = reach
 	body.bag_grip = pouch.transform * Vector3(0.055,0.122,-0.04) * unit
 	body.bag_support = pouch.transform * Vector3(-0.17,-0.07,-0.05) * unit
+	var frame := Engine.get_process_frames()
+	if frame - _strap_frame < (1 if progress > 0.0 else 3) or not body.is_visible_in_tree():
+		return
+	_strap_frame = frame
 	var spine := chest.affine_inverse() * body.skel.get_bone_global_pose(CharMesh.SPINE)
 	spine.origin /= unit
 	hips.origin /= unit
