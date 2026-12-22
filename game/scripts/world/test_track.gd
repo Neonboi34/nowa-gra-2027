@@ -14,8 +14,6 @@ const COURSE := Rect2(-104, 1, 208, 28)
 const GRAVEL := Rect2(-55, 22, 105, 7)
 const LANES := [4.5, 11.5, 18.5, 25.5]
 const TITLES := ["1   Progi i fale", "2   Skoki  0,6 / 1,2 / 2 m", "3   Wzniesienie 3 m i trawers", "4   Hamowanie na szutrze"]
-# Each cross-section stores distance along X and heights at the two shoulders.
-# The same breakpoints drive terrain sampling and road triangulation.
 const PROFILES := [
 	[Vector3(-60,0,0), Vector3(-59,0.12,0.12), Vector3(-58,0,0),
 	Vector3(-48,0,0), Vector3(-47,0.22,0.22), Vector3(-46,0,0),
@@ -67,7 +65,6 @@ static func paved(p: Vector2, center := CENTER) -> bool:
 	var d := Vector2(maxf(absf(q.x) - HALF, 0), q.y).length()
 	return absf(d - RADIUS) <= WIDTH or COURSE.has_point(q) or PIT.has_point(q) or ENTRY.has_point(q)
 
-# Keep the driving surface and paint in the same streamed layers as other roads.
 static func patch(data: Dictionary, center := CENTER) -> void:
 	var org := Vector2(data.origin[0], data.origin[1])
 	var chunk := Rect2(org - center, Vector2.ONE * data.size)
@@ -132,7 +129,6 @@ static func patch(data: Dictionary, center := CENTER) -> void:
 			_rect(paint, chunk, Rect2(-HALF, z+edge, HALF*2, 0.22))
 		for x in range(-84, 84, 12):
 			_rect(paint, chunk, Rect2(x, z, 5, 0.24))
-		# Each bend fits entirely into one chunk on both maps.
 		var c := Vector2(side*HALF, 0)
 		if chunk.has_point(c):
 			for i in 48:

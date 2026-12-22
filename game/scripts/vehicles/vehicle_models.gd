@@ -1,68 +1,65 @@
 class_name VehicleModels
 extends RefCounted
 
-# Retired IDs remain readable by spec() for saved games.
 const BASE_IDS := ["pickup", "van_small", "van", "minibus", "box_truck", "tipper", "timber",
 	"curtain", "fire_truck", "garbage", "bus", "tractor_old", "tractor_big", "moto_sport",
 	"moto_old", "scooter", "bicycle", "camper", "high_van", "flatbed", "tanker",
 	"recovery", "junak"]
 
-# Body style, length, width, roof, glazing limits, windscreen and rear rake,
-# corner radius, mass, torque, top speed and period palette.
 const LOCAL_MODELS := {
-	"brzdac": ["mini", 3.054, 1.377, 0.94, -0.65, 1.35, 0.27, 0.23, 0.09, 640, 46, 108, true], # 126p
-	"bis": ["vent", 3.15, 1.51, 1.08, -0.64, 1.44, 0.3, 0.26, 0.1, 690, 55, 118, true], # 126-Bis
-	"beskid": ["aero", 3.32, 1.56, 1.16, -0.99, 1.54, 0.63, 0.34, 0.2, 735, 65, 134, true], # Beskid
-	"mewa": ["round", 4.04, 1.57, 1.18, -0.66, 1.34, 0.24, 0.37, 0.26, 945, 82, 125, true], # Syrena-105
-	"bosto": ["panel", 4.12, 1.61, 1.36, -0.69, 1.93, 0.26, 0.07, 0.18, 1050, 86, 119, true], # Syrena-Bosto
-	"sport": ["coupe", 3.84, 1.65, 0.98, -0.55, 1.58, 0.42, 0.84, 0.28, 785, 88, 149, true], # Syrena-Sport
-	"garbuska": ["round", 4.67, 1.84, 1.25, -0.75, 2.08, 0.32, 1.09, 0.32, 1480, 125, 110, true], # Warszawa-M20
-	"stolica": ["round", 4.74, 1.82, 1.21, -0.81, 1.43, 0.3, 0.33, 0.29, 1430, 150, 132, true], # Warszawa-223
-	"vistula": ["estate", 4.78, 1.83, 1.24, -0.82, 2.22, 0.29, 0.19, 0.25, 1510, 153, 126, true], # Warszawa-223K
-	"kant": ["twin", 4.25, 1.65, 1.11, -0.79, 1.31, 0.36, 0.32, 0.08, 1010, 112, 149, true], # 125p
-	"kant_k": ["estate", 4.32, 1.66, 1.14, -0.8, 2.03, 0.35, 0.11, 0.09, 1100, 116, 144, true], # 125p-Kombi
-	"jamnik": ["limo", 5.19, 1.68, 1.13, -1.23, 1.79, 0.37, 0.35, 0.08, 1330, 137, 138, true], # 125p-Jamnik
-	"borewicz": ["twin", 4.3, 1.73, 1.1, -0.86, 1.94, 0.43, 0.87, 0.11, 1140, 115, 148, true], # Polonez-1500
-	"mazur": ["lift", 4.33, 1.74, 1.13, -0.91, 2.01, 0.49, 0.83, 0.12, 1160, 127, 158, true], # Polonez-Caro
-	"mazur_s": ["saloon", 4.39, 1.74, 1.12, -0.88, 1.38, 0.48, 0.38, 0.12, 1180, 132, 163, true], # Polonez-Atu
-	"mazur_k": ["rails", 4.43, 1.75, 1.17, -0.89, 2.09, 0.46, 0.18, 0.13, 1230, 135, 155, true], # Polonez-Kombi
-	"stratos": ["coupe", 4.28, 1.75, 1.06, -0.81, 1.97, 0.48, 0.96, 0.1, 1105, 149, 175, true], # Polonez-Coupe
-	"tarpan": ["panel", 4.71, 1.87, 1.43, -0.89, 2.19, 0.22, 0.06, 0.07, 1540, 158, 115, true], # Tarpan-239
-	"puszcza": ["field", 4.69, 1.93, 1.55, -0.72, 2.23, 0.16, 0.04, 0.06, 1960, 210, 119, true], # Honker
-	"piatka": ["mini", 3.25, 1.52, 1.1, -0.77, 1.51, 0.37, 0.13, 0.1, 725, 67, 141, false], # Cinquecento
-	"szostka": ["vent", 3.37, 1.54, 1.12, -0.82, 1.58, 0.45, 0.19, 0.17, 755, 88, 151, false], # Seicento
-	"mis": ["rails", 3.55, 1.59, 1.23, -0.94, 1.65, 0.43, 0.11, 0.15, 890, 101, 155, false], # Panda-II
-	"kropla": ["round", 3.57, 1.63, 1.17, -0.83, 1.69, 0.46, 0.49, 0.24, 935, 109, 165, false], # Fiat-500
-	"plus": ["aero", 3.51, 1.51, 1.24, -1.02, 1.63, 0.52, 0.17, 0.21, 820, 71, 143, false], # Matiz
-	"fala": ["lift", 4.08, 1.69, 1.11, -1.01, 1.87, 0.55, 0.46, 0.22, 1040, 130, 171, false], # Lanos
-	"fala_s": ["saloon", 4.24, 1.68, 1.1, -0.96, 1.42, 0.57, 0.44, 0.23, 1090, 136, 175, false], # Lanos-Sedan
-	"odra": ["field", 4.48, 1.82, 1.29, -0.84, 2.12, 0.42, 0.12, 0.11, 1470, 170, 142, true], # FSO-Polonez-Analog
-	"bursztyn": ["rails", 4.29, 1.71, 1.16, -0.98, 2.03, 0.53, 0.24, 0.14, 1145, 148, 179, false], # Opel-Astra-F
-	"polo": ["twin", 3.99, 1.67, 1.12, -0.84, 1.83, 0.37, 0.31, 0.11, 940, 123, 169, true], # VW-Golf-II
-	"szlak": ["rails", 4.68, 1.77, 1.15, -1.04, 2.17, 0.59, 0.32, 0.18, 1380, 235, 194, false], # Passat-B5
-	"zuk_a": ["round", 4.09, 1.73, 1.24, -1.32, 1.72, 0.94, 1.02, 0.39, 1210.0, 172.0, 183.0, false], # New-Beetle
-	"trakt": ["saloon", 4.72, 1.84, 1.12, -1.05, 1.61, 0.65, 0.67, 0.17, 1490.0, 320.0, 226.0, false], # Audi-A4
-	"klin": ["aero", 4.27, 1.79, 1.16, -1.11, 1.98, 0.65, 0.35, 0.16, 1260.0, 205.0, 201.0, false], # Golf-VII
-	"szlak_s": ["saloon", 4.69, 1.75, 1.13, -0.95, 1.48, 0.54, 0.49, 0.14, 1330.0, 210.0, 192.0, false], # Passat-B5
-	"szlak_x": ["rails", 4.92, 1.86, 1.19, -1.19, 2.32, 0.74, 0.43, 0.21, 1670.0, 360.0, 224.0, false], # Passat-B9
-	"perla": ["saloon", 4.63, 1.78, 1.14, -1.18, 1.65, 0.72, 0.64, 0.24, 1330.0, 177.0, 184.0, false], # Corolla
-	"morawa": ["lift", 4.57, 1.77, 1.15, -1.01, 2.04, 0.61, 0.83, 0.14, 1320.0, 235.0, 198.0, false], # Octavia-2008
-	"morawa_rs": ["lift", 4.71, 1.83, 1.12, -1.13, 2.18, 0.74, 1.05, 0.19, 1470.0, 340.0, 234.0, false], # Octavia-2026
-	"smuga": ["aero", 4.46, 1.8, 1.11, -0.89, 1.97, 0.68, 0.49, 0.32, 1370.0, 213.0, 205.0, false], # Mazda-3
-	"luk": ["aero", 4.69, 1.84, 1.05, -1.08, 1.84, 0.78, 0.89, 0.28, 1510.0, 280.0, 229.0, false], # CLA
-	"grot": ["coupe", 4.88, 1.86, 0.99, -0.64, 2.16, 0.72, 1.24, 0.08, 1530.0, 370.0, 221.0, true], # Camaro-III
-	"zar": ["coupe", 5.01, 1.88, 1.01, -0.59, 1.89, 0.54, 0.86, 0.23, 1650.0, 405.0, 206.0, true], # Firebird-1979
-	"zar_am": ["coupe", 5.04, 1.91, 0.98, -0.58, 1.95, 0.58, 0.94, 0.21, 1620.0, 455.0, 224.0, true], # Trans-Am
-	"step": ["field", 4.58, 1.78, 1.48, -0.82, 2.19, 0.39, 0.11, 0.09, 1860.0, 278.0, 158.0, false], # Maverick-2.7D
-	"iskra": ["rails", 4.42, 1.83, 1.29, -1.14, 2.05, 0.68, 0.41, 0.24, 1480.0, 260.0, 177.0, false], # Niro
-	"bawaria": ["rails", 4.91, 1.86, 1.15, -0.91, 2.29, 0.62, 0.51, 0.17, 1790.0, 455.0, 240.0, false], # BMW-F11-2013
-	"tik": ["compact", 3.34, 1.41, 1.12, -0.79, 1.56, 0.36, 0.15, 0.06, 655.0, 62.0, 142.0, false], # Tico
-	"wektor": ["saloon", 4.48, 1.71, 1.09, -0.99, 1.46, 0.56, 0.54, 0.2, 1250.0, 164.0, 192.0, false], # Vectra-II
-	"kropka": ["aero", 3.84, 1.66, 1.21, -1.05, 1.81, 0.58, 0.21, 0.18, 955.0, 112.0, 168.0, false], # Punto
-	"lipa": ["compact", 3.86, 1.64, 1.13, -0.88, 1.82, 0.46, 0.32, 0.1, 945.0, 109.0, 161.0, false], # Felicia
-	"szosa": ["saloon", 4.47, 1.69, 1.08, -0.89, 1.39, 0.47, 0.42, 0.14, 1140.0, 151.0, 184.0, false], # Audi-80
-	"zajac": ["compact", 3.73, 1.61, 1.11, -0.74, 1.73, 0.32, 0.19, 0.06, 825.0, 94.0, 153.0, true], # Rabbit-1979
-	"stolica_gt": ["coupe", 4.94, 1.96, 1.1, -0.72, 2.04, 0.62, 1.13, 0.34, 1820.0, 510.0, 248.0, false], # Nowa-Warszawa
+	"brzdac": ["mini", 3.054, 1.377, 0.94, -0.65, 1.35, 0.27, 0.23, 0.09, 640, 46, 108, true],
+	"bis": ["vent", 3.15, 1.51, 1.08, -0.64, 1.44, 0.3, 0.26, 0.1, 690, 55, 118, true],
+	"beskid": ["aero", 3.32, 1.56, 1.16, -0.99, 1.54, 0.63, 0.34, 0.2, 735, 65, 134, true],
+	"mewa": ["round", 4.04, 1.57, 1.18, -0.66, 1.34, 0.24, 0.37, 0.26, 945, 82, 125, true],
+	"bosto": ["panel", 4.12, 1.61, 1.36, -0.69, 1.93, 0.26, 0.07, 0.18, 1050, 86, 119, true],
+	"sport": ["coupe", 3.84, 1.65, 0.98, -0.55, 1.58, 0.42, 0.84, 0.28, 785, 88, 149, true],
+	"garbuska": ["round", 4.67, 1.84, 1.25, -0.75, 2.08, 0.32, 1.09, 0.32, 1480, 125, 110, true],
+	"stolica": ["round", 4.74, 1.82, 1.21, -0.81, 1.43, 0.3, 0.33, 0.29, 1430, 150, 132, true],
+	"vistula": ["estate", 4.78, 1.83, 1.24, -0.82, 2.22, 0.29, 0.19, 0.25, 1510, 153, 126, true],
+	"kant": ["twin", 4.25, 1.65, 1.11, -0.79, 1.31, 0.36, 0.32, 0.08, 1010, 112, 149, true],
+	"kant_k": ["estate", 4.32, 1.66, 1.14, -0.8, 2.03, 0.35, 0.11, 0.09, 1100, 116, 144, true],
+	"jamnik": ["limo", 5.19, 1.68, 1.13, -1.23, 1.79, 0.37, 0.35, 0.08, 1330, 137, 138, true],
+	"borewicz": ["twin", 4.3, 1.73, 1.1, -0.86, 1.94, 0.43, 0.87, 0.11, 1140, 115, 148, true],
+	"mazur": ["lift", 4.33, 1.74, 1.13, -0.91, 2.01, 0.49, 0.83, 0.12, 1160, 127, 158, true],
+	"mazur_s": ["saloon", 4.39, 1.74, 1.12, -0.88, 1.38, 0.48, 0.38, 0.12, 1180, 132, 163, true],
+	"mazur_k": ["rails", 4.43, 1.75, 1.17, -0.89, 2.09, 0.46, 0.18, 0.13, 1230, 135, 155, true],
+	"stratos": ["coupe", 4.28, 1.75, 1.06, -0.81, 1.97, 0.48, 0.96, 0.1, 1105, 149, 175, true],
+	"tarpan": ["panel", 4.71, 1.87, 1.43, -0.89, 2.19, 0.22, 0.06, 0.07, 1540, 158, 115, true],
+	"puszcza": ["field", 4.69, 1.93, 1.55, -0.72, 2.23, 0.16, 0.04, 0.06, 1960, 210, 119, true],
+	"piatka": ["mini", 3.25, 1.52, 1.1, -0.77, 1.51, 0.37, 0.13, 0.1, 725, 67, 141, false],
+	"szostka": ["vent", 3.37, 1.54, 1.12, -0.82, 1.58, 0.45, 0.19, 0.17, 755, 88, 151, false],
+	"mis": ["rails", 3.55, 1.59, 1.23, -0.94, 1.65, 0.43, 0.11, 0.15, 890, 101, 155, false],
+	"kropla": ["round", 3.57, 1.63, 1.17, -0.83, 1.69, 0.46, 0.49, 0.24, 935, 109, 165, false],
+	"plus": ["aero", 3.51, 1.51, 1.24, -1.02, 1.63, 0.52, 0.17, 0.21, 820, 71, 143, false],
+	"fala": ["lift", 4.08, 1.69, 1.11, -1.01, 1.87, 0.55, 0.46, 0.22, 1040, 130, 171, false],
+	"fala_s": ["saloon", 4.24, 1.68, 1.1, -0.96, 1.42, 0.57, 0.44, 0.23, 1090, 136, 175, false],
+	"odra": ["field", 4.48, 1.82, 1.29, -0.84, 2.12, 0.42, 0.12, 0.11, 1470, 170, 142, true],
+	"bursztyn": ["rails", 4.29, 1.71, 1.16, -0.98, 2.03, 0.53, 0.24, 0.14, 1145, 148, 179, false],
+	"polo": ["twin", 3.99, 1.67, 1.12, -0.84, 1.83, 0.37, 0.31, 0.11, 940, 123, 169, true],
+	"szlak": ["rails", 4.68, 1.77, 1.15, -1.04, 2.17, 0.59, 0.32, 0.18, 1380, 235, 194, false],
+	"zuk_a": ["round", 4.09, 1.73, 1.24, -1.32, 1.72, 0.94, 1.02, 0.39, 1210.0, 172.0, 183.0, false],
+	"trakt": ["saloon", 4.72, 1.84, 1.12, -1.05, 1.61, 0.65, 0.67, 0.17, 1490.0, 320.0, 226.0, false],
+	"klin": ["aero", 4.27, 1.79, 1.16, -1.11, 1.98, 0.65, 0.35, 0.16, 1260.0, 205.0, 201.0, false],
+	"szlak_s": ["saloon", 4.69, 1.75, 1.13, -0.95, 1.48, 0.54, 0.49, 0.14, 1330.0, 210.0, 192.0, false],
+	"szlak_x": ["rails", 4.92, 1.86, 1.19, -1.19, 2.32, 0.74, 0.43, 0.21, 1670.0, 360.0, 224.0, false],
+	"perla": ["saloon", 4.63, 1.78, 1.14, -1.18, 1.65, 0.72, 0.64, 0.24, 1330.0, 177.0, 184.0, false],
+	"morawa": ["lift", 4.57, 1.77, 1.15, -1.01, 2.04, 0.61, 0.83, 0.14, 1320.0, 235.0, 198.0, false],
+	"morawa_rs": ["lift", 4.71, 1.83, 1.12, -1.13, 2.18, 0.74, 1.05, 0.19, 1470.0, 340.0, 234.0, false],
+	"smuga": ["aero", 4.46, 1.8, 1.11, -0.89, 1.97, 0.68, 0.49, 0.32, 1370.0, 213.0, 205.0, false],
+	"luk": ["aero", 4.69, 1.84, 1.05, -1.08, 1.84, 0.78, 0.89, 0.28, 1510.0, 280.0, 229.0, false],
+	"grot": ["coupe", 4.88, 1.86, 0.99, -0.64, 2.16, 0.72, 1.24, 0.08, 1530.0, 370.0, 221.0, true],
+	"zar": ["coupe", 5.01, 1.88, 1.01, -0.59, 1.89, 0.54, 0.86, 0.23, 1650.0, 405.0, 206.0, true],
+	"zar_am": ["coupe", 5.04, 1.91, 0.98, -0.58, 1.95, 0.58, 0.94, 0.21, 1620.0, 455.0, 224.0, true],
+	"step": ["field", 4.58, 1.78, 1.48, -0.82, 2.19, 0.39, 0.11, 0.09, 1860.0, 278.0, 158.0, false],
+	"iskra": ["rails", 4.42, 1.83, 1.29, -1.14, 2.05, 0.68, 0.41, 0.24, 1480.0, 260.0, 177.0, false],
+	"bawaria": ["rails", 4.91, 1.86, 1.15, -0.91, 2.29, 0.62, 0.51, 0.17, 1790.0, 455.0, 240.0, false],
+	"tik": ["compact", 3.34, 1.41, 1.12, -0.79, 1.56, 0.36, 0.15, 0.06, 655.0, 62.0, 142.0, false],
+	"wektor": ["saloon", 4.48, 1.71, 1.09, -0.99, 1.46, 0.56, 0.54, 0.2, 1250.0, 164.0, 192.0, false],
+	"kropka": ["aero", 3.84, 1.66, 1.21, -1.05, 1.81, 0.58, 0.21, 0.18, 955.0, 112.0, 168.0, false],
+	"lipa": ["compact", 3.86, 1.64, 1.13, -0.88, 1.82, 0.46, 0.32, 0.1, 945.0, 109.0, 161.0, false],
+	"szosa": ["saloon", 4.47, 1.69, 1.08, -0.89, 1.39, 0.47, 0.42, 0.14, 1140.0, 151.0, 184.0, false],
+	"zajac": ["compact", 3.73, 1.61, 1.11, -0.74, 1.73, 0.32, 0.19, 0.06, 825.0, 94.0, 153.0, true],
+	"stolica_gt": ["coupe", 4.94, 1.96, 1.1, -0.72, 2.04, 0.62, 1.13, 0.34, 1820.0, 510.0, 248.0, false],
 }
 static var IDS := BASE_IDS + LOCAL_MODELS.keys()
 
@@ -287,9 +284,6 @@ static func torque_factor(x: float, idle: float, pk: float, red: float) -> float
 	return lerpf(1.0, 0.72, (c - pk) / (red - pk))
 
 
-# Game handling values, before the road scale pass. Columns are steering lock,
-# steering rate, tyre friction, rear grip multiplier, yaw inertia, brake force
-# per kg, shift duration, acceleration multiplier and driven axle (true = rear).
 const ROAD_TUNING := {
 	"brzdac":     [0.69, 3.65, 0.94, 1.01, 0.88, 8.3, 0.36, 1.03, true],
 	"bis":        [0.66, 3.43, 0.99, 1.04, 0.94, 8.7, 0.31, 1.10, true],
@@ -362,7 +356,6 @@ static func _road_tuning(id: String, s: Dictionary) -> void:
 	elif id in ["kant_k", "jamnik", "mazur_k", "szlak_x", "szlak"]:
 		p.merge({"stability": 2.15, "cornering_drag": 0.105}, true)
 	if id == "brzdac":
-		# 1.84 m wheelbase, narrow wheels. Keep contact patches on the visual axles.
 		s["cgf"] = 0.92
 		s["cgr"] = 0.92
 		s["cgh"] = 0.47
@@ -585,13 +578,11 @@ static func _coachwork(sp: Dictionary, b: Array, d: Array, liv: String, opt: Str
 			b.append(_b(x - 0.045, f + 0.045, r - 0.045, y, y + 0.044, {"r": 0.23, "top": "#e9dbad", "side": "chrome"}))
 			b.append(_b(0.03, nose + 0.26, hood[3], h, h + 0.045, metal))
 		"bosto":
-			# Raised rear cargo canopy and three transverse reinforcement bows.
 			b.append(_b(x + 0.017, f + 0.92, r, y, y + 0.183, {"r": 0.11, "in": [0.21, 0.05, 0.04], "top": "#cbc9bc"}))
 			for j in 3:
 				var z := f + 1.27 + j * 0.396
 				b.append(_b(x - 0.12, z, z + 0.06, y + 0.183, y + 0.213, metal))
 		"garbuska":
-			# Single split in the steeply swept rear glass.
 			var end: float = b[2]["z"][1]
 			for i in 12:
 				var t := float(i) / 12.0
@@ -1171,13 +1162,12 @@ static func _passenger(shape: Dictionary, mass: float, torque: float, grip: floa
 	return s
 
 
-# Add permanent equipment before body and axle scaling.
 static func _signature(id: String, s: Dictionary) -> void:
 	var b: Array = s["blocks"]
 	var black := {"side": "trim", "top": "trim"}
 	var silver := {"side": "chrome", "top": "chrome"}
 	match id:
-		"moto_old", "junak": # Sokol touring twin / Junak single
+		"moto_old", "junak":
 			var touring := id == "moto_old"
 			s["engine"] = {"cyl": 2 if touring else 1, "sound": "petrol"}
 			s["vmax_kmh"] = 102.0 if touring else 116.0
@@ -1188,28 +1178,28 @@ static func _signature(id: String, s: Dictionary) -> void:
 					b.append(_bx(x-0.085, x+0.085, 0.31, 0.72, 0.42, 0.69, {"r": 0.045, "top": "#69432c", "side": "#43291c"}))
 				if touring or side > 0.0:
 					b.append(_bx(x-0.036, x+0.036, -0.22, 0.78, 0.22, 0.3, silver))
-		"van_small": # Vito Mixto
+		"van_small":
 			b[1]["win"].append([-0.48, 0.68])
 			s["cargo"]["z0"] = 0.74
 			s["opts"] = []
-		"van": # Trafic III
+		"van":
 			b[1]["in"][0] = 0.86
 			b[2]["z"][0] = -1.24
 			b.append(_b(0.54, -3.015, -2.97, 0.58, 0.91, black))
-		"high_van": # Sprinter
+		"high_van":
 			for i in 4:
 				var x := -0.54 + i * 0.36
 				b.append(_bx(x-0.035, x+0.035, -0.4, 2.82, 2.6, 2.64, {"top": "paint"}))
-		"pickup": # Fullback double cab
+		"pickup":
 			for x: float in [-0.915, 0.915]:
 				b.append(_bx(x-0.07, x+0.07, -1.12, 1.12, 0.32, 0.39, silver))
 			b.append(_b(0.51, -2.67, -2.63, 0.67, 0.94, silver))
-		"tractor_old": # Ursus
+		"tractor_old":
 			b.append(_b(0.29, -1.67, -1.62, 0.71, 1.18, black))
 			for i in 6:
 				var y := 0.75 + i * 0.075
 				b.append(_b(0.27, -1.68, -1.66, y, y+0.021, silver))
-		"bus": # Solaris, three pairs of glazed doors
+		"bus":
 			for z: float in [-5.1, -0.4, 4.65]:
 				for offset: float in [-0.31, 0.31]:
 					var mid := z + offset
@@ -1250,7 +1240,6 @@ static func _local_model(id: String, row: Array) -> Dictionary:
 		"gz0": front, "gz1": rear, "gin": [row[6], row[7], 0.055 if utility else 0.105],
 		"r": row[8], "gr": minf(0.13, row[8]), "win": windows, "belt": belt,
 		"chrome": classic, "bonnet": 0.058 if classic else 0.025, "boot": 0.035}
-	# Vary the greenhouse footprint before computing window, roof and door anchors.
 	match id:
 		"mewa", "kropla", "garbuska":
 			shape["gr"] = 0.226
@@ -2028,7 +2017,6 @@ static func _scale_values(values: Array, k: float) -> void:
 		values[i] = float(values[i]) * k
 
 
-# Keep the collision footprint, wheelbase, trim and opening panels in the same units.
 static func _size_road_body(sp: Dictionary, k: float) -> void:
 	for key in ["W", "L", "track", "cgf", "cgr", "roof_w"]:
 		sp[key] *= k

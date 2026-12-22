@@ -74,7 +74,6 @@ func step(want_dir: Vector2, want_speed: float, dt: float, strafe := false) -> V
 	var desired := Vector2.ZERO
 	if want_dir.length_squared() > 0.0001 and want_speed > 0.01:
 		var dir := want_dir.normalized()
-		# A weapon fixes the torso. Foot speed is independent of its heading.
 		if strafe:
 			return approach(dir * want_speed, dt)
 		var target := atan2(-dir.x, -dir.y)

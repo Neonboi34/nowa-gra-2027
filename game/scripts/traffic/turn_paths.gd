@@ -10,7 +10,6 @@ const GOOD := 0.02
 const MERGE_MAX := 18.0
 const ROAD_TRIES := 10
 
-# RoadNetwork owns its turn cache, including on the background copy.
 var _network: WeakRef
 var net: RoadNetwork:
 	get:

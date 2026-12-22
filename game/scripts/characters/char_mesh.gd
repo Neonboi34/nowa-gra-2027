@@ -594,8 +594,6 @@ func _box(bone: int, c: Vector3, size: Vector3, col: Color) -> void:
 		_tri(o - du - dv, o + du - dv, o + du + dv, col2, col2, col2, bone, n)
 		_tri(o - du - dv, o + du + dv, o - du + dv, col2, col2, col2, bone, n)
 
-# Profiles use anatomical height, half-width, front and back depths,
-# and an optional lateral displacement. All dimensions are in metres.
 func _profile(bone: int, x: float, rows: Array, color: Color, count := 8, flat := 1.0) -> void:
 	count += 4 if count >= 8 else 2
 	var prev := PackedVector3Array()
@@ -645,7 +643,6 @@ func _outfit(l: CharLook) -> void:
 	if l.lower == CharLook.Lower.SKIRT:
 		_profile(HIPS, 0, [[0.587, 0.214, 0.18, 0.167], [0.78, hip+0.026, 0.137, 0.16],
 			[0.948, hip+0.01, 0.11, 0.141], [1.046, waist, front, 0.099]], l.trousers, 12)
-	# A single continuous surface from hem to trapezius.
 	_profile(SPINE, 0, [[hem, width, depth, 0.161 if coat else 0.122],
 		[0.937 if coat else 1.021, hip+0.024 if coat else waist+0.018, depth, 0.153 if coat else 0.119],
 		[1.044, waist+0.016, front+0.012, 0.116], [1.107, waist, front, 0.098],
@@ -655,7 +652,6 @@ func _outfit(l: CharLook) -> void:
 	_profile(SPINE, 0, [[hem-0.009, width+0.001, depth+0.002, 0.163 if coat else 0.124],
 		[hem+0.019, width+0.002, depth+0.003, 0.164 if coat else 0.125]], l.jacket.darkened(0.24), 12)
 	if coat:
-		# Folded lapels follow the same chest and spine weights as the coat.
 		var chest_depth := 0.144 if l.fem else 0.129
 		for side: int in [-1,1]:
 			_profile(SPINE, 0, [[1.179,0.006,front*0.99,-front*0.87,side*0.009],

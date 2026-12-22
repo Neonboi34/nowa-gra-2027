@@ -114,7 +114,6 @@ static func side_free(rig: Node3D, v: Vehicle, s: float, urgent_exit: bool) -> b
 
 static func choose_side(rig: Node3D, v: Vehicle, urgent_exit: bool) -> float:
 	var first := door_side(v)
-	# A stationary two-wheeler settles on its leaning side once the rider lets go.
 	if v.two_wheel and not urgent_exit and v.roll != null:
 		first = -1.0 if v.roll.phi > 0.005 else 1.0
 	for s: float in [first, -first]:

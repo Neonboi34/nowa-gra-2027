@@ -376,8 +376,6 @@ func snap() -> void:
 		_place(Vector2.ZERO, 0.0, true)
 
 
-# Check the actual boom after zoom, follow lag and look-ahead. The broad
-# neighbourhood scan alone can miss a facade between its sample distances.
 func _building_limit(actor: Vector3, eye: Vector3) -> float:
 	var span := Vector2(eye.x - actor.x, eye.z - actor.z)
 	var length := span.length()
@@ -393,7 +391,6 @@ func _building_limit(actor: Vector3, eye: Vector3) -> float:
 			continue
 		var roof := Terrain.height(point.x, point.y) + h + 1.0
 		if roof > lerpf(actor.y, eye.y, t):
-			# Stay on the player's side even when the roof exceeds boom length.
 			var gap := maxf(length * (i - 1.0) / steps - 2.1, 0.0)
 			return gap
 	return INF
@@ -421,8 +418,6 @@ func _place(shake_off: Vector2, delta := 0.0, instant := false) -> void:
 		var offset := eye - actor
 		var span := Vector2(offset.x, offset.z).length()
 		if span > 0.001:
-			# Scale the complete horizontal offset so lateral lag cannot push
-			# the corrected eye back across a corner.
 			var ratio := minf(limit / span, 1.0)
 			var required := rad_to_deg(acos(cos(deg_to_rad(pitch)) * ratio)) if ratio < 1.0 else 0.0
 			_clearance_pitch = maxf(required, _clearance_pitch - 32.0 * delta)
@@ -433,7 +428,6 @@ func _place(shake_off: Vector2, delta := 0.0, instant := false) -> void:
 				eye.y += _dist * (sin(deg_to_rad(_clearance_pitch)) - sin(deg_to_rad(-pitch)))
 	else:
 		_clearance_pitch = 0.0
-	# Check the final eye even at vertical pitch, where the boom has no XZ span.
 	if target and not interior and not _flying:
 		var needed := Sight.camera_lift(eye)
 		_roof_lift = maxf(needed, move_toward(_roof_lift, 0.0, 12.0 * delta))
@@ -579,7 +573,6 @@ func _camera_step(delta: float) -> void:
 	var speed := Vector2(v.linear_velocity.x, v.linear_velocity.z).length() if driving else 0.0
 	var cruise := smoothstep(3.0, 22.0, speed)
 	if driving:
-		# Open the view along a straight road. Recover peripheral vision in tight turns.
 		var turn := smoothstep(0.22, 1.05, absf(v.angular_velocity.y))
 		var backing := smoothstep(0.0, 3.0, v.linear_velocity.dot(v.global_basis.z))
 		var desired := lerpf(lerpf(-46.0, -40.0, cruise), -57.0, maxf(turn, backing))
@@ -620,7 +613,6 @@ func _camera_step(delta: float) -> void:
 	want_h = minf(want_h, cap)
 	_height = lerpf(_height, want_h, 1.0 - exp(-(height_sharpness * (0.8 if ac else 1.0)) * delta))
 	var ahead := Vector3(vel.x, 0, vel.z) * lead_k
-	# Limit displacement at close zoom, including the transition out of a car.
 	var framing := CHASE_AHEAD if v else 0.035
 	if driving:
 		framing = lerpf(0.06, CHASE_AHEAD, cruise) * (1.0 - smoothstep(0.0, 3.0, vel.dot(v.global_basis.z)))
@@ -678,7 +670,6 @@ static func chase_goal_for(vel: Vector2, fwd: Vector2, cur_deg: float, goal_deg:
 
 static func spring_angle(cur: float, vel: float, goal: float, omega: float, delta: float) -> Vector2:
 	var d := wrapf(goal - cur, -180.0, 180.0)
-	# Exact critically damped solution, in degrees and seconds.
 	var decay := exp(-omega * delta)
 	var c := vel - omega * d
 	return Vector2(cur + d + (c * delta - d) * decay, (vel - omega * c * delta) * decay)
@@ -729,7 +720,6 @@ func _chase_yaw_step(delta: float) -> void:
 		var player := target as Player
 		if not _follow_stride(player, delta):
 			return
-		# Wall sliding must not steer the view.
 		vel = player.move_intent.normalized() * player.walk_speed
 	elif target is CharacterBody3D:
 		var b := target as CharacterBody3D
@@ -737,7 +727,6 @@ func _chase_yaw_step(delta: float) -> void:
 	var omega := CHASE_OMEGA_VEH if v else CHASE_OMEGA_FOOT
 	_chase_goal = chase_goal_for(vel, fwd, _yaw, _chase_goal, v != null, false)
 	if v and not (v is Aircraft) and not fwd.is_zero_approx():
-		# Pick the closer rear quarter once. Swapping shoulders mid-turn is disorienting.
 		var heading := rad_to_deg(atan2(-fwd.x, -fwd.y))
 		if _drive_side == 0.0:
 			_drive_side = -1.0 if wrapf(_yaw - heading, -180.0, 180.0) < 0.0 else 1.0

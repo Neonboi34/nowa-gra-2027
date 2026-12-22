@@ -231,8 +231,6 @@ func _peds_step(delta: float) -> void:
 	_resolve_contacts()
 
 
-# Run after movement, including reactions and fleeing between crowd planning ticks.
-# Sweep along X so separated walkers never need a distance or terrain check.
 func _resolve_contacts() -> void:
 	var active: Array[Pedestrian] = []
 	for ped: Pedestrian in peds:

@@ -22,8 +22,6 @@ func map(raw: Vector2, view_yaw: float, now := -1) -> Vector2:
 		_raw = Vector2.ZERO
 		_yaw = view_yaw
 		return Vector2.ZERO
-	# A fresh key combination uses the screen axes. While steering gradually,
-	# let the camera catch up only in proportion to deliberate stick travel.
 	var turn := absf(_raw.angle_to(raw)) if _held else 0.0
 	if not _held or turn >= HARD_TURN:
 		_yaw = view_yaw

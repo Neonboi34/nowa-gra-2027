@@ -61,8 +61,6 @@ func _run() -> void:
 			continue
 		var data: Dictionary = json
 		var records: Array = data.get("sites", [])
-		# The bundled testbed has standalone shops only. Exercise a shopfront
-		# in memory there, keeping explicit generated-region audits strict.
 		if testbed and walls == 0 and not records.is_empty() and not data.has("site_walls"):
 			data["site_walls"] = [[10, 20, 20, 20, 0, 3.2, "pharmacy", 0]]
 			print("Added one test shopfront in memory to ", file)

@@ -289,7 +289,6 @@ static func _branch(st: TreeSurface, start: Vector3, end: Vector3, base: float, 
 		_face(st, lo, lo_next, hi_next, dark, dark, light)
 		if tip > 0.0:
 			_face(st, lo, hi_next, hi, dark, light, light)
-		# Interpolate around the taper without smoothing the end grain.
 		if sides >= 6 and tip > 0.0:
 			var taper := axis * ((base - tip) / start.distance_to(end))
 			var n0 := (u + taper).normalized()
@@ -312,7 +311,6 @@ static func _branch(st: TreeSurface, start: Vector3, end: Vector3, base: float, 
 static func _stem(st: TreeSurface, kind: int, fork: Vector3, tip: float, bark: Color = BARK) -> Vector3:
 	var radius: float = TRUNK_RADII[kind]
 	var collar := Vector3.UP * minf(0.38, fork.y * 0.46)
-	# Reserve the 800 triangle canopy budget for dense deciduous species.
 	var sides := 10 if kind in [PINE, SPRUCE, SAPLING, DEAD, ROWAN, ALDER] else 6
 	_branch(st, Vector3.ZERO, collar, radius * 1.65, radius, bark, sides)
 	_branch(st, collar, fork, radius, tip, bark, sides, kind == BIRCH, kind in [OAK, FRUIT, WILLOW, DEAD])

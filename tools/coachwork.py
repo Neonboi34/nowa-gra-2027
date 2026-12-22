@@ -28,7 +28,6 @@ def face(role, points, hint, panel=False):
 
 def box(role, x, y, z, width, length, height, panel=False):
     center = Vector((x,y,z))
-    # Cut the edges of substantial fittings, leaving thin badges and seals flat.
     dims = (width,length,height)
     if min(dims) >= .033 and max(dims) >= .105:
         from itertools import product
@@ -77,7 +76,6 @@ def ellipse(role, x,y,z, rx,rz, tilt=0):
 
 
 def lamp_bucket(x,y,z,rx,rz,tilt):
-    # Taper the lamp surrounds into the wings, including the hidden side.
     direction = 1 if y>0 else -1
     for i in range(20):
         pts = []
@@ -98,7 +96,6 @@ def interp(rows,y):
     return rows[-1][1:]
 
 
-# Longitudinal stations: distance, half beam, shoulder height, crown.
 def hull(stations, axle, radius, opening, arch):
     start,end = opening
     ys = {start,end,*[s[0] for s in stations]}
@@ -112,7 +109,6 @@ def hull(stations, axle, radius, opening, arch):
         arc = sqrt(max(0,1-d*d))
         low = .35 + (radius+.035)*arc
         flare = arch*arc
-        # Rolled wheel opening, shallow swage and a radiused shoulder.
         outer = w+flare
         lip = .018*arc
         outer -= lip
@@ -147,12 +143,10 @@ def hull(stations, axle, radius, opening, arch):
             box(T,side*w,y,(h+.32)/2,.009,.012,h-.48)
 
 
-# Each roof station specifies the roof edge and corresponding belt point.
 def cabin(rows, roof_roles, side_roles, door_indices):
     for side in (-1,1):
         def rails(row):
             y,w,z,base,bw,h = row
-            # Crown and rolled rain rail. Bow the side glass between its seals.
             roof = [(side*w*t,y,z+dz) for t,dz in
                     [(0,.055),(.4,.052),(.72,.043),(.88,.031),(.96,.017),(1,0)]]
             belt = (side*bw,base,h)
@@ -163,7 +157,6 @@ def cabin(rows, roof_roles, side_roles, door_indices):
         for i,(r0,r1) in enumerate(zip(rows,rows[1:])):
             a,b = rails(r0),rails(r1)
             if i == 0 and side == 1:
-                # The parked blades sit on the first strip of the front glass.
                 windscreen_rows.extend([a[:6], b[:6]])
             for k in range(len(a)-1):
                 moving = i in door_indices and k>=5
@@ -192,7 +185,6 @@ def strip(role, start, end, size, panel=False):
 
 
 def small():
-    # Early rear-engined two-door: narrow shoulders, flat nose, almost upright tail.
     hull([(-1.68,.652,.821,.857),(-1.627,.731,.864,.902),(-1.47,.767,.887,.932),
           (-1.04,.778,.924,.974),(-.61,.785,.945,1.003),(.533,.785,.945,1.003),
           (1.09,.781,.946,.994),(1.541,.757,.918,.971),(1.684,.681,.882,.933)],
@@ -203,7 +195,6 @@ def small():
            (.594,.617,1.53,.61,.644,.989),(1.01,.611,1.511,1.196,.641,.986),
            (1.157,.601,1.469,1.462,.617,.969),(1.503,.622,.968,1.503,.622,.968)],
           [G,P,P,P,P,P,P,P,G],[P,P,G,T,G,P,G,P,P],range(1,5))
-    # Recessed front luggage lid, stainless strips and a small central badge.
     for s in (-1,1):
         for x,y,z,x2,y2,z2 in [(.534,-1.62,.907,.56,-1.47,.932),
                                (.56,-1.47,.932,.573,-1.04,.974),
@@ -216,7 +207,6 @@ def small():
         if s<0:
             strip(T,(-.65,-.557,.997),(-.65,.529,.997),.018,True)
         strip(T,(s*.652,.611,.998),(s*.646,1.199,.99),.016)
-        # Long pressed side crease, divided at both door edges.
         for lo,hi,panel in [(-1.396,-.61,False),(-.61,.533,True),(.533,1.45,False)]:
             if panel and s>0:
                 continue
@@ -231,7 +221,6 @@ def small():
         box(T,s*.573,1.689,.712,.194,.039,.296)
         box('amber',s*.573,1.718,.796,.161,.022,.091)
         box('red',s*.573,1.718,.66,.161,.022,.157)
-        # Slanted extractor grilles in the C-pillars.
         for i in range(7):
             y = 1.314-i*.027
             x = s*(.643-i*.0038)
@@ -264,7 +253,6 @@ def roundback():
            (.933,.669,1.914,1.126,.728,1.249),(1.008,.643,1.844,1.4,.686,1.221),
            (1.48,.64,1.474,1.558,.675,1.204),(1.77,.673,1.178,1.77,.673,1.178)],
           [G,G,G,P,P,P,P,P,P,P,P,G,G],[P,G,G,P,G,G,G,G,T,G,P,P,P],range(1,8))
-    # Bulging wings sweep over the wheels and taper into the running boards.
     for s in (-1,1):
         for end in (-1,1):
             box(D,s*.568,end*1.422,.68,.052,1.165,.631)
@@ -307,7 +295,6 @@ def phoenix():
            (.895,.739,1.701,.947,.912,1.089),(1.175,.71,1.602,1.637,.881,1.11),
            (1.996,.843,1.108,1.996,.843,1.108)],
           [G,P,P,P,P,G],[P,P,G,T,P,G],range(1,3))
-    # Recessed quad lamps, twin nostrils, shaker and full-width rear aerofoil.
     for s in (-1,1):
         box(D,s*.646,-2.82,.805,.502,.051,.23)
         for x in (.534,.756):
@@ -329,7 +316,6 @@ def phoenix():
     box(P,0,-1.49,1.199,.422,.684,.052)
     for i in range(3):
         box(D,0,-1.719+i*.089,1.228,.34,.048,.009)
-    # A geometric rising sun with swept rays, inlaid on the bonnet.
     def inlay(pts):
         face('gold',[(x,y,1.092+.048*(y+1.75)-.046*abs(x)) for x,y in pts],(0,0,1))
     for s in (-1,1):
@@ -345,7 +331,6 @@ def build(name, fn, paint):
     windscreen_rows = []
     groups = [[],[]]
     layout = fn()
-    # Interior door cards and the inside face of the glass remain visible when open.
     for role,points in groups[1].copy():
         if role in (P,G,T):
             groups[1].append((G if role==G else T,[(x+.016,y,z) for x,y,z in reversed(points)]))
@@ -404,7 +389,6 @@ def hatch_ii():
            (1.282,.71,1.905,1.486,.781,1.16),(1.63,.697,1.867,1.92,.777,1.16),
            (1.714,.695,1.816,2.095,.755,1.146),(2.1,.756,1.145,2.1,.756,1.145)],
           [G,P,P,P,P,P,P,P,G],[P,P,G,T,G,T,G,P,P],range(1,3))
-    # Twin red edging and a black roof spoiler distinguish the early hot hatch.
     for side in (-1,1):
         for y1,h1,y2,h2 in [(-.349,1.951,.297,1.981),(.297,1.981,1.171,1.967),
                               (1.171,1.967,1.604,1.923)]:
@@ -444,7 +428,6 @@ def touring_sedan():
            (1.084,.709,1.855,1.436,.823,1.201),(1.173,.704,1.801,1.78,.811,1.207),
            (1.928,.803,1.207,1.928,.803,1.207)],
           [G,P,P,P,P,P,P,G],[P,P,G,T,G,G,P,P],range(1,3))
-    # Small forward sunroof and a chrome edge on the sedan's short trunk.
     for side in (-1,1):
         for x1,x2,color,off in [(0,.519,T,.005),(0,.48,G,.012)]:
             face(color,[(side*x,y,1.947+(y+.392)*.1016-x*.023+off) for x,y in
@@ -506,7 +489,6 @@ def mewa_sport():
 
 
 def long_roof(model):
-    # Half length, half width, axle, hinge, latch, belt, roof, rear rake.
     end,w,ax,a,b,h,z,rake = {
         'klin': (2.407,1.016,1.485,-.934,.235,1.157,1.964,.442),
         'szlak': (2.636,1.003,1.627,-1.055,.185,1.112,1.985,.287),
@@ -534,7 +516,6 @@ def long_roof(model):
            (end-.094,u-.078,h+rise+.024,end-.094,u-.078,h+rise+.024)],
           [G,P,P,P,P,P,P,P,G],[P,P,G,T,G,P if hatch else T,P if hatch else G,P,P],range(1,3))
     if model=='szlak_x':
-        # Long dark panorama fitted between the raised silver runners.
         for lo,hi in [(.082,.867),(.951,1.654)]:
             box(T,0,(lo+hi)/2,z+.057,1.176,hi-lo,.027)
             box(G,0,(lo+hi)/2,z+.072,1.094,hi-lo-.081,.011)
@@ -580,7 +561,6 @@ def long_roof(model):
                 box(T,-w,(a+b)/2,.774,.025,b-a-.013,.061,True)
 
 
-# Series 4-13. Each row specifies fascia, rear lights, body colour and trim.
 series = {
     4: [('bis','slat','stack','d47b26','vents'), ('piatka','square','block','b53231','rubber'), ('szostka','oval','arc','e3bb2c','lip')],
     5: [('tik','square','stack','58a190','rubber'), ('lipa','slat','block','266892','rubber'), ('zajac','round','block','de8c32','bright')],
@@ -704,8 +684,6 @@ def fascia(model, nose, lamps, end, w, h):
     box('white',0,end+.047,.761,.483,.021,.113)
 
 
-# Changes to shoulder height, roof edge, roof inset, rear rise and nose drop.
-# Each profile also sets the roof finish and the hardware visible from above.
 profiles = {
     'bis':        (-.060,-.245,.194,.000,.128,'gutter','slots'),
     'piatka':     (-.024,-.115,.186,.035,.115,'fabric','rib'),
@@ -746,7 +724,6 @@ def roof_load(model, start, peak, z, v):
             box('#99643b',i*.164,mid,z+.154,.124,peak-start-.244,.039)
         return
     if model=='mis':
-        # Shallow expedition basket with a horizontal spare on the right.
         for x in (-.57,.57):
             box(T,x,mid,z+.142,.046,1.176,.059)
         for i in range(-2,3):
@@ -773,7 +750,6 @@ def roof_load(model, start, peak, z, v):
             box('#c96c2d',-.41,y,z+.264,.496,.065,.028)
         return
     if model=='bursztyn':
-        # Asymmetric long cargo pod with a low nose.
         for y in (mid-.491,mid+.491):
             box(T,0,y,z+.109,v*2-.037,.081,.049)
         rows = [(-1.025,.203,.149),(-.727,.421,.261),(.036,.466,.331),
@@ -792,8 +768,6 @@ def roof_load(model, start, peak, z, v):
 
 
 def greenhouse(model,rows,roles,sides):
-    # Plan view of the cabin. The belt stays at the door, only the upper frame moves.
-    # Offsets describe the header, B-pillar and rear crown widths respectively.
     taper = {
         'bis':(.025,.003,.073), 'piatka':(.005,0,.008), 'szostka':(.047,.012,.104),
         'tik':(.013,.029,.016), 'lipa':(.027,0,.038), 'zajac':(.011,.005,.024),
@@ -811,11 +785,9 @@ def greenhouse(model,rows,roles,sides):
     for i,(y,w,z,base,bw,h) in enumerate(rows):
         t = (y-first)/(last-first)
         width = center+(front-center)*max(0,1-2*t)**2+(rear-center)*max(0,2*t-1)**2
-        # Round the corners of the glass, preserving the zero-height end stations.
         inset = width*min(1,max(0,(z-h)*2.5))
         rows[i] = (y,w-inset,z,base,bw,h)
     if model=='plus':
-        # Tall rounded centre, falling away at both ends.
         for i in range(1,len(rows)-1):
             y,w,z,base,bw,h = rows[i]
             rows[i] = (y,w,z+.109-.298*((y-.235)/1.397)**2,base,bw,h)
@@ -846,7 +818,6 @@ def greenhouse(model,rows,roles,sides):
 
 
 def roof_details(model, rows, finish, start, peak, z, v):
-    # Lay sunroofs and longitudinal ribs directly on the two roof slopes.
     roof = [row[:3] for row in rows[1:-1]]
     def panel(role, x1,x2,y1,y2,offset):
         def at(x,y):
@@ -918,7 +889,6 @@ def roof_details(model, rows, finish, start, peak, z, v):
 
 def equipment(model, detail, profile, ax, radius, a,b,w,h):
     end = profile[-1][0]
-    # Follow the crown of the bonnet, rather than clipping through on steep noses.
     def bonnet(x,y):
         width,_,crown = interp(profile,y)
         return (x,y,crown-.014*abs(x)/(.48*width)+.009)
@@ -986,7 +956,6 @@ def equipment(model, detail, profile, ax, radius, a,b,w,h):
 
 
 def stolica_gt():
-    # Long hood, tucked waist, flared rear quarters, short swept cabin.
     hull([(-2.76,.759,.845,.923),(-2.665,.948,.934,1.006),
           (-2.404,1.033,1.026,1.055),(-1.72,1.092,1.133,1.104),
           (-1.046,1.024,1.038,1.118),(-.755,1.02,1.032,1.115),
@@ -1005,12 +974,10 @@ def stolica_gt():
            (1.73,.516,1.391,1.971,.826,1.235),
            (2.049,.541,1.196,2.049,.541,1.196)],
           [G,G,P,P,P,P,G,G,G],[P,P,P,G,G,P,P,P,P],range(2,5))
-    # A chrome spine divides the rear glass. The two fenders stay above the hood.
     for y,z,y2,z2 in [(.802,1.794,1.106,1.716),(1.106,1.716,1.73,1.454),
                        (1.73,1.454,2.05,1.26)]:
         strip(P,(0,y,z),(0,y2,z2),.089)
         strip(C,(0,y,z+.045),(0,y2,z2+.045),.017)
-    # Raised power bulge narrowing towards the grille.
     for side in (-1,1):
         sections = [(-2.562,.11,1.032,1.042),(-2.08,.264,1.084,1.18),
                     (-1.54,.327,1.117,1.232),(-.894,.432,1.122,1.136)]
@@ -1020,13 +987,11 @@ def stolica_gt():
                     (side*(ww+.105),yy,bb-.026),(side*ww,yy,tt-.009)],(side,0,1))
         for i in range(3):
             strip(D,(side*.431,-1.7+.111*i,1.123),(side*.751,-1.82+.111*i,1.155),.046)
-        # Recessed scallop behind the front tyre.
         face(T,[(side*1.04,-1.116,.954),(side*1.028,-.822,.921),
                 (side*1.028,-.822,.533),(side*1.046,-1.11,.708)],(side,0,0))
         for i in range(3):
             strip(C,(side*1.048,-1.074,.909-i*.078),(side*1.035,-.85,.88-i*.106),.021)
         strip(C,(side*.632,.063,1.748),(side*.607,.697,1.765),.023)
-        # Large round headlamps on raised shoulders, outside a low oval grille.
         x = side*.752
         lamp_bucket(x,-2.712,.896,.207,.19,.27)
         for role,depth,r in [(C,-2.745,.179),(T,-2.759,.155),('light',-2.778,.129)]:
@@ -1050,7 +1015,6 @@ def stolica_gt():
 
 
 def morawa_rs():
-    # Five-door liftback. Short nose, upright glasshouse, triangular quarter lights.
     hull([(-2.646,.902,.98,1.02),(-2.502,1.012,1.005,1.092),
           (-1.638,1.031,1.099,1.186),(-1.071,1.042,1.154,1.218),
           (.056,1.042,1.174,1.241),(1.031,1.041,1.203,1.27),
@@ -1067,7 +1031,6 @@ def morawa_rs():
            (1.35,.711,1.81,2.11,.839,1.28),
            (2.287,.813,1.29,2.287,.813,1.29)],
           [G,P,T,T,T,T,T,P,G],[P,P,G,T,G,T,G,P,P],range(1,3))
-    # Body-coloured roof rails framing the black centre and a low kick-up at the tail.
     red = '#d42b2d'
     for s in (-1,1):
         for a,b in [((.764,-.544,1.92),(.774,.035,1.976)),
@@ -1081,7 +1044,6 @@ def morawa_rs():
                 continue
             box(T,s*1.039,(lo+hi)/2,.462,.056,hi-lo-.012,.119,moving)
             box(red,s*1.071,(lo+hi)/2,.48,.012,hi-lo-.012,.031,moving)
-        # Headlight blades and separate lower corner ducts.
         face('light',[(s*x,-2.675,z) for x,z in
                        [(.491,.942),(.912,.998),(.887,.883),(.582,.847)]],(0,-1,0))
         box('amber',s*.858,-2.68,.846,.137,.025,.038)
@@ -1106,8 +1068,6 @@ def morawa_rs():
 
 
 def shape_overhangs(model, end, axle):
-    # Taper the wings, grille, lenses and trim together beyond the wheel centres.
-    # No vertex of the door or its pivot is affected.
     tapers = {
         'szostka': (.097,.094), 'plus': (.167,.142), 'beskid': (.187,.063),
         'kropka': (.121,.039), 'fala': (.084,.163), 'fala_s': (.084,.047),
@@ -1130,7 +1090,6 @@ def shape_overhangs(model, end, axle):
 def fleet_body(row, model, nose, lamps, trim):
     style,length,width,roof,front,rear,slope,rake,corner = row[:9]
     end,w,ax = length*.57-.038,width*.57,length*.3477
-    # VehicleModels._lift scales tyre radius by half the increase in body height.
     radius = max(.25,min(.32,width*.17))*1.50825+.046
     coupe = style=='coupe'
     long_door = coupe or style in ('mini','vent') or model in ('beskid','zajac')
@@ -1149,7 +1108,6 @@ def fleet_body(row, model, nose, lamps, trim):
           (ax,w,h+rise,h+rise+.061),(end-.174,w-.015,h+rise,h+rise+.061),
           (end,w-.105,h-.019,h+.037)]
     hull(profile,ax,radius,(a,b),.044 if coupe else .029)
-    # The roof and sill have separate longitudinal stations for raked pillars.
     base = min(end-.096,rear*1.14)
     peak = max(b+.37,base-rake*1.14)
     start = min(a+slope*1.14,b-.386)
@@ -1197,15 +1155,12 @@ def fleet_body(row, model, nose, lamps, trim):
                  (base,u-.066,sill,base,u-.066,sill)])
     sides.extend([G,P,P])
     if model in ('luk','smuga','grot','zar_am'):
-        # Round the transition into the rear glass and taper the C-pillars.
         rows[-3] = (peak-.144,v-.031,z-.078,base-.481,u-.038,belt+rise)
         rows[-2] = (peak,v-.055,z-.164,base-.168,u-.067,belt+rise)
     if model in ('plus','szostka','fala','smuga','luk','kropka'):
-        # Higher waist behind the front doors and smaller quarter lights.
         r = rows[-3]
         rows[-3] = (r[0]-.038,r[1]-.016,r[2]-.044,r[3]-.118,r[4],r[5]+.097)
     if rounded:
-        # Curve the windscreen into a narrower header and bow the rear glass.
         rows[1] = (start-.068,v-.021,z-.146,a,u,belt)
         rows[2] = (start+.039,v,z-.061,a+.079,u,belt)
         if model=='smuga':
@@ -1227,7 +1182,6 @@ def fleet_body(row, model, nose, lamps, trim):
         door_indices = range(2,4)
     greenhouse(model,rows,roof_roles,sides)
     cabin(rows,roof_roles,sides,door_indices)
-    # Close the painted shoulder beneath the rising rear quarter window.
     for r,t in zip(rows[door_indices.stop:],rows[door_indices.stop+1:]):
         for side in (-1,1):
             def waist(station):
@@ -1281,7 +1235,6 @@ def fleet_body(row, model, nose, lamps, trim):
         box(P,0,end-.128,h+.218,1.79*w,.207,.064)
     if model in ('luk','perla','bawaria','smuga'):
         for side in (-1,1):
-            # Window surround split at the moving door.
             for index in range(door_indices.start, len(rows)-2):
                 moving = index in door_indices
                 if moving and side>0:

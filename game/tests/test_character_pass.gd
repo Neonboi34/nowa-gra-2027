@@ -57,7 +57,6 @@ func _support_test(body: CharBody, fps: int, speed: float) -> bool:
 			continue
 		for i in 2:
 			var cycle := fposmod(body._phase / TAU + 0.5 * i, 1.0)
-			# Only measure the flat part of support, between heel roll and push-off.
 			var progress := cycle / (0.615 if speed < 2.0 else 0.346)
 			if progress < 0.23 or progress > 0.63:
 				contacts[i] = Vector3.INF

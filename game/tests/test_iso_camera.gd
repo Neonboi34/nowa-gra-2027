@@ -53,7 +53,6 @@ func _run() -> void:
 	quit(0 if failures == 0 else 1)
 
 
-# Camera cooldowns advance with game time, even in fixed-FPS test runs.
 func _sim_msec() -> int:
 	return roundi(Engine.get_physics_frames() * 1000.0 / Engine.physics_ticks_per_second)
 

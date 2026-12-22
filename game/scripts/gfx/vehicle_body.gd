@@ -85,9 +85,7 @@ static func mesh(model_id: String, livery: String = "", variant: int = 0) -> Arr
 	return m
 
 
-# Hinge and latch stations in game units, measured on the Blender door.
 const COACHWORK := {
-	# Series number for models with hinge dimensions embedded in the door.
 	"bis": 4, "piatka": 4, "szostka": 4,
 	"tik": 5, "lipa": 5, "zajac": 5,
 	"beskid": 6, "plus": 6, "mis": 6,
@@ -128,7 +126,6 @@ static func _coachwork_meshes(id: String, layout: Dictionary) -> Dictionary:
 			colors.append(role_color("#cf923d" if role == "gold" else role, 1.0, 0.0))
 		var buffers := [PackedVector3Array(), PackedVector3Array(), PackedColorArray()]
 		var corners := {}
-		# Swapping Blender Y/Z gives Godot clockwise front faces.
 		for f: Array in part["faces"]:
 			var role: String = part["roles"][int(f[0])]
 			var a := points[int(f[1])]
@@ -144,13 +141,11 @@ static func _coachwork_meshes(id: String, layout: Dictionary) -> Dictionary:
 			_tri(buffers[0], buffers[1], buffers[2], a, b, c, colors[int(f[0])], Vector3.ZERO)
 			if first == buffers[0].size():
 				continue
-			# Group only corners that share both a Blender vertex and finish.
 			for j in 3:
 				var key := Vector2i(int(f[j+1]), int(f[0]))
 				if not corners.has(key):
 					corners[key] = []
 				corners[key].append(first + j)
-			# Curved glass spans several rows. Avoid a new seal on each triangle.
 			if role == "glass":
 				for j in 3:
 					buffers[2][-1-j] = colors[int(f[0])]
@@ -163,7 +158,6 @@ static func _coachwork_meshes(id: String, layout: Dictionary) -> Dictionary:
 					rail.append(Vector3(p[0], p[2], p[1]))
 				rails.append(rail)
 			_wipers(buffers, rails[0], rails[1])
-			# Keep seats and the dashboard inside the narrower glass area of coupes.
 			_cabin_furniture(layout, buffers, 0.79 if id in ["stolica_gt", "luk", "grot", "zar_am", "stratos"] else 1.0)
 		layout["body" if i == 0 else "door"] = _surface(buffers[0], buffers[1], buffers[2])
 	layout["lenses"] = {}
@@ -188,7 +182,6 @@ static func _coachwork_meshes(id: String, layout: Dictionary) -> Dictionary:
 	return layout
 
 
-# Corner angle weighting keeps diagonal splits invisible on long, thin panels.
 static func _smooth_panels(points: PackedVector3Array, normals: PackedVector3Array, corners: Dictionary) -> void:
 	var flat := normals.duplicate()
 	for group: Array in corners.values():
@@ -211,7 +204,6 @@ static func _smooth_panels(points: PackedVector3Array, normals: PackedVector3Arr
 # The moving panel uses the original paint and window geometry of the cabin.
 static func entry_meshes(model_id: String, livery: String, variant: int) -> Dictionary:
 	var key := "%s|%s|%d" % [model_id, livery, variant]
-	# Paint variants share the same exported shell and door.
 	if model_id in COACHWORK:
 		key = model_id
 	if _entry_cache.has(key):
@@ -247,7 +239,6 @@ static func _cabin_furniture(layout: Dictionary, shell: Array, inset := 1.0) -> 
 	var half := absf(hinge.x) * inset
 	var depth := float(layout["rear"]) - hinge.z
 	var height := float(layout["top"]) - hinge.y
-	# Local coordinates relative to the opening, including the inner sill.
 	for part in [
 		[-0.96, 0.96, 0.0, 1.0, 0.01, 0.06, "dark"],
 		[-0.89, 0.89, 0.01, 0.21, 0.26, 0.49, "trim"],
@@ -343,7 +334,6 @@ static func _tri(verts: PackedVector3Array, norms: PackedVector3Array, cols: Pac
 	norms.append(n)
 	norms.append(n)
 	norms.append(n)
-	# Vertical glazing uses G as a marker and B for height within the pane.
 	if col.a < 0.3 and (a.y != b.y or a.y != c.y):
 		var low := minf(a.y, minf(b.y, c.y))
 		cols.append(Color(col.r, 1.0, float(a.y > low), col.a))
@@ -473,7 +463,6 @@ static func _block(b: Dictionary, verts: PackedVector3Array, norms: PackedVector
 	var side_role: String = b.get("side", "paint")
 	var cx := (x0 + x1) * 0.5
 	var front_role: String = b.get("front", side_role)
-	# Side glazing (including bus doors) also sets the fallback front role.
 	if b.get("front") == "glass" and b.get("wipers", true):
 		_wipers([verts, norms, cols],
 			PackedVector3Array([Vector3(cx, y0, z0), Vector3(x1-r, y0, z0)]),
@@ -529,7 +518,6 @@ static func _block(b: Dictionary, verts: PackedVector3Array, norms: PackedVector
 			_tri(verts, norms, cols, cen, Vector3(top[i].x, y1, top[i].y), Vector3(top[j].x, y1, top[j].y), tcol, Vector3.UP)
 
 
-# Rails run from the centre of the windscreen to its right edge.
 static func _glass_point(rail: PackedVector3Array, x: float) -> Vector3:
 	var d := absf(x) * (rail[-1].x - rail[0].x)
 	for i in range(1, rail.size()):
@@ -576,7 +564,6 @@ static func _wiper_bar(buf: Array, a: Vector3, b: Vector3, up: Vector3, width: f
 	for i in 4:
 		var p: Vector3 = offsets[i]
 		var q: Vector3 = offsets[(i+1)%4]
-		# A satin top edge separates the blade from dark tinted glass.
 		var face := tint.lightened(0.14) if i == 0 else tint
 		_tri(buf[0], buf[1], buf[2], a+p, a+q, b+q, face, p+q)
 		_tri(buf[0], buf[1], buf[2], a+p, b+q, b+p, face, p+q)

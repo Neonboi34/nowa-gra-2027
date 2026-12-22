@@ -14,7 +14,6 @@ func _check(ok: bool, label: String) -> void:
 
 
 func _run() -> void:
-	# A 30% descent onto a banked road, away from the test course.
 	Terrain.w = 128
 	Terrain.h = 32
 	Terrain.cell = 1.0

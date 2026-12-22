@@ -1,7 +1,5 @@
 extends RefCounted
 
-# Vertical motion for the planar chassis. Angles are pitch (nose up)
-# and bank (right side up), independent of acceleration and crash roll.
 var active := false
 var airborne := false
 var landing_speed := 0.0
@@ -35,7 +33,6 @@ func step(car: Vehicle, pose: Transform3D, speed: float, center: float, dt: floa
 	var gradient := pose.basis.x * cross_grade - pose.basis.z * grade
 	slope = Vector2(gradient.x, gradient.z)
 	var target := Vector2(atan(grade), atan(cross_grade))
-	# Bridge concave transitions on the axles, keep the belly clear on crests.
 	var floor_y := maxf(center, lerpf(hr, hf, car.cg_to_rear / wb))
 	var travel := 0.5 + speed * dt * 2.0
 	var reset := not active or p.distance_squared_to(_last) > travel * travel
@@ -61,7 +58,6 @@ func step(car: Vehicle, pose: Transform3D, speed: float, center: float, dt: floa
 	var next_y := p.y + (vy - 4.905 * dt) * dt
 	var threshold := maxf(floor_y, contact_y)
 	var separating := next_y > threshold + 0.004
-	# A single wheel rolling off a short bump need not launch the chassis.
 	var launch := speed > 2.0 and floor_y <= center + 0.01 and (vy > 0.8 or road_v < -0.8)
 	if not reset and (airborne or launch) and separating:
 		if not airborne:
@@ -71,7 +67,6 @@ func step(car: Vehicle, pose: Transform3D, speed: float, center: float, dt: floa
 		axle_grip = Vector2.ZERO
 		airborne = true
 		vy -= 9.81 * dt
-		# Keep angular momentum through takeoff, with a gentle nose drop.
 		rates *= exp(-3.0 * dt)
 		rates.x -= 0.55 * dt
 		angles += rates * dt
@@ -80,8 +75,6 @@ func step(car: Vehicle, pose: Transform3D, speed: float, center: float, dt: floa
 		_last.y = next_y
 		return next_y
 
-	# A change in road velocity compresses the suspension. On touchdown
-	# the lower end of the chassis receives the first upward impulse.
 	if airborne:
 		landing_speed = maxf(0.0, road_v - vy) / sqrt(1.0 + slope.length_squared())
 		var impact := minf(landing_speed, 10.0)
@@ -93,7 +86,6 @@ func step(car: Vehicle, pose: Transform3D, speed: float, center: float, dt: floa
 	_road_v = road_v
 	heave_speed -= (260.0 * heave + 22.0 * heave_speed) * dt
 	heave = clampf(heave + heave_speed * dt, -0.09, maxf(heave, 0.12))
-	# Short bumps mostly move the wheels. A sustained ramp builds launch speed.
 	vy = minf(road_v, lerpf(vy, road_v, 1.0 - exp(-16.0 * dt)))
 	rates += ((target - angles) * 340.0 - rates * 29.0) * dt
 	rates = rates.limit_length(3.5)

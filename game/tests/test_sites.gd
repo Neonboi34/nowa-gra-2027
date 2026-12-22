@@ -40,8 +40,6 @@ func _inspect(built: Dictionary, label: String, minimum: Vector3, maximum: Vecto
 			var winding := (vertices[b] - vertices[a]).cross(vertices[c] - vertices[a])
 			geometry_valid = geometry_valid and normals[a].is_finite() and winding.dot(normals[a]) < 0.0
 		triangles += floori(indices.size() / 3.0)
-	# Facility pads extend to -0.85 m below grade. Check the visible top
-	# and the foundation separately so taller buildings still fail.
 	var foundation := maxf(-bounds.position.y, 0.0)
 	_check(foundation <= 0.851, label + " foundation depth")
 	var size := bounds.size

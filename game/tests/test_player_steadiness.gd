@@ -81,7 +81,6 @@ func _scenario(scene: Node, player: Player, start: Vector2, w: Vector2, label: S
 		_press_world(player, w)
 		await physics_frame
 		pos.append(player.global_position)
-		# CharBody updates bones once per rendered frame, not once per physics tick.
 		var frame := Engine.get_process_frames()
 		if frame != last_frame:
 			if head.is_empty():
@@ -90,7 +89,6 @@ func _scenario(scene: Node, player: Player, start: Vector2, w: Vector2, label: S
 			last_frame = frame
 			head.append(sk.global_transform * sk.get_bone_global_pose(CharMesh.HEAD).origin)
 	var pr := _rms(pos)
-	# Second differences scale with the square of the sample interval.
 	var ticks_per_pose := float(last_tick - first_tick) / maxf(head.size() - 1, 1)
 	var hr := _rms(head) / maxf(ticks_per_pose * ticks_per_pose, 1.0)
 	_check(head.size() >= 3, label + ": enough animation samples")

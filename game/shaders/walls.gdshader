@@ -535,7 +535,6 @@ void fragment() {
 	glass = mix(glass, ccol, curtain * 0.8 * (shopwin ? 0.0 : 1.0));
 	float gt = bh(seed, 12.0);
 	glass *= vec3(0.9 + 0.2 * gt, 1.0, 1.1 - 0.2 * gt);
-	// Keep the sash opaque, including when the room lights are on.
 	inwin *= 1.0 - mull;
 	float recess = 1.0;
 	if (frame + inwin > 0.0) {

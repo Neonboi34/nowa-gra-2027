@@ -157,7 +157,6 @@ func setup(v: Vehicle) -> void:
 	heads_left = v.lamp_heads().size()
 
 
-# Horizontal contours keep the end caps planar while rolling both edges.
 static func _rounded_part(half: float, height: float, front: float, back: float, radius: float) -> ArrayMesh:
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
@@ -194,7 +193,6 @@ static func _mirror_mesh(offset: Vector3) -> ArrayMesh:
 	stalk.rings = 0
 	var surface := SurfaceTool.new()
 	surface.append_from(housing, 0, Transform3D.IDENTITY)
-	# CylinderMesh is indexed. Include the housing in that same index buffer.
 	surface.index()
 	surface.append_from(stalk, 0, Transform3D(Basis(Quaternion(Vector3.UP, offset.normalized())), offset * 0.5))
 	return surface.commit()

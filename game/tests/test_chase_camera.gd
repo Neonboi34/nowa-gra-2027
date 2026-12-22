@@ -128,7 +128,6 @@ func _test_boot() -> void:
 	cam.set_mode(Settings.CamMode.CHASE, true)
 	await _frames(30)
 
-	# Testowo, debug snap 2026-12-19_22-44-29_368.
 	var spawn := player.global_position
 	var facing := player.rotation.y
 	player.place_at(Vector3(282.28, 0.0, 329.82))

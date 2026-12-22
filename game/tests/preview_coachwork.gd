@@ -1,6 +1,5 @@
 extends SceneTree
 
-# Run with --resolution 1400x1000. Each row holds two consecutive series.
 func _initialize() -> void:
 	_render.call_deferred()
 
@@ -118,7 +117,6 @@ func _other_models(cam: Camera3D, rng: RandomNumberGenerator) -> void:
 		await _save_view("base" if base else "local")
 
 
-# Neutral paint and matched scale reveal confusingly similar rooflines.
 func _shapes(cam: Camera3D, rng: RandomNumberGenerator) -> void:
 	var pair := ["stolica_gt", "morawa_rs"]
 	var neutral := Color("#b2bac2")

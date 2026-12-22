@@ -7,7 +7,6 @@ instance uniform float power = 0.0;
 
 void fragment() {
 	float base = 0.35 + 0.65 * smoothstep(0.2, 0.55, night);
-	// Ribbed lenses fade to a single reflector when viewed from the street.
 	vec2 p = UV * 2.0 - 1.0;
 	float detail = 1.0 - smoothstep(0.035, 0.14, fwidth(UV.x));
 	float ribs = cos(69.115 * UV.x) * detail;
