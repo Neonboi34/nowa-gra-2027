@@ -151,6 +151,12 @@ func _settings() -> void:
 		Settings.apply()
 		Settings.save_all())
 	UiKit.row(box, "VSync", vs)
+	var beams := CheckButton.new()
+	beams.button_pressed = Settings.sun_beams
+	beams.toggled.connect(func(on: bool) -> void:
+		Settings.sun_beams = on
+		Settings.save_all())
+	UiKit.row(box, "Sun beams", beams)
 	UiKit.button(box, "Back", _main).grab_focus.call_deferred()
 
 

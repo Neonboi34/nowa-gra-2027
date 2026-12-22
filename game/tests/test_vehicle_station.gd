@@ -41,7 +41,10 @@ func _run() -> void:
 	var blocker := VehicleFactory.make("sedan", RandomNumberGenerator.new())
 	root.add_child(blocker)
 	blocker.global_position = Terrain.at2(Station.BAY)
-	station._spawn(0)
+	var car := 0
+	while station.choices.get_item_metadata(car)[0] == "aircraft":
+		car += 1
+	station._spawn(car)
 	assert(paused and station.menu.visible and station.current == null)
 	blocker.free()
 	station._close()
