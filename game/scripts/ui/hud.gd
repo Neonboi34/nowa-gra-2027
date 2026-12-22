@@ -53,6 +53,7 @@ var objective := ""
 var mission_time := -1.0
 var hint := ""
 var prompt := ""
+var work := -1.0
 var _ny := 0.0
 
 
@@ -352,6 +353,7 @@ func _draw_overlay() -> void:
 		y -= 18.0
 	_draw_stars(vp)
 	_draw_vehicle_bars(vp)
+	_draw_work()
 	_draw_mission(vp)
 	_draw_notices(vp)
 	if phone_unread > 0:
@@ -414,6 +416,13 @@ func _draw_world_labels(vp: Vector2) -> void:
 		for l in lines:
 			_text_center(Vector2(sp.x, y), l, size, col)
 			y += size
+
+
+func _draw_work() -> void:
+	if work < 0.0 or camera == null or not is_instance_valid(camera):
+		return
+	var at := camera.unproject_position(player.global_position + Vector3(0, 2.3, 0))
+	_bar(at - Vector2(30, 0), 60.0, 5.0, work, Color(0.9, 0.85, 0.4))
 
 
 func _draw_vehicle_bars(vp: Vector2) -> void:

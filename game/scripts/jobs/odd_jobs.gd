@@ -220,6 +220,7 @@ func _complete_stop() -> void:
 	var receipt := "Stop completed. Earned %d." % pay
 	match kind:
 		JobProgress.Kind.TAXI:
+			Growth.award("xp_job")
 			inbox.push(sender, "%s Fare streak %d." % [receipt, progress.streak])
 			if not _first_stop():
 				cancel("No more fares nearby.")
@@ -231,6 +232,7 @@ func _complete_stop() -> void:
 				if not _destination():
 					cancel("No reachable delivery nearby.")
 				return
+	Growth.award("xp_job")
 	var total := progress.session_earnings
 	_reset()
 	inbox.push(sender, "Assignment complete. Total earned %d." % total)

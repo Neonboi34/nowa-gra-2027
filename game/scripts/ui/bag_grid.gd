@@ -115,7 +115,8 @@ func use(index: int) -> bool:
 		"heal":
 			if user.hp >= user.max_hp:
 				return false
-			user.hp = minf(user.max_hp, user.hp + float(def["heal"]))
+			var k := Growth.mod("food_heal" if def.get("food", false) else "medicine_heal")
+			user.hp = minf(user.max_hp, user.hp + float(def["heal"]) * k)
 		"stamina":
 			if user.stamina >= 100.0:
 				return false

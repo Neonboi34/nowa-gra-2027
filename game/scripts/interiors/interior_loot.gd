@@ -16,16 +16,27 @@ const FINDS := {
 static var taken := {}
 
 
+static func _pending(id: String) -> String:
+	if not taken.has(id):
+		return id
+	var again := id + ":2"
+	if Growth.has("second_look") and not taken.has(again):
+		return again
+	return ""
+
+
 static func peek(id: String, type := "") -> Dictionary:
-	if taken.has(id):
+	var key := _pending(id)
+	if key.is_empty():
 		return {}
 	var rng := RandomNumberGenerator.new()
-	rng.seed = id.hash()
+	rng.seed = key.hash()
 	rng.randi()
-	if rng.randf() >= CHANCE:
+	var lucky := rng.randf() < CHANCE
+	if not lucky and not Growth.has("always_find"):
 		return {}
 	var money := rng.randi_range(2, 40)
-	if rng.randf() < 0.05:
+	if lucky and rng.randf() < 0.05:
 		money += rng.randi_range(60, 200)
 	var out := {"money": money}
 	if FINDS.has(type) and rng.randf() < 0.7:
@@ -37,13 +48,15 @@ static func peek(id: String, type := "") -> Dictionary:
 
 
 static func take(id: String, type := "") -> Dictionary:
+	var key := _pending(id)
 	var out := peek(id, type)
-	taken[id] = true
+	if not key.is_empty():
+		taken[key] = true
 	return out
 
 
 static func searched(id: String) -> bool:
-	return taken.has(id)
+	return _pending(id).is_empty()
 
 
 static func reset() -> void:

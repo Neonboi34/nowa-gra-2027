@@ -27,6 +27,7 @@ var inside := false
 var scene: InteriorScene
 var layout: InteriorLayout
 var prompt_text := ""
+var lock_target := {}
 var door_world := Vector2.ZERO
 var door_out := Vector2(0, 1)
 
@@ -195,6 +196,7 @@ func enterable(rec: Dictionary) -> bool:
 
 func _scan() -> void:
 	_near = {}
+	lock_target = {}
 	prompt_text = ""
 	if player == null or streamer == null or not player.can_interact():
 		return
@@ -219,8 +221,11 @@ func _scan() -> void:
 			_title_cache[key] = lay.title.get_slice(" ", lay.title.get_slice_count(" ") - 1)
 		_near["title"] = _title_cache[key]
 		if not open_now(rec):
-			_near = {}
 			prompt_text = "Closed"
+			if Growth.has("lockpicking"):
+				lock_target = _near
+				prompt_text = "[K] Pick lock"
+			_near = {}
 		else:
 			prompt_text = "[F] Enter"
 
@@ -260,6 +265,7 @@ func enter(rec: Dictionary, door: Dictionary = {}, instant := false) -> bool:
 	if door.is_empty():
 		return false
 	_busy = true
+	lock_target = {}
 	_rec = rec
 	door_world = door["pos"]
 	door_out = door["out"]
@@ -636,6 +642,7 @@ func _do_act() -> void:
 		"search", "fridge":
 			var furn: int = _act["furn"]
 			scene.open_container(furn)
+			var first := not InteriorLoot.taken.has(_loot_id(furn))
 			var type: String = layout.furniture[furn]["type"]
 			var seen := InteriorLoot.peek(_loot_id(furn), type)
 			var item: String = seen.get("item", "")
@@ -652,6 +659,8 @@ func _do_act() -> void:
 				player.money += money
 				if money > 0:
 					note = "+%d zł" % money
+			if first and InteriorLoot.taken.has(_loot_id(furn)):
+				Growth.gain("burglary", Growth.value("gains", "container"))
 			if hud != null:
 				hud.toast(note)
 		"fx":

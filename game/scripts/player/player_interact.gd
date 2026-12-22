@@ -17,6 +17,7 @@ var birds: BirdManager
 var yard: YardAnimalManager
 var hud: Hud
 var interiors: InteriorManager
+var field_work: FieldWork
 
 var _state := State.NONE
 var _seat_key := Vector3i.ZERO
@@ -186,6 +187,8 @@ func _process(delta: float) -> void:
 			parts.append("[B] Throw crumbs")
 	if interiors != null and not interiors.prompt_text.is_empty() and _state == State.NONE:
 		parts.insert(0, interiors.prompt_text)
+	if field_work != null and not field_work.prompt_text.is_empty() and _state == State.NONE:
+		parts.append(field_work.prompt_text)
 	hud.prompt = "   ".join(parts) if player.can_interact() or _state != State.NONE else ""
 	var train_text := player.train_prompt()
 	if not train_text.is_empty():

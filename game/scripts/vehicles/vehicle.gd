@@ -152,6 +152,7 @@ var wrecked := false
 var siren := false
 var last_attacker: Node = null
 var _burn_t := 0.0
+var _fused := false
 var _wreck_t := 0.0
 var _explode_pending := false
 var _crash_dmg := 0.0
@@ -672,6 +673,7 @@ func repair() -> void:
 		return
 	hp = max_hp
 	_burn_t = 0.0
+	_fused = false
 	_explode_pending = false
 	_scorch = 0
 	if deform:
@@ -683,6 +685,16 @@ func repair() -> void:
 		parts.rebuild()
 	if roll:
 		roll.reset()
+
+
+func repair_part(part: int, target: float) -> void:
+	if systems == null or wrecked or flooded:
+		return
+	systems.repair_part(part, target)
+	if part == CarSystems.FUEL and _burn_t > 0.0 and hp > max_hp * 0.15:
+		_burn_t = 0.0
+		_explode_pending = false
+		_fused = false
 
 
 func repaint(col: Color) -> void:
@@ -781,10 +793,14 @@ func _update_damage(delta: float) -> void:
 		if systems.tank_ruptured and _burn_t <= 0.0:
 			_burn_t = 0.001
 	if _burn_t > 0.0 and not wrecked:
-		_burn_t += delta
-		hp -= max_hp * 0.015 * delta
-		if _burn_t > 8.0 or hp <= 0.0:
-			_explode_pending = true
+		var held := driver is Player and Growth.has("long_fuse")
+		_fused = _fused or held
+		var drain := max_hp * 0.015 * delta
+		hp = maxf(hp - drain, minf(hp, 1.0)) if _fused else hp - drain
+		if not held:
+			_burn_t += delta
+			if _burn_t > 8.0 or hp <= 0.0:
+				_explode_pending = true
 	if _explode_pending and not wrecked:
 		explode()
 	if wrecked:
@@ -1493,6 +1509,10 @@ func _torque_at(r: float) -> float:
 	return peak_torque * t
 
 
+func _eject_k() -> float:
+	return Growth.mod("bike_eject") if driver is Player else 1.0
+
+
 func _engine_k() -> float:
 	if wrecked or flooded or (uses_fuel and fuel <= 0.0):
 		return 0.0
@@ -1716,7 +1736,7 @@ func _resolve_bank(state: PhysicsDirectBodyState3D) -> void:
 		var side := pose.basis.x
 		side.y = 0.0
 		roll.crash(-normal.dot(side.normalized()) * closing, 0.3)
-		if two_wheel and driver != null and _throw.is_empty() and closing > maxf(_eject_dv, 4.0):
+		if two_wheel and driver != null and _throw.is_empty() and closing > maxf(_eject_dv, 4.0) * _eject_k():
 			_throw = [closing, normal]
 		impact.emit(closing)
 		crash_sound(closing, Sfx.Hit.SOLID)
@@ -1863,6 +1883,8 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 		rate *= 1.0 + 0.7 * sprint
 	if systems:
 		rate *= systems.steer_rate_k()
+	if human and not two_wheel and kind != "plane":
+		rate *= Growth.mod("car_steer_rate")
 	steer = move_toward(steer, target_steer, rate * dt)
 
 	var entering := is_instance_valid(entry_user)
@@ -2287,7 +2309,7 @@ func _impacts(state: PhysicsDirectBodyState3D, dvt: Vector3, right: Vector3) -> 
 		var eject_threshold := _eject_dv
 		if other:
 			eject_threshold = _eject_dv * 0.8 if _keeps_wheels_in_crashes() else 2.5
-		if two_wheel and driver != null and _throw.is_empty() and physical_dv > eject_threshold:
+		if two_wheel and driver != null and _throw.is_empty() and physical_dv > eject_threshold * _eject_k():
 			var away := Vector3(-dvt.x, 0.0, -dvt.z)
 			_throw = [physical_dv, away.normalized() if away.length() > 0.01 else Vector3.ZERO]
 		var dvl := dvt.dot(right) - _side_f * state.step

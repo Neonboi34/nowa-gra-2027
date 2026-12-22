@@ -359,6 +359,7 @@ func damage(seat: Seat, amount: float, info: Dictionary) -> void:
 	if seat.body != null:
 		_settle(seat)
 	if by_player:
+		Growth.took_life()
 		if Combat.inst:
 			Combat.inst.kills += 1
 		Wanted.crime_at(1.0, vehicle.global_position)
