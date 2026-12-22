@@ -618,3 +618,11 @@ The breakable chunk hooks cover streamed props and tree trunks, including kind 2
 - Tests: physics runs at more than 60 Hz here, so wait with `Engine.physics_ticks_per_second`; `Input.action_press` does not reach `_unhandled_input`.
 - Shot tour actions for weapons: `down`/`up` (held input), `fire` (snaps the flash frame), `enter`/`exit`/`lights_off` for interiors.
 - HUD rule: nothing permanent; new text must flash and fade or be tied to a state the player needs.
+
+## Characters, slopes and bag (night n22)
+- `_profile` bands must colour per ring and use smooth normals (`_tri_n`), otherwise bodies read as stacked segments. `CharMesh.torso_rows` is shared by the mesh and the bag strap wrap.
+- Slopes: `Player.slope_speed`, slide above `SLIDE_FROM` (about 40 deg) sets `CharBody.slide`; `CharBody._grade` (from its own motion) shortens stride and adds lean for every character.
+- Arms of a character holding something are restored after `_gestures`; carried hands swing on `_prop_p/_prop_v`.
+- Items: `ItemDefs` (combat/item_defs.gd), `Inventory.add_item(id, count) -> leftover`, saved as `items`.
+- Anything that must get the white ring has to use `CharMesh.outline_material()`; a StandardMaterial strap was painted over by the ring.
+- Do not shrink the entry `reach_down` bend: `test_vehicle_exit` needs the hand on the rotating handle.

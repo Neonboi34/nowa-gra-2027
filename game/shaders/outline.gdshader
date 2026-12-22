@@ -96,7 +96,7 @@ float ring_value(vec2 uv, mat4 inv_proj, mat4 proj, vec2 vsize) {
 		return 0.0;
 	}
 	float dq = lin_depth(hit, inv_proj);
-	if (lin_depth(uv, inv_proj) < dq - RING_BIAS) {
+	if (lin_depth(uv, inv_proj) < dq - (is_grass(uv) ? 0.02 : RING_BIAS)) {
 		return 0.0;
 	}
 	float body_px = abs(proj[1][1]) / max(dq, 0.01) * vsize.y * 0.5;

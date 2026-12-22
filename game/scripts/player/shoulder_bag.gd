@@ -9,13 +9,13 @@ var flap_cloth := ShaderMaterial.new()
 var cloth := ShaderMaterial.new()
 var pressure := 0.0
 var ribbon := ImmediateMesh.new()
-var webbing := StandardMaterial3D.new()
 var unit := 1.0
 var phase := 0.0
 var sway := Vector3.ZERO
 var swing_velocity := Vector3.ZERO
 var previous := Vector3.ZERO
 var progress := 0.0
+var torso: Array = []
 
 
 func _box(parent: Node3D, at: Vector3, size: Vector3, color: Color) -> MeshInstance3D:
@@ -25,6 +25,7 @@ func _box(parent: Node3D, at: Vector3, size: Vector3, color: Color) -> MeshInsta
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = color
 	mat.roughness = OUTLINE
+	mat.metallic_specular = 0.0
 	mesh.material = mat
 	part.mesh = mesh
 	part.position = at
@@ -147,13 +148,13 @@ func setup(body: CharBody) -> void:
 	var root := Node3D.new()
 	add_child(root)
 	unit = body.look.body_scale()
+	torso = CharMesh.torso_rows(body.look)
 	root.scale = Vector3.ONE * unit
 	root.add_child(pouch)
 	var strap := MeshInstance3D.new()
 	strap.mesh = ribbon
-	webbing.albedo_color = TRIM
-	webbing.roughness = OUTLINE
-	webbing.cull_mode = BaseMaterial3D.CULL_DISABLED
+	strap.material_override = CharMesh.outline_material()
+	strap.set_instance_shader_parameter("outline_a", 1.0)
 	root.add_child(strap)
 	_shell()
 	for side: float in [-1.0,1.0]:
@@ -190,25 +191,60 @@ func update_pose(body: CharBody, motion: Vector3, opening: bool, delta: float) -
 	var near_hip := (1.0-smoothstep(0.13,0.29,absf(wrist.x+0.24))) * (1.0-smoothstep(0.08,0.29,wrist.y))
 	var contact := clampf((depth-offset.z+0.065)/0.12,0,1)*near_hip*(1-reach)
 	pressure = lerpf(pressure,contact,1.0-exp(-delta*(32 if contact > pressure else 7)))
-	var rest := hips.origin/unit + hips.basis * (Vector3(-0.223,-0.158,0.206+pressure*0.094) + offset)
-	var held := Vector3(-0.05,-0.235,-0.27)
+	var rest := hips.origin/unit + hips.basis * (Vector3(-0.182,-0.158,0.222+pressure*0.09) + offset)
+	var held := Vector3(-0.07,-0.17,-0.215)
 	pouch.position = rest.lerp(held,reach) + Vector3(-0.115,0,-0.09)*sin(PI*reach)
-	var carry := hips.basis * Basis(Vector3.UP,2.04) * Basis(Vector3.BACK,-0.08 - offset.z*4)
+	var carry := hips.basis * Basis(Vector3.UP,2.62) * Basis(Vector3.BACK,-0.08 - offset.z*4)
 	pouch.basis = carry.slerp(Basis.IDENTITY,reach)
 	for material: ShaderMaterial in [cloth,flap_cloth]:
 		material.set_shader_parameter("motion",Vector3(offset.z,offset.y,offset.x))
 		material.set_shader_parameter("pressure",pressure)
-	hinge.rotation.x = smoothstep(0.5,1,progress) * 1.48 + offset.z*0.8
+	hinge.rotation.x = smoothstep(0.5,1,progress) * 1.95 + offset.z*0.8
 	body.bag_reach = reach
-	body.bag_grip = (pouch.transform * (hinge.transform * Vector3(0.015,-0.15,-0.18))) * unit
+	body.bag_grip = pouch.transform * Vector3(0.055,0.122,-0.04) * unit
+	body.bag_support = pouch.transform * Vector3(-0.17,-0.07,-0.05) * unit
 	var spine := chest.affine_inverse() * body.skel.get_bone_global_pose(CharMesh.SPINE)
 	spine.origin /= unit
 	hips.origin /= unit
 	ribbon.clear_surfaces()
-	ribbon.surface_begin(Mesh.PRIMITIVE_TRIANGLES,webbing)
+	ribbon.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 	for side: float in [-1.0,1.0]:
 		_strap(side,spine,hips,reach)
 	ribbon.surface_end()
+
+
+func _wrap(at: Vector3, spine: Transform3D, side: float) -> Vector3:
+	var rest := at
+	var low := rest.y < spine.origin.y + 0.17
+	if low:
+		rest = spine.affine_inverse() * at
+		rest.y += 1.05
+	else:
+		rest.y += 1.22
+	var row: Array = torso[0]
+	for i in range(1, torso.size()):
+		var hi: Array = torso[i]
+		if rest.y <= float(hi[0]) or i == torso.size() - 1:
+			var lo: Array = torso[i-1]
+			var t := clampf((rest.y - float(lo[0])) / (float(hi[0]) - float(lo[0])), 0.0, 1.0)
+			row = [rest.y, lerpf(lo[1],hi[1],t), lerpf(lo[2],hi[2],t), lerpf(lo[3],hi[3],t)]
+			break
+	var rz: float = (float(row[2]) + float(row[3])) * 0.5 + 0.011
+	var cz: float = (float(row[3]) - float(row[2])) * 0.5
+	var rx: float = float(row[1]) + 0.011
+	var out := Vector2(rest.x / rx, (rest.z - cz) / rz)
+	var reach_out := pow(pow(absf(out.x), 2.3) + pow(absf(out.y), 2.3), 1.0 / 2.3)
+	if reach_out >= 1.0:
+		return at
+	if absf(out.y) < 0.05:
+		out.y = side * 0.05
+	out /= maxf(reach_out, 0.05)
+	var moved := Vector3(out.x * rx, rest.y, cz + out.y * rz)
+	if low:
+		moved.y -= 1.05
+		return spine * moved
+	moved.y -= 1.22
+	return moved
 
 
 func _strap(side: float, spine: Transform3D, hips: Transform3D, reach: float) -> void:
@@ -223,10 +259,10 @@ func _strap(side: float, spine: Transform3D, hips: Transform3D, reach: float) ->
 		rim = (hips * Vector3(-0.09,0.122,0.186)).lerp(Vector3(-0.198,-0.176,0.045),reach)
 	var free := rim.lerp(end,0.48) + sway*0.25*(1-reach)
 	if not front:
-		free = (pouch.transform * Vector3(-0.126,0.185,0.046) + sway*0.18).lerp(Vector3(-0.216,-0.176,-0.121),reach)
+		free = (pouch.transform * Vector3(-0.15,0.14,0.04) + sway*0.18).lerp(Vector3(-0.216,-0.176,-0.121),reach)
 	var points := PackedVector3Array([
-		Vector3(0.146,0.261,0), Vector3(0.144,0.255,side*0.043),
-		Vector3(0.137,0.229,side*0.078),Vector3(0.118,0.182,side*0.106),
+		Vector3(0.14,0.246,0), Vector3(0.138,0.24,side*0.043),
+		Vector3(0.132,0.216,side*0.076),Vector3(0.114,0.175,side*0.104),
 		Vector3(0.068,0.102,-0.139 if front else 0.121),
 		Vector3(0.012,0.026,-0.135 if front else 0.119),
 		spine * Vector3(lerpf(-0.049,0.02,reach if front else 0.0),0.109,-0.126 if front else 0.118),
@@ -240,21 +276,27 @@ func _strap(side: float, spine: Transform3D, hips: Transform3D, reach: float) ->
 		curve.append(points[i].lerp(points[i+1],0.22))
 	curve.append(tab)
 	curve.append(end)
-	points = curve
+	points = PackedVector3Array()
+	for i in curve.size() - 1:
+		for k in 3:
+			var at := curve[i].lerp(curve[i+1], k / 3.0)
+			points.append(_wrap(at, spine, side) if i > 4 and i < curve.size() - 4 else at)
+	points.append(end)
 	var prev := Vector3.ZERO
 	var edge := Vector3.ZERO
 	for i in points.size():
 		var at := points[i]
 		var tangent := (points[mini(i+1,points.size()-1)] - points[maxi(i-1,0)]).normalized()
 		var normal := Vector3(0,0,side)
-		if i < 6:
-			normal = Vector3.UP.lerp(normal,i/6.0).normalized()
-		elif i >= 13:
-			normal = normal.lerp(Vector3.LEFT,(0.69*smoothstep(12,16,i)) * (1.0-reach if front else 1.0)).normalized()
+		if i < 18:
+			normal = Vector3.UP.lerp(normal,i/18.0).normalized()
+		elif i >= 39:
+			normal = normal.lerp(Vector3.LEFT,(0.69*smoothstep(36,48,i)) * (1.0-reach if front else 1.0)).normalized()
 		var width := normal.cross(tangent).normalized()*side*0.021
 		if width.dot(edge) < 0:
 			width = -width
 		if i > 0:
+			ribbon.surface_set_color(TRIM)
 			ribbon.surface_set_normal(normal)
 			for vertex: Vector3 in [prev-edge,prev+edge,at+width,prev-edge,at+width,at-width]:
 				ribbon.surface_add_vertex(vertex)

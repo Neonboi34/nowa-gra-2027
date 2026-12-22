@@ -6,6 +6,7 @@ signal shell_loaded
 
 const GRID := Vector2i(8, 5)
 var slots: Dictionary = {}
+var items: Array[Dictionary] = []
 var owned: Array[bool] = []
 var ammo: Array[int] = []
 var mag: Array[int] = []
@@ -28,6 +29,7 @@ func _clear() -> void:
 	mag.fill(0)
 	mods.clear()
 	slots.clear()
+	items.clear()
 	owned[WeaponDefs.FISTS] = true
 	current = WeaponDefs.FISTS
 
@@ -41,7 +43,139 @@ func fits(w: int, rect: Rect2i) -> bool:
 	for other in slots:
 		if other != w and rect.intersects(slots[other]):
 			return false
+	for item in items:
+		if rect.intersects(item_rect(item)):
+			return false
 	return true
+
+
+func item_rect(item: Dictionary) -> Rect2i:
+	return Rect2i(item["at"], ItemDefs.size_of(item["id"], item["turned"]))
+
+
+func fits_item(rect: Rect2i, ignore := -1) -> bool:
+	if not Rect2i(Vector2i.ZERO, GRID).encloses(rect):
+		return false
+	for w in slots:
+		if rect.intersects(slots[w]):
+			return false
+	for i in items.size():
+		if i != ignore and rect.intersects(item_rect(items[i])):
+			return false
+	return true
+
+
+func item_at(cell: Vector2i) -> int:
+	for i in items.size():
+		if item_rect(items[i]).has_point(cell):
+			return i
+	return -1
+
+
+func free_spot(id: String, ignore := -1) -> Dictionary:
+	for turned: bool in [false, true]:
+		var size := ItemDefs.size_of(id, turned)
+		for y in GRID.y:
+			for x in GRID.x:
+				if fits_item(Rect2i(Vector2i(x, y), size), ignore):
+					return {"at": Vector2i(x, y), "turned": turned}
+	return {}
+
+
+func add_item(id: String, count: int) -> int:
+	if not ItemDefs.has(id) or count <= 0:
+		return maxi(count, 0)
+	var left := count
+	var stack := ItemDefs.stack_of(id)
+	for item in items:
+		if item["id"] == id and left > 0:
+			var take := mini(stack - int(item["n"]), left)
+			item["n"] += take
+			left -= take
+	while left > 0:
+		var spot := free_spot(id)
+		if spot.is_empty():
+			break
+		var take := mini(stack, left)
+		items.append({"id": id, "n": take, "at": spot["at"], "turned": spot["turned"]})
+		left -= take
+	if left != count:
+		changed.emit()
+	return left
+
+
+func count_of(id: String) -> int:
+	var total := 0
+	for item in items:
+		if item["id"] == id:
+			total += int(item["n"])
+	return total
+
+
+func take_item(index: int, count: int) -> int:
+	if index < 0 or index >= items.size():
+		return 0
+	var taken := mini(count, int(items[index]["n"]))
+	items[index]["n"] -= taken
+	if int(items[index]["n"]) <= 0:
+		items.remove_at(index)
+	changed.emit()
+	return taken
+
+
+func move_item(index: int, at: Vector2i, turned: bool) -> bool:
+	if index < 0 or index >= items.size():
+		return false
+	var item := items[index]
+	var other := item_at(at)
+	if other >= 0 and other != index and items[other]["id"] == item["id"]:
+		var take := mini(ItemDefs.stack_of(item["id"]) - int(items[other]["n"]), int(item["n"]))
+		if take > 0:
+			items[other]["n"] += take
+			take_item(index, take)
+			return true
+	if not fits_item(Rect2i(at, ItemDefs.size_of(item["id"], turned)), index):
+		return false
+	item["at"] = at
+	item["turned"] = turned
+	changed.emit()
+	return true
+
+
+func quick_stack() -> void:
+	var totals := {}
+	for item in items:
+		totals[item["id"]] = int(totals.get(item["id"], 0)) + int(item["n"])
+	var ids: Array = totals.keys()
+	ids.sort_custom(func(a: String, b: String) -> bool:
+		var sa := ItemDefs.size_of(a, false)
+		var sb := ItemDefs.size_of(b, false)
+		return a < b if sa.x * sa.y == sb.x * sb.y else sa.x * sa.y > sb.x * sb.y)
+	var before := items.duplicate(true)
+	items.clear()
+	for id: String in ids:
+		if add_item(id, totals[id]) > 0:
+			items.assign(before)
+			break
+	changed.emit()
+
+
+func weight() -> float:
+	var total := 0.0
+	for item in items:
+		total += float(ItemDefs.def(item["id"])["kg"]) * int(item["n"])
+	return total
+
+
+func _draw_from_bag(w: int) -> void:
+	if w != WeaponDefs.LEVER:
+		return
+	var want := int(WeaponDefs.get_def(w)["mag"]) - mag[w]
+	for i in range(items.size() - 1, -1, -1):
+		if want > 0 and items[i]["id"] == "ammo_lever":
+			var got := take_item(i, want)
+			ammo[w] += got
+			want -= got
 
 
 func _store(w: int) -> void:
@@ -145,7 +279,11 @@ func start_reload() -> void:
 	var w := current
 	if WeaponDefs.kind_of(w) != WeaponDefs.Kind.GUN or reload_t > 0.0:
 		return
-	if mag[w] >= int(WeaponDefs.get_def(w)["mag"]) or ammo[w] <= 0:
+	if mag[w] >= int(WeaponDefs.get_def(w)["mag"]):
+		return
+	if ammo[w] <= 0:
+		_draw_from_bag(w)
+	if ammo[w] <= 0:
 		return
 	reload_t = float(WeaponDefs.get_def(w)["reload"])
 
@@ -194,7 +332,10 @@ func to_dict() -> Dictionary:
 			var r: Rect2i = slots[w]
 			row["bag"] = [r.position.x, r.position.y, r.size.x, r.size.y]
 		weapons[WeaponDefs.get_def(w)["key"]] = row
-	return {"weapons": weapons, "equipped": WeaponDefs.get_def(current)["key"]}
+	var rows: Array = []
+	for item in items:
+		rows.append([item["id"], item["n"], item["at"].x, item["at"].y, item["turned"]])
+	return {"weapons": weapons, "equipped": WeaponDefs.get_def(current)["key"], "items": rows}
 
 
 func from_dict(d: Dictionary) -> void:
@@ -221,6 +362,18 @@ func from_dict(d: Dictionary) -> void:
 		_store(w)
 		if String(d.get("equipped", "")) == key:
 			current = w
+	var rows: Variant = d.get("items", [])
+	if rows is Array:
+		for row: Variant in rows:
+			if not (row is Array and row.size() == 5 and row[0] is String and ItemDefs.has(row[0])):
+				continue
+			var turned := bool(row[4])
+			var at := Vector2i(int(row[2]), int(row[3]))
+			var n := clampi(int(row[1]), 1, ItemDefs.stack_of(row[0]))
+			if fits_item(Rect2i(at, ItemDefs.size_of(row[0], turned))):
+				items.append({"id": row[0], "n": n, "at": at, "turned": turned})
+			else:
+				add_item(row[0], n)
 	cooldown = 0.0
 	reload_t = 0.0
 	changed.emit()
