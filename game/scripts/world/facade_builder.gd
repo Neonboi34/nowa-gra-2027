@@ -584,24 +584,6 @@ func rooftop(cen: Vector2, ux: Vector2, wx: Vector2, hl: float, hw: float, ridge
 		var center := cen+ux*hl*0.64
 		a.r_box(center,ux,0.57,0.33,top-0.13,ridge+1.09,tone.darkened(0.3),INK)
 		a.r_box(center,ux,0.65,0.43,ridge+1.09,ridge+1.23,STEEL,INK)
-	if type == "modernist":
-		var center := cen+ux*(hl-1.12)+wx*(hw-1.12)
-		var low := floor_y
-		var radius := 2.15
-		for i in 6:
-			var p := center+(ux*cos(i*PI/12)+wx*sin(i*PI/12))*radius
-			var q := center+(ux*cos((i+1)*PI/12)+wx*sin((i+1)*PI/12))*radius
-			var out := ((p+q)*0.5-center).normalized()
-			var n := Vector3(out.x,0,out.y)
-			a.r_side(p,q,c.base_y,top+0.54,n,tone)
-			for fl in c.nf:
-				var y := low+(fl+0.24)*c.fh
-				a.r_side(p+out*0.05,q+out*0.05,y,y+c.fh*0.47,n,Color("425461"))
-			a.r_pitch_tri(ChunkBuilder._v3(center,top+0.54),ChunkBuilder._v3(p,top+0.54),ChunkBuilder._v3(q,top+0.54),STEEL,ux,wx)
-			var v := ChunkBuilder._v3(p,c.base_y)
-			var w := ChunkBuilder._v3(q,c.base_y)
-			var h := Vector3.UP*(top-c.base_y)
-			a.faces.append_array(PackedVector3Array([v,w,w+h,v,w+h,v+h]))
 	if c.kid in [1,2,7] and seed_v%3 != 0:
 		a.r_box(cen-ux*hl*0.7,wx,0.045,0.045,top-0.12,ridge+2.8,STEEL,STEEL)
 

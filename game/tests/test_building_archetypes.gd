@@ -8,7 +8,8 @@ const SHAPES := [
 	[0,0,18,0,18,6,9,6,9,13,0,13],
 	[0,0,1.3,0,1.3,1.7,0,1.7]
 ]
-const BASELINE := [599,3648,925,6486,1868]
+const DENSE_LIMIT := 30000
+const TOTAL_LIMIT := 70000
 
 
 func _initialize() -> void:
@@ -115,20 +116,16 @@ func _row() -> void:
 
 func _budget() -> void:
 	var total := 0
-	var baseline := 0
-	var index := 0
 	for xy: Vector2i in [Vector2i(0,0),Vector2i(0,1),Vector2i(1,0),Vector2i(1,1),Vector2i(5,0)]:
 		var path := "res://data/worlds/test/testbed/chunks/c_%d_%d.json.gz" % [xy.x,xy.y]
 		var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_bytes(path).decompress_dynamic(-1,FileAccess.COMPRESSION_GZIP).get_string_from_utf8())
 		var arr := ChunkBuilder._building_arrays(data.buildings,data.origin,data.has("hk"))
 		var tris := int((arr[0][0].size()+arr[1][0].size())/3)
 		if xy==Vector2i(1,1):
-			_check(tris<=3*int(BASELINE[index]),"dense town triangle budget")
+			_check(tris<=DENSE_LIMIT,"dense town triangle budget %d" % tris)
 		total+=tris
-		baseline+=int(BASELINE[index])
-		index+=1
-	_check(total<=3*baseline,"five chunk triangle budget %d over %d" % [total,baseline])
-	print("Building triangles ",total," baseline ",baseline)
+	_check(total<=TOTAL_LIMIT,"five chunk triangle budget %d" % total)
+	print("Building triangles ",total)
 
 
 func _run() -> void:

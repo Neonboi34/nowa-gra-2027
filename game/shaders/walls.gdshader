@@ -617,8 +617,18 @@ void fragment() {
 	SPECULAR = mix(0.3, 0.6, inwin);
 
 	float lit = window_random(ivec3(ivec2(cell), light_seed)) >= (shopwin ? 35 : 55) ? 1.0 : 0.0;
-	bool cool = window_random(ivec3(ivec2(cell.yx), 3)) >= 86;
-	vec3 lamp = cool ? vec3(0.8, 0.88, 1.0) : vec3(1.0, 0.66, 0.34);
+	bool cool = window_random(ivec3(ivec2(cell.yx), 3)) >= 93;
+	vec3 lamp = cool ? vec3(0.62, 0.8, 1.0) : mix(vec3(1.0, 0.5, 0.17), vec3(1.0, 0.68, 0.3), hash(vec3(cell, seed + 41.0)));
+	lamp *= 0.55 + 0.6 * hash(vec3(cell, seed + 43.0));
+	if (shopwin) {
+		float shelf = floor(pane_y * 5.0);
+		float slot = floor((f.x + hash(vec3(shelf, seed, 1.0))) * 11.0);
+		float item_h = 0.35 + 0.5 * hash(vec3(slot, shelf, seed));
+		float item = step(fract(pane_y * 5.0), item_h) * step(shelf, 2.5) * step(0.22, hash(vec3(slot, shelf, seed + 5.0)));
+		vec3 goods = 0.35 + 0.65 * cos(vec3(0.0, 2.1, 4.2) + 6.28 * hash(vec3(slot, shelf, seed + 9.0)));
+		lamp *= mix(vec3(0.62 + 0.5 * pane_y), 0.25 + 0.55 * goods, item);
+		lamp *= 1.0 - 0.6 * step(fract(pane_y * 5.0), 0.07) * step(shelf, 2.5);
+	}
 	float tv = step(0.71,room)*step(room,0.81)*(0.55+0.45*sin(TIME*9.2+seed)*sin(TIME*3.8));
 	lamp = mix(lamp,vec3(0.28,0.54,1.0),tv*0.84);
 	EMISSION = lamp * recess * inwin * lit * smoothstep(0.15, 0.6, night) * (1.0 - 0.67*cover) * (1.0-max(pot,leaves));

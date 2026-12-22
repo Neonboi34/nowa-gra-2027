@@ -1441,6 +1441,11 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 		rvar = 3
 	if type == "kostka" and rect and not rf:
 		rvar = 9
+	var steep := rect and kid == 2 and type in ["kamienica","restored","familok"] and not rf and not rynek and hw >= 4.0 and _bh(variant, 47) < 0.58
+	if steep:
+		pitched = 1
+		roof_mat = 3 if _bh(variant, 48) < 0.62 else 1
+		roof_col = _jit(_pick(BuildingVariety.ROOF_TILE if roof_mat == 3 else BuildingVariety.ROOF_SHEET, variant >> 7), variant, 63, 0.065)
 	if type in ["garages","blaszak"]:
 		h = clampf(h, 2.85, 3.6)
 	var wk := 0.78 if rf or kid in [1,2,3,7] else 0.62
@@ -1658,7 +1663,7 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 			BuildingVariety.barn_extra(acc, cx, cen, ux, wx, hl, hw)
 		if solar:
 			_solar_on_roof(acc, cx, roof_start, roof_end, false)
-		if rf and kid >= 1 and kid <= 3:
+		if (rf and kid >= 1 and kid <= 3) or steep:
 			_add_dormers(acc, cx, cen, ux, wx, hl, hw, wall_top, ridge)
 		return
 	if kid == 0 and (rvar == 9 or rvar == 10):
@@ -1675,6 +1680,8 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 		BuildingVariety.tag_roof(acc, roof_start, acc.rv.size(), 4)
 	if solar:
 		_solar_on_roof(acc, cx, roof_start, acc.rv.size(), true)
+	if rect and kid in [1, 2, 3, 4]:
+		BuildingVariety.flat_clutter(acc, cx, cen, ux, wx, hl, hw)
 	if rect and kid == 1 and type != "school" and nf > 3:
 		var cnt := 1 + (1 if _bh(hs, 20) > 0.5 else 0)
 		for bi in cnt:

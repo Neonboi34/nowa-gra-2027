@@ -367,3 +367,51 @@ static func barn_extra(acc: ChunkBuilder.BldAcc, cx: ChunkBuilder.BldCtx, cen: V
 		if cnt >= 2:
 			var c := base + ux * 0.7
 			bale(acc, c, wx, rr, 1.1, acc.ground(c) + rr * 2.7, col)
+
+
+static func flat_clutter(acc: ChunkBuilder.BldAcc, cx: ChunkBuilder.BldCtx, cen: Vector2, ux: Vector2, wx: Vector2, hl: float, hw: float) -> void:
+	if hl < 3.0 or hw < 2.6:
+		return
+	var hs := cx.hs
+	var y := cx.wall_top
+	var steel := Color(0.62, 0.65, 0.66)
+	var dark := Color(0.2, 0.21, 0.23)
+	var count := clampi(int(hl * hw / 26.0), 3, 12)
+	for k in count:
+		var c := cen + ux * ((hl - 1.7) * (ChunkBuilder._bh(hs, 900 + k) * 2.0 - 1.0)) + wx * ((hw - 1.7) * (ChunkBuilder._bh(hs, 930 + k) * 2.0 - 1.0))
+		var pick := ChunkBuilder._bh(hs, 960 + k)
+		var turn := ux if ChunkBuilder._bh(hs, 990 + k) < 0.6 else wx
+		if pick < 0.24:
+			if cx.reserve_roof(c, Vector2(0.95, 0.95)):
+				acc.r_box(c, turn, 0.85, 0.6, y, y + 0.32, Color(0.8, 0.8, 0.77), Color(0.36, 0.48, 0.56))
+				acc.r_box(c, turn, 0.04, 0.6, y + 0.3, y + 0.36, steel, steel)
+		elif pick < 0.46:
+			if cx.reserve_roof(c, Vector2(0.8, 0.8)):
+				acc.r_box(c, turn, 0.62, 0.42, y + 0.18, y + 0.98, ChunkBuilder.AC_COL.darkened(0.08), ChunkBuilder.AC_COL)
+				_prism(acc, c, 0.3, y + 0.98, y + 1.03, dark, dark, 8)
+				for sg: float in [-1.0, 1.0]:
+					acc.r_box(c + turn * 0.5 * sg, turn, 0.05, 0.46, y, y + 0.18, dark, dark)
+		elif pick < 0.68:
+			if cx.reserve_roof(c, Vector2(0.4, 0.4)):
+				_prism(acc, c, 0.17, y, y + 0.72, steel, steel, 6)
+				_prism(acc, c, 0.29, y + 0.76, y + 0.9, steel.lightened(0.1), steel.lightened(0.18), 6)
+		elif pick < 0.8:
+			if cx.reserve_roof(c, Vector2(0.75, 0.75)):
+				var brick := FacadeTypes.paint("brick", hs + k)
+				acc.r_box(c, turn, 0.62, 0.32, y, y + 1.25, brick, ChunkBuilder.CAP_COL)
+				for j in 3:
+					acc.r_box(c + turn * (float(j) - 1.0) * 0.38, turn, 0.1, 0.1, y + 1.25, y + 1.5, dark, dark)
+		elif pick < 0.9:
+			if cx.reserve_roof(c, Vector2(1.5, 1.5)):
+				var side := Vector2(-turn.y, turn.x)
+				for sg: float in [-1.0, 1.0]:
+					acc.r_box(c + turn * 1.3 * sg, turn, 0.04, 0.04, y, y + 1.75, dark, dark)
+				acc.r_box(c, turn, 1.3, 0.015, y + 1.66, y + 1.69, dark, dark)
+				for j in 4:
+					var cloth := FacadeTypes.paint("pastel", hs + k * 3 + j)
+					var at := c + turn * (-0.95 + 0.62 * float(j)) + side * 0.01
+					acc.r_box(at, turn, 0.24, 0.02, y + 0.85 + 0.2 * float(j % 2), y + 1.66, cloth, cloth)
+		else:
+			if cx.reserve_roof(c, Vector2(1.0, 1.0)):
+				acc.r_box(c, turn, 0.95, 0.1, y, y + 0.05, Color(0.55, 0.4, 0.26), Color(0.62, 0.46, 0.3))
+				acc.r_box(c + Vector2(-turn.y, turn.x) * 0.5, turn, 0.5, 0.22, y + 0.18, y + 0.26, Color(0.75, 0.33, 0.25), Color(0.86, 0.42, 0.3))
