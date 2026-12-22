@@ -29,8 +29,10 @@ var gun_aim := 0.0
 var bloom := 0.0
 var _cycle := -1.0
 
-const DRAW_TIME := 0.7
-const HOLSTER_TIME := 0.6
+const DRAW_TIME := 0.65
+const DRAW_AIM_TIME := 0.5
+const AIM_FROM := 0.5
+const HOLSTER_TIME := 0.75
 const SETTLE_TIME := 0.35
 const AIM_PACE := 0.35
 const READY_PACE := 0.85
@@ -116,6 +118,10 @@ var _splash_t := 0.0
 var _bob_t := 0.0
 const VAULT_PUSH_TIME := 0.2
 const VAULT_RETRY := 0.6
+const LEDGE_PUSH_TIME := 0.15
+const LEDGE_TOUCH := 0.11
+const LEDGE_DUR_CAP := 1.0
+const DROP_FROM := 0.3
 var _vault_t := -1.0
 var _vault_dur := 0.0
 var _vault_from := Vector3.ZERO
@@ -124,6 +130,8 @@ var _vault_lift := 0.0
 var _vault_climb := false
 var _vault_push := 0.0
 var _vault_wait := 0.0
+var _ledge := {}
+var _fall_v := 0.0
 
 
 func _ready() -> void:
@@ -173,8 +181,10 @@ func _update_rifle(delta: float) -> void:
 	var ready := holding and not browsing and not rolling() and _vault_t < 0.0
 	if ready and gun_draw == 0.0:
 		Sfx.play_at("draw", global_position, -8.0)
-	gun_draw = move_toward(gun_draw, 1.0 if ready else 0.0, delta / (DRAW_TIME if ready else HOLSTER_TIME))
-	var settling := aiming and holding and gun_draw >= 1.0
+	var quick := Input.is_action_pressed("aim") or _stick_aim
+	var span := (DRAW_AIM_TIME if quick else DRAW_TIME) if ready else HOLSTER_TIME
+	gun_draw = move_toward(gun_draw, 1.0 if ready else 0.0, delta / span)
+	var settling := aiming and holding and gun_draw >= AIM_FROM
 	gun_aim = move_toward(gun_aim, 1.0 if settling else 0.0, delta / (SETTLE_TIME if settling else 0.2))
 	var unsteady := clampf(Vector2(velocity.x, velocity.z).length() / (walk_speed * AIM_PACE), 0.0, 1.0)
 	bloom = move_toward(bloom, unsteady, delta * (4.0 if unsteady > bloom else 1.3))
@@ -518,7 +528,7 @@ func _update_aim(delta: float) -> void:
 	if able and not rifle_selected() and carrying() and Input.is_action_just_pressed("aim"):
 		inventory.select(WeaponDefs.LEVER)
 	if rifle_selected():
-		aiming = able and gun_draw >= 1.0 and (Input.is_action_pressed("aim") or (_stick_aim and _aim_hold > 0.0))
+		aiming = able and gun_draw >= AIM_FROM and (Input.is_action_pressed("aim") or (_stick_aim and _aim_hold > 0.0))
 	else:
 		aiming = (Input.is_action_pressed("aim") or Input.is_action_pressed("fire") or _aim_hold > 0.0) and water_state != WaterState.SWIM and _vault_t < 0.0
 
@@ -579,7 +589,10 @@ func _snap_ground(delta: float) -> void:
 		water_state = WaterState.DRY
 	var snap := was_swimming != is_swimming()
 	var bob := sin(_bob_t * 3.0) * 0.04
-	global_position.y = WaterState.foot_y(global_position, water_state, _surface, 0.0 if snap else delta, bob)
+	var y := WaterState.foot_y(global_position, water_state, _surface, 0.0 if snap else delta, bob)
+	var falling := not snap and delta > 0.0 and water_state == WaterState.DRY and global_position.y - y > (0.0 if _fall_v > 0.0 else DROP_FROM)
+	_fall_v = _fall_v + 9.8 * delta if falling else 0.0
+	global_position.y = maxf(y, global_position.y - _fall_v * delta) if falling else y
 
 
 func _place_on_surface(pos: Vector3) -> void:
@@ -654,7 +667,9 @@ func _move_on_foot(delta: float) -> void:
 		velocity = Vector3(_roll_dir.x, 0, _roll_dir.y) * roll_speed
 		_loco.vel = _roll_dir * walk_speed
 		_loco_frame = Engine.get_physics_frames()
+		var from := global_position
 		move_and_slide()
+		_hold_ledge(from)
 		_snap_ground(delta)
 		if _body_embedded():
 			global_position = _roll_safe
@@ -667,7 +682,9 @@ func _move_on_foot(delta: float) -> void:
 	if duel.stun > 0.0:
 		velocity = _knock
 		_knock = _knock.move_toward(Vector3.ZERO, 18.0 * delta)
+		var from := global_position
 		move_and_slide()
+		_hold_ledge(from)
 		_snap_ground(delta)
 		return
 	if not phone_input_locked and Input.is_action_just_pressed("dodge") and dir.length() <= 0.2 and duel.ready() and _roll_cd <= 0.0 and stamina >= 10.0:
@@ -675,6 +692,12 @@ func _move_on_foot(delta: float) -> void:
 		_roll_cd = 0.8
 		stamina -= 10.0
 		body.play(CharBody.Gesture.GUARD, duel.guard)
+	if Input.is_action_just_pressed("dodge"):
+		var heading := dir if dir.length() > 0.2 else Vector2(-sin(rotation.y), -cos(rotation.y))
+		var up := _ledge_ahead(heading)
+		if not up.is_empty():
+			_start_ledge(up)
+			return
 	if not duel.committed() and duel.recovery <= 0.0 and Input.is_action_just_pressed("dodge") and _roll_cd <= 0.0 and stamina >= 25.0 and dir.length() > 0.2 and water_state == WaterState.DRY:
 		_roll_t = 0.35 * (CARRY_ROLL if carrying() else 1.0)
 		_roll_cd = 0.7
@@ -732,9 +755,11 @@ func _move_on_foot(delta: float) -> void:
 	velocity = Vector3(flow.x, 0, flow.y) + _knock + wind_push
 	var knock := _knock + wind_push
 	_knock = _knock.move_toward(Vector3.ZERO, 18.0 * delta)
+	var before := global_position
 	move_and_slide()
+	var stopped := _hold_ledge(before)
 	_push_props(Vector3(flow.x, 0.0, flow.y))
-	var actual := get_real_velocity()
+	var actual := (global_position - before) / delta if stopped else get_real_velocity()
 	var held := Vector2(actual.x - knock.x, actual.z - knock.z)
 	if held.length_squared() < flow.length_squared():
 		_loco.vel = held
@@ -766,10 +791,19 @@ func _update_slope(delta: float) -> void:
 	var raw := Vector2.ZERO
 	if not InteriorState.active and water_state == WaterState.DRY:
 		var p := global_position
-		raw = Vector2(WorldChunk.ground_height(p.x + 0.6, p.z) - WorldChunk.ground_height(p.x - 0.6, p.z),
-			WorldChunk.ground_height(p.x, p.z + 0.6) - WorldChunk.ground_height(p.x, p.z - 0.6)) / 1.2
+		var at := Vector2(p.x, p.z)
+		raw = Vector2(_rise_across(at, Vector2(0.6, 0.0)), _rise_across(at, Vector2(0.0, 0.6))) / 1.2
 	_slope = _slope.lerp(raw.limit_length(1.6), 1.0 - exp(-10.0 * delta))
 	_sliding = _slope.length() > (SLIDE_END if _sliding else SLIDE_FROM) and not _on_ledge()
+
+
+func _rise_across(at: Vector2, half: Vector2) -> float:
+	var a := at - half
+	var b := at + half
+	var rise := WorldChunk.ground_height(b.x, b.y) - WorldChunk.ground_height(a.x, a.y)
+	if absf(rise) > VaultProbe.LEDGE_STEP and VaultProbe.stepped(a if rise > 0.0 else b, b if rise > 0.0 else a):
+		return 0.0
+	return rise
 
 
 func _on_ledge() -> bool:
@@ -797,7 +831,79 @@ func _vault_obstacle(dir: Vector2) -> Vector3:
 	return Vector3.ZERO
 
 
+func _hold_ledge(before: Vector3) -> bool:
+	if InteriorState.active or is_swimming():
+		return false
+	var kept := VaultProbe.hold(before, global_position)
+	if kept.is_equal_approx(global_position):
+		return false
+	global_position = kept
+	return true
+
+
+func _ledge_ahead(dir: Vector2) -> Dictionary:
+	if dir.length() < 0.3 or phone_input_locked or body.is_down() or duel.committed() or duel.recovery > 0.0 or _vault_wait > 0.0:
+		return {}
+	if InteriorState.active or water_state != WaterState.DRY:
+		return {}
+	return VaultProbe.ledge(get_world_3d().direct_space_state, global_position, dir)
+
+
+func _start_ledge(plan: Dictionary) -> void:
+	var load_k := clampf((inventory.weight() - 4.0) / 30.0, 0.0, 1.0) * 0.08 + (0.07 if carrying() else 0.0)
+	_ledge = plan
+	_vault_from = global_position
+	_vault_to = plan["to"]
+	_vault_dur = minf(float(plan["dur"]) + load_k, LEDGE_DUR_CAP)
+	_vault_climb = false
+	_vault_t = 0.0
+	_vault_push = 0.0
+	_fall_v = 0.0
+	collision_mask = 0
+	velocity = Vector3.ZERO
+	_loco.vel = Vector2.ZERO
+	_knock = Vector3.ZERO
+	body.play(CharBody.Gesture.CLIMB, _vault_dur)
+	body.ledge_u = 0.0
+	body.ledge_point = plan["lip"]
+
+
+func _step_ledge(delta: float) -> void:
+	_vault_t += delta
+	var s := clampf(_vault_t / _vault_dur, 0.0, 1.0)
+	var normal: Vector3 = _ledge["normal"]
+	var whole := Vector2(_vault_to.x - _vault_from.x, _vault_to.z - _vault_from.z).length()
+	var near := clampf(float(_ledge["edge"]) - 0.26, 0.0, whole)
+	var run := near * smoothstep(0.0, 0.22, s) + (whole - near) * smoothstep(0.5, 1.0, s)
+	var flat := _vault_from + normal * run
+	global_position = Vector3(flat.x, lerpf(_vault_from.y, _vault_to.y, smoothstep(0.12, 0.72, s)), flat.z)
+	rotation.y = lerp_angle(rotation.y, atan2(-normal.x, -normal.z), 1.0 - exp(-18.0 * delta))
+	velocity = Vector3.ZERO
+	body.ledge_u = s
+	if s >= 1.0:
+		_finish_vault()
+
+
+func _drop_ledge() -> void:
+	_ledge = {}
+	body.ledge_u = -1.0
+
+
+func _flinch_off_ledge() -> void:
+	if _vault_t < 0.0 or _ledge.is_empty() or _vault_t / _vault_dur >= 0.6:
+		return
+	_cancel_vault()
+	body.stop_gesture(CharBody.Gesture.CLIMB)
+	_vault_wait = VAULT_RETRY
+
+
 func _update_vault_push(dir: Vector2, delta: float) -> void:
+	var up := _ledge_ahead(dir)
+	if not up.is_empty() and float(up["edge"]) <= VaultProbe.LEDGE_KEEP + LEDGE_TOUCH:
+		_vault_push += delta
+		if _vault_push >= LEDGE_PUSH_TIME:
+			_start_ledge(up)
+		return
 	var fwd := _vault_obstacle(dir)
 	if fwd == Vector3.ZERO:
 		_vault_push = 0.0
@@ -815,6 +921,7 @@ func _start_vault(fwd: Vector3) -> bool:
 	var plan := VaultProbe.plan(get_world_3d().direct_space_state, global_position, fwd, swim)
 	if plan.is_empty():
 		return false
+	_drop_ledge()
 	_vault_from = global_position
 	_vault_to = plan["to"]
 	_vault_dur = float(plan["dur"]) * (CARRY_VAULT if carrying() else 1.0)
@@ -832,6 +939,9 @@ func _start_vault(fwd: Vector3) -> bool:
 
 
 func _step_vault(delta: float) -> void:
+	if not _ledge.is_empty():
+		_step_ledge(delta)
+		return
 	_vault_t += delta
 	var s := clampf(_vault_t / _vault_dur, 0.0, 1.0)
 	var hs := s
@@ -851,6 +961,7 @@ func _step_vault(delta: float) -> void:
 
 
 func _finish_vault() -> void:
+	_drop_ledge()
 	_vault_t = -1.0
 	collision_mask = BODY_MASK
 	global_position = _vault_to
@@ -867,6 +978,7 @@ func _cancel_vault() -> void:
 	if _vault_t >= 0.0:
 		_vault_t = -1.0
 		collision_mask = BODY_MASK
+		_drop_ledge()
 
 
 func _attack_on_foot() -> void:
@@ -885,7 +997,7 @@ func _attack_on_foot() -> void:
 
 
 func _fire_rifle() -> void:
-	if not Input.is_action_just_pressed("fire") or Combat.inst == null or not aiming or gun_aim < 1.0:
+	if not Input.is_action_just_pressed("fire") or Combat.inst == null or not aiming or gun_aim < 1.0 or gun_draw < 1.0:
 		return
 	var w := inventory.current
 	if not inventory.try_use():
@@ -970,6 +1082,7 @@ func take_damage(amount: float, info: Dictionary) -> void:
 		hp = 0.0
 		die()
 		return
+	_flinch_off_ledge()
 	var on_foot := vehicle == null and riding == null
 	if on_foot and kind == "melee" and (push.length() >= 6.0 or hp < max_hp * 0.25):
 		_knockdown(push, 0.65, null)
@@ -1067,6 +1180,7 @@ func place_at(pos: Vector3) -> void:
 	_leave_vehicle_now()
 	_reset_actions()
 	_vault_t = -1.0
+	_drop_ledge()
 	_knock = Vector3.ZERO
 	if body.is_down() and not dead:
 		body.reset()
@@ -1339,12 +1453,12 @@ func _animate_entry(v: Vehicle, delta: float) -> void:
 	if door:
 		var limit := v.entry_roof_height(_entry_side) - 0.055
 		body.entry_pose(grip, reach, mount, _entry_side, false, grab, crouch, limit, maxf(sill.y - global_position.y, 0.0))
-		# The opaque cabin hides limbs as they pass the doorway, including behind the windshield.
 		var outward := v.global_basis.x * _entry_side
-		body.set_entry_clip(outward if crouch > 0.30 else Vector3.ZERO, sill + outward * 0.02)
-		body.visible = mount < 0.96
+		body.set_entry_clip(outward if crouch > 0.30 else Vector3.ZERO, v.global_position - outward * v.width * 0.5)
+		body.visible = true
 	else:
 		body.entry_pose(grip, reach, mount, _entry_side, true, grab)
+	CarOccupants.ride_in(v, body, mount)
 	if _entry_reversing:
 		return
 	if door and previous < 0.31 and t >= 0.31:
@@ -1380,6 +1494,7 @@ func _cancel_entry(restore_position := true) -> void:
 			_entry_car.handbrake = _entry_car.driver == null
 		body.visible = true
 		body.clear_entry_pose()
+		CarOccupants.ride_out(body)
 	_entry_time = -1.0
 	_entry_path.clear()
 	if is_instance_valid(_entry_car) and _entry_car.jack_claim == self:
@@ -1402,6 +1517,7 @@ func _finish_enter(best: Vehicle) -> void:
 	best.freeze = false
 	best.handbrake = false
 	vehicle = best
+	CarOccupants.seat_player(best, body)
 	visible = false
 	_seat_time = 0.0
 	_set_collisions(false)

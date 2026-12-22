@@ -757,7 +757,7 @@ def house_plots(buildings, road_zone, hidden, rail_clip=None):
         items = yard_items(plot, house, [], gate, [], (0, front), None,
                            (house.centroid.x, house.centroid.y), GARDEN_KINDS, 6 if isolated else 5, yard_bias)
         assert items
-        yards.extend(items)
+        yards.extend(it for it in items if it[3] != 42 or house_i % 3 == 0)
         hseed = prng.randrange(1, 65535)
         recs.append(pk.record(drive_kind, hseed, dw, pts, w0=min(pk.flare_width(drive_kind, dw), GATE_OPENING), tier=tier))
         apron = gw + (1.2 if garden_kind in (pk.G_PAVER, pk.G_BRICK, pk.G_STEP) else 1.7)
@@ -1052,6 +1052,7 @@ def relief_flat_zones():
              (LineString(rail_zone.PTS), 40.0, 90.0), (Point(*SPAWN).buffer(10.0), 8.0, 90.0),
              (box(1010, 181, 1206, 480), 8.0, 60.0), (Point(*SLOPE_HILL[:2]).buffer(SLOPE_HILL[2]), 4.0, 60.0),
              (Point(*SLOPE_KNOLL[:2]).buffer(SLOPE_KNOLL[2]), 4.0, 60.0)]
+    zones += [(Point(s[0], s[1]).buffer(30.0), 6.0, 80.0) for s in SITES]
     return zones
 
 
@@ -1437,7 +1438,7 @@ def main():
     stops = stop_marks(crossings, edges, signals)
     parking_spots += yard_cars
     parking_spots += town_life.kerb_parking(edges, nodes, props + [[t[0], t[1]] for t in trees], blocks,
-                                            unary_union([m.buffer(4.0) for m in zebras + stops] + corridors))
+                                            unary_union([m.buffer(4.0) for m in zebras + stops] + corridors + [rail_area.buffer(9.0)]))
     print("parking", len(parking_spots))
     assert abs(unary_union(zebras + stops).area - sum(mark.area for mark in zebras + stops)) < 1e-6
     assert all(road_zone.covers(mark) for mark in zebras + stops)

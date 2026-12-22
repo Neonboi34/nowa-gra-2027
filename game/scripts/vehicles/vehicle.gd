@@ -108,6 +108,7 @@ var fuel := 50.0
 var horn := false
 
 var rider: BikeRider
+var occupants: CarOccupants
 var _spec: Dictionary
 var _eject_dv := 0.0
 var _throw: Array = []
@@ -1007,12 +1008,16 @@ func _eject_driver() -> void:
 		return
 	if drv.has_method("release"):
 		drv.call("release")
+	var seated := CarOccupants.take_driver(self)
+	CarOccupants.clear(self)
+	if seated and (Combat.inst == null or drv is PoliceDriver or Combat.inst.pedestrians == null):
+		seated.queue_free()
 	if Combat.inst == null:
 		return
 	if drv is PoliceDriver:
 		Combat.inst.spawn_fighter("police", Terrain.at(spot), WeaponDefs.PISTOL, 70.0, 0.0)
 	elif Combat.inst.pedestrians:
-		Combat.inst.pedestrians.spawn_loose(Vector2(spot.x, spot.z), Vector2(global_position.x, global_position.z))
+		CarOccupants.hand_over(Combat.inst.pedestrians.spawn_loose(Vector2(spot.x, spot.z), Vector2(global_position.x, global_position.z), seated), seated)
 
 
 func _throw_rider(dv: float, dir: Vector3) -> Node3D:
@@ -1563,7 +1568,16 @@ func set_sight_hidden(h: bool) -> void:
 	visible = not h
 
 
+func cabin_layout() -> Dictionary:
+	return _entry_geometry if _door else {}
+
+
+func tilt_node() -> Node3D:
+	return _tilt
+
+
 func _process(delta: float) -> void:
+	CarOccupants.tick(self)
 	if sight_hidden or _resting():
 		if not sight_hidden and (Engine.get_process_frames() + _step_phase) % 60 == 0:
 			_tilt_age = 30

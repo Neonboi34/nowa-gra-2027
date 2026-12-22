@@ -16,6 +16,7 @@ var _water_reg := false
 var _sight_reg := false
 var _crowns_reg := false
 var _grass_reg := false
+var _paved := PackedByteArray()
 var applied := false
 var benches := PackedFloat64Array()
 var _break_state: Dictionary = {}
@@ -141,6 +142,7 @@ func apply_stage(built: Dictionary, stage: int, budget_us := 0) -> bool:
 		0:
 			size = float(built.get("size", size))
 			benches = built.get("benches", benches)
+			_paved = built.get("paved", _paved)
 			if built.has("ground_contact"):
 				var contact: Array = built["ground_contact"]
 				_ground_vertices = contact[0]
@@ -426,6 +428,14 @@ func surface_at_local(x: float, z: float) -> Color:
 	var px := clampi(int(x), 0, splat_image.get_width() - 1)
 	var pz := clampi(int(z), 0, splat_image.get_height() - 1)
 	return splat_image.get_pixel(px, pz)
+
+
+func paved_at(x: float, z: float) -> int:
+	var side := int(size)
+	if _paved.size() != side * side:
+		return PavedMask.OPEN
+	var col := clampi(int(x - position.x), 0, side - 1)
+	return _paved[clampi(int(z - position.z), 0, side - 1) * side + col]
 
 
 static func ground_height(x: float, z: float) -> float:

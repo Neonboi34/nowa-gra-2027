@@ -165,7 +165,12 @@ func start() -> void:
 		vehicle.clear_controls()
 		vehicle.handbrake = false
 		_place_seat()
-		body.visible = false
+		_stay_seated()
+
+
+func _stay_seated() -> void:
+	body.visible = CarOccupants.ride_in(vehicle, body, 1.0)
+	CarOccupants.clear(vehicle)
 
 
 func _begin_step() -> void:
@@ -179,7 +184,7 @@ func _begin_step() -> void:
 	if vehicle.has_entry_door() and not door and not vehicle.two_wheel:
 		_slide = SLIDE_TIME
 	_place_seat()
-	body.visible = false
+	_stay_seated()
 
 
 func _seat_point(s: float) -> Vector3:
@@ -202,6 +207,7 @@ func _teleport() -> void:
 	host.global_position = fallback_spot(host, vehicle)
 	body.visible = true
 	body.clear_entry_pose()
+	CarOccupants.ride_out(body)
 	_release_vehicle()
 	_finish()
 
@@ -228,7 +234,7 @@ func _step(delta: float) -> void:
 		var k := smoothstep(0.0, 1.0, 1.0 - _slide / SLIDE_TIME)
 		host.global_position = _seat_point(_door_side).lerp(_seat_point(side), k)
 		host.global_rotation.y = vehicle.global_rotation.y
-		body.visible = false
+		_stay_seated()
 		return
 	var previous := _te
 	_te = maxf(_te - delta * _te_max / _duration, 0.0)
@@ -279,11 +285,11 @@ func _pose(t: float) -> void:
 		var limit := v.entry_roof_height(side) - 0.055
 		body.entry_pose(grip, reach, mount, side, false, 0.0, crouch, limit, maxf(sill.y - host.global_position.y, 0.0))
 		var outward := v.global_basis.x * side
-		body.set_entry_clip(outward if crouch > 0.30 else Vector3.ZERO, sill + outward * 0.02)
-		body.visible = mount < 0.96
+		body.set_entry_clip(outward if crouch > 0.30 else Vector3.ZERO, v.global_position - outward * v.width * 0.5)
 	else:
 		body.entry_pose(grip, reach, mount, side, true, 0.0)
-		body.visible = true
+	body.visible = true
+	CarOccupants.ride_in(v, body, mount)
 
 
 func _end_step() -> void:
@@ -292,6 +298,7 @@ func _end_step() -> void:
 	host.global_rotation.y = _yaw_out
 	body.visible = true
 	body.clear_entry_pose()
+	CarOccupants.ride_out(body)
 	_release_vehicle()
 	vehicle.roll.rider = false
 	vehicle.roll.rest_on_stand()
@@ -336,6 +343,7 @@ func _launch() -> void:
 	host.global_rotation.y = _yaw_out
 	body.visible = true
 	body.clear_entry_pose()
+	CarOccupants.ride_out(body)
 	var push := lin * DIVE_MOMENTUM + outward * DIVE_SIDE_SPEED
 	if dive_handler.is_valid():
 		dive_handler.call(push, v)
@@ -353,6 +361,7 @@ func _release_vehicle() -> void:
 		vehicle.entry_user = null
 	vehicle.set_entry_door(0.0)
 	vehicle.clear_controls()
+	CarOccupants.clear(vehicle)
 
 
 func _abort() -> void:
@@ -362,6 +371,7 @@ func _abort() -> void:
 	if is_instance_valid(body):
 		body.visible = true
 		body.clear_entry_pose()
+		CarOccupants.ride_out(body)
 	_release_vehicle()
 	_finish()
 

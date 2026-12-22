@@ -295,6 +295,14 @@ static func _rect(c: Vector2, d: Vector2, hx: float, hz: float) -> Array:
 	return [c, c + d * hx + p * hz, c + d * hx - p * hz, c - d * hx + p * hz, c - d * hx - p * hz]
 
 
+static func _on_bridge(bridges: Array, p: Vector2) -> bool:
+	for b: Array in bridges:
+		var q := Geometry2D.get_closest_point_to_segment(p, Vector2(float(b[0]), float(b[1])), Vector2(float(b[2]), float(b[3])))
+		if q.distance_to(p) < float(b[4]) * 0.5 + 6.0:
+			return true
+	return false
+
+
 static func build(data: Dictionary, ctx: Dictionary) -> Dictionary:
 	var out := {}
 	if ctx.is_empty():
@@ -314,6 +322,7 @@ static func build(data: Dictionary, ctx: Dictionary) -> Dictionary:
 	var lh_walk: float = Mats.LAYER_HEIGHT["sidewalk"] + LIFT
 	var lo := Vector2(ox, oz)
 	var hi := lo + Vector2(size, size)
+	var bridges: Array = data.get("bridges", [])
 	var placed: Array[Vector2] = []
 	for eid: int in ctx["edges"]:
 		var e: Dictionary = all_edges[eid]
@@ -337,7 +346,7 @@ static func build(data: Dictionary, ctx: Dictionary) -> Dictionary:
 			var loc := c - lo
 			if not _all_inside(road, _rect(loc, Vector2.RIGHT, MANHOLE_R * 0.9, MANHOLE_R * 0.9)):
 				continue
-			if _in_building(blds, loc, 0.0):
+			if _in_building(blds, loc, 0.0) or _on_bridge(bridges, loc):
 				continue
 			placed.append(c)
 			_emit(bufs[MANHOLE], c.x, c.y, _hash(sa + an[2], sb + 11) * TAU, lh_road, ox, oz)

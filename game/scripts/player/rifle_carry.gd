@@ -2,6 +2,10 @@ extends Node3D
 
 const BACK_AT := Vector3(0.1, -0.16, 0.215)
 const BACK_DIR := Vector3(-0.54, 0.84, 0.0)
+const SAMPLES := [Vector3(0.0, -0.02, 0.43), Vector3(0.0, -0.01, 0.3), Vector3(0.0, 0.0, 0.15), Vector3(0.0, 0.0, 0.0), Vector3(0.0, 0.0, -0.15),
+	Vector3(0.0, 0.0, -0.29), Vector3(0.0, 0.03, -0.45), Vector3(0.0, 0.05, -0.62), Vector3(0.0, 0.07, -0.83)]
+const CLEAR := 0.004
+const REACH_END := 0.24
 const STRAP := [Vector3(-0.19, 0.22, 0.2), Vector3(-0.15, 0.3, 0.07), Vector3(-0.12, 0.27, -0.08), Vector3(-0.05, 0.13, -0.138),
 	Vector3(0.07, -0.04, -0.132), Vector3(0.17, -0.19, -0.095), Vector3(0.23, -0.29, 0.04), Vector3(0.24, -0.37, 0.18)]
 
@@ -25,6 +29,39 @@ var _lag_v := Vector3.ZERO
 var _prev_motion := Vector3.ZERO
 var _time := 0.0
 var _posed := -10
+var _lean := 0.0
+var _lean_v := 0.0
+var _last_draw := 0.0
+
+
+static func torso_capsule(b: CharBody, scale_by: float) -> Array:
+	var radius := 0.0
+	for row: Array in CharMesh.torso_rows(b.look):
+		if float(row[0]) >= 0.97:
+			radius = maxf(radius, (float(row[2]) + float(row[3])) * 0.5)
+	var low := b.skel.get_bone_global_pose(CharMesh.HIPS).origin / scale_by
+	var chest := b.skel.get_bone_global_pose(CharMesh.CHEST)
+	var high := chest.origin / scale_by + chest.basis.y.normalized() * 0.1
+	return [low, high, radius]
+
+
+static func clearance(points: PackedVector3Array, capsule: Array, margin: float) -> Vector3:
+	var moved := Vector3.ZERO
+	for pass_i in 8:
+		var worst := 0.0
+		var push := Vector3.ZERO
+		for p in points:
+			var q := p + moved
+			var near := Geometry3D.get_closest_point_to_segment(q, capsule[0], capsule[1])
+			var out := q - near
+			var deep := float(capsule[2]) + margin - out.length()
+			if deep > worst:
+				worst = deep
+				push = (out.normalized() if out.length() > 0.001 else Vector3.BACK) * deep
+		if worst <= 0.0005:
+			break
+		moved += push
+	return moved
 
 
 static func lever_at(t: float) -> float:
@@ -112,7 +149,7 @@ func right_axis() -> Vector3:
 func set_state(has: bool, motion: Vector3, delta: float) -> void:
 	owned = has
 	visible = has
-	strap.visible = has and draw < 0.45
+	strap.visible = has and draw < 0.35
 	motion.y = 0.0
 	_lag_v -= (motion - _prev_motion).limit_length(6.0) * 0.07
 	_prev_motion = motion
@@ -169,12 +206,73 @@ func _held(chest: Transform3D, s: float) -> Transform3D:
 	return low.interpolate_with(Transform3D(turn * sway, at), s)
 
 
+func _key(chest: Transform3D, at: Vector3, dir: Vector3, up: Vector3) -> Transform3D:
+	return chest * Transform3D(Basis.looking_at(dir.normalized(), up), at)
+
+
+func _path(chest: Transform3D, held: Transform3D) -> Transform3D:
+	if draw <= REACH_END:
+		return _back(chest)
+	var keys: Array[Transform3D] = [_back(chest),
+		_key(chest, Vector3(0.24, 0.06, 0.27), Vector3(-0.25, 1.0, 0.05), Vector3.BACK),
+		_key(chest, Vector3(0.36, 0.24, 0.12), Vector3(0.05, 1.0, -0.15), Vector3.BACK),
+		_key(chest, Vector3(0.36, 0.08, -0.18), Vector3(-0.15, 0.45, -0.9), Vector3.UP),
+		held]
+	var times := [REACH_END, 0.45, 0.64, 0.82, 1.0]
+	var i := 0
+	while i < 3 and draw > float(times[i + 1]):
+		i += 1
+	var u := clampf((draw - float(times[i])) / (float(times[i + 1]) - float(times[i])), 0.0, 1.0)
+	if i == 0:
+		u *= u
+	var at := keys[i].origin.cubic_interpolate(keys[i + 1].origin, keys[maxi(i - 1, 0)].origin, keys[mini(i + 2, 4)].origin, u)
+	var turn := keys[i].basis.get_rotation_quaternion().slerp(keys[i + 1].basis.get_rotation_quaternion(), u)
+	return Transform3D(Basis(turn), at)
+
+
+func _cleared(xf: Transform3D, capsule: Array) -> Transform3D:
+	var points := PackedVector3Array()
+	for p: Vector3 in SAMPLES:
+		points.append(xf * p)
+	xf.origin += clearance(points, capsule, CLEAR)
+	return xf
+
+
+func _weigh(dt: float) -> void:
+	var goal := sin(PI * draw) if draw < 1.0 else 0.0
+	var left := minf(dt, 0.1)
+	while left > 0.0:
+		var step := minf(left, 0.01)
+		_lean_v += ((goal - _lean) * 130.0 - _lean_v * 11.0) * step
+		_lean += _lean_v * step
+		left -= step
+	if draw >= 1.0 and _last_draw < 1.0:
+		_lag_v += Vector3(0.0, -0.35, 0.1)
+	_last_draw = draw
+	_turn(CharMesh.SPINE, Quaternion(Vector3.BACK, 0.055 * _lean))
+	_turn(CharMesh.CHEST, Quaternion(Vector3.BACK, 0.04 * _lean) * Quaternion(Vector3.UP, -0.12 * _lean))
+
+
+func _reach_hand(capsule: Array, chest: Transform3D, grip: Vector3) -> void:
+	var from := _bone(CharMesh.HAND_R).origin
+	var side := chest * Vector3(0.46, -0.06, 0.12)
+	var k := smoothstep(0.0, REACH_END, draw)
+	var at := grip
+	if k < 1.0:
+		at = from.lerp(side, k).lerp(side.lerp(grip, k), k)
+		at += clearance(PackedVector3Array([at]), capsule, 0.0)
+	var pole := Vector3(1.0, 0.2, 0.5).lerp(Vector3(1.0, -0.8, 0.45), smoothstep(0.65, 0.95, draw))
+	body._ik(CharMesh.UARM_R, at * unit, pole, Quaternion.IDENTITY, true, smoothstep(0.0, 0.1, draw))
+
+
 func pose(dt: float) -> void:
 	if not owned:
+		body.rifle_aim = 0.0
 		return
 	_posed = Engine.get_process_frames()
 	_time += dt
 	var s := smoothstep(0.0, 1.0, aim)
+	body.rifle_aim = s
 	var lever := lever_at(cycle_t)
 	_reload_w = move_toward(_reload_w, 1.0 if reloading else 0.0, dt * 4.5)
 	var rw := smoothstep(0.0, 1.0, _reload_w) * smoothstep(0.8, 1.0, draw)
@@ -182,33 +280,32 @@ func pose(dt: float) -> void:
 	if _dot:
 		_dot.visible = s > 0.6 and draw >= 1.0
 	if _sling:
-		_sling.visible = draw >= 0.45
+		_sling.visible = draw >= 0.35
 	_shell.visible = rw > 0.7
+	_weigh(dt)
+	var capsule := torso_capsule(body, unit)
 	if draw <= 0.0:
-		_place(_back(_bone(CharMesh.CHEST)))
+		_place(_cleared(_back(_bone(CharMesh.CHEST)), capsule))
 		return
 	var ready := s * (1.0 - rw)
 	_turn(CharMesh.CHEST, Quaternion(Vector3.UP, -0.3 * ready))
 	_turn(CharMesh.HEAD, Quaternion(Vector3.UP, 0.24 * ready) * Quaternion(Vector3.BACK, -0.22 * ready) * Quaternion(Vector3.RIGHT, -0.1 * ready))
 	var chest := _bone(CharMesh.CHEST)
 	var held := _held(chest, ready)
-	held.origin += held.basis.z * 0.09 * _kick + Vector3(0.0, -0.05, 0.05) * rw
+	held.origin += held.basis.z * 0.09 * _kick + Vector3(0.0, -0.05, 0.05) * rw + _lag * 0.4
 	held.basis = held.basis * Basis(Vector3.RIGHT, 0.3 * _kick + 0.12 * rw) * Basis(Vector3.BACK, 0.28 * lever + 0.55 * rw)
-	var lift := smoothstep(0.38, 1.0, draw)
-	var xf := _back(chest)
-	if lift > 0.0:
-		var over := chest * Transform3D(Basis.looking_at(Vector3(-0.2, 0.9, -0.35).normalized()), Vector3(0.27, 0.3, 0.06))
-		xf = xf.interpolate_with(over, lift).interpolate_with(over.interpolate_with(held, lift), lift)
+	var xf := _cleared(_path(chest, held), capsule)
 	_place(xf)
+	if body.ledge_u >= 0.0:
+		return
 	var right := xf * (Vector3(0.0, -0.02, 0.045) + Vector3(0.0, -0.065, -0.01) * lever)
 	if rw > 0.0:
 		var feed := fposmod(_time * 1.8, 1.0)
 		var in_hand := RifleMesh.GATE + Vector3(0.045, -0.05, 0.08).lerp(Vector3(0.0, 0.0, -0.02), feed)
 		_shell.position = in_hand
 		right = right.lerp(xf * (in_hand + Vector3(0.04, -0.015, 0.05)), rw)
-	var pole := Vector3(1.0, 0.6, -0.2).lerp(Vector3(1.0, -0.8, 0.45), smoothstep(0.35, 0.95, draw))
-	body._ik(CharMesh.UARM_R, right * unit, pole, Quaternion.IDENTITY, true, smoothstep(0.0, 0.36, draw))
-	var support := smoothstep(0.62, 1.0, draw)
+	_reach_hand(capsule, chest, right)
+	var support := smoothstep(0.76, 1.0, draw)
 	if support > 0.0:
 		body._ik(CharMesh.UARM_L, (xf * (RifleMesh.FORE + Vector3(-0.015, -0.035, 0.01))) * unit, Vector3(-0.6, -1.0, 0.25),
 			Quaternion.IDENTITY, true, support)

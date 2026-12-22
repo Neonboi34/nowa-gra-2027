@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode cull_disabled;
 
 #include "res://shaders/unmarked.gdshaderinc"
+#include "res://shaders/aa_lines.gdshaderinc"
 
 #include "res://shaders/egg_inc.gdshaderinc"
 
@@ -37,14 +38,14 @@ void fragment() {
 	float rough = 1.0;
 	if (mat == 1) {
 		float rib = fract(UV.x * 7.0);
-		pat = vec3(0.84 + 0.2 * smoothstep(0.0, 0.3, rib) * (1.0 - smoothstep(0.7, 1.0, rib)));
-		float lap = step(fract(UV.y * 1.4), 0.025);
+		pat = vec3(0.84 + 0.2 * mix(0.7, smoothstep(0.0, 0.3, rib) * (1.0 - smoothstep(0.7, 1.0, rib)), aa_keep(UV.x * 7.0)));
+		float lap = aa_line(UV.y * 1.4, 0.025);
 		pat *= 1.0 - 0.25 * lap;
 		rough = 0.5;
 	} else if (mat == 2) {
-		float wave = 0.5 + 0.5 * sin(UV.x * 15.8 * 6.2831);
+		float wave = 0.5 + 0.5 * sin(UV.x * 15.8 * 6.2831) * aa_keep(UV.x * 15.8);
 		pat = vec3(0.8 + 0.22 * wave);
-		float streak = rh(vec2(floor(UV.x * 15.8), 3.0));
+		float streak = mix(0.5, rh(vec2(floor(UV.x * 15.8), 3.0)), aa_keep(UV.x * 15.8));
 		pat *= 0.9 + 0.14 * streak;
 		float lichen = step(0.86, rh(floor(vec2(UV.x * 3.0, UV.y * 3.0))));
 		pat = mix(pat, pat * vec3(0.7, 0.8, 0.6), lichen * 0.6);
@@ -52,9 +53,9 @@ void fragment() {
 		float row = floor(UV.y * 8.5);
 		float ry = fract(UV.y * 8.5);
 		float cx = fract(UV.x * 14.0 + 0.5 * mod(row, 2.0));
-		float seam = min(step(cx, 0.06) + step(ry, 0.1), 1.0);
-		float tone = 0.88 + 0.22 * rh(vec2(floor(UV.x * 14.0 + 0.5 * mod(row, 2.0)), row));
-		pat = vec3(tone * (1.0 - 0.28 * seam) * (0.8 + 0.2 * smoothstep(0.0, 0.7, ry)));
+		float seam = min(aa_line(UV.x * 14.0 + 0.5 * mod(row, 2.0), 0.06) + aa_line(UV.y * 8.5, 0.1), 1.0);
+		float tone = 0.88 + 0.22 * mix(0.5, rh(vec2(floor(UV.x * 14.0 + 0.5 * mod(row, 2.0)), row)), aa_keep(UV.y * 8.5));
+		pat = vec3(tone * (1.0 - 0.28 * seam) * (0.8 + 0.2 * mix(0.65, smoothstep(0.0, 0.7, ry), aa_keep(UV.y * 8.5))));
 	} else if (mat == 4) {
 		vec2 m = UV / 0.12;
 		float roll = floor(m.x);
@@ -63,7 +64,7 @@ void fragment() {
 		float lap = 1.0 - smoothstep(0.0, 0.05, abs(fract(len / 7.5) - 0.5) * 7.5);
 		float big = roof_noise(m * 0.16);
 		float mid = roof_noise(m * 0.7 + 13.0);
-		float fine = rh(floor(m * 9.0));
+		float fine = mix(0.5, rh(floor(m * 9.0)), aa_keep(m.x * 9.0) * aa_keep(m.y * 9.0));
 		vec2 pc = floor(m / 5.0);
 		vec2 pf = (fract(m / 5.0) - 0.5) * 5.0;
 		float has_patch = step(0.8, rh(pc + 2.3));

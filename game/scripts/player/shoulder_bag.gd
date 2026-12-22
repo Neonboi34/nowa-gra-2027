@@ -2,6 +2,8 @@ extends BoneAttachment3D
 
 const CANVAS := Color("526941")
 const TRIM := Color("303f29")
+const Carry := preload("res://scripts/player/rifle_carry.gd")
+const HALF := Vector3(0.16, 0.1, 0.07)
 var _strap_frame := -9
 var pouch := Node3D.new()
 var hinge := Node3D.new()
@@ -17,6 +19,7 @@ var swing_velocity := Vector3.ZERO
 var previous := Vector3.ZERO
 var progress := 0.0
 var torso: Array = []
+var aside := 0.0
 
 
 func _box(parent: Node3D, at: Vector3, size: Vector3, color: Color) -> MeshInstance3D:
@@ -193,10 +196,13 @@ func update_pose(body: CharBody, motion: Vector3, opening: bool, delta: float) -
 	var contact := clampf((depth-offset.z+0.065)/0.12,0,1)*near_hip*(1-reach)
 	pressure = lerpf(pressure,contact,1.0-exp(-delta*(32 if contact > pressure else 7)))
 	var rest := hips.origin/unit + hips.basis * (Vector3(-0.182,-0.158,0.222+pressure*0.09) + offset)
+	aside = lerpf(aside, body.rifle_aim, 1.0 - exp(-9.0 * delta))
+	rest += hips.basis * Vector3(0.11, 0.01, 0.035) * aside * (1-reach)
 	var held := Vector3(-0.07,-0.17,-0.215)
 	pouch.position = rest.lerp(held,reach) + Vector3(-0.115,0,-0.09)*sin(PI*reach)
 	var carry := hips.basis * Basis(Vector3.UP,2.62) * Basis(Vector3.BACK,-0.08 - offset.z*4)
 	pouch.basis = carry.slerp(Basis.IDENTITY,reach)
+	_keep_out(body, chest)
 	for material: ShaderMaterial in [cloth,flap_cloth]:
 		material.set_shader_parameter("motion",Vector3(offset.z,offset.y,offset.x))
 		material.set_shader_parameter("pressure",pressure)
@@ -216,6 +222,23 @@ func update_pose(body: CharBody, motion: Vector3, opening: bool, delta: float) -
 	for side: float in [-1.0,1.0]:
 		_strap(side,spine,hips,reach)
 	ribbon.surface_end()
+
+
+func samples() -> PackedVector3Array:
+	var points := PackedVector3Array([pouch.position])
+	for x: float in [-HALF.x, 0.0, HALF.x]:
+		for y: float in [-HALF.y, HALF.y]:
+			for z: float in [-HALF.z, HALF.z]:
+				points.append(pouch.transform * Vector3(x, y, z))
+	return points
+
+
+func _keep_out(body: CharBody, chest: Transform3D) -> void:
+	chest.origin /= unit
+	var points := samples()
+	for i in points.size():
+		points[i] = chest * points[i]
+	pouch.position += chest.basis.inverse() * Carry.clearance(points, Carry.torso_capsule(body, unit), 0.004)
 
 
 func _wrap(at: Vector3, spine: Transform3D, side: float) -> Vector3:

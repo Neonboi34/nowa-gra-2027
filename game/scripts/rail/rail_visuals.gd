@@ -217,7 +217,11 @@ func _build_station(i: int) -> void:
 		var sp := base_s + o0 * (float(pf0["l0"]) + 2.7) + t0 * (len * 0.2)
 		_add_mesh(RailMeshes.station_shelter(), frame(Vector3(sp.x, top_y, sp.y), out3))
 		var sh_basis := Basis(Vector3.UP.cross(out3).normalized(), Vector3.UP, out3)
-		_add_box_body(Vector3(sp.x, top_y + 1.5, sp.y) + out3 * 1.06, Vector3(6.2, 3.0, 0.2), sh_basis)
+		var sh_at := Vector3(sp.x, top_y, sp.y)
+		_add_box_body(sh_at + Vector3.UP * 1.7 + out3 * 1.06, Vector3(6.32, 3.4, 0.2), sh_basis)
+		for sx: float in [-3.1, 3.1]:
+			_add_box_body(sh_at + sh_basis * Vector3(sx, 1.7, 0.55), Vector3(0.12, 3.4, 1.1), sh_basis)
+		_add_box_body(sh_at + sh_basis * Vector3(0.0, 3.96, -0.12), Vector3(6.83, 0.15, 3.06), sh_basis * Basis(Vector3.RIGHT, 0.107))
 		_add_box_body(Vector3(sp.x, top_y + 0.6, sp.y) + out3 * 0.3, Vector3(4.7, 1.2, 0.8), sh_basis)
 	if bool(st.get("building", false)):
 		var bp := base_s + o0 * (float(pf0["l1"]) + 4.2) - t0 * 4.0
