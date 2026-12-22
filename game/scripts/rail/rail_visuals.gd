@@ -19,6 +19,7 @@ class BrokenArm extends RigidBody3D:
 
 
 class Barrier extends StaticBody3D:
+	const BREAK_SPEED := 1.5
 	var broken := false
 
 	func _init() -> void:
@@ -35,14 +36,15 @@ class Barrier extends StaticBody3D:
 		transform.basis = base * Basis(Vector3.RIGHT, -lift)
 		collision_layer = 1 if not broken and lift < 0.18 else 0
 
-	func strike(speed: float, velocity: Vector3) -> void:
-		if broken or collision_layer == 0 or speed < 5.0:
-			return
+	func strike(speed: float, velocity: Vector3, pushed := false) -> bool:
+		if broken or collision_layer == 0 or (speed < BREAK_SPEED and not pushed):
+			return false
 		broken = true
+		collision_layer = 0
 		_snap.call_deferred(velocity)
+		return true
 
 	func _snap(velocity: Vector3) -> void:
-		collision_layer = 0
 		hide()
 		var piece := BrokenArm.new()
 		piece.mass = 12.0

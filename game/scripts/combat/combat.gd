@@ -631,6 +631,7 @@ func _run_over_checks() -> void:
 				(act as Fighter).knock(push)
 			v.apply_central_impulse(-vel.normalized() * minf(spd, 20.0) * 50.0)
 			v.impact.emit(clampf(spd * 0.25, 1.6, 6.0))
+			v.crash_sound(clampf(spd * 0.25, 1.6, 6.0), Sfx.Hit.PERSON)
 			Sfx.play_at("splat", ap, -2.0)
 
 

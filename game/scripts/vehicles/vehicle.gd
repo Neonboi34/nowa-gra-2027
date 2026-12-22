@@ -209,6 +209,13 @@ var track_airborne := false
 var _track_vy := 0.0
 var _suspension := preload("res://scripts/vehicles/car_suspension.gd").new()
 var _tick_vel := Vector3.ZERO
+var _tick_spin := Vector3.ZERO
+var _lowside := 0.0
+var _lowside_side := 0.0
+var _still_t := 0.0
+var _crash_frame := -1000
+var _crash_level := 0.0
+var _scrape_frame := -1000
 var _pre_impact_velocity := Vector3.ZERO
 var _impact_frame := -1
 var flooded := false
@@ -755,6 +762,9 @@ func _update_damage(delta: float) -> void:
 		var pend := _throw
 		_throw = []
 		_throw_rider(float(pend[0]), pend[1] as Vector3)
+		if _lowside_side != 0.0:
+			roll.lay_down(_lowside_side)
+			_lowside_side = 0.0
 	if _crash_dmg > 0.0:
 		var src: Node = driver
 		var d := _crash_dmg
@@ -817,6 +827,7 @@ func _bike_scrape(side: float, s: float, k: float) -> void:
 		parts.hit(Vector3(side * width * 0.5, 0.0, 0.0), s * 0.5 * k, true)
 		parts.bend_bars(side * 0.1 * amt)
 	_crash_dmg += minf(s * 1.1 * k * crash_k, max_hp * 0.07)
+	crash_sound(s, Sfx.Hit.SCRAPE)
 
 
 func _update_scorch(r: float) -> void:
@@ -1549,6 +1560,9 @@ func _resting() -> bool:
 
 
 func _physics_process(delta: float) -> void:
+	if can_sleep and (driver != null or is_instance_valid(entry_user)):
+		can_sleep = false
+		sleeping = false
 	if _resting():
 		return
 	if _lod_k > 1:
@@ -1566,6 +1580,8 @@ func _physics_process(delta: float) -> void:
 func set_sight_hidden(h: bool) -> void:
 	sight_hidden = h
 	visible = not h
+	if not h and is_inside_tree():
+		reset_physics_interpolation()
 
 
 func cabin_layout() -> Dictionary:
@@ -1681,6 +1697,11 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 
 
 const FILTER_HZ := 120.0
+const LOWSIDE_SPEED := 6.5
+const LOWSIDE_SLIP := 0.62
+const LOWSIDE_HOLD := 0.2
+const LOWSIDE_PUSH := 3.0
+const BARRIER_KEEP := 0.985
 const WALL_SLOPE := 0.84
 const WALL_STEP := 0.3
 const WALL_POINTS: Array[Vector2] = [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1),
@@ -1733,13 +1754,27 @@ func _resolve_bank(state: PhysicsDirectBodyState3D) -> void:
 		if two_wheel and driver != null and _throw.is_empty() and closing > maxf(_eject_dv, 4.0):
 			_throw = [closing, normal]
 		impact.emit(closing)
-		_thud(closing)
+		crash_sound(closing, Sfx.Hit.SOLID)
 		_body_hit(hit, closing)
 
 
-func _thud(force: float) -> void:
-	var k := clampf((force - 1.5) / 9.0, 0.0, 1.0)
-	Sfx.play_at("crash", global_position, lerpf(-14.0, 3.0, k), lerpf(0.72, 0.46, k))
+func crash_sound(strength: float, what: Sfx.Hit) -> void:
+	var sound := Sfx.crash_name(strength, what)
+	if sound == "":
+		return
+	var frame := Engine.get_physics_frames()
+	var gap := Engine.physics_ticks_per_second / 60.0
+	if what == Sfx.Hit.SCRAPE:
+		if frame - _scrape_frame < int(18.0 * gap):
+			return
+		_scrape_frame = frame
+	else:
+		if frame - _crash_frame < int(10.0 * gap) and strength < _crash_level * 1.5:
+			return
+		_crash_frame = frame
+		_crash_level = strength
+	var k := clampf((strength - 1.0) / 10.0, 0.0, 1.0)
+	Sfx.play_at(sound, global_position, lerpf(-12.0, 4.0, k), lerpf(1.08, 0.88, k))
 
 
 func _touchdown(state: PhysicsDirectBodyState3D, speed_y: float) -> void:
@@ -1747,7 +1782,7 @@ func _touchdown(state: PhysicsDirectBodyState3D, speed_y: float) -> void:
 	state.linear_velocity *= 1.0 - minf(0.32, severity * 0.033)
 	state.angular_velocity *= 1.0 - minf(0.5, severity * 0.06)
 	impact.emit(severity)
-	_thud(speed_y)
+	crash_sound(speed_y, Sfx.Hit.SOLID)
 	var excess := maxf(0.0, speed_y - 5.5)
 	_crash_dmg += minf(excess * excess * 2.5 * crash_k, max_hp * 0.2)
 
@@ -1760,6 +1795,7 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 	if not on_course and not track_airborne and _lod_k >= 3 and _lod_tick + 1 < every and state.get_contact_count() == 0:
 		_lod_tick += 1
 		_tick_vel = state.linear_velocity
+		_tick_spin = state.angular_velocity
 		return
 	_hy_age += 1
 	var detailed := not two_wheel and not flooded and not is_skipping() and (_lod_k < 3 or on_course or track_airborne)
@@ -2085,9 +2121,52 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 		state.angular_velocity *= settle
 
 	_impacts(state, dvt, right)
-	if two_wheel and (driver == null or roll.wheels_down < 2 or (parts and parts.axle_missing(true) + parts.axle_missing(false) > 0)):
+	var down := two_wheel and tipped and driver == null and not is_instance_valid(entry_user)
+	if two_wheel and not (down and spd < 1.5) and (driver == null or roll.wheels_down < 2 or (parts and parts.axle_missing(true) + parts.axle_missing(false) > 0)):
 		_slide_off(state, fk)
 	_depenetrate(state)
+	if human and two_wheel and not tipped:
+		_lowside_step(state.linear_velocity, fwd, right, dt)
+	if down:
+		_settle_fallen(state, dt)
+	else:
+		_still_t = 0.0
+
+
+func _lowside_step(v: Vector3, fwd: Vector3, right: Vector3, dt: float) -> void:
+	var flat := Vector2(v.x, v.z).length()
+	var slip := absf(atan2(v.dot(right), v.dot(fwd)))
+	if flat > LOWSIDE_SPEED and slip > LOWSIDE_SLIP and sliding > 0.6 and gear > 0 and _lowside_side == 0.0:
+		_lowside += dt * (1.0 + (slip - LOWSIDE_SLIP) * 1.5)
+	else:
+		_lowside = maxf(0.0, _lowside - dt * 2.0)
+	if _lowside < LOWSIDE_HOLD or not _throw.is_empty():
+		return
+	_lowside = 0.0
+	_lowside_side = -1.0 if v.dot(right) > 0.0 else 1.0
+	_throw = [LOWSIDE_PUSH, Vector3(v.x, 0.0, v.z).normalized()]
+
+
+func _settle_fallen(state: PhysicsDirectBodyState3D, dt: float) -> void:
+	var v := state.linear_velocity
+	if Vector2(v.x, v.z).length() > 0.6 or absf(state.angular_velocity.y) > 0.8 or absf(roll.omega) > 0.3:
+		_still_t = 0.0
+		return
+	_still_t += dt
+	var calm := pow(0.5, dt * 30.0)
+	state.linear_velocity = v * calm
+	state.angular_velocity *= calm
+	_tick_vel = state.linear_velocity
+	if _still_t < 0.3:
+		return
+	state.linear_velocity = Vector3.ZERO
+	state.angular_velocity = Vector3.ZERO
+	_tick_vel = Vector3.ZERO
+	_prev_vel = Vector3.ZERO
+	sliding = 0.0
+	wheel_slip.fill(0.0)
+	can_sleep = true
+	state.sleeping = true
 
 
 func _depenetrate(state: PhysicsDirectBodyState3D) -> void:
@@ -2140,9 +2219,14 @@ func _impacts(state: PhysicsDirectBodyState3D, dvt: Vector3, right: Vector3) -> 
 	var before := _tick_vel
 	_pre_impact_velocity = before
 	_impact_frame = frame
+	var before_spin := _tick_spin
+	_tick_spin = state.angular_velocity
 	if state.get_contact_count() == 0:
 		_tick_vel = state.linear_velocity
 		return
+	var snapped := false
+	var scraping := 0.0
+	var struck := Sfx.Hit.SOLID
 	var solved_velocity := state.linear_velocity
 	var strongest := 0.0
 	var physical_dv := 0.0
@@ -2177,7 +2261,16 @@ func _impacts(state: PhysicsDirectBodyState3D, dvt: Vector3, right: Vector3) -> 
 		var solver_closing := -(solved_velocity - other_velocity).dot(normal) + impulse_speed
 		closing = maxf(closing, solver_closing)
 		if collider is RailVisuals.Barrier:
-			(collider as RailVisuals.Barrier).strike(closing, before)
+			var arm := collider as RailVisuals.Barrier
+			var pushing := throttle > 0.25 or (gear < 0 and brake > 0.25)
+			if arm.strike(closing, before, pushing):
+				snapped = true
+				crash_sound(maxf(closing, 2.0), Sfx.Hit.WOOD)
+			if arm.broken:
+				continue
+		if absf(normal.dot(right)) > 0.7:
+			var slip := before - other_velocity
+			scraping = maxf(scraping, Vector2(slip.x, slip.z).length())
 		var stiffness := 1.0
 		if prop != null:
 			if prop in paid:
@@ -2207,10 +2300,19 @@ func _impacts(state: PhysicsDirectBodyState3D, dvt: Vector3, right: Vector3) -> 
 		if damage_speed > strongest:
 			strongest = damage_speed
 			hit = inv * state.get_contact_local_position(i)
+			struck = Sfx.hit_of(collider, prop)
+	if snapped and physical_dv <= 0.5:
+		var kept := before * BARRIER_KEEP
+		state.linear_velocity = Vector3(kept.x, state.linear_velocity.y, kept.z)
+		state.angular_velocity = before_spin
 	_tick_vel = state.linear_velocity
+	_tick_spin = state.angular_velocity
+	if scraping > 3.0:
+		crash_sound(scraping * 0.6, Sfx.Hit.SCRAPE)
 	if _impact_cool > 0.0:
 		return
 	physical_dv = maxf(physical_dv, physical_impulse / vehicle_mass)
+	crash_sound(maxf(physical_dv, strongest), struck)
 	if physical_dv <= 1.5 and strongest <= 3.5:
 		return
 	_impact_cool = 0.25

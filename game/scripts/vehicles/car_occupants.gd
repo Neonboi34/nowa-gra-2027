@@ -17,6 +17,7 @@ class Seat:
 	var body: CharBody
 	var hp := HP
 	var dead := false
+	var raised := false
 	var head := Vector3.ZERO
 
 
@@ -54,6 +55,17 @@ static func _ensure(v: Vehicle) -> CarOccupants:
 
 static func _range2(v: Vehicle) -> float:
 	return Vector2(v.global_position.x - Vehicle.focus.x, v.global_position.z - Vehicle.focus.z).length_squared()
+
+
+static func hands_up(v: Vehicle, on: bool) -> void:
+	if v.occupants == null:
+		return
+	for seat: Seat in v.occupants.seats:
+		if seat.dead:
+			continue
+		seat.raised = on
+		if seat.body != null:
+			v.occupants._settle(seat)
 
 
 static func clear(v: Vehicle) -> void:
@@ -172,7 +184,7 @@ func _settle(seat: Seat) -> void:
 	var spot := place(vehicle, seat.side, seat.look)
 	seat.body.transform = spot["xf"]
 	seat.body.dead = seat.dead
-	_pose(seat.body, spot, seat.side, seat.dead)
+	_pose(seat.body, spot, seat.side, seat.dead, seat.raised)
 	var skel := seat.body.skel
 	seat.head = seat.body.transform * skel.get_bone_global_pose(CharMesh.HEAD).origin
 
@@ -225,7 +237,7 @@ static func place(v: Vehicle, side: float, look: CharLook) -> Dictionary:
 	}
 
 
-static func _pose(body: CharBody, spot: Dictionary, side: float, slumped: bool) -> void:
+static func _pose(body: CharBody, spot: Dictionary, side: float, slumped: bool, raised := false) -> void:
 	var skel := body.skel
 	var s := body.look.body_scale()
 	for i in CharMesh.COUNT:
@@ -236,6 +248,9 @@ static func _pose(body: CharBody, spot: Dictionary, side: float, slumped: bool) 
 		skel.set_bone_pose_rotation(CharMesh.SPINE, Quaternion.from_euler(Vector3(-0.3, 0.0, -0.22)))
 		skel.set_bone_pose_rotation(CharMesh.CHEST, Quaternion.from_euler(Vector3(-0.22, 0.0, -0.18)))
 		skel.set_bone_pose_rotation(CharMesh.HEAD, Quaternion.from_euler(Vector3(-0.55, 0.3, -0.35)))
+	elif raised:
+		skel.set_bone_pose_rotation(CharMesh.SPINE, Quaternion.from_euler(Vector3(-0.18, 0.0, 0.0)))
+		skel.set_bone_pose_rotation(CharMesh.HEAD, Quaternion.from_euler(Vector3(-0.35, 0.0, 0.0)))
 	var hw := CharMesh.hip_x(body.look) * s
 	for sx: float in [-1.0, 1.0]:
 		var leg := CharMesh.ULEG_L if sx < 0.0 else CharMesh.ULEG_R
@@ -245,6 +260,8 @@ static func _pose(body: CharBody, spot: Dictionary, side: float, slumped: bool) 
 		if side < 0.0 and not slumped:
 			var wheel: Vector3 = spot["wheel"]
 			hand = wheel + Vector3(sx * float(spot["rim"]), 0.02, 0.04)
+		if raised and not slumped:
+			hand = Vector3(sx * 0.27 * s, hips + 0.62 * s, -0.16 * s)
 		body._ik(arm, hand, Vector3(sx * 0.3, -1.0, 0.4), Quaternion.IDENTITY, true)
 
 

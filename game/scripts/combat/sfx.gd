@@ -7,6 +7,8 @@ const RifleSounds := preload("res://scripts/combat/rifle_sfx.gd")
 const DUCK_DB := -13.0
 const DUCK_TIME := 1.6
 
+enum Hit { SOLID, WOOD, PERSON, SCRAPE }
+
 static var inst: Sfx
 
 var listener: Node3D
@@ -51,6 +53,31 @@ static func stream(name_s: String) -> AudioStream:
 	if inst and inst._streams.has(name_s):
 		return inst._streams[name_s]
 	return null
+
+
+static func crash_name(strength: float, what: Hit) -> String:
+	if strength < 1.0:
+		return ""
+	match what:
+		Hit.SCRAPE:
+			return "crash_scrape"
+		Hit.PERSON:
+			return "crash_body"
+		Hit.WOOD:
+			return "crash_wood"
+	if strength < 3.5:
+		return "crash_knock"
+	return "crash_crunch" if strength < 8.0 else "crash_smash"
+
+
+static func hit_of(collider: Object, prop: Breakables.Prop) -> Hit:
+	if collider is Pedestrian or collider is CharacterBody3D:
+		return Hit.PERSON
+	if prop != null:
+		var kind: Variant = prop.kind
+		if (kind is String and kind in ["small_tree", "power_wood", "light_fence"]) or prop.profile.x == Breakables.MaterialClass.SOFT:
+			return Hit.WOOD
+	return Hit.SOLID
 
 
 static func play_at(name_s: String, pos: Vector3, volume_db := 0.0, pitch := 1.0) -> void:
@@ -151,6 +178,7 @@ func _build() -> void:
 	_streams["crash"] = _make(0.35, func(t: float, st: Dictionary) -> float:
 		st["lp"] += (_rnd() - st["lp"]) * 0.4
 		return (st["lp"] * 1.5 + _rnd() * 0.4 * exp(-t * 40.0)) * exp(-t * 9.0))
+	_streams.merge(_build_crashes())
 	_streams["click"] = _make(0.035, func(t: float, st: Dictionary) -> float:
 		st["ph"] += 900.0 / RATE
 		return _sq(st["ph"]) * 0.12 * (1.0 - t / 0.035))
@@ -214,6 +242,42 @@ func _build() -> void:
 	rotor.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	rotor.loop_end = RATE
 	_streams["rotor"] = rotor
+
+
+func _build_crashes() -> Dictionary:
+	var out := {}
+	out["crash_knock"] = _make(0.16, func(t: float, st: Dictionary) -> float:
+		st["lp"] += (_rnd() - st["lp"]) * 0.3
+		return sin(t * TAU * (150.0 - t * 300.0)) * exp(-t * 34.0) * 0.7 + st["lp"] * exp(-t * 45.0) * 0.8)
+	out["crash_crunch"] = _make(0.4, func(t: float, st: Dictionary) -> float:
+		st["lp"] += (_rnd() - st["lp"]) * 0.45
+		if _rnd() > 0.992:
+			st["ph2"] = 1.0
+		st["ph2"] *= 0.992
+		var folds: float = st["lp"] * (exp(-t * 9.0) * 0.9 + st["ph2"] * exp(-t * 5.0))
+		return folds + sin(t * TAU * 92.0) * exp(-t * 16.0) * 0.55 + sin(t * TAU * 637.0) * exp(-t * 14.0) * 0.14)
+	out["crash_smash"] = _make(0.7, func(t: float, st: Dictionary) -> float:
+		st["lp"] += (_rnd() - st["lp"]) * 0.35
+		st["ph"] += maxf(85.0 - t * 160.0, 34.0) / RATE
+		var body: float = sin(st["ph"] * TAU) * exp(-t * 7.0) * 0.85 + st["lp"] * exp(-t * 6.5) * 1.3
+		if t > 0.08 and _rnd() > 0.996:
+			st["ph2"] = 1.0
+		st["ph2"] *= 0.985
+		var glass: float = (sin(t * TAU * 3900.0) * 0.5 + _rnd() * 0.5) * st["ph2"] * exp(-t * 3.0) * 0.45
+		return tanh(body + glass) * 0.95)
+	out["crash_wood"] = _make(0.3, func(t: float, st: Dictionary) -> float:
+		st["lp"] += (_rnd() - st["lp"]) * 0.2
+		return sin(t * TAU * 205.0) * exp(-t * 26.0) * 0.6 + sin(t * TAU * 530.0) * exp(-t * 55.0) * 0.3 + st["lp"] * exp(-t * 14.0) * 1.1)
+	out["crash_body"] = _make(0.22, func(t: float, st: Dictionary) -> float:
+		st["lp"] += (_rnd() - st["lp"]) * 0.08
+		return sin(t * TAU * (95.0 - t * 200.0)) * exp(-t * 22.0) * 0.7 + st["lp"] * exp(-t * 18.0) * 1.8)
+	out["crash_scrape"] = _make(0.36, func(t: float, st: Dictionary) -> float:
+		var n := _rnd()
+		st["lp"] += (n - st["lp"]) * 0.5
+		st["lp2"] += (st["lp"] - st["lp2"]) * 0.12
+		var grit: float = (st["lp"] - st["lp2"]) * (0.65 + 0.35 * sin(t * TAU * 43.0))
+		return (grit * 0.9 + sin(t * TAU * 1180.0) * 0.05) * sin(minf(t / 0.36, 1.0) * PI))
+	return out
 
 
 func _make(length: float, f: Callable, fade := true) -> AudioStreamWAV:
