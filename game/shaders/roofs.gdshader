@@ -5,6 +5,7 @@ render_mode cull_disabled;
 
 uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 
+global uniform float night;
 varying vec3 wpos;
 
 void vertex() {
@@ -49,6 +50,12 @@ void fragment() {
 		float strip = step(fract(UV.x * 8.3), 0.03);
 		float blot = rh(floor(UV * 6.0));
 		pat = vec3((0.86 + 0.2 * blot) * (1.0 - 0.3 * strip));
+	}
+	if (ma > 0.60 && ma < 0.64) {
+		pat = mix(vec3(1.0),vec3(0.88,0.82,0.7)/max(COLOR.rgb,vec3(0.03)),step(0.52,fract(UV.x*5.2)));
+	}
+	if (ma > 0.53 && ma < 0.57) {
+		EMISSION = COLOR.rgb * smoothstep(0.1,0.55,night)*2.1;
 	}
 	ALBEDO = COLOR.rgb * t * pat;
 	ROUGHNESS = rough;

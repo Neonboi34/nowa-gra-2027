@@ -11,167 +11,23 @@ const ROOF_SHEET := [
 ]
 const ROOF_ETERNIT := [Color(0.5, 0.5, 0.49), Color(0.42, 0.42, 0.42), Color(0.58, 0.58, 0.55), Color(0.36, 0.38, 0.36)]
 const ROOF_TAR := [Color(0.18, 0.18, 0.19), Color(0.26, 0.26, 0.27), Color(0.12, 0.12, 0.13), Color(0.3, 0.3, 0.28)]
-const PASTEL_WALLS := [
-	Color(0.93, 0.86, 0.7), Color(0.95, 0.8, 0.7), Color(0.78, 0.9, 0.78), Color(0.8, 0.86, 0.95),
-	Color(0.95, 0.88, 0.6), Color(0.9, 0.7, 0.72), Color(0.78, 0.78, 0.92), Color(0.92, 0.92, 0.9),
-	Color(0.7, 0.82, 0.62), Color(0.95, 0.6, 0.45), Color(0.62, 0.78, 0.8), Color(0.98, 0.9, 0.78),
-]
-const BLOCK_WALLS := [Color(0.58, 0.57, 0.55), Color(0.5, 0.5, 0.5), Color(0.62, 0.6, 0.56)]
-const BRICK_WALLS := [Color(0.55, 0.27, 0.2), Color(0.62, 0.35, 0.24), Color(0.7, 0.55, 0.4), Color(0.48, 0.22, 0.17)]
-const WOOD_WALLS := [
-	Color(0.45, 0.3, 0.18), Color(0.55, 0.4, 0.25), Color(0.45, 0.47, 0.5), Color(0.28, 0.4, 0.55),
-	Color(0.42, 0.52, 0.38), Color(0.7, 0.62, 0.4), Color(0.6, 0.25, 0.2),
-]
 const STRAW := [Color(0.78, 0.66, 0.3), Color(0.7, 0.58, 0.26), Color(0.86, 0.86, 0.82), Color(0.2, 0.3, 0.22)]
-const SHUTTER_COLS := [Color(0.5, 0.52, 0.5), Color(0.3, 0.38, 0.3), Color(0.42, 0.3, 0.22), Color(0.6, 0.6, 0.58)]
 
 
-static func look(hs: int, kid: int, vil: bool, wt: int, wall_col: Color) -> Array:
-	var fin := 0
-	var winv := 0
-	var col := wall_col
-	var rf := ChunkBuilder._bh(hs, 610)
-	var rw := ChunkBuilder._bh(hs, 630)
-	var repick := ChunkBuilder._bh(hs, 611) < 0.35
-	var pastel: Color = ChunkBuilder._pick(PASTEL_WALLS, hs >> 7)
-	if kid == 0:
-		if vil:
-			if rf < 0.28:
-				fin = 6
-				col = ChunkBuilder._pick(WOOD_WALLS, hs >> 5)
-			elif rf < 0.36:
-				fin = 1
-			elif rf < 0.42:
-				fin = 2
-			elif rf < 0.56:
-				fin = 3
-			elif rf < 0.62:
-				fin = 4
-			elif rf < 0.66:
-				fin = 9
-			if rw < 0.2:
-				winv = 7
-			elif rw < 0.35:
-				winv = 8
-			elif rw < 0.5:
-				winv = 5
-			elif rw < 0.6:
-				winv = 1
-			elif rw < 0.68:
-				winv = 2
-			if fin == 6 and winv == 0:
-				winv = 8 if rw > 0.9 else 7
-		else:
-			if rf < 0.07:
-				fin = 1
-			elif rf < 0.14:
-				fin = 2
-			elif rf < 0.3:
-				fin = 3
-			elif rf < 0.42:
-				fin = 4
-			elif rf < 0.48:
-				fin = 5
-			elif rf < 0.54:
-				fin = 9
-			if repick and (fin == 0 or fin == 3 or fin == 4 or fin == 5 or fin == 9):
-				col = pastel
-			if rw < 0.3:
-				winv = 6
-			elif rw < 0.38:
-				winv = 5
-			elif rw < 0.46:
-				winv = 1
-			elif rw < 0.54:
-				winv = 2
-			elif rw < 0.6:
-				winv = 3
-			elif rw < 0.66:
-				winv = 4
-			elif rw < 0.7:
-				winv = 9
-	elif kid == 1:
-		if rf < 0.3:
-			fin = 3
-		elif rf < 0.5:
-			fin = 7
-		elif rf < 0.58:
-			fin = 4
-		if repick or fin == 7:
-			col = pastel
-		if rw < 0.2:
-			winv = 1
-		elif rw < 0.3:
-			winv = 2
-		elif rw < 0.4:
-			winv = 3
-		elif rw < 0.5:
-			winv = 6
-		elif rw < 0.6:
-			winv = 5
-	elif kid == 6:
-		if rf < 0.25:
-			fin = 2
-		elif rf < 0.33:
-			fin = 1
-		elif rf < 0.5:
-			fin = 8
-			col = ChunkBuilder._pick(ROOF_SHEET, hs >> 6)
-	if fin == 1:
-		col = ChunkBuilder._pick(BLOCK_WALLS, hs >> 4)
-	elif fin == 2:
-		col = ChunkBuilder._pick(BRICK_WALLS, hs >> 4)
-	var old := 0.2 if (vil or (wt >= 0 and wt <= 1)) else 0.0
-	var rich := wt >= 3
-	var wear := 0
-	if ChunkBuilder._bh(hs, 620) < 0.2 + old:
-		wear |= 1
-	if not rich and ChunkBuilder._bh(hs, 621) < 0.12 + old:
-		wear |= 2
-	if not rich and ChunkBuilder._bh(hs, 622) < 0.14 + old:
-		wear |= 4
-	if ChunkBuilder._bh(hs, 623) < 0.1 + old * 0.8:
-		wear |= 8
-	return [fin, winv, wear, col]
-
-
-static func roof_look(hs: int, barn: bool, vil: bool, old_col: Color) -> Array:
-	var r := ChunkBuilder._bh(hs, 600)
-	var mat := 0
-	if barn:
-		if r < 0.35:
-			mat = 2
-		elif r < 0.65:
-			mat = 1
-		elif r < 0.8:
-			mat = 3
-	elif vil:
-		if r < 0.3:
-			mat = 1
-		elif r < 0.55:
-			mat = 2
-		elif r < 0.7:
-			mat = 3
-	else:
-		if r < 0.45:
-			mat = 3
-		elif r < 0.62:
-			mat = 1
-		elif r < 0.7:
-			mat = 2
-	var col := old_col
-	var k := hs >> 9
-	match mat:
-		1:
-			col = ChunkBuilder._pick(ROOF_SHEET, k)
-		2:
-			col = ChunkBuilder._pick(ROOF_ETERNIT, k)
-		3:
-			col = ChunkBuilder._pick(ROOF_TILE, k)
-	if mat > 0:
-		var v := 0.94 + 0.12 * ChunkBuilder._bh(hs, 601)
-		col = Color(clampf(col.r * v, 0.0, 1.0), clampf(col.g * v, 0.0, 1.0), clampf(col.b * v, 0.0, 1.0))
-	return [mat, col]
+static func wear(hs: int, tier: int, type: String) -> int:
+	if type in ["restored","estate","longhouse","landmark"]:
+		return 0
+	var old := 0.34 if tier == 0 or type in ["kamienica","walkup","panel","barn"] else 0.0
+	var bits := 4 if type == "kamienica" else 0
+	if ChunkBuilder._bh(hs, 620) < 0.23 + old:
+		bits |= 1
+	if tier < 3 and ChunkBuilder._bh(hs, 621) < 0.09 + old * 0.35:
+		bits |= 2
+	if tier < 3 and ChunkBuilder._bh(hs, 622) < 0.14 + old:
+		bits |= 4
+	if ChunkBuilder._bh(hs, 623) < 0.08 + old * 0.6:
+		bits |= 8
+	return bits
 
 
 static func tag_roof(acc: ChunkBuilder.BldAcc, start: int, end: int, mat: int) -> void:
@@ -182,26 +38,6 @@ static func tag_roof(acc: ChunkBuilder.BldAcc, start: int, end: int, mat: int) -
 		var c := acc.rc[i]
 		if absf(c.a - 1.0) < 0.001:
 			acc.rc[i] = Color(c.r, c.g, c.b, a)
-
-
-static func house_form(hs: int, hl: float, hw: float, vil: bool) -> int:
-	var area := hl * hw * 4.0
-	var r := ChunkBuilder._bh(hs, 603)
-	if area >= 45.0 and area <= 140.0 and hl < hw * 1.45 and r < (0.05 if vil else 0.1):
-		return 8 if ChunkBuilder._bh(hs, 604) < 0.7 else 9
-	if vil:
-		if r >= 0.1 and r < 0.2 and hw >= 3.0:
-			return 7
-		if r >= 0.2 and r < 0.32:
-			return 4
-		return 0
-	if r >= 0.1 and r < 0.16 and hw >= 3.2:
-		return 6
-	if r >= 0.16 and r < 0.21 and area >= 55.0:
-		return 10
-	if r >= 0.21 and r < 0.34:
-		return 4
-	return 0
 
 
 static func broken_roof(acc: ChunkBuilder.BldAcc, q: Array[Vector2], eaves: float, ridge: float, ov: float, roof_col: Color, wall_col: Color, seed_a: float, kz: float, ky: float) -> void:
@@ -376,8 +212,8 @@ static func extension(acc: ChunkBuilder.BldAcc, cx: ChunkBuilder.BldCtx, cen: Ve
 		_wall(acc, cx, a1, b1, by, lo + plinth, ux)
 		var tint := Color(0.92, 0.92, 0.9) if ChunkBuilder._bh(hs, 787) < 0.6 else Color(0.32, 0.22, 0.15)
 		panel(acc, b0, b1, lo + plinth, yl, out3, tint, 3, true)
-		panel(acc, a0 + out * 0.01, b0, lo + plinth, yh - 0.17, Vector3(-ux.x, 0.0, -ux.y), tint, 3, true)
-		panel(acc, a1 + out * 0.01, b1, lo + plinth, yh - 0.17, Vector3(ux.x, 0.0, ux.y), tint, 3, true)
+		panel(acc, a0 + out * 0.04, b0, lo + plinth, yh - 0.17, Vector3(-ux.x, 0.0, -ux.y), tint, 3, true)
+		panel(acc, a1 + out * 0.04, b1, lo + plinth, yh - 0.17, Vector3(ux.x, 0.0, ux.y), tint, 3, true)
 		for p: Vector2 in [b0, b1]:
 			acc.r_box(p, ux, 0.05, 0.05, lo, yl + 0.1, tint, tint)
 		var gl := Color(0.5, 0.62, 0.7)
@@ -411,70 +247,6 @@ static func extension(acc: ChunkBuilder.BldAcc, cx: ChunkBuilder.BldCtx, cen: Ve
 	cx.ext_done = true
 
 
-static func entrance(acc: ChunkBuilder.BldAcc, cx: ChunkBuilder.BldCtx, mid: Vector2) -> void:
-	var hs := cx.hs
-	var r := ChunkBuilder._bh(hs, 650)
-	var dir := cx.dir
-	var out := cx.nrm2
-	var lo := cx.lo
-	var post := Color(0.9, 0.9, 0.87)
-	if r < 0.3:
-		var slab := Color(0.28, 0.28, 0.3) if ChunkBuilder._bh(hs, 651) < 0.6 else Color(0.4, 0.28, 0.2)
-		acc.r_box(mid + out * 0.6, dir, 1.1, 0.65, lo + 2.4, lo + 2.52, slab, slab.lightened(0.1))
-		for sg: float in [-1.0, 1.0]:
-			acc.r_box(mid + dir * (1.0 * sg) + out * 1.15, dir, 0.04, 0.04, lo, lo + 2.4, post, post)
-	elif r < 0.55:
-		var g := acc.ground(mid + out * 1.0)
-		var top := maxf(lo + 0.03, g + 0.05)
-		acc.r_box_solid(mid + out * 0.7, dir, 0.95, 0.7, minf(g, lo) - 0.1, top, Color(0.62, 0.61, 0.58), Color(0.7, 0.69, 0.66))
-		for sg: float in [-1.0, 1.0]:
-			acc.r_box(mid + dir * (0.9 * sg) + out * 1.3, dir, 0.03, 0.03, top, top + 0.95, ChunkBuilder.IRON_COL, ChunkBuilder.IRON_COL)
-			acc.r_box(mid + dir * (0.9 * sg) + out * 0.7, out, 0.6, 0.03, top + 0.92, top + 0.97, ChunkBuilder.IRON_COL, ChunkBuilder.IRON_COL)
-	elif r < 0.72:
-		var rc := cx.roof_col
-		for sg: float in [-1.0, 1.0]:
-			acc.r_box(mid + dir * (1.0 * sg) + out * 1.2, dir, 0.1, 0.1, lo, lo + 2.5, post, post)
-		var w0 := mid - dir * 1.25
-		var w1 := mid + dir * 1.25
-		var f0 := w0 + out * 1.4
-		var f1 := w1 + out * 1.4
-		var peak := mid + out * 1.4
-		acc.r_box(mid + out * 0.7, dir, 1.2, 0.7, lo + 2.5, lo + 2.6, post, post)
-		acc.r_pitch_tri(ChunkBuilder._v3(f0, lo + 2.6), ChunkBuilder._v3(f1, lo + 2.6), ChunkBuilder._v3(peak, lo + 3.2), post, dir, out)
-		acc.r_pitch_tri(ChunkBuilder._v3(w0, lo + 2.6), ChunkBuilder._v3(f0, lo + 2.6), ChunkBuilder._v3(peak, lo + 3.2), rc, dir, out)
-		acc.r_pitch_tri(ChunkBuilder._v3(w1, lo + 2.6), ChunkBuilder._v3(f1, lo + 2.6), ChunkBuilder._v3(peak, lo + 3.2), rc, dir, out)
-		acc.r_pitch_tri(ChunkBuilder._v3(w0, lo + 2.6), ChunkBuilder._v3(w1, lo + 2.6), ChunkBuilder._v3(peak, lo + 3.2), rc, dir, out)
-	elif r < 0.84:
-		var c := mid + out * 0.55
-		var y1 := lo + 2.5
-		var f := c + out * 0.55
-		var n3 := Vector3(out.x, 0.0, out.y)
-		var tint := Color(0.88, 0.88, 0.86)
-		panel(acc, f - dir * 0.85, f + dir * 0.85, lo, y1, n3, tint, 3, true)
-		panel(acc, f - dir * 0.85 - out * 1.1, f - dir * 0.85, lo, y1, Vector3(-dir.x, 0.0, -dir.y), tint, 3, true)
-		panel(acc, f + dir * 0.85 - out * 1.1, f + dir * 0.85, lo, y1, Vector3(dir.x, 0.0, dir.y), tint, 3, true)
-		acc.r_box(c, dir, 0.95, 0.65, y1, y1 + 0.1, ChunkBuilder.CAP_COL, ChunkBuilder.CAP_COL)
-	if ChunkBuilder._bh(hs, 652) < 0.5:
-		var pm := mid - dir * 1.0 + out * 0.05
-		acc.r_box(pm + out * 0.07, dir, 0.07, 0.07, lo + 2.0, lo + 2.28, ChunkBuilder.IRON_COL, Color(0.95, 0.9, 0.7))
-
-
-static func house_roof_extras(acc: ChunkBuilder.BldAcc, cx: ChunkBuilder.BldCtx, cen: Vector2, ux: Vector2, wx: Vector2, hl: float, hw: float, ridge: float, rvar: int, gablet: bool) -> void:
-	if not cx.fresh:
-		return
-	var hs := cx.hs
-	var eaves := cx.wall_top
-	if rvar == 5 or ridge - eaves < 0.8:
-		return
-	if rvar == 0 and not gablet and cx.pitched == 1 and hw >= 3.2 and ridge - eaves >= 1.6 and ChunkBuilder._bh(hs, 606) < 0.2:
-		ChunkBuilder._add_dormers(acc, cx, cen, ux, wx, hw + hl * 0.7, hw, eaves, ridge)
-	if ChunkBuilder._bh(hs, 680) < 0.22 and rvar != 6 and rvar != 7:
-		var half_r := maxf(hl - hw, 0.0) if cx.pitched == 2 else hl
-		var c := cen + ux * (half_r * 0.7 * (ChunkBuilder._bh(hs, 681) * 2.0 - 1.0))
-		if cx.reserve_roof(c, Vector2(0.15, 0.65)):
-			ChunkBuilder._antenna(acc, c, wx, ridge - 0.05, 2.8, Color(0.62, 0.64, 0.66))
-
-
 static func chimney(acc: ChunkBuilder.BldAcc, cx: ChunkBuilder.BldCtx, c: Vector2, ux: Vector2, y0: float, y1: float, brick: Color, ci: int) -> void:
 	var r := ChunkBuilder._bh(cx.hs, 660 + ci)
 	if r < 0.28:
@@ -489,89 +261,6 @@ static func chimney(acc: ChunkBuilder.BldAcc, cx: ChunkBuilder.BldCtx, c: Vector
 		acc.r_box(c, ux, 0.28, 0.28, y0, y1, brick, brick * 0.7)
 		if r > 0.72:
 			acc.r_box(c, ux, 0.36, 0.36, y1 - 0.06, y1 + 0.08, ChunkBuilder.CAP_COL, ChunkBuilder.CAP_COL)
-
-
-static func house_walls(acc: ChunkBuilder.BldAcc, cx: ChunkBuilder.BldCtx) -> void:
-	if not cx.fresh or cx.ln < 4.0:
-		return
-	if cx.i == (cx.main_i + 1) % cx.n and ChunkBuilder._bh(cx.hs, 653) < 0.1:
-		ChunkBuilder._ac_unit(acc, cx.p0 + cx.dir * (cx.ln * 0.3), cx.dir, cx.nrm2, cx.lo + 0.9)
-
-
-static func blok_walls(acc: ChunkBuilder.BldAcc, cx: ChunkBuilder.BldCtx) -> void:
-	if not cx.fresh:
-		return
-	var hs := cx.hs
-	if cx.cells >= 3 and cx.nf >= 2 and cx.ln >= 6.0:
-		var seed := hs & 0xffff
-		var made := 0
-		for ci in range(1, cx.cells - 1):
-			for fl in range(1, cx.nf):
-				if made >= 4:
-					break
-				var rnd := ChunkBuilder._window_random(ci + cx.i * 31, fl, seed)
-				var mid := ChunkBuilder._wp(cx, float(ci) + 0.5)
-				var y := cx.lo + float(fl) * cx.fh
-				if rnd < 4:
-					ChunkBuilder._ac_unit(acc, mid + cx.dir * 0.75, cx.dir, cx.nrm2, y + 0.38)
-					made += 1
-				elif rnd < 7:
-					ChunkBuilder._dish(acc, mid + cx.dir * 0.95, cx.nrm2, y + 1.6, ChunkBuilder._pick(ChunkBuilder.DISH_COLS, hs >> (2 + ci)))
-					made += 1
-	if cx.i == cx.main_i and cx.nf >= 2 and cx.ln >= 9.0 and ChunkBuilder._bh(hs, 730) < 0.3:
-		storefront(acc, cx, ChunkBuilder._bh(hs, 731) < 0.6)
-
-
-static func storefront(acc: ChunkBuilder.BldAcc, cx: ChunkBuilder.BldCtx, glazed: bool) -> void:
-	var hs := cx.hs
-	var span := minf(cx.ln * 0.34, 8.0)
-	var s0 := cx.ln * 0.08 + 0.6
-	if cx.cells >= 4:
-		var doors := mini(cx.cells / 4, 2)
-		for k in doors:
-			var ci := (cx.cells * (2 * k + 1)) / (2 * doors)
-			var dpos := cx.ln * (float(ci) + 0.5) / float(cx.cells)
-			if dpos > s0 - 1.4 and dpos < s0 + span + 1.4:
-				return
-	var a := cx.p0 + cx.dir * s0 + cx.nrm2 * 0.07
-	var b := a + cx.dir * span
-	var y0 := cx.lo + 0.2
-	if glazed:
-		var frame := Color(0.18, 0.19, 0.2)
-		panel(acc, a, b, y0, cx.lo + minf(2.45, cx.fh * 0.85), cx.nrm, frame, 2)
-		var sc: Color = ChunkBuilder._pick(ChunkBuilder.SIGN_COLS, hs >> 6)
-		var sa := a + cx.nrm2 * 0.05
-		var sb := b + cx.nrm2 * 0.05
-		acc.w_quad(sa, sb, cx.lo + 2.5, cx.lo + 3.0, cx.nrm, cx.u0, cx.u0 + 1.0, ChunkBuilder._shade(sc, cx.shade, cx.seed_a), ChunkBuilder._shade(sc, cx.shade, cx.seed_a), true, false)
-		if ChunkBuilder._bh(hs, 737) < 0.6:
-			var ac: Color = ChunkBuilder._pick(ChunkBuilder.AWNING_COLS, hs >> 8)
-			var f0 := a + cx.nrm2 * 0.9
-			var f1 := b + cx.nrm2 * 0.9
-			var yt := cx.lo + 2.45
-			var yb := cx.lo + 2.1
-			acc.r_pitch_tri(ChunkBuilder._v3(a, yt), ChunkBuilder._v3(b, yt), ChunkBuilder._v3(f1, yb), ac, cx.dir, cx.nrm2)
-			acc.r_pitch_tri(ChunkBuilder._v3(a, yt), ChunkBuilder._v3(f1, yb), ChunkBuilder._v3(f0, yb), ac, cx.dir, cx.nrm2)
-			acc.r_side(f0, f1, yb - 0.2, yb, cx.nrm, ac)
-	else:
-		var tint: Color = ChunkBuilder._pick(SHUTTER_COLS, hs >> 5)
-		var drop := 0.55 + 0.45 * ChunkBuilder._bh(hs, 738)
-		panel(acc, a, b, cx.lo + 2.3 * (1.0 - drop), cx.lo + 2.4, cx.nrm, tint, 0)
-		acc.r_box((a + b) * 0.5 + cx.nrm2 * 0.12, cx.dir, span * 0.5, 0.12, cx.lo + 2.4, cx.lo + 2.7, tint.darkened(0.2), tint)
-
-
-static func shop_shutter(acc: ChunkBuilder.BldAcc, cx: ChunkBuilder.BldCtx) -> void:
-	if not cx.fresh or cx.i != cx.main_i or cx.ln < 6.0:
-		return
-	if ChunkBuilder._bh(cx.hs, 735) >= 0.25:
-		return
-	var span := minf(cx.ln * 0.3, 4.0)
-	var s0 := (cx.ln - span - 0.6) if ChunkBuilder._bh(cx.hs, 739) < 0.5 else 0.6
-	var a := cx.p0 + cx.dir * s0 + cx.nrm2 * 0.11
-	var b := a + cx.dir * span
-	var tint: Color = ChunkBuilder._pick(SHUTTER_COLS, cx.hs >> 4)
-	var drop := 0.6 + 0.4 * ChunkBuilder._bh(cx.hs, 734)
-	panel(acc, a, b, cx.lo + 2.3 * (1.0 - drop), cx.lo + 2.4, cx.nrm, tint, 0)
-	acc.r_box((a + b) * 0.5 + cx.nrm2 * 0.1, cx.dir, span * 0.5, 0.1, cx.lo + 2.4, cx.lo + 2.62, tint.darkened(0.2), tint)
 
 
 static func blok_roof(acc: ChunkBuilder.BldAcc, cx: ChunkBuilder.BldCtx, cen: Vector2, ux: Vector2, wx: Vector2, hl: float, hw: float) -> void:
