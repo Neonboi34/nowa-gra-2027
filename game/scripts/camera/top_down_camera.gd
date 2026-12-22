@@ -538,6 +538,9 @@ func _process(delta: float) -> void:
 	Prof.add(&"camera", t0)
 
 
+var view_speed := 0.0
+
+
 func settle_interior() -> void:
 	_height = interior_height
 	_zoom_s = zoom
@@ -660,6 +663,7 @@ func _camera_step(delta: float) -> void:
 	var v := _current_vehicle()
 	var driving := v != null and not (v is Aircraft) and not interior
 	var speed := Vector2(v.linear_velocity.x, v.linear_velocity.z).length() if driving else 0.0
+	view_speed = speed
 	var cruise := smoothstep(3.0, 22.0, speed)
 	if driving:
 		var turn := smoothstep(0.22, 1.05, absf(v.angular_velocity.y))

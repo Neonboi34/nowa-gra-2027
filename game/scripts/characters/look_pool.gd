@@ -67,6 +67,7 @@ static func _reap() -> void:
 
 
 static func _make(key: String, mode: int, jacket: Color, cap: Color) -> void:
+	var t0 := Prof.t()
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
 	var l: CharLook
@@ -83,3 +84,4 @@ static func _make(key: String, mode: int, jacket: Color, cap: Color) -> void:
 	_ready[key] = list
 	_busy[key] = int(_busy.get(key, 1)) - 1
 	_mutex.unlock()
+	Prof.add_async(&"look_build", t0)

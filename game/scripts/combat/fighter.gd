@@ -201,7 +201,7 @@ func _search(delta: float) -> void:
 
 
 static func _slots(tree: SceneTree, target: Vector3) -> void:
-	if Engine.get_physics_frames() - _slot_frame < 24:
+	if Engine.get_physics_frames() - _slot_frame < 12:
 		return
 	_slot_frame = Engine.get_physics_frames()
 	var squad: Array[Fighter] = []

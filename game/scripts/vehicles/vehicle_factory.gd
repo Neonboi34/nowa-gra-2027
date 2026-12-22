@@ -17,6 +17,31 @@ static func prewarm() -> float:
 	return float(Time.get_ticks_usec() - t0) / 1000.0
 
 
+static func warm_parts(host: Node) -> float:
+	var t0 := Time.get_ticks_usec()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	for id: String in VehicleModels.ids():
+		var spec := VehicleModels.spec(id)
+		var seated := VehicleBody.entry_meshes(id, "", 0).has("lenses")
+		var looks: Array = [""]
+		if not seated:
+			looks.append_array(spec["liv"])
+		for livery: String in looks:
+			for opt in (1 if seated else spec["opts"].size() + 1):
+				if VehicleModels.compatible_variant(spec, livery, opt) != opt:
+					continue
+				var v := make(id, rng, livery, Color(0, 0, 0, 0), opt)
+				v.freeze = true
+				v.process_mode = Node.PROCESS_MODE_DISABLED
+				host.add_child(v)
+				v.free()
+	for rim: ArrayMesh in CarParts.plain_wheels():
+		for style in [1, 2, 3]:
+			VehicleBody.styled_wheel(rim, style)
+	return float(Time.get_ticks_usec() - t0) / 1000.0
+
+
 static func _apply(v: Vehicle, id: String, s: Dictionary) -> void:
 	v.model = id
 	v.kind = s["kind"]

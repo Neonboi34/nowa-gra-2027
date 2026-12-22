@@ -158,7 +158,7 @@ Shared knowledge for every collaborator's Claude. Keep it up to date when a less
 - `spawn_region` supplies spawn metadata, minimap and map edits. The existing save region key stays compatible. A missing manifest uses `REGION_DIR`; a single piece with full-region ownership uses the same legacy loading path, including its original boundary.
 
 ## Performance
-- Ground truth is the owner's play-session logs: `perf_logs/<session>/summary.txt` (sections from `core/perf_tracker.gd`, worst frames, physics step cap hits) and `events.log` SPIKE lines. Physics runs at 120 Hz with max 4 steps per frame (changing it alters driving feel: owner decision).
+- Ground truth is the owner's play-session logs: `perf_logs/<session>/summary.txt` (sections from `core/perf_tracker.gd`, worst frames, physics step cap hits) and `events.log` SPIKE lines. Physics runs at 60 Hz with max 4 steps per frame (was 120 Hz until 2026-12-22).
 - Pedestrian spawn spikes (~120 ms) came from `CharMesh._build` (~18 ms per new look on the main thread). `characters/look_pool.gd` pre-builds looks + meshes on `WorkerThreadPool`; completed task ids must be reaped with `wait_for_task_completion` or they leak.
 - Chunk apply is staged under a 4 ms budget per frame; the streamer only starts completed worker results. In headless mode it prepares rendering resources on the main thread because concurrent MultiMesh allocation can race in the dummy renderer. `_prewarm_gfx` builds shared materials and meshes at `load_region`.
 - Parked cars are already frozen by `parking_manager.gd`; `Vehicle.all` is the registry for scans instead of `get_nodes_in_group` in hot loops.
@@ -550,7 +550,7 @@ The breakable chunk hooks cover streamed props and tree trunks, including kind 2
 - Test: `tests/test_testmap_water.gd`. Shot spots: `tools/shots/spots_water4.json`. Open: the sand/gravel shore ribbon shows angular patches along stream banks (shader/vertex weights, not geometry).
 - Shore ribbon sawtooth (fixed): the band's triangles spanned 2 m terrain cells at 0.03 m lift, so terrain triangles pierced them (green shards). `_shore_arrays` now samples every 1 m along the bank and every ~0.7 m across (`_shore_offsets`), lift 0.05, and smooths the bank normals (`SHORE_SMOOTH_PASSES`); the shore shader blends the four ground types softly instead of argmax.
 
-- Two-wheelers round 2 (2026-12-17, bikes2): `CarRoll._two_wheel_step` is an inverted pendulum when driverless (unstable below ~1.8 m/s, gyro-stable above, soft landing at `REST_ANGLE` 1.46, no bounce); a lying two-wheeler (`wheels_down == 0`) gets the tipped friction in `Vehicle._vehicle_forces_step`, and a mounted rider lifts it at <= 1.7 rad/s. Visuals pivot at the ground contact line, pitch lifts the lower wheel (no sinking). Test physics runs at 120 Hz: use `Engine.physics_ticks_per_second` in tests, not 1/60.
+- Two-wheelers round 2 (2026-12-17, bikes2): `CarRoll._two_wheel_step` is an inverted pendulum when driverless (unstable below ~1.8 m/s, gyro-stable above, soft landing at `REST_ANGLE` 1.46, no bounce); a lying two-wheeler (`wheels_down == 0`) gets the tipped friction in `Vehicle._vehicle_forces_step`, and a mounted rider lifts it at <= 1.7 rad/s. Visuals pivot at the ground contact line, pitch lifts the lower wheel (no sinking). The physics rate can change: use `Engine.physics_ticks_per_second` in tests, not 1/60.
 - Bicycle drive is a pedal-power model (`Vehicle._pedal_drive`: 420 W normal, 900 W while `sprint_want`, force caps 170/300 N); the player holds Shift (`run`) to sprint: steering range x0.62, steer rate x1.7, stability x0.45. Spec `vmax_kmh` of the bicycle is 36 so `test_vehicle_models` agrees; the test gives two-wheelers a stub driver (unridden bikes fall over).
 - Lamps are seated on the real body mesh at spawn (`LampSeat.seat`, up-facing triangles, cached per mesh and position) instead of trusting block-top numbers; insets and rounded ends used to leave quads floating.
 - Two-wheeler damage: `CarDeform.dent` now dents bikes (no collision hull dent), front hits bend the handlebars (`CarParts.bend_bars`), falls scrape the lying side (`CarDeform.scrape`) and cost hp, vertex colours darken at 60 % and 35 % hp (`blacken`), smoke only for fuel vehicles.
@@ -615,7 +615,7 @@ The breakable chunk hooks cover streamed props and tree trunks, including kind 2
 - Player arms: only fists and the LARGE lever rifle (`WeaponDefs.PLAYER`); PISTOL/SMG/RIFLE are NPC-only (`npc: true`), `Inventory.give` refuses them. `vehicle.gd` still uses `WeaponDefs.PISTOL`.
 - Saves store `inventory.weapons` by key plus `equipped`; old `owned/ammo/mag` arrays load as nothing.
 - Rifle pose is procedural in `player/rifle_carry.gd` via `CharBody.pose_hook` (end of `_animate`), arms by `_ik`; mesh in `gfx/rifle_mesh.gd`, effects in `combat/shot_fx.gd`, sound in `combat/rifle_sfx.gd`.
-- Tests: physics runs at more than 60 Hz here, so wait with `Engine.physics_ticks_per_second`; `Input.action_press` does not reach `_unhandled_input`.
+- Tests: do not assume a physics rate, wait with `Engine.physics_ticks_per_second`; `Input.action_press` does not reach `_unhandled_input`.
 - Shot tour actions for weapons: `down`/`up` (held input), `fire` (snaps the flash frame), `enter`/`exit`/`lights_off` for interiors.
 - HUD rule: nothing permanent; new text must flash and fade or be tied to a state the player needs.
 ## Vehicle weight, character, road profiles (2026-12-22, n22-roads)
@@ -677,6 +677,15 @@ The breakable chunk hooks cover streamed props and tree trunks, including kind 2
 - Bikes: `CarRoll.rest_on_stand` only after a calm `VehicleExit` step; a bike whose rider vanished still falls (`test_two_wheel`).
 - Flowers are 0.46-0.72 wide and grow in pairs; bigger ones looked larger than heads.
 - `test_chase_camera` "yaw follows" varies 1-11 deg between runs (limit 8); rerun before suspecting the camera.
+### City driving round (2026-12-22)
+- `tests/bench_city_drive.gd` (`--secs --hz --off --deep`) measures CPU script time while driving through the city; `tests/bench_spawn.gd` measures vehicle spawns. Compare only runs with a similar vehicle count. Headless builds looks and chunks on the main thread, so ignore those spikes. Neither covers rendering.
+- Vehicle filters and settling scale with `FILTER_HZ` and `dt`; a new per-tick `lerpf` must do the same.
+- `Vehicle._resolve_bank` runs off course only near `Terrain.steep_near` (cached 16 m tiles, main thread only).
+- `VehicleFactory.warm_parts` builds every unmarked shell, option and styled rim at load (about 2 s), otherwise a new variant costs 15-30 ms on spawn.
+- `StreetLife` builds a cell in stages under `BUILD_BUDGET_US`; cells within `URGENT_RADIUS` build at once.
+- An AI car with `auto_reverse` off leaves reverse gear by itself. Before that, braking in reverse accelerated it backwards.
+- Per-tick second differences grow with the tick length: sample jerk tests at a fixed time step.
+
 ## Fleet geometry (n22, 2026-12-22)
 - The coachwork files use X, longitudinal Z, height Y. Transform the shell, door and wiper rails together. Keep lamp origins in the original coordinates.
 - BodyStyle profiles in body_style.gd control windscreen rake, rear rake, crown lift, rear drop, waist rise and roof taper in that order.
@@ -684,6 +693,6 @@ The breakable chunk hooks cover streamed props and tree trunks, including kind 2
 - Keep the glass triangles in the deformable mesh. The shared second shader pass draws those triangles with transparency. It adds rendering work even though stored geometry is shared.
 - Visual wheel radii come from the lifted axle specs. The drivetrain radius can be smaller. VehicleFactory binds the visual cut to the shell and both doors.
 - test_fleet_unique compares 48 sections per body and counts complete vehicle meshes including detachable parts. The original 76 base vehicles averaged 11605 triangles.
-- Physics runs at 120 Hz: frame time = F / (1 - 0.12 * tick_ms), so a tick over ~4 ms collapses the frame rate to 30. Check `phys/f` first. Parked cars wake only for vehicles on course (`ParkingManager._on_course`), the bag strap mesh rebuilds every third frame, far flocks tick at 16 Hz, traffic is capped at 34.
+- Physics runs at 60 Hz: frame time = F / (1 - 0.06 * tick_ms), so a long tick still drags the frame rate down. Check `phys/f` first. Parked cars wake only for vehicles on course (`ParkingManager._on_course`), the bag strap mesh rebuilds every third frame, far flocks tick at 16 Hz, traffic is capped at 34.
 - Trains: passengers are skipped by `_run_over_checks`. Slides ignore ledges (`Player._on_ledge`), otherwise a quay throws the swimmer back.
 - Never iterate a Dictionary whose keys are objects that may be freed: with many freed keys the loop never ends (test_kerb_flow hung this way). Key by `get_instance_id()`.

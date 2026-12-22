@@ -113,7 +113,8 @@ func apply_road_edits(edit: Dictionary) -> bool:
 
 
 func _process(_delta: float) -> void:
-	queue_redraw()
+	if big or Engine.get_process_frames() % 2 == 0:
+		queue_redraw()
 
 
 func _big_area() -> Rect2:

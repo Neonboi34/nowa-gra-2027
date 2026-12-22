@@ -1666,6 +1666,7 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	Prof.add(&"vehicle_forces", t0)
 
 
+const FILTER_HZ := 120.0
 const WALL_SLOPE := 0.84
 const WALL_STEP := 0.3
 const WALL_POINTS: Array[Vector2] = [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1),
@@ -1741,7 +1742,8 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 	var o := state.transform.origin
 	var local := Vector2(o.x, o.z) - Terrain.track_center
 	var on_course := Terrain.Track.COURSE.has_point(local)
-	if not on_course and not track_airborne and _lod_k >= 3 and _lod_tick + 1 < _lod_k and state.get_contact_count() == 0:
+	var every := mini(_lod_k, 2)
+	if not on_course and not track_airborne and _lod_k >= 3 and _lod_tick + 1 < every and state.get_contact_count() == 0:
 		_lod_tick += 1
 		_tick_vel = state.linear_velocity
 		return
@@ -1754,7 +1756,8 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 		_hy = Terrain.height(o.x, o.z)
 	var gy := _hy
 	if detailed or (two_wheel and (on_course or track_airborne)):
-		_resolve_bank(state)
+		if on_course or Terrain.steep_near(o.x, o.z):
+			_resolve_bank(state)
 		if state.transform.origin != o:
 			o = state.transform.origin
 			gy = Terrain.height(o.x, o.z)
@@ -1792,19 +1795,21 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 		sliding = 0.0
 		return
 	_lod_tick += 1
-	if _lod_tick < _lod_k:
+	if _lod_tick < every:
 		_impacts(state, dvt, right)
 		return
 	_lod_tick = 0
-	var fk := float(_lod_k)
+	var fk := float(every)
 	var dt := state.step * fk
+	var ticks := dt * FILTER_HZ
+	var soft := 1.0 - pow(0.85, ticks)
 	var spd := v.length()
 	var vlong_body := v.dot(fwd)
 
 	var acc := (v - _prev_vel) / dt
 	_prev_vel = v
-	_accel_long = lerpf(_accel_long, acc.dot(fwd), 0.15)
-	_accel_lat = lerpf(_accel_lat, acc.dot(right), 0.15)
+	_accel_long = lerpf(_accel_long, acc.dot(fwd), soft)
+	_accel_lat = lerpf(_accel_lat, acc.dot(right), soft)
 
 	var wb := cg_to_front + cg_to_rear
 	var g := 9.81
@@ -1849,7 +1854,7 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 	var want_reverse := not entering and auto_reverse and brake > 0.1 and vlong_body < 0.8 and throttle < 0.1
 	if want_reverse and gear > 0:
 		gear = -1
-	elif gear < 0 and throttle > 0.1 and vlong_body > -0.8:
+	elif gear < 0 and ((throttle > 0.1 and vlong_body > -0.8) or (not auto_reverse and not human)):
 		gear = 1
 	var braking := 0.0
 	var throttle_eff := throttle
@@ -2042,10 +2047,10 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 		scrub_long = scrub * v.dot(fwd) / spd
 		f_side -= scrub * v.dot(right) / spd * vehicle_mass
 		f_fwd -= scrub_long * vehicle_mass
-	_scrub_long = lerpf(_scrub_long, scrub_long, 0.15)
+	_scrub_long = lerpf(_scrub_long, scrub_long, soft)
 	_shove = maxf(0.0, _shove - dt * 1.3)
-	_side_f = lerpf(_side_f, f_side / vehicle_mass, 0.35)
-	_fwd_f = lerpf(_fwd_f, f_fwd / vehicle_mass, 0.2)
+	_side_f = lerpf(_side_f, f_side / vehicle_mass, 1.0 - pow(0.65, ticks))
+	_fwd_f = lerpf(_fwd_f, f_fwd / vehicle_mass, 1.0 - pow(0.8, ticks))
 	var a_roll := _side_f
 	var vlat_b := v.dot(right)
 	if roll.wheels_down == 2 and surface_roll > 3.0 and absf(vlat_b) > 7.0:
@@ -2061,8 +2066,9 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 		gs /= 1.0 + gs.length_squared()
 		state.apply_central_force(Vector3(-gs.x, 0.0, -gs.y) * vehicle_mass * g * fk)
 	if spd < 0.25 and throttle_eff == 0.0:
-		state.linear_velocity = v * 0.5
-		state.angular_velocity *= 0.5
+		var settle := pow(0.5, ticks)
+		state.linear_velocity = v * settle
+		state.angular_velocity *= settle
 
 	_impacts(state, dvt, right)
 	if two_wheel and (driver == null or roll.wheels_down < 2 or (parts and parts.axle_missing(true) + parts.axle_missing(false) > 0)):

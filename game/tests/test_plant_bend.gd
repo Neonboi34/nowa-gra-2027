@@ -77,7 +77,7 @@ func _test_actors() -> void:
 		extra.position = vehicle.position + Vector3(15 + i, 0, 0)
 		extra.add_to_group("pedestrians")
 		crowd.add_child(extra)
-	bend.update(player, 1.0 / 60.0)
+	bend.update(player, PlantBend.SCAN_PERIOD)
 	_check(bend.count == PlantBend.CAPACITY and bend.image.get_pixel(0, 0).r == vehicle.position.x,
 			"actor budget caps at 32 and retains the driven vehicle")
 	bend.clear()

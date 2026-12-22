@@ -428,7 +428,7 @@ func heading() -> Vector2:
 	return Vector2(f.x, f.z).normalized()
 
 
-const THINK_EVERY := 3
+const THINK_EVERY := 2
 const OPEN_ROAD := 17.0
 
 var _think_acc := 0.0
@@ -440,7 +440,7 @@ func _physics_process(delta: float) -> void:
 		_think_i = int(get_instance_id() % THINK_EVERY)
 	_think_acc += delta
 	_think_i += 1
-	var every := THINK_EVERY if vehicle == null else THINK_EVERY * mini(vehicle.lod(), 3)
+	var every := THINK_EVERY if vehicle == null else THINK_EVERY + mini(vehicle.lod(), 3) - 1
 	if _think_i % every != 0 and _recover_t <= 0.0:
 		return
 	var t0 := Prof.t()

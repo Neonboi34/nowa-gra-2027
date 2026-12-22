@@ -22,11 +22,16 @@ const WATER_TOL := 0.6
 static var water_chunks := {}
 static var _pieces: Array[Dictionary] = []
 static var _world_water := false
+const STEEP_TILE := 16.0
+const STEEP_PAD := 10.0
+const STEEP_GRADE := 0.8
+static var _steep: Dictionary[Vector2i, bool] = {}
 
 
 static func load_region(dir: String, info: Dictionary) -> bool:
 	track_center = Vector2.INF
 	_pieces.clear()
+	_steep.clear()
 	_world_water = false
 	data = PackedFloat32Array()
 	water = PackedFloat32Array()
@@ -107,8 +112,62 @@ static func loaded() -> bool:
 	return w > 1
 
 
+static func steep_near(x: float, z: float) -> bool:
+	var key := Vector2i(floori(x / STEEP_TILE), floori(z / STEEP_TILE))
+	if _steep.has(key):
+		return _steep[key]
+	var out := _steep_tile(key)
+	_steep[key] = out
+	return out
+
+
+static func _steep_tile(key: Vector2i) -> bool:
+	if w < 2:
+		return false
+	var step := cell
+	for piece in _pieces:
+		if not (piece["raster"] as Dictionary).is_empty():
+			step = minf(step, float(piece["raster"]["cell"]))
+	var from := Vector2(key) * STEEP_TILE - Vector2.ONE * STEEP_PAD
+	var n := ceili((STEEP_TILE + STEEP_PAD * 2.0) / step) + 1
+	var rows: Array[PackedFloat32Array] = []
+	var ax := ox + floorf((from.x - ox) / step) * step
+	var az := oz + floorf((from.y - oz) / step) * step
+	for j in n + 1:
+		var row := PackedFloat32Array()
+		for i in n + 1:
+			row.append(base_height(ax + i * step, az + j * step))
+		rows.append(row)
+	var lim := STEEP_GRADE * step
+	for j in n:
+		for i in n:
+			var h00 := rows[j][i]
+			var h10 := rows[j][i + 1]
+			var h01 := rows[j + 1][i]
+			var h11 := rows[j + 1][i + 1]
+			if Vector2(h10 - h00, h01 - h00).length() >= lim or Vector2(h11 - h01, h11 - h10).length() >= lim:
+				return true
+	return false
+
+
 static func height(x: float, z: float) -> float:
-	var base := base_height(x, z)
+	var base := 0.0
+	if _pieces.is_empty() and w > 1:
+		var fx := clampf((x - ox) / cell, 0.0, float(w) - 1.0001)
+		var fz := clampf((z - oz) / cell, 0.0, float(h) - 1.0001)
+		var ix := int(fx)
+		var iz := int(fz)
+		var tx := fx - ix
+		var tz := fz - iz
+		var i := iz * w + ix
+		if tx + tz <= 1.0:
+			var h00 := data[i]
+			base = h00 + (data[i + 1] - h00) * tx + (data[i + w] - h00) * tz
+		else:
+			var h11 := data[i + w + 1]
+			base = h11 + (data[i + w] - h11) * (1.0 - tx) + (data[i + 1] - h11) * (1.0 - tz)
+	else:
+		base = base_height(x, z)
 	if absf(x - track_center.x) > 73.0 or absf(z - track_center.y - 11.5) > 10.5:
 		return base
 	return base + Track.relief(x - track_center.x, z - track_center.y)

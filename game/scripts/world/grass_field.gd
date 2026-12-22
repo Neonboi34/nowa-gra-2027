@@ -108,11 +108,17 @@ func _update_green(zoom: float) -> void:
 		GreeneryBuilder.apply_frac((node as MultiMeshInstance3D).multimesh)
 
 
+var _stamp_n := 0
+
+
 func stamp_discs(bend: PlantBend, now: float) -> void:
+	_stamp_n += 1
 	var n := mini(bend.count, STAMP_ACTORS)
 	for i in n:
 		var disc := bend.image.get_pixel(i, 0)
 		if disc.a < 0.99:
+			continue
+		if i > 0 and (i + _stamp_n) % 3 != 0:
 			continue
 		var vehicle := disc.b > 1.6
 		stamp(Vector2(disc.r, disc.g), disc.b * (0.8 if vehicle else 0.6), now, LIFE_VEHICLE if vehicle else LIFE_WALKER)

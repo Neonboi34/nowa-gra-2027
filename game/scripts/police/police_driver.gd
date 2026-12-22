@@ -267,7 +267,7 @@ func _scan_ahead(delta: float, spd: float) -> void:
 
 
 func _drive_direct(delta: float, tp: Vector3, dist: float) -> void:
-	vehicle.auto_reverse = true
+	vehicle.auto_reverse = _rev_t > 0.0
 	var spd := vehicle.speed()
 	if _rev_t > 0.0:
 		_rev_t -= delta
