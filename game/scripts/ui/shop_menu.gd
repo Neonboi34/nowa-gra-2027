@@ -77,6 +77,39 @@ func _refresh() -> void:
 		b.disabled = not avail or player.money < price
 		b.pressed.connect(_buy.bind(item))
 		_list.add_child(b)
+	var goods := _goods()
+	if int(goods["value"]) > 0:
+		var sell := Button.new()
+		sell.add_theme_font_size_override("font_size", 19)
+		sell.custom_minimum_size = Vector2(0, 38)
+		sell.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		sell.text = "Sell valuables   +%d zł" % int(goods["value"])
+		sell.pressed.connect(sell_goods)
+		_list.add_child(sell)
+
+
+func _goods() -> Dictionary:
+	var value := 0
+	var rows: Array[int] = []
+	for i in player.inventory.items.size():
+		var it: Dictionary = player.inventory.items[i]
+		var def := ItemDefs.def(String(it["id"]))
+		if String(def.get("use", "")) == "sell":
+			value += int(def["value"]) * int(it["n"])
+			rows.append(i)
+	return {"value": value, "rows": rows}
+
+
+func sell_goods() -> void:
+	var goods := _goods()
+	var rows: Array = goods["rows"]
+	rows.reverse()
+	for i: int in rows:
+		player.inventory.take_item(i, int(player.inventory.items[i]["n"]))
+	player.money += int(goods["value"])
+	Sfx.play_at("pickup", player.global_position, -4.0)
+	if open:
+		_refresh()
 
 
 func _label(item: Dictionary) -> String:

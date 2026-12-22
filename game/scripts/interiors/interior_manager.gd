@@ -636,11 +636,24 @@ func _do_act() -> void:
 		"search", "fridge":
 			var furn: int = _act["furn"]
 			scene.open_container(furn)
-			var found := InteriorLoot.take(_loot_id(furn))
-			var money: int = found.get("money", 0)
-			player.money += money
+			var type: String = layout.furniture[furn]["type"]
+			var seen := InteriorLoot.peek(_loot_id(furn), type)
+			var item: String = seen.get("item", "")
+			var note := "Empty"
+			if item != "":
+				var left := player.inventory.add_item(item, int(seen["count"]))
+				if left >= int(seen["count"]):
+					note = "Bag full"
+				else:
+					InteriorLoot.take(_loot_id(furn), type)
+					note = String(ItemDefs.def(item)["name"])
+			else:
+				var money: int = InteriorLoot.take(_loot_id(furn), type).get("money", 0)
+				player.money += money
+				if money > 0:
+					note = "+%d zł" % money
 			if hud != null:
-				hud.toast("+%d zł" % money if money > 0 else "Empty")
+				hud.toast(note)
 		"fx":
 			scene.toggle_fx(_act["idx"])
 		"door":

@@ -1622,7 +1622,7 @@ func current_speed() -> float:
 func to_dict() -> Dictionary:
 	var p := target_position()
 	return {"pos": [p.x, p.z], "hp": hp, "armor": armor, "money": money, "inventory": inventory.to_dict(),
-		"stamina": stamina, "exhausted": _exhausted}
+		"stamina": stamina, "exhausted": _exhausted, "searched": InteriorLoot.taken.keys()}
 
 
 func from_dict(d: Dictionary) -> void:
@@ -1635,3 +1635,6 @@ func from_dict(d: Dictionary) -> void:
 	armor = clampf(float(d.get("armor", 0.0)), 0.0, 100.0)
 	money = int(d.get("money", 0))
 	inventory.from_dict(d.get("inventory", {}))
+	InteriorLoot.reset()
+	for id: String in d.get("searched", []):
+		InteriorLoot.taken[id] = true
