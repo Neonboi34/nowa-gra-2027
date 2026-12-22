@@ -1279,7 +1279,7 @@ func _plan_contacts(dt: float, travel: Vector3, weight: float, pivot: float) -> 
 		if grounded and refresh:
 			_sample_ground(i, xf, point + foot * Vector3.BACK * CharMesh.SHOE_SOLE.w * _s, foot)
 		var goal := _normal_goals[i] if grounded and (idle or cycle < stance) else Vector3.UP
-		_normals[i] = goal if _pose_snap else _normals[i].slerp(goal, 1.0 - exp(-14.0 * dt))
+		_normals[i] = goal if _pose_snap else _normals[i].lerp(goal, 1.0 - exp(-14.0 * dt)).normalized()
 		var up := (inv.basis * _normals[i]).normalized()
 		_soles[i] = Quaternion(Vector3.UP, up) * foot * Quaternion(Vector3.RIGHT, pitch)
 		var center_off := foot * Vector3.BACK * CharMesh.SHOE_SOLE.w * _s
