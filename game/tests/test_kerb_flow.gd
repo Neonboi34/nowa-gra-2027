@@ -35,18 +35,20 @@ func _run() -> void:
 			if not is_instance_valid(c) or not (c as Vehicle).driver is TrafficDriver:
 				continue
 			var v := c as Vehicle
+			var id := v.get_instance_id()
 			if v.linear_velocity.length() < 0.4:
-				still[v] = int(still.get(v, 0)) + 1
+				still[id] = int(still.get(id, 0)) + 1
 			else:
-				still[v] = 0
-				moved[v] = true
-			worst[v] = maxi(int(worst.get(v, 0)), int(still[v]))
+				still[id] = 0
+				moved[id] = true
+			worst[id] = maxi(int(worst.get(id, 0)), int(still[id]))
 	var stuck := 0
-	for v: Variant in worst:
-		if worst[v] >= 40:
+	for id: int in worst:
+		if worst[id] >= 40:
 			stuck += 1
-			if is_instance_valid(v):
-				print("STUCK ", (v as Vehicle).model, " ", (v as Vehicle).global_position, " ", worst[v], " s")
+			var v := instance_from_id(id) as Vehicle
+			if v:
+				print("STUCK ", v.model, " ", v.global_position, " ", worst[id], " s")
 	var bumped := 0
 	for i: Variant in parking.cars:
 		var car: Variant = parking.cars[i]
