@@ -170,6 +170,8 @@ func _npc_exit_vehicle(driver: TrafficDriver, vehicle: Vehicle, urgent: bool) ->
 	f.style = temper
 	f.incident_car = vehicle
 	f.blame_player = blame_player
+	f.home_car = vehicle
+	f.return_driver = driver
 	var fight := not urgent and action == Action.FIGHT and spot.distance_to(combat.player.target_position()) < 11.0
 	if urgent:
 		f.escape_time = 6.0
@@ -179,8 +181,6 @@ func _npc_exit_vehicle(driver: TrafficDriver, vehicle: Vehicle, urgent: bool) ->
 		f.inspect_time = 1.3
 	else:
 		f.inspect_time = 5.0
-		f.home_car = vehicle
-		f.return_driver = driver
 	var layer := f.collision_layer
 	f.collision_layer = 0
 	f.set_physics_process(false)
@@ -190,7 +190,7 @@ func _npc_exit_vehicle(driver: TrafficDriver, vehicle: Vehicle, urgent: bool) ->
 			return
 		f.collision_layer = layer
 		f.set_physics_process(true)
-		if fight:
+		if not urgent:
 			f.say("Watch where you're going!")
 		f.body.play(CharBody.Gesture.HANDS_HIPS, f.inspect_time if not urgent else 0.1))
 	e.start()

@@ -73,6 +73,9 @@ var bag_support := Vector3.ZERO
 var slide := 0.0
 var _grade := 0.0
 var _land := 0.0
+var _blink_t := 2.0
+var _soft := Vector4.ZERO
+var _skin_mesh: MeshInstance3D
 var bag_grip := Vector3.ZERO
 var pose_hook := Callable()
 var stride_k := 1.0
@@ -270,6 +273,7 @@ func setup(l: CharLook) -> void:
 	_carry_r = l.carry == CharLook.Carry.TWO
 	skel = CharMesh.build_rig(l)
 	add_child(skel)
+	_skin_mesh = skel.get_node("Mesh") as MeshInstance3D
 	_shade = ContactShade.make_blob(0.55, 0.55, 0.62)
 	_shade.position.y = 0.04
 	add_child(_shade)
@@ -988,6 +992,17 @@ func _attend() -> void:
 		if _vel.length_squared() >= 4.0:
 			_look_on = false
 		return
+	if casual and best_s < 0.45:
+		for node in get_tree().get_nodes_in_group("vehicles"):
+			var car := node as Vehicle
+			if car == null or car.linear_velocity.length_squared() < 9.0:
+				continue
+			var dc := me.distance_to(car.global_position)
+			if dc < 14.0:
+				var sc4 := 0.62 - dc * 0.022
+				if sc4 > best_s:
+					best_s = sc4
+					best_n = car
 	if casual and all.size() > 1:
 		for k in 4:
 			var o2: Variant = all[_rng.randi() % all.size()]
@@ -1204,15 +1219,18 @@ func _plan_contacts(dt: float, travel: Vector3, weight: float, pivot: float) -> 
 		var leg := CharMesh.ULEG_L if i == 0 else CharMesh.ULEG_R
 		var cycle := fposmod(_phase / TAU + 0.5*i, 1.0)
 		var u := clampf((cycle-stance)/(1.0-stance), 0.0, 1.0)
+		var reach_half := half * (1.0 + look.asym * 0.45 * side)
 		var support := cycle / stance
 		var neutral := _jp[leg+2] + Vector3.RIGHT * side * _s * lerpf(0.018, 0.002, weight)
+		var relaxed := clampf(-side * _ws * 3.0, 0.0, 1.0) * (1.0 - clampf(weight * 8.0, 0.0, 1.0))
+		neutral += Vector3(side * 0.035, 0.0, -0.075) * relaxed * _s
 		var point := neutral
 		var pitch := 0.0
 		var clearance := 0.0
 		var strike := lerpf(0.155, 0.046, _run)
 		var push := lerpf(0.34, 0.59, _run)
 		if cycle < stance and not idle:
-			var predicted := neutral + travel * half * (1.0 - 2.0*support)
+			var predicted := neutral + travel * reach_half * (1.0 - 2.0*support)
 			var lock := _anchors[i]
 			if cycle < _last_cycle[i] or not lock.is_finite() or not grounded:
 				lock = xf * predicted
@@ -1225,7 +1243,7 @@ func _plan_contacts(dt: float, travel: Vector3, weight: float, pivot: float) -> 
 			_anchors[i] = Vector3.INF
 			var back := lerpf(1.24, 1.97, _run)
 			var along := bezier_interpolate(-1.0, -back, 1.43, 1.0, u)
-			point += travel * half * along
+			point += travel * reach_half * along
 			var peak := lerpf(0.47, 0.365, _run)
 			var lift := smoothstep(0.0,peak,u) * (1.0-smoothstep(peak,1.0,u))
 			clearance = lift * weight * _s * (lerpf(0.052,0.211,_run) + pivot*0.036)
@@ -1311,7 +1329,7 @@ func _balance_pose(dt: float, travel: Vector3, w: float, fear: float, br: float)
 	sink += 0.15*sin(minf(_land, 1.0)*PI*0.5)*_land + 0.07*clampf(-_grade - 0.25, 0.0, 0.6)*w
 	_hip_off = Vector3(transfer,-sink,0.017*_ws-0.021*_run)*_s
 	var yaw := -cos(_phase-0.11)*w*lerpf(0.113,0.157,_run)*-travel.z
-	var tilt := 0.098*_ws-0.049*load
+	var tilt := 0.098*_ws-0.049*load-sin(_phase)*w*look.belly*0.075
 	var fatigue := _effort*idle
 	var bend := 0.27*_run + 0.12*_spr + _balance.x + _sp.y + _terrain_pitch*0.8 + fear*0.23 + 0.3*_land + maxf(_grade, 0.0)*0.14*w
 	bend += 0.09*fatigue + 0.31*maxf(look.age-0.57,0.0) - 0.09*look.posture - 0.08*_joy
@@ -1334,9 +1352,9 @@ func _balance_pose(dt: float, travel: Vector3, w: float, fear: float, br: float)
 			u += 0.5
 		var key := _sample_arm(WALK_KEYS,u).lerp(_sample_arm(RUN_KEYS,u),_run)
 		var tuck := maxf(_pass*side,0.0)
-		var spread := 0.081 + look.belly*0.11 + _anger*0.108 + absf(travel.x)*w*0.17
+		var spread := 0.105 + look.belly*0.14 + _anger*0.108 + absf(travel.x)*w*0.17
 		var rest := -0.116 + side*0.047*_ws + idle*_nz(i+9,0.27)*0.014
-		var swing := lerpf(rest,key.x*lerpf(0.44,0.56,_run),w*absf(travel.z)*look.arm_swing*(1.0-0.4*fear))
+		var swing := lerpf(rest,key.x*lerpf(0.44,0.56,_run),w*absf(travel.z)*look.arm_swing*(1.0+look.asym*1.8*side)*(1.0-0.4*fear))
 		if i == 0 and wears_shoulder_bag:
 			swing += 0.045*idle + maxf(-swing,0.0)*w*0.60
 		var shrug := inhale*0.65+fear*0.13+0.064*tuck
@@ -1464,7 +1482,8 @@ func _animate(dt: float) -> void:
 	var pivot := smoothstep(0.15,0.88,absf(_lead))*(1.0-_walk)
 	var w := maxf(_walk,pivot*0.72)
 	var r := _run
-	var stride := lerpf(0.46+minf(speed,2.1)*0.164, minf(1.49,0.68+0.113*speed),r)
+	var aged := 1.0 - 0.22 * smoothstep(0.62, 0.85, look.age)
+	var stride := aged * lerpf(0.46+minf(speed,2.1)*0.164, minf(1.49,0.68+0.113*speed),r)
 	var hill := 1.0 / (1.0 + maxf(-_grade, 0.0) * 0.85 + maxf(_grade, 0.0) * 0.4)
 	_stride_length = _gs*stride*stride_k*hill*look.stride*(1.0+_joy*0.072-fear*0.083)
 	var cadence := maxf(speed/maxf(0.15,_stride_length),pivot*2.35)
@@ -1602,9 +1621,11 @@ func _animate(dt: float) -> void:
 			Vector3(-1, -0.6, 0.35), Quaternion.IDENTITY, true, bag_reach)
 	if _entry_active:
 		if not _entry_bike:
+			_entry_posture()
 			_set_entry_clearance()
 			_entry_feet_ik()
 			_entry_tuck_hands()
+			_entry_cabin_hands()
 		if _entry_reach > 0.0:
 			_entry_hand_ik()
 		if _entry_clip_normal != Vector3.ZERO:
@@ -1614,6 +1635,19 @@ func _animate(dt: float) -> void:
 			mesh.set_instance_shader_parameter("entry_plane", Vector4(local.x, local.y, local.z, offset))
 	if pose_hook.is_valid():
 		pose_hook.call(dt)
+	_soft_step(dt)
+
+
+func _soft_step(dt: float) -> void:
+	_blink_t -= dt
+	if _blink_t < -0.13:
+		_blink_t = _rng.randf_range(2.0, 6.0)
+	var local := global_basis.inverse() * _vel
+	var flow := Vector2(-local.x, -local.z) * 0.018 + Vector2(sin(_phase) * 0.025, cos(_phase * 2.0) * 0.012) * _walk
+	var next := Vector4(snappedf(flow.x, 0.008), snappedf(flow.y, 0.008), 0.014 * _s if _blink_t < 0.0 or dead else 0.0, 0.0)
+	if next != _soft:
+		_soft = next
+		_skin_mesh.set_instance_shader_parameter("soft_move", next)
 
 
 func _aim_support_ik(w: float) -> void:
@@ -1702,34 +1736,82 @@ func _animate_entry_pose() -> void:
 	var weight := smoothstep(0.0, 0.28, seat)
 	var step := sin(seat * PI)
 	var duck := weight * 0.32 if _entry_bike else _entry_duck
-	var reach_down := _entry_reach * (1.0 - smoothstep(0.68, 1.95, to_local(_entry_grip).y)) * (1.0 - duck)
 	var leg := CharMesh.ULEG_R if _entry_side < 0.0 else CharMesh.ULEG_L
 	var other := CharMesh.ULEG_L if _entry_side < 0.0 else CharMesh.ULEG_R
-	_hip_off.y -= (duck * 0.49 + _entry_pull * 0.09 + reach_down * 0.38) * _s
-	_layer(CharMesh.SPINE, Vector3(-0.61 * reach_down + 0.12 * _entry_pull, 0, 0), _entry_reach)
-	_layer(CharMesh.CHEST, Vector3(-0.50 * reach_down + 0.15 * _entry_pull, 0, 0), _entry_reach)
+	_hip_off.y -= (duck * 0.49 + _entry_pull * 0.09) * _s
+	_layer(CharMesh.SPINE, Vector3(0.12 * _entry_pull, 0, 0), _entry_reach)
+	_layer(CharMesh.CHEST, Vector3(0.15 * _entry_pull, 0, 0), _entry_reach)
 	if _entry_bike:
 		_layer(CharMesh.HIPS, Vector3(-0.12, 0, _entry_side * 0.09 * step), weight)
 		_layer(CharMesh.SPINE, Vector3(-0.44, 0, 0), weight)
-	else:
-		var lean := duck * (1.0 - 0.72 * smoothstep(0.05, 0.88, seat))
-		_layer(CharMesh.HIPS, Vector3(-0.46, 0, _entry_side * 0.06), lean)
-		_layer(CharMesh.SPINE, Vector3(-0.26, 0, 0), lean)
-		_layer(CharMesh.CHEST, Vector3(-0.09, 0, 0), lean)
-		_layer(CharMesh.NECK, Vector3(-0.14, 0, 0), lean)
-		_layer(CharMesh.HEAD, Vector3(0.06, 0, 0), lean)
-	if _entry_bike:
 		_layer(leg, Vector3(0.72 + 0.56 * step, 0, -_entry_side * step * 0.89), weight)
 		_layer(leg + 1, Vector3(-0.92 - 0.54 * step, 0, 0), weight)
 		var follow := smoothstep(0.44, 0.97, seat)
 		_layer(other, Vector3(0.76 * follow, 0, 0), weight)
 		_layer(other + 1, Vector3(-1.05 * follow, 0, 0), weight)
 	else:
+		var passing := duck * (1.0 - smoothstep(0.5, 0.92, seat))
+		_layer(CharMesh.HIPS, Vector3(-0.2, 0, _entry_side * 0.05), passing)
+		_layer(CharMesh.SPINE, Vector3(-0.2, 0, 0), passing)
+		_layer(CharMesh.CHEST, Vector3(-0.1, 0, 0), passing)
+		_layer(CharMesh.NECK, Vector3(-0.42, 0, 0), passing)
+		_layer(CharMesh.HEAD, Vector3(-0.2, 0, 0), passing)
 		var tuck := smoothstep(0.16, 0.74, duck)
 		_layer(CharMesh.UARM_L, Vector3(0.40, 0.0, -0.08), tuck)
 		_layer(CharMesh.UARM_R, Vector3(0.44, 0.0, 0.08), tuck)
 		_layer(CharMesh.LARM_L, Vector3(1.46, 0.0, 0.0), tuck)
 		_layer(CharMesh.LARM_R, Vector3(1.55, 0.0, 0.0), tuck)
+
+
+func _entry_posture() -> void:
+	var w := _entry_reach * (1.0 - _entry_duck)
+	if w <= 0.001:
+		return
+	var arm := CharMesh.UARM_L if _entry_side < 0.0 else CharMesh.UARM_R
+	var clav := arm - 1
+	var sign_x := -1.0 if arm == CharMesh.UARM_L else 1.0
+	var grip := skel.to_local(_entry_grip)
+	var length := (_rest[arm + 1].length() + _rest[arm + 2].length()) * 0.95
+	_turn_bone(clav, Vector3(0, 0, -sign_x * 0.16), w * smoothstep(0.0, 0.5 * _s, skel.get_bone_global_pose(arm).origin.y - grip.y))
+	var shoulder := skel.get_bone_global_pose(arm).origin
+	var flat := Vector2(grip.x - shoulder.x, grip.z - shoulder.z).length()
+	var drop := shoulder.y - grip.y - sqrt(maxf(length * length - flat * flat, 0.0))
+	drop = clampf(drop, 0.0, 0.22 * _s) * w
+	var hips := skel.get_bone_pose_position(CharMesh.HIPS)
+	hips.y -= drop
+	skel.set_bone_pose_position(CharMesh.HIPS, hips)
+	var chest := skel.get_bone_global_pose(CharMesh.CHEST).origin
+	shoulder = skel.get_bone_global_pose(arm).origin
+	var short := clampf((shoulder.distance_to(grip) - length) / (0.45 * _s), 0.0, 1.0) * w
+	if short <= 0.0:
+		return
+	var to := grip - chest
+	var pitch := -0.2 * short
+	var yaw := clampf(atan2(-to.x, -to.z) - atan2(-(shoulder.x - chest.x), -(shoulder.z - chest.z)), -0.35, 0.35) * 0.5 * short
+	var roll := -sign_x * 0.16 * short
+	_turn_bone(CharMesh.SPINE, Vector3(pitch, yaw, roll), 1.0)
+	_turn_bone(CharMesh.CHEST, Vector3(pitch * 0.5, yaw, roll * 0.5), 1.0)
+
+
+func _turn_bone(bone: int, angles: Vector3, weight: float) -> void:
+	var current := skel.get_bone_pose_rotation(bone)
+	skel.set_bone_pose_rotation(bone, current * Quaternion.IDENTITY.slerp(Quaternion.from_euler(angles), clampf(weight, 0.0, 1.0)))
+
+
+func _entry_cabin_hands() -> void:
+	var frame := smoothstep(0.12, 0.3, _entry_mount) * (1.0 - smoothstep(0.55, 0.75, _entry_mount))
+	var wheel := smoothstep(0.68, 0.9, _entry_mount)
+	if frame <= 0.0 and wheel <= 0.0:
+		return
+	var chest := skel.get_bone_global_pose(CharMesh.CHEST)
+	var brace := CharMesh.UARM_R if _entry_side < 0.0 else CharMesh.UARM_L
+	var side := -1.0 if brace == CharMesh.UARM_L else 1.0
+	if wheel <= 0.0:
+		_ik(brace, chest.origin + Vector3(side * 0.44, 0.24, -0.16) * _s, Vector3(side, -0.6, 0.4), Quaternion.IDENTITY, true, frame * _entry_duck)
+		return
+	for arm: int in [CharMesh.UARM_L, CharMesh.UARM_R]:
+		var sx := -1.0 if arm == CharMesh.UARM_L else 1.0
+		_ik(arm, chest * (Vector3(sx * 0.15, -0.02, -0.42) * _s), Vector3(sx, -1.0, 0.2), Quaternion.IDENTITY, true, wheel)
 
 
 func _set_entry_clearance() -> void:

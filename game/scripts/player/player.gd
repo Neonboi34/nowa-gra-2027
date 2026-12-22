@@ -1147,6 +1147,8 @@ func _try_enter() -> void:
 		if distance >= best_d:
 			continue
 		var side := v.entry_side(global_position)
+		if v.has_entry_door() and not v.has_entry_door(side):
+			side = -side
 		var path := _find_entry_path(v, side)
 		if path.is_empty() and v.two_wheel:
 			side = -side
@@ -1290,7 +1292,7 @@ func _animate_entry(v: Vehicle, delta: float) -> void:
 	var shut := smoothstep(mount_end - 0.04, mount_end + 0.24, t)
 	var open := smoothstep(0.31, 0.77, t)
 	var angle := DOOR_SWING * open * (1.0 - shut)
-	v.set_entry_door(angle, _entry_side)
+	v.set_entry_door(angle if door else 0.0, _entry_side)
 	var stand := v.to_global(v.entry_stand(_entry_side))
 	var sill := v.to_global(v.entry_sill(_entry_side))
 	var ground := Terrain.at(stand)
