@@ -4,6 +4,7 @@ instance uniform vec3 paint = vec3(0.6, 0.1, 0.1);
 instance uniform vec3 paint2 = vec3(0.1, 0.1, 0.1);
 instance uniform vec4 wear = vec4(0.0);
 instance uniform vec4 arches = vec4(0.0);
+instance uniform vec4 visual_arch = vec4(0.0);
 instance uniform vec4 dims = vec4(0.9, 2.2, 0.0, 0.0);
 
 varying vec4 v_col;
@@ -49,10 +50,11 @@ void vertex() {
 }
 
 void fragment() {
-	if (arches.z > 0.0 && abs(v_pos.x) > arches.w) {
-		float dz = min(abs(v_pos.z - arches.x), abs(v_pos.z - arches.y));
-		vec2 radial = vec2(dz, max(v_pos.y - arches.z, 0.0));
-		if (length(radial) < arches.z + 0.027) {
+	vec4 arch = visual_arch.z > 0.0 ? visual_arch : arches;
+	float dz = min(abs(v_pos.z - arch.x), abs(v_pos.z - arch.y));
+	float radius = length(vec2(dz, max(v_pos.y - arch.z, 0.0)));
+	if (arch.z > 0.0 && abs(v_pos.x) > arch.w) {
+		if (radius < arch.z + 0.027) {
 			discard;
 		}
 	}
@@ -75,54 +77,39 @@ void fragment() {
 		role = 2.0;
 	} else if (vc.a > 0.5) {
 		vec3 base = vc.b > 0.5 ? paint2 : paint;
+		if (vc.b > 0.35 && vc.b < 0.45 && wear.w > 54.0) {
+			base = dot(paint, vec3(0.3,0.59,0.11)) < 0.35 ? vec3(0.85,0.83,0.78) : vec3(0.13,0.15,0.18);
+		}
+		if (vc.b > 0.2 && vc.b < 0.3 && wear.y > 0.38 && wear.w < 28.0 && v_pos.x < 0.0) {
+			base = paint.b > paint.r ? vec3(0.46,0.18,0.16) : vec3(0.23,0.33,0.41);
+		}
 		col = base * (vc.r * 2.0);
 		col = mix(col, vec3(1.0), vc.g);
 		float polish = 1.0 - clamp(wear.x + wear.z, 0.0, 1.0);
 		float sky = smoothstep(-0.09, 0.24, reflection_y);
 		col = mix(col, vec3(0.71, 0.82, 0.94), polish * sky * (0.055 + fresnel * 0.24));
-		rough = mix(0.57, 0.245, polish);
+		rough = mix(0.58, 0.35, polish);
+		spec = 0.31;
 		role = 3.0;
 	} else {
-		float edge = fresnel;
-		spec = 0.9;
-		if (vc.g > 0.95) {
-			float h = vc.b;
-			float rim = min(h, 1.0 - h);
-			float seal = smoothstep(0.018, 0.055, rim);
-			float shadow = smoothstep(0.0, 0.22, 1.0 - h);
-			float horizon = smoothstep(0.32, 0.65, h + 0.22 * reflection_y);
-			vec3 cabin = vc.r < 0.06 ? vec3(0.035, 0.10, 0.13) : vec3(0.09, 0.13, 0.18);
-			col = mix(cabin, vec3(0.37, 0.49, 0.60), (0.44 * horizon + 0.42 * edge) * (vc.r < 0.06 ? 0.55 : 1.0));
-			col = mix(vec3(0.035), col * (0.54 + 0.46 * shadow), seal);
-			spec *= seal;
-			rough = mix(0.65, 0.18, seal);
-		} else {
-			float sky = smoothstep(-0.15, 0.33, reflection_y + 0.45 * (v_pos.y - 1.28));
-			col = mix(vc.rgb * 0.72, vec3(0.35, 0.47, 0.59), 0.68 * sky + 0.37 * edge);
-			float height = smoothstep(0.82, 1.65, v_pos.y);
-			col *= 0.68 + height * 0.48;
-			rough = 0.18;
-		}
-		role = 0.0;
+		discard;
 	}
-	if (role > 0.5) {
-		vec2 grime = v_pos.xz + vec2(v_pos.y * 0.63, v_pos.y * 0.41) + vec2(wear.w * 0.37, wear.w * 0.19);
-		float broad = fbm(grime * 1.9);
-		float fine = fbm(grime.yx * 5.3 + vec2(7.0));
-		float low = 1.0 - smoothstep(0.15, 0.95, v_pos.y);
-		if (role > 2.5) {
-			float lum = dot(col, vec3(0.299, 0.587, 0.114));
-			col = mix(col, mix(vec3(lum), vec3(0.82), 0.22), clamp(wear.z * 0.62, 0.0, 0.5));
-			float spread = wear.y * (0.12 + 0.24 * low);
-			float rust = smoothstep(0.7 - spread, 0.78 - spread, broad * 0.62 + fine * 0.38);
-			rust *= clamp(wear.y * 3.0, 0.0, 0.92);
-			col = mix(col, mix(vec3(0.42, 0.19, 0.07), vec3(0.27, 0.12, 0.06), fine), rust);
-			rough = mix(rough, 0.86, rust);
+	if (role > 2.5) {
+		float lum = dot(col, vec3(0.299, 0.587, 0.114));
+		col = mix(col, mix(vec3(lum), vec3(0.82), 0.19), wear.z * 0.53);
+		float low = 1.0 - smoothstep(0.33, 0.78, v_pos.y);
+		float side = smoothstep(0.76, 0.92, abs(v_pos.x) / max(dims.x, 0.1));
+		float lip = abs(radius - arch.z - 0.032);
+		float band = max(1.0 - smoothstep(0.39, 0.49, v_pos.y), 1.0 - smoothstep(0.015, 0.077, lip));
+		if (wear.y > 0.0 && side * band > 0.0 && arch.z > 0.0) {
+			float spots = fbm(v_pos.zy * 31.0 + wear.w);
+			float rust = side * band * smoothstep(0.67, 0.78, spots) * wear.y;
+			col = mix(col, vec3(0.34, 0.17, 0.105), rust);
+			rough = mix(rough, 0.9, rust);
 		}
-		float dirt = clamp(wear.x * (0.18 + 1.05 * low) * (0.7 + 0.6 * broad), 0.0, 0.85);
-		col = mix(col, col * vec3(0.55, 0.47, 0.38), dirt);
-		rough = mix(rough, 0.8, dirt * 0.7);
-		metal *= 1.0 - dirt * 0.6;
+		float dust = low * wear.x * (0.12 + 0.19 * vnoise(v_pos.zy * 6.0 + wear.w));
+		col = mix(col, vec3(0.54, 0.54, 0.51), dust);
+		rough = mix(rough, 0.82, dust);
 	}
 	if (v_up > 0.0) {
 		float e = abs(v_pos.x) / max(dims.x, 0.05);

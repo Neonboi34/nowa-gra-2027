@@ -8,6 +8,7 @@ const MAX_PARKED := 45
 const JUNCTION_CLEAR := 15.0
 const BEND_SPAN := 12.0
 const BEND_MAX := 0.6
+const FILL_GAP := 7.0
 
 var streamer: WorldStreamer
 var focus: Node3D
@@ -22,6 +23,7 @@ var _grid: Dictionary = {}
 var _junctions: Dictionary = {}
 var _verdict: Dictionary = {}
 var _tick := 0.0
+var _fill := ArrivalFill.new()
 var _wake_tick := 0.0
 var _calm: Dictionary = {}
 var _mix := TrafficMix.new()
@@ -143,6 +145,9 @@ func _parking_step(delta: float) -> void:
 		return
 	_tick = 0.5
 	var fp := _focus_pos()
+	var filling := _fill.step(fp, 0.1, streamer.is_area_loaded(focus.global_position))
+	if filling:
+		_tick = 0.1
 	var vr := _view_radius()
 	spawn_radius = clampf(vr + 35.0, 60.0, 140.0)
 	despawn_radius = spawn_radius + 30.0
@@ -177,7 +182,7 @@ func _parking_step(delta: float) -> void:
 			fv.queue_free()
 			cars.erase(fi)
 		parked.resize(MAX_PARKED)
-	var budget := mini(6, MAX_PARKED - parked.size())
+	var budget := mini(1 if filling else 2, MAX_PARKED - parked.size())
 	if budget <= 0:
 		return
 	var r := int(ceil(spawn_radius / CELL))
@@ -190,7 +195,7 @@ func _parking_step(delta: float) -> void:
 					continue
 				var sp: Array = _spots[i]
 				var d := Vector2(sp[0], sp[1]).distance_to(fp)
-				if d > spawn_radius or d < vr or not _spot_ok(i):
+				if d > spawn_radius or d < (FILL_GAP if filling else vr) or not _spot_ok(i):
 					continue
 				cand.append([d, i])
 	cand.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
@@ -212,7 +217,10 @@ func _spawn(i: int, p: Vector2, dir: Vector2) -> void:
 	h -= floorf(h)
 	var h2 := sin(float(i) * 31.417 + 5.3) * 24634.6345
 	h2 -= floorf(h2)
-	var pk := _mix.parked_pick(_mix.area_at(p), h, h2)
+	var rd := streamer.nearest_road(Vector3(p.x, 0, p.y), 40.0)
+	var cls := "tertiary" if rd.is_empty() else String(rd["edge"]["cls"])
+	var zone := RoadProfile.resolve(_mix, streamer.region.get("road_zones", []), p, cls)
+	var pk := _mix.parked_pick(zone.table, h, h2)
 	var spot: Array = _spots[i]
 	var spec := VehicleModels.spec(pk["model"])
 	var kerb: bool = spot.size() > 4 and spot[4] == "kerb"
@@ -245,13 +253,28 @@ func _spawn(i: int, p: Vector2, dir: Vector2) -> void:
 	car_spawned.emit(car)
 
 
+func _on_course(m: Vehicle, car: Vehicle, cp: Vector2) -> bool:
+	var rel := cp - Vector2(m.global_position.x, m.global_position.z)
+	if m.driver is Player or m.driver == null:
+		return rel.length() < 8.0
+	var vel := Vector2(m.linear_velocity.x, m.linear_velocity.z)
+	var reach := (m.length + car.length) * 0.5 + 1.0
+	if rel.length() > reach + vel.length() * 0.5:
+		return false
+	var dir := vel.normalized()
+	var axis := Vector2(car.global_basis.z.x, car.global_basis.z.z)
+	var span := absf(axis.cross(dir)) * car.length * 0.5 + absf(axis.dot(dir)) * car.width * 0.5
+	var gap := m.width * 0.5 + span + 0.3 + absf(m.angular_velocity.y) * 1.2
+	return rel.dot(dir) > -reach and absf(rel.cross(dir)) < gap
+
+
 func _wake_near() -> void:
 	var movers := []
 	var idle: Array[Vehicle] = []
 	for v in get_tree().get_nodes_in_group("vehicles"):
 		var veh := v as Vehicle
 		if veh.linear_velocity.length() > 1.0:
-			movers.append(Vector2(veh.global_position.x, veh.global_position.z))
+			movers.append(veh)
 		if veh.driver == null and veh != focus:
 			idle.append(veh)
 	var fp := _focus_pos()
@@ -262,8 +285,8 @@ func _wake_near() -> void:
 		var cp := Vector2(car.global_position.x, car.global_position.z)
 		var near := focus.visible and cp.distance_to(fp) < 2.5
 		if not near:
-			for m in movers:
-				if cp.distance_to(m) < 8.0:
+			for m: Vehicle in movers:
+				if m != car and _on_course(m, car, cp):
 					near = true
 					break
 		if car.freeze:

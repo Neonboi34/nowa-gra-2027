@@ -13,7 +13,7 @@ const PAD := CENTER + Vector2(-48, -38)
 const COURSE := Rect2(-104, 1, 208, 28)
 const GRAVEL := Rect2(-55, 22, 105, 7)
 const LANES := [4.5, 11.5, 18.5, 25.5]
-const TITLES := ["1   Progi i fale", "2   Skoki  0,6 / 1,2 / 2 m", "3   Wzniesienie 3 m i trawers", "4   Hamowanie na szutrze"]
+const TITLES := ["1   Bumps and waves", "2   Jumps  0.6 / 1.2 / 2 m", "3   3 m hill and side slope", "4   Gravel braking"]
 const PROFILES := [
 	[Vector3(-60,0,0), Vector3(-59,0.12,0.12), Vector3(-58,0,0),
 	Vector3(-48,0,0), Vector3(-47,0.22,0.22), Vector3(-46,0,0),

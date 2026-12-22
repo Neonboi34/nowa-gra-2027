@@ -24,7 +24,9 @@ func _frames(n: int) -> void:
 
 func _wait_s(sec: float) -> void:
 	var t0 := Time.get_ticks_msec()
-	while Time.get_ticks_msec() - t0 < int(sec * 1000.0):
+	var frames := int(sec * 60.0)
+	while frames > 0 or Time.get_ticks_msec() - t0 < int(sec * 1000.0):
+		frames -= 1
 		await process_frame
 
 
@@ -134,7 +136,7 @@ func _test_layouts() -> void:
 	_check(inside_ok, "furniture stays inside the room walls")
 	_check(clear_ok, "furniture never blocks a doorway or the entrance")
 	_check(titles.size() >= 8, "varied building titles (%d)" % titles.size())
-	_check(InteriorLayout.DOOR_W >= 2.2 and InteriorLayout.DOOR_H > 1.75 * CharLook.VIS, "door fits a 1.6x character")
+	_check(InteriorLayout.DOOR_W >= 2.2 and InteriorLayout.DOOR_H > 1.75 * CharLook.VIS, "door fits the scaled character")
 	var tall := InteriorLayout.generate(77, "house", Vector2(12, 12))
 	var types := {}
 	for f in tall.furniture:
@@ -352,7 +354,7 @@ func _test_round_trip() -> Node:
 	await _frames(40)
 	await _wait_s(0.5)
 	mgr._scan()
-	_check(mgr.prompt_text.begins_with("[F] Enter "), "prompt near a door: '%s'" % mgr.prompt_text)
+	_check(mgr.prompt_text == "[F] Enter", "prompt near a door: '%s'" % mgr.prompt_text)
 	var iso_before := cam.is_iso()
 	var sight_before := Settings.sight
 	var rain_visible := (main.get("atmosphere") as Atmosphere).sun.visible
@@ -509,7 +511,7 @@ func _test_inside_life(main: Node) -> void:
 	player.place_at(sc.world_at((fr["pos"] as Vector2) + l.front_of(fr) * 1.4, 0.0))
 	await _frames(2)
 	mgr._scan_inside(sc.to_local_xz(player.global_position))
-	_check(mgr._act.get("kind", "") in ["fridge", "sit", "light"] and not mgr._act.is_empty(), "something to use near the fridge (%s)" % str(mgr._act.get("kind", "")))
+	_check(mgr._act.get("kind", "") in ["fridge", "sit", "light", "search"], "something to use near the fridge (%s)" % str(mgr._act.get("kind", "")))
 	var lamp := {}
 	for f in l.furniture:
 		if f["type"] == "lamp":
@@ -525,10 +527,11 @@ func _test_inside_life(main: Node) -> void:
 	mgr._do_act()
 	if n_res >= 1:
 		var res: InteriorResident = mgr.residents[0]
-		player.place_at(sc.world_at(res.r_l + Vector2(2.0, 0.0), 0.0))
+		var room_mid := (l.rooms[res.r_room]["rect"] as Rect2).get_center()
+		player.place_at(sc.world_at(res.r_l + Vector2(2.0 if room_mid.x >= res.r_l.x else -2.0, 0.0), 0.0))
 		await _frames(2)
-		player.inventory.give(WeaponDefs.PISTOL, 12)
-		player.inventory.select(WeaponDefs.PISTOL)
+		player.inventory.give(WeaponDefs.LEVER, 12)
+		player.inventory.select(WeaponDefs.LEVER)
 		player.aiming = true
 		for r in mgr.residents:
 			r.r_scan = 0.0

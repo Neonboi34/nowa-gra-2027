@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode cull_back;
 
+#include "res://shaders/unmarked.gdshaderinc"
+
 #include "res://shaders/wind.gdshaderinc"
 
 uniform int mode = 0;
@@ -34,5 +36,5 @@ void vertex() {
 
 void fragment() {
 	ALBEDO = COLOR.rgb;
-	ROUGHNESS = roughness_v;
+	ROUGHNESS = unmarked(roughness_v);
 }

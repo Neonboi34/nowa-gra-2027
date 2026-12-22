@@ -1,48 +1,46 @@
 class_name InteriorLayout
 extends RefCounted
 
-const DOOR_W := 2.4
-const DOOR_H := 3.3
-const WALL_H := 4.2
+const F := CharLook.VIS
+const DOOR_W := F * 1.52
+const DOOR_H := F * 2.07
+const WALL_H := F * 2.6
 const WALL_T := 0.3
 const CLEAR := 1.7
+const LANE := 1.2
+const CELL := 0.3
+const SILL_H := F * 0.9
+const WIN_W := F * 1.3
+const WIN_H := F * 1.05
+const WIN_DEPTH := 0.9
+const USE_TYPES: Array[String] = ["fridge", "wardrobe", "cabinet", "dresser", "wallunit", "counter", "sink", "stove", "basin", "toilet", "washer"]
 const SIDE_N := 0
 const SIDE_E := 1
 const SIDE_S := 2
 const SIDE_W := 3
 
 const SIZES := {
-	"table": Vector3(3.0, 1.3, 1.8), "chair": Vector3(0.9, 1.7, 0.9), "bed": Vector3(3.0, 1.1, 4.0),
-	"wardrobe": Vector3(3.0, 3.0, 1.2), "nightstand": Vector3(1.0, 1.0, 1.0), "sofa": Vector3(3.6, 1.5, 1.6),
-	"coffee": Vector3(2.0, 0.8, 1.2), "tv": Vector3(2.2, 1.8, 0.9), "bookshelf": Vector3(2.4, 3.2, 0.8),
-	"lamp": Vector3(0.7, 3.0, 0.7), "plant": Vector3(0.8, 1.7, 0.8), "rug": Vector3(3.6, 0.04, 2.6),
-	"counter": Vector3(3.6, 1.4, 1.2), "stove": Vector3(1.6, 1.4, 1.2), "fridge": Vector3(1.5, 3.0, 1.3),
-	"sink": Vector3(2.0, 1.4, 1.2), "tub": Vector3(3.2, 1.1, 1.6), "toilet": Vector3(1.0, 1.4, 1.4),
-	"basin": Vector3(1.4, 1.5, 1.0), "shelf": Vector3(3.0, 3.2, 0.9), "gondola": Vector3(4.4, 2.4, 1.4),
-	"shop_counter": Vector3(4.2, 1.5, 1.5), "crate": Vector3(1.4, 1.3, 1.4), "rack": Vector3(3.2, 3.4, 1.2),
-	"desk": Vector3(3.0, 1.3, 1.5), "cabinet": Vector3(1.8, 2.6, 1.0), "stairs": Vector3(4.2, 3.4, 3.2),
-	"mailboxes": Vector3(2.6, 1.8, 0.5), "bench": Vector3(3.4, 1.3, 1.0), "hay": Vector3(1.8, 1.4, 1.4),
-	"mat": Vector3(2.2, 0.03, 1.4), "coat_rack": Vector3(1.6, 3.0, 0.7), "fridge_case": Vector3(2.8, 2.8, 1.2),
+	"table": Vector3(1.4, 0.75, 0.9) * F, "chair": Vector3(0.5, 0.95, 0.5) * F, "bed": Vector3(1.6, 0.6, 2.1) * F,
+	"wardrobe": Vector3(1.7, 2.1, 0.6) * F, "nightstand": Vector3(0.5, 0.55, 0.45) * F, "sofa": Vector3(2.2, 0.9, 0.95) * F,
+	"armchair": Vector3(0.95, 0.9, 0.9) * F, "coffee": Vector3(1.1, 0.45, 0.65) * F, "tv": Vector3(1.6, 1.3, 0.5) * F,
+	"bookshelf": Vector3(1.3, 2.1, 0.4) * F, "wallunit": Vector3(2.6, 2.1, 0.55) * F, "dresser": Vector3(1.2, 0.9, 0.5) * F,
+	"lamp": Vector3(0.45, 1.75, 0.45) * F, "plant": Vector3(0.5, 1.2, 0.5) * F, "rug": Vector3(2.6, 0.028, 1.9) * F,
+	"counter": Vector3(1.2, 0.9, 0.62) * F, "stove": Vector3(0.65, 0.9, 0.62) * F, "fridge": Vector3(0.68, 1.85, 0.65) * F,
+	"sink": Vector3(1.0, 0.9, 0.62) * F, "tub": Vector3(1.8, 0.6, 0.8) * F, "toilet": Vector3(0.5, 0.95, 0.72) * F,
+	"basin": Vector3(0.65, 0.9, 0.5) * F, "washer": Vector3(0.62, 0.85, 0.6) * F,
+	"shelf": Vector3(1.8, 2.1, 0.5) * F, "gondola": Vector3(2.6, 1.5, 0.8) * F,
+	"shop_counter": Vector3(2.4, 1.0, 0.8) * F, "crate": Vector3(0.8, 0.75, 0.8) * F, "rack": Vector3(2.2, 2.3, 0.75) * F,
+	"desk": Vector3(1.5, 0.75, 0.75) * F, "cabinet": Vector3(0.9, 1.4, 0.45) * F, "stairs": Vector3(2.9, 2.35, 2.2) * F,
+	"mailboxes": Vector3(1.6, 1.5, 0.22) * F, "bench": Vector3(2.0, 0.95, 0.6) * F, "hay": Vector3(1.2, 0.9, 0.9) * F,
+	"mat": Vector3(1.3, 0.03, 0.8) * F, "coat_rack": Vector3(1.2, 1.9, 0.45) * F, "fridge_case": Vector3(1.8, 2.0, 0.75) * F,
 }
 const FLAT := ["rug", "mat"]
-const KEEPER_GAP := 1.7
+const KEEPER_GAP := 1.5
 const STOREY := 5.0
-const SEAT_LIFT := {"chair": 0.15, "sofa": 0.2, "bench": 0.0, "bed": 0.1}
+const SEAT_LIFT := {"chair": 0.0, "sofa": 0.06, "armchair": 0.06, "bench": 0.0, "bed": 0.12}
 const LIE_LIFT := 1.1
 
-const WALL_COLORS: Array[Color] = [
-	Color(0.86, 0.8, 0.66), Color(0.74, 0.82, 0.78), Color(0.84, 0.7, 0.66), Color(0.7, 0.76, 0.86),
-	Color(0.88, 0.86, 0.78), Color(0.8, 0.84, 0.66), Color(0.82, 0.74, 0.58), Color(0.76, 0.7, 0.8),
-]
-const WOOD_COLORS: Array[Color] = [
-	Color(0.5, 0.34, 0.2), Color(0.62, 0.45, 0.27), Color(0.4, 0.27, 0.17), Color(0.7, 0.55, 0.36), Color(0.34, 0.24, 0.17),
-]
-const FLOOR_WOOD: Array[Color] = [Color(0.55, 0.4, 0.26), Color(0.62, 0.48, 0.32), Color(0.46, 0.34, 0.24), Color(0.68, 0.56, 0.4)]
-const FLOOR_TILE: Array[Color] = [Color(0.78, 0.8, 0.8), Color(0.66, 0.74, 0.78), Color(0.8, 0.76, 0.68)]
-const FLOOR_CONC: Array[Color] = [Color(0.5, 0.5, 0.5), Color(0.56, 0.54, 0.5), Color(0.44, 0.45, 0.47)]
-const FABRIC: Array[Color] = [
-	Color(0.55, 0.22, 0.2), Color(0.25, 0.4, 0.5), Color(0.3, 0.45, 0.3), Color(0.6, 0.5, 0.25), Color(0.4, 0.3, 0.45),
-]
+const FLOOR_CONC: Array[Color] = [Color(0.5, 0.49, 0.47), Color(0.56, 0.52, 0.46), Color(0.42, 0.43, 0.45)]
 
 var kind := "house"
 var title := "House"
@@ -57,6 +55,8 @@ var floors := 1
 var stairs_up := {}
 var stairs_down := {}
 var locked: Array[Dictionary] = []
+var windows: Array[Dictionary] = []
+var bkind := "house"
 var _rng := RandomNumberGenerator.new()
 var _reserved: Array[Rect2] = []
 
@@ -92,6 +92,7 @@ static func generate(hash_seed: int, building_kind: String, footprint := Vector2
 	l.hs = hash_seed
 	l._rng.seed = hash_seed * 2654435761 + 977 + floor_index * 104729
 	l.kind = kind_for(building_kind)
+	l.bkind = building_kind
 	l.floor_i = floor_index
 	l.floors = floors_for(building_kind, height)
 	match l.kind:
@@ -123,21 +124,65 @@ func _jit(a: float, b: float) -> float:
 	return snappedf(_rng.randf_range(a, b), 0.2)
 
 
-func _room(rtype: String, x0: float, z0: float, x1: float, z1: float) -> int:
-	var wall := WALL_COLORS[_rng.randi() % WALL_COLORS.size()]
-	var floor_col: Color
+func _room(rtype: String, x0: float, z0: float, x1: float, z1: float, salt := 0) -> int:
+	var id := InteriorStyle.pick(hs, bkind, floor_i * 7 + salt)
+	var st := InteriorStyle.get_style(id)
+	var walls: Array = st["wall"]
+	var wall: Color = walls[_rng.randi() % walls.size()]
+	var floor_col: Color = st["floor"]
+	var wall_pat: int = st["wall_pat"]
+	var floor_pat: int = st["floor_pat"]
+	var wall_par: float = 0.0
+	if st["panel"] > 0.0 and rtype in ["living", "hall"]:
+		wall_pat = InteriorMesh.Pat.BOARDS
+		wall_par = F
 	match rtype:
-		"kitchen", "bath":
-			floor_col = FLOOR_TILE[_rng.randi() % FLOOR_TILE.size()]
-		"storage", "open", "stair", "sales":
+		"kitchen":
+			floor_col = st["kit_floor"]
+			floor_pat = st["kit_pat"]
+			wall_pat = InteriorMesh.Pat.BATHTILE
+			wall_par = F * 1.45
+		"bath":
+			var baths: Array[Color] = [Color(0.34, 0.6, 0.66), Color(0.8, 0.6, 0.56), Color(0.44, 0.58, 0.4), Color(0.72, 0.74, 0.74)]
+			floor_col = baths[_rng.randi() % baths.size()]
+			wall = floor_col.lerp(Color(0.9, 0.9, 0.84), 0.35)
+			floor_col = floor_col.lerp(Color(0.84, 0.82, 0.76), 0.4)
+			floor_pat = InteriorMesh.Pat.TILE
+			wall_pat = InteriorMesh.Pat.BATHTILE
+			wall_par = F * 1.8
+		"stair":
+			var paints: Array[Color] = [Color(0.36, 0.55, 0.42), Color(0.42, 0.52, 0.62), Color(0.72, 0.54, 0.28), Color(0.6, 0.36, 0.28)]
+			wall = paints[_rng.randi() % paints.size()]
+			wall_pat = InteriorMesh.Pat.LAMPERIA
+			wall_par = F * 1.2
+			floor_col = Color(0.66, 0.62, 0.55)
+			floor_pat = InteriorMesh.Pat.TERRAZZO
+		"sales":
+			var shops: Array[Color] = [Color(0.82, 0.76, 0.6), Color(0.66, 0.74, 0.68), Color(0.78, 0.66, 0.54)]
+			wall = shops[_rng.randi() % shops.size()]
+			wall_pat = InteriorMesh.Pat.PLAIN
+			floor_col = Color(0.72, 0.66, 0.56) if hs % 2 == 0 else Color(0.64, 0.64, 0.62)
+			floor_pat = InteriorMesh.Pat.TILE if hs % 2 == 0 else InteriorMesh.Pat.TERRAZZO
+			wall_par = 0.0
+		"office", "civic":
+			var offices: Array[Color] = [Color(0.34, 0.5, 0.4), Color(0.56, 0.44, 0.3), Color(0.4, 0.48, 0.58)]
+			wall = offices[_rng.randi() % offices.size()]
+			wall_pat = InteriorMesh.Pat.LAMPERIA
+			wall_par = F * 1.15
+			floor_col = Color(0.5, 0.34, 0.2)
+			floor_pat = InteriorMesh.Pat.HERRING
+		"storage", "open":
 			floor_col = FLOOR_CONC[_rng.randi() % FLOOR_CONC.size()]
-		_:
-			floor_col = FLOOR_WOOD[_rng.randi() % FLOOR_WOOD.size()]
-	if rtype == "sales":
-		floor_col = FLOOR_TILE[_rng.randi() % FLOOR_TILE.size()]
-	if rtype == "bath":
-		wall = wall.lerp(Color(0.8, 0.88, 0.9), 0.5)
-	rooms.append({"type": rtype, "rect": Rect2(x0, z0, x1 - x0, z1 - z0), "wall": wall, "floor": floor_col})
+			floor_pat = InteriorMesh.Pat.CONCRETE
+			wall_pat = InteriorMesh.Pat.BRICK if (hs + rooms.size()) % 2 == 0 else InteriorMesh.Pat.CONCRETE
+			wall = Color(0.64, 0.3, 0.2) if wall_pat == InteriorMesh.Pat.BRICK else Color(0.6, 0.58, 0.54)
+			wall_par = 0.0
+			if kind == "barn":
+				wall_pat = InteriorMesh.Pat.PLANK
+				wall = Color(0.5, 0.34, 0.2)
+				floor_col = Color(0.5, 0.4, 0.28)
+	rooms.append({"type": rtype, "rect": Rect2(x0, z0, x1 - x0, z1 - z0), "wall": wall, "floor": floor_col,
+		"wall_pat": wall_pat, "wall_par": wall_par, "floor_pat": floor_pat, "style": id})
 	return rooms.size() - 1
 
 
@@ -168,12 +213,12 @@ func _enter_at(room: int, x: float) -> void:
 
 
 func _house(farm: bool, fp: Vector2) -> void:
-	var w := _jit(16.0, 19.0) + (1.0 if fp.x * fp.y > 250.0 else 0.0)
-	var db := _jit(6.8, 7.8)
-	var df := _jit(6.4, 7.0)
+	var w := _jit(15.4, 17.0) + (1.0 if fp.x * fp.y > 250.0 else 0.0)
+	var db := _jit(6.6, 7.2)
+	var df := _jit(6.2, 6.8)
 	var hall_w := 4.4
-	var bw := _jit(6.0, 6.6)
-	var kw := _jit(6.4, 7.2)
+	var bw := _jit(6.0, 6.4)
+	var kw := _jit(6.2, 6.8)
 	var kit := _room("kitchen", 0, 0, kw, db)
 	var liv := _room("living", kw, 0, w, db)
 	var bed := _room("bedroom", 0, db, bw, db + df)
@@ -222,11 +267,11 @@ func _tower(old: bool) -> void:
 	var st := _room("stair", 0, 0, 5.2, depth + 5.4)
 	for k in nflat:
 		var dz := 11.0 * float(k)
-		var kit := _room("kitchen", 5.2, dz, 11.4, dz + 6)
-		var hall := _room("hall", 5.2, dz + 6, 9.6, dz + 11)
-		var bed := _room("bedroom", 11.4, dz, 17.4, dz + 6)
-		var bath := _room("bath", 17.4, dz, 22.4, dz + 6)
-		var liv := _room("living", 9.6, dz + 6, 22.4, dz + 11)
+		var kit := _room("kitchen", 5.2, dz, 11.4, dz + 6, k + 1)
+		var hall := _room("hall", 5.2, dz + 6, 9.6, dz + 11, k + 1)
+		var bed := _room("bedroom", 11.4, dz, 17.4, dz + 6, k + 1)
+		var bath := _room("bath", 17.4, dz, 22.4, dz + 6, k + 1)
+		var liv := _room("living", 9.6, dz + 6, 22.4, dz + 11, k + 1)
 		_link(st, hall)
 		_link(hall, kit)
 		_link(hall, liv)
@@ -308,6 +353,7 @@ func _finish() -> void:
 		lo = Vector2(minf(lo.x, rc.position.x), minf(lo.y, rc.position.y))
 		hi = Vector2(maxf(hi.x, rc.end.x), maxf(hi.y, rc.end.y))
 	bounds = Rect2(lo, hi - lo)
+	_place_windows()
 	_place_stairs()
 	for i in rooms.size():
 		_furnish(i)
@@ -341,6 +387,8 @@ func _stairs_put(room: int, walls: Array, ts: Array, dir: String) -> bool:
 	if not _along(room, "stairs", walls, ts):
 		return false
 	var f := furniture[-1]
+	var stair_rect := footprint_of("stairs", f["yaw"], f["pos"]).grow(0.1)
+	windows = windows.filter(func(w: Dictionary) -> bool: return w["room"] != room or not window_rect(w).intersects(stair_rect))
 	var s: Vector3 = f["size"]
 	var c := to_world(f, Vector2(0, s.z * 0.5 + 0.45))
 	var turned := absf(sin(f["yaw"])) > 0.5
@@ -350,6 +398,185 @@ func _stairs_put(room: int, walls: Array, ts: Array, dir: String) -> bool:
 		stairs_up = info
 	else:
 		stairs_down = info
+	return true
+
+
+func style_of(room: int) -> Dictionary:
+	return InteriorStyle.get_style(rooms[room]["style"])
+
+
+func side_gaps(room: int, side: int) -> Array[float]:
+	var r: Rect2 = rooms[room]["rect"]
+	var out: Array[float] = []
+	var eps := 0.01
+	for d in doors:
+		if d["a"] != room and d["b"] != room:
+			continue
+		var p: Vector2 = d["pos"]
+		if d["axis"] == 0:
+			if (side == SIDE_W and absf(p.x - r.position.x) < eps) or (side == SIDE_E and absf(p.x - r.end.x) < eps):
+				out.append(p.y)
+		else:
+			if (side == SIDE_N and absf(p.y - r.position.y) < eps) or (side == SIDE_S and absf(p.y - r.end.y) < eps):
+				out.append(p.x)
+	if not entrance.is_empty() and entrance["room"] == room and side == SIDE_S:
+		out.append((entrance["pos"] as Vector2).x)
+	out.sort()
+	return out
+
+
+func exterior(room: int, side: int) -> bool:
+	var r: Rect2 = rooms[room]["rect"]
+	match side:
+		SIDE_N:
+			return absf(r.position.y - bounds.position.y) < 0.01
+		SIDE_S:
+			return absf(r.end.y - bounds.end.y) < 0.01
+		SIDE_W:
+			return absf(r.position.x - bounds.position.x) < 0.01
+	return absf(r.end.x - bounds.end.x) < 0.01
+
+
+func _place_windows() -> void:
+	for i in rooms.size():
+		var r: Rect2 = rooms[i]["rect"]
+		var rtype: String = rooms[i]["type"]
+		var limit := 1 if rtype in ["bath", "storage", "hall", "stair"] else (3 if rtype in ["sales", "civic", "open"] else 2)
+		var count := 0
+		for side: int in [SIDE_N, SIDE_W, SIDE_E, SIDE_S]:
+			if not exterior(i, side):
+				continue
+			var horizontal := side == SIDE_N or side == SIDE_S
+			var lo := (r.position.x if horizontal else r.position.y) + 0.7 + WIN_W * 0.5
+			var hi := (r.end.x if horizontal else r.end.y) - 0.7 - WIN_W * 0.5
+			if hi < lo:
+				continue
+			var n := 1 if hi - lo < WIN_W + 1.6 else 2
+			var here := 0
+			for k in n:
+				var at := lerpf(lo, hi, 0.5 if n == 1 else 0.12 + 0.76 * float(k))
+				var clash := false
+				for g in side_gaps(i, side):
+					if absf(g - at) < (DOOR_W + WIN_W) * 0.5 + 0.35:
+						clash = true
+				for lk in locked:
+					if lk["room"] == i and side == SIDE_W and absf((lk["pos"] as Vector2).y - at) < (DOOR_W + WIN_W) * 0.5 + 0.35:
+						clash = true
+				if clash or here >= limit:
+					continue
+				windows.append({"room": i, "side": side, "at": at})
+				here += 1
+				count += 1
+			if count >= limit * 2:
+				break
+
+
+func window_rect(w: Dictionary) -> Rect2:
+	var inner := inner_rect(w["room"])
+	var at: float = w["at"]
+	var half := WIN_W * 0.5 + 0.1
+	match int(w["side"]):
+		SIDE_N:
+			return Rect2(at - half, inner.position.y - 0.05, half * 2.0, WIN_DEPTH)
+		SIDE_S:
+			return Rect2(at - half, inner.end.y - WIN_DEPTH + 0.05, half * 2.0, WIN_DEPTH)
+		SIDE_W:
+			return Rect2(inner.position.x - 0.05, at - half, WIN_DEPTH, half * 2.0)
+	return Rect2(inner.end.x - WIN_DEPTH + 0.05, at - half, WIN_DEPTH, half * 2.0)
+
+
+func approach_points(room: int) -> Array[Vector2]:
+	var out: Array[Vector2] = []
+	var centre := (rooms[room]["rect"] as Rect2).get_center()
+	var ends: Array = []
+	for d in doors:
+		if d["a"] == room or d["b"] == room:
+			ends.append([d["pos"], d["axis"]])
+	if not entrance.is_empty() and entrance["room"] == room:
+		ends.append([entrance["pos"], 1])
+	for lk in locked:
+		if lk["room"] == room:
+			ends.append([lk["pos"], 0])
+	for e: Array in ends:
+		var p: Vector2 = e[0]
+		if int(e[1]) == 0:
+			p.x += 1.2 * signf(centre.x - p.x)
+		else:
+			p.y += 1.2 * signf(centre.y - p.y)
+		out.append(p)
+	return out
+
+
+func use_point(f: Dictionary) -> Vector2:
+	return (f["pos"] as Vector2) + front_of(f) * ((f["size"] as Vector3).z * 0.5 + LANE * 0.5 + 0.1)
+
+
+func lanes_ok(room: int) -> bool:
+	var area := inner_rect(room).grow(-LANE * 0.5)
+	if area.size.x <= 0.0 or area.size.y <= 0.0:
+		return true
+	var nx := int(area.size.x / CELL) + 1
+	var nz := int(area.size.y / CELL) + 1
+	var grid := PackedByteArray()
+	grid.resize(nx * nz)
+	var needs: Array[Vector2] = []
+	for f in furniture:
+		if f["room"] != room or FLAT.has(f["type"]):
+			continue
+		var r := footprint_of(f["type"], f["yaw"], f["pos"]).grow(LANE * 0.5 - 0.02)
+		var x0 := maxi(ceili((r.position.x - area.position.x) / CELL), 0)
+		var x1 := mini(floori((r.end.x - area.position.x) / CELL), nx - 1)
+		var z0 := maxi(ceili((r.position.y - area.position.y) / CELL), 0)
+		var z1 := mini(floori((r.end.y - area.position.y) / CELL), nz - 1)
+		for z in range(z0, z1 + 1):
+			for x in range(x0, x1 + 1):
+				grid[z * nx + x] = 1
+		if USE_TYPES.has(f["type"]):
+			needs.append(use_point(f))
+	var ends := approach_points(room)
+	var start := -1
+	var goals := ends.size()
+	needs = ends + needs
+	for p in needs:
+		var cx := clampi(roundi((p.x - area.position.x) / CELL), 0, nx - 1)
+		var cz := clampi(roundi((p.y - area.position.y) / CELL), 0, nz - 1)
+		if grid[cz * nx + cx] != 1:
+			start = cz * nx + cx
+			break
+		if goals > 0:
+			return false
+	if start < 0:
+		return needs.is_empty()
+	var stack := PackedInt32Array([start])
+	grid[start] = 2
+	while not stack.is_empty():
+		var c := stack[stack.size() - 1]
+		stack.remove_at(stack.size() - 1)
+		var x := c % nx
+		if x > 0 and grid[c - 1] == 0:
+			grid[c - 1] = 2
+			stack.append(c - 1)
+		if x < nx - 1 and grid[c + 1] == 0:
+			grid[c + 1] = 2
+			stack.append(c + 1)
+		if c >= nx and grid[c - nx] == 0:
+			grid[c - nx] = 2
+			stack.append(c - nx)
+		if c + nx < grid.size() and grid[c + nx] == 0:
+			grid[c + nx] = 2
+			stack.append(c + nx)
+	for i in needs.size():
+		var p := needs[i]
+		var cx := clampi(roundi((p.x - area.position.x) / CELL), 0, nx - 1)
+		var cz := clampi(roundi((p.y - area.position.y) / CELL), 0, nz - 1)
+		var reach := 1 if i < goals else 3
+		var found := false
+		for z in range(maxi(cz - reach, 0), mini(cz + reach, nz - 1) + 1):
+			for x in range(maxi(cx - reach, 0), mini(cx + reach, nx - 1) + 1):
+				if grid[z * nx + x] == 2:
+					found = true
+		if not found:
+			return false
 	return true
 
 
@@ -392,7 +619,7 @@ func footprint_of(type: String, yaw: float, pos: Vector2) -> Rect2:
 	return Rect2(pos - sz * 0.5, sz)
 
 
-func _fits(room: int, type: String, yaw: float, pos: Vector2) -> bool:
+func _fits(room: int, type: String, yaw: float, pos: Vector2, margin := 0.15) -> bool:
 	var fp := footprint_of(type, yaw, pos)
 	var inner := inner_rect(room)
 	if not inner.grow(0.002).encloses(fp):
@@ -402,25 +629,36 @@ func _fits(room: int, type: String, yaw: float, pos: Vector2) -> bool:
 			return false
 	if FLAT.has(type):
 		return true
+	if type != "stairs" and (SIZES[type] as Vector3).y > SILL_H + 0.15:
+		for w in windows:
+			if w["room"] == room and window_rect(w).intersects(fp):
+				return false
 	for rz in _reserved:
 		if rz.intersects(fp):
 			return false
 	for f in furniture:
 		if f["room"] != room or FLAT.has(f["type"]):
 			continue
-		if footprint_of(f["type"], f["yaw"], f["pos"]).grow(0.15).intersects(fp):
+		if footprint_of(f["type"], f["yaw"], f["pos"]).grow(margin).intersects(fp):
 			return false
 	return true
 
 
-func _put(room: int, type: String, yaw: float, pos: Vector2, col := Color(-1, 0, 0)) -> bool:
-	if not _fits(room, type, yaw, pos):
+func _put(room: int, type: String, yaw: float, pos: Vector2, col := Color(-1, 0, 0), margin := 0.15) -> bool:
+	if not _fits(room, type, yaw, pos, margin):
 		return false
+	var st := style_of(room)
+	var fabrics: Array = st["fabric"]
 	var c := col
 	if c.r < 0.0:
-		c = WOOD_COLORS[_rng.randi() % WOOD_COLORS.size()]
-	var c2 := FABRIC[_rng.randi() % FABRIC.size()]
+		c = st["wood"]
+		if type in ["sofa", "armchair", "bed"]:
+			c = st["wood"] if type == "bed" else fabrics[_rng.randi() % fabrics.size()]
+	var c2: Color = fabrics[_rng.randi() % fabrics.size()]
 	furniture.append({"type": type, "room": room, "pos": pos, "yaw": yaw, "size": SIZES[type], "col": c, "col2": c2})
+	if not FLAT.has(type) and not lanes_ok(room):
+		furniture.pop_back()
+		return false
 	return true
 
 
@@ -467,48 +705,171 @@ func _walls_shuffled() -> Array:
 	return w
 
 
+func _back_walls() -> Array:
+	var far := [SIDE_N, SIDE_W]
+	var near := [SIDE_E, SIDE_S]
+	if _rng.randf() < 0.5:
+		far.reverse()
+	if _rng.randf() < 0.5:
+		near.reverse()
+	return far + near
+
+
 func _corners(room: int, type: String) -> bool:
 	return _along(room, type, _walls_shuffled(), [0.0, 1.0, 0.5])
+
+
+func _wall_yaw(wall: int) -> float:
+	return [0.0, -PI * 0.5, PI, PI * 0.5][wall]
+
+
+func _kitchen_run(room: int, items: Array) -> bool:
+	var inner := inner_rect(room)
+	var total := 0.0
+	for it: String in items:
+		total += (SIZES[it] as Vector3).x + 0.02
+	for wall: int in _back_walls():
+		var horizontal := wall == SIDE_N or wall == SIDE_S
+		var lo := inner.position.x if horizontal else inner.position.y
+		var hi := inner.end.x if horizontal else inner.end.y
+		if total > hi - lo:
+			continue
+		for start: float in [lo, hi - total, (lo + hi - total) * 0.5]:
+			var mark := furniture.size()
+			var x := start
+			var ok := true
+			for it: String in items:
+				var s: Vector3 = SIZES[it]
+				var along := x + s.x * 0.5
+				var pos := Vector2.ZERO
+				match wall:
+					SIDE_N:
+						pos = Vector2(along, inner.position.y + s.z * 0.5)
+					SIDE_S:
+						pos = Vector2(along, inner.end.y - s.z * 0.5)
+					SIDE_W:
+						pos = Vector2(inner.position.x + s.z * 0.5, along)
+					_:
+						pos = Vector2(inner.end.x - s.z * 0.5, along)
+				if not _put(room, it, _wall_yaw(wall), pos, Color(0.86, 0.87, 0.86) if it == "fridge" else Color(-1, 0, 0), 0.0):
+					ok = false
+					break
+				x += s.x + 0.02
+			if ok:
+				return true
+			furniture.resize(mark)
+	return false
+
+
+func _dining(room: int, off: Vector2) -> void:
+	if not _center(room, "table", 0.0, off):
+		return
+	var tc: Vector2 = furniture[-1]["pos"]
+	var tz := (SIZES["table"] as Vector3).z * 0.5 + (SIZES["chair"] as Vector3).z * 0.5 + 0.03
+	for off2: Vector2 in [Vector2(-0.5, -tz), Vector2(0.5, -tz), Vector2(-0.5, tz), Vector2(0.5, tz)]:
+		_put(room, "chair", 0.0 if off2.y < 0.0 else PI, tc + off2, Color(-1, 0, 0), 0.0)
+
+
+func _lounge(room: int) -> void:
+	var all_t := [0.5, 0.3, 0.7, 0.15, 0.85, 0.0, 1.0]
+	var st := style_of(room)
+	var order := _walls_shuffled()
+	var rect := inner_rect(room)
+	if rect.size.x > rect.size.y + 1.0:
+		order = [SIDE_N, SIDE_W, SIDE_E, SIDE_S] if _rng.randf() < 0.7 else [SIDE_W, SIDE_N, SIDE_E, SIDE_S]
+	var sofa := {}
+	var tv := {}
+	for wall: int in order:
+		var mark := furniture.size()
+		if not _along(room, "tv", [wall], all_t):
+			continue
+		tv = furniture[-1]
+		var fwd := front_of(tv)
+		for dist: float in [4.0, 3.5, 4.5, 3.1, 5.2]:
+			if _put(room, "sofa", float(tv["yaw"]) + PI, (tv["pos"] as Vector2) + fwd * dist, Color(-1, 0, 0), 0.0):
+				sofa = furniture[-1]
+				break
+		if sofa.is_empty():
+			furniture.resize(mark)
+			tv = {}
+			continue
+		break
+	if sofa.is_empty():
+		_along(room, "sofa", order, all_t)
+		_along(room, "tv", order, all_t)
+		return
+	var f2 := front_of(sofa)
+	var side := Vector2(-f2.y, f2.x)
+	var mid := ((sofa["pos"] as Vector2) + (tv["pos"] as Vector2)) * 0.5 + f2 * -0.1
+	var turned := absf(sin(sofa["yaw"])) > 0.5
+	var rug_yaw := PI * 0.5 if turned else 0.0
+	if not _put(room, "rug", rug_yaw, mid):
+		_center(room, "rug", rug_yaw)
+	_put(room, "coffee", float(sofa["yaw"]), (sofa["pos"] as Vector2) + f2 * 1.75, Color(-1, 0, 0), 0.0)
+	for sg: float in [1.0, -1.0]:
+		if _put(room, "armchair", atan2(-side.x * sg, -side.y * sg), mid + side * sg * 2.75):
+			break
+	for sg: float in [-1.0, 1.0]:
+		if _put(room, "lamp", 0.0, (sofa["pos"] as Vector2) + side * sg * 2.05):
+			break
+	if st["heat"] == "tiled_stove":
+		_along(room, "stove", _walls_shuffled(), [0.0, 1.0, 0.5], Color(0.36, 0.55, 0.46))
 
 
 func _furnish(room: int) -> void:
 	var rtype: String = rooms[room]["type"]
 	var all_t := [0.5, 0.15, 0.85, 0.0, 1.0, 0.3, 0.7]
+	var st := style_of(room)
 	match rtype:
 		"living":
-			var wall := _rng.randi() % 4
-			var opp := (wall + 2) % 4
-			_center(room, "rug", 0.0, Vector2.ZERO, FABRIC[_rng.randi() % FABRIC.size()])
-			_along(room, "sofa", [wall, opp, (wall + 1) % 4, (wall + 3) % 4], all_t, FABRIC[_rng.randi() % FABRIC.size()])
-			_along(room, "tv", [opp, wall, (wall + 1) % 4], all_t)
-			_center(room, "coffee", 0.0, Vector2(0, 0.3))
-			_along(room, "bookshelf", _walls_shuffled(), all_t)
-			_corners(room, "lamp")
+			_lounge(room)
+			var storage: String = st["storage"]
+			if not _along(room, storage, _back_walls(), all_t):
+				_along(room, "bookshelf", _back_walls(), all_t)
+			var has_lamp := false
+			for f in furniture:
+				has_lamp = has_lamp or (f["room"] == room and f["type"] == "lamp")
+			if not has_lamp:
+				_corners(room, "lamp")
+			if (rooms[room]["rect"] as Rect2).size.x > 8.6:
+				var r: Rect2 = rooms[room]["rect"]
+				_dining(room, Vector2(r.size.x * 0.27 * (1.0 if _rng.randf() < 0.5 else -1.0), 0.0))
+			_along(room, "dresser", _walls_shuffled(), all_t)
+			_corners(room, "plant")
 			_corners(room, "plant")
 		"kitchen":
-			var wall := _rng.randi() % 4
-			_along(room, "fridge", [wall, (wall + 1) % 4, (wall + 3) % 4], [0.0, 1.0], Color(0.88, 0.9, 0.92))
-			_along(room, "counter", [wall, (wall + 2) % 4], [0.2, 0.0, 0.5, 0.8, 1.0], Color(0.8, 0.78, 0.7))
-			_along(room, "stove", [wall, (wall + 2) % 4, (wall + 1) % 4], all_t, Color(0.85, 0.85, 0.86))
-			_along(room, "sink", [wall, (wall + 2) % 4, (wall + 1) % 4], all_t, Color(0.8, 0.78, 0.7))
-			if _center(room, "table", 0.0, Vector2(0, 0.4)):
-				var tc: Vector2 = furniture[-1]["pos"]
-				_put(room, "chair", 0.0, tc + Vector2(-0.8, -1.3))
-				_put(room, "chair", 0.0, tc + Vector2(0.8, -1.3))
-				_put(room, "chair", PI, tc + Vector2(-0.8, 1.3))
-				_put(room, "chair", PI, tc + Vector2(0.8, 1.3))
+			var run := ["fridge", "counter", "sink", "stove"]
+			if _rng.randf() < 0.5:
+				run.reverse()
+			if not _kitchen_run(room, run):
+				for part: Array in [["fridge"], ["counter", "sink"], ["stove"]]:
+					if not _kitchen_run(room, part):
+						for one: String in part:
+							_along(room, one, _walls_shuffled(), all_t)
+			_dining(room, Vector2(0, 0.2))
+			_along(room, "washer" if _rng.randf() < 0.5 else "dresser", _walls_shuffled(), all_t)
+			_corners(room, "plant")
 		"bedroom":
 			var wall := _rng.randi() % 4
-			_center(room, "rug", 0.0, Vector2.ZERO, FABRIC[_rng.randi() % FABRIC.size()])
-			var placed := _along(room, "bed", [wall, (wall + 1) % 4, (wall + 2) % 4, (wall + 3) % 4], [0.5, 0.1, 0.9, 0.0, 1.0], FABRIC[_rng.randi() % FABRIC.size()])
+			var placed := _along(room, "bed", [wall, (wall + 1) % 4, (wall + 2) % 4, (wall + 3) % 4], [0.5, 0.2, 0.8, 0.0, 1.0])
 			if placed:
 				var bf: Dictionary = furniture[-1]
-				var b := footprint_of("bed", bf["yaw"], bf["pos"])
-				for off in [Vector2(-1.0, 0.0), Vector2(1.0, 0.0), Vector2(0.0, -1.0), Vector2(0.0, 1.0)]:
-					var p: Vector2 = b.get_center() + off * (b.size * 0.5 + Vector2(0.8, 0.8))
-					if _put(room, "nightstand", 0.0, p):
-						break
-			_along(room, "wardrobe", _walls_shuffled(), all_t)
+				var fwd := front_of(bf)
+				var side := Vector2(cos(bf["yaw"]), -sin(bf["yaw"]))
+				var head: Vector2 = (bf["pos"] as Vector2) - fwd * ((SIZES["bed"] as Vector3).z * 0.5 - (SIZES["nightstand"] as Vector3).z * 0.5)
+				var reach := ((SIZES["bed"] as Vector3).x + (SIZES["nightstand"] as Vector3).x) * 0.5 + 0.06
+				for sg: float in [1.0, -1.0]:
+					if _put(room, "nightstand", bf["yaw"], head + side * sg * reach, Color(-1, 0, 0), 0.0):
+						if _rng.randf() < 0.5:
+							break
+				_put(room, "rug", PI * 0.5 if absf(sin(bf["yaw"])) > 0.5 else 0.0, (bf["pos"] as Vector2) + fwd * 1.0)
+			else:
+				_center(room, "rug")
+			_along(room, "wardrobe", _back_walls(), all_t)
+			if rooms[room]["style"] == "student":
+				_desk(room)
+			else:
+				_along(room, "dresser", _walls_shuffled(), all_t)
 			_corners(room, "lamp")
 			_corners(room, "plant")
 		"bath":
@@ -516,74 +877,84 @@ func _furnish(room: int) -> void:
 			_along(room, "tub", [wall, (wall + 2) % 4, (wall + 1) % 4, (wall + 3) % 4], [0.0, 1.0, 0.5], Color(0.92, 0.94, 0.95))
 			_along(room, "toilet", _walls_shuffled(), all_t, Color(0.92, 0.94, 0.95))
 			_along(room, "basin", _walls_shuffled(), all_t, Color(0.92, 0.94, 0.95))
-			_center(room, "mat", 0.0, Vector2.ZERO, FABRIC[_rng.randi() % FABRIC.size()])
+			_along(room, "washer", _walls_shuffled(), all_t)
+			_center(room, "mat")
 		"hall":
-			_along(room, "coat_rack", _walls_shuffled(), all_t)
+			_along(room, "coat_rack", _back_walls(), all_t)
+			_along(room, "dresser", _walls_shuffled(), all_t)
 			_along(room, "cabinet", _walls_shuffled(), all_t)
 			_corners(room, "plant")
-			_center(room, "mat", 0.0, Vector2(0, 1.4), FABRIC[_rng.randi() % FABRIC.size()])
+			_center(room, "rug", PI * 0.5)
 		"stair":
-			_along(room, "stairs", [SIDE_N], [0.5])
-			_along(room, "mailboxes", [SIDE_W, SIDE_E], [0.5, 0.2, 0.8])
+			_along(room, "mailboxes", [SIDE_W, SIDE_E], [0.7, 0.5, 0.85])
 			_corners(room, "plant")
-			_center(room, "mat", 0.0, Vector2(0, 3.3), Color(0.35, 0.3, 0.25))
+			_center(room, "mat", 0.0, Vector2(0, 3.3))
 		"sales":
 			_sales(room)
 		"storage":
 			_along(room, "rack", _walls_shuffled(), [0.2, 0.8, 0.5, 0.0, 1.0])
 			_along(room, "rack", _walls_shuffled(), [0.2, 0.8, 0.5, 0.0, 1.0])
 			for i in 3:
-				_along(room, "crate", _walls_shuffled(), all_t, Color(0.6, 0.46, 0.28))
+				_along(room, "crate", _walls_shuffled(), all_t)
 		"office":
-			_along(room, "desk", _walls_shuffled(), [0.5, 0.2, 0.8])
-			if not furniture.is_empty() and furniture[-1]["room"] == room and furniture[-1]["type"] == "desk":
-				var d: Dictionary = furniture[-1]
-				var out := Vector2(sin(d["yaw"]), cos(d["yaw"]))
-				_put(room, "chair", d["yaw"] + PI, d["pos"] + out * 1.4)
+			_desk(room)
+			_along(room, "cabinet", _walls_shuffled(), all_t)
+			_along(room, "bookshelf", _walls_shuffled(), all_t)
 			_along(room, "cabinet", _walls_shuffled(), all_t)
 			_corners(room, "plant")
 		"open":
 			for i in 3:
 				_along(room, "rack", _walls_shuffled(), all_t)
-			for i in 6:
-				_along(room, "crate", _walls_shuffled(), all_t, Color(0.6, 0.46, 0.28))
+			for i in 7:
+				_along(room, "crate", _walls_shuffled(), all_t)
 			if kind == "barn":
-				for i in 5:
+				for i in 6:
 					_along(room, "hay", _walls_shuffled(), all_t, Color(0.78, 0.66, 0.3))
-			_center(room, "crate", 0.0, Vector2(2.5, -1.0), Color(0.6, 0.46, 0.28))
+			_center(room, "crate", 0.0, Vector2(2.5, -1.0))
 		"civic":
 			var rc: Rect2 = rooms[room]["rect"]
-			_center(room, "rug", 0.0, Vector2(0, -1.0), Color(0.5, 0.2, 0.2))
+			_put(room, "rug", PI * 0.5, rc.get_center() + Vector2(0, -1.0))
 			var z := rc.position.y + 3.0
-			while z < rc.end.y - 5.0:
-				_put(room, "bench", 0.0, Vector2(rc.get_center().x - 3.4, z))
-				_put(room, "bench", 0.0, Vector2(rc.get_center().x + 3.4, z))
-				z += 2.6
+			while z < rc.end.y - 4.5:
+				_put(room, "bench", 0.0, Vector2(rc.get_center().x - 3.4, z), Color(-1, 0, 0), 0.0)
+				_put(room, "bench", 0.0, Vector2(rc.get_center().x + 3.4, z), Color(-1, 0, 0), 0.0)
+				z += 2.4
 			_along(room, "bookshelf", [SIDE_W, SIDE_E], [0.3, 0.7])
 			_corners(room, "plant")
 			_corners(room, "lamp")
 
 
+func _desk(room: int) -> void:
+	if _along(room, "desk", _walls_shuffled(), [0.5, 0.2, 0.8, 0.0, 1.0]):
+		var d: Dictionary = furniture[-1]
+		var gap := ((SIZES["desk"] as Vector3).z + (SIZES["chair"] as Vector3).z) * 0.5 + 0.03
+		_put(room, "chair", float(d["yaw"]) + PI, (d["pos"] as Vector2) + front_of(d) * gap, Color(-1, 0, 0), 0.0)
+
+
 func _sales(room: int) -> void:
 	var pharmacy := title == "Pharmacy"
 	var kiosk := title == "Kiosk"
-	var shelf_col := Color(0.86, 0.88, 0.9) if pharmacy else WOOD_COLORS[_rng.randi() % WOOD_COLORS.size()]
-	var counter_col := Color(0.55, 0.42, 0.3)
+	var shelf_col: Color = Color(0.86, 0.88, 0.9) if pharmacy else style_of(room)["wood"]
+	var counter_col := Color(0.55, 0.36, 0.2)
 	if not _along(room, "shop_counter", [SIDE_E, SIDE_W, SIDE_N], [0.5, 0.2, 0.8], counter_col, KEEPER_GAP):
 		_along(room, "shop_counter", [SIDE_E, SIDE_W, SIDE_N], [0.5, 0.2, 0.8], counter_col)
 	var ks := keeper_spot()
 	if not ks.is_empty():
-		_reserved.append(Rect2((ks["pos"] as Vector2) - Vector2(1.1, 1.1), Vector2(2.2, 2.2)))
+		_reserved.append(Rect2((ks["pos"] as Vector2) - Vector2(0.9, 0.9), Vector2(1.8, 1.8)))
 	_along(room, "shelf", [SIDE_N], [0.0, 1.0, 0.5, 0.25, 0.75], shelf_col)
 	_along(room, "shelf", [SIDE_N], [1.0, 0.0, 0.5, 0.25, 0.75], shelf_col)
-	_along(room, "shelf", [SIDE_W, SIDE_E], [0.2, 0.8, 0.5], shelf_col)
-	_along(room, "shelf", [SIDE_W, SIDE_E], [0.8, 0.2, 0.5], shelf_col)
+	_along(room, "shelf", [SIDE_W, SIDE_E], [0.2, 0.8, 0.5, 0.0, 1.0], shelf_col)
+	_along(room, "shelf", [SIDE_W, SIDE_E], [0.8, 0.2, 0.5, 0.0, 1.0], shelf_col)
+	_along(room, "shelf", [SIDE_N, SIDE_W], [0.3, 0.7, 0.5], shelf_col)
 	if not kiosk:
-		_along(room, "fridge_case", [SIDE_S, SIDE_E, SIDE_W], [0.0, 1.0, 0.5], Color(0.85, 0.9, 0.92))
+		_along(room, "fridge_case", [SIDE_S, SIDE_E, SIDE_W, SIDE_N], [0.0, 1.0, 0.5, 0.2, 0.8], Color(0.85, 0.9, 0.92))
 		var rc: Rect2 = rooms[room]["rect"]
 		var c := rc.get_center()
-		_put(room, "gondola", 0.0, c + Vector2(-3.4, 0.2), shelf_col)
-		_put(room, "gondola", 0.0, c + Vector2(3.4, 0.2), shelf_col)
+		var metal := Color(0.66, 0.68, 0.7)
+		_put(room, "gondola", 0.0, c + Vector2(-3.2, 0.1), metal)
+		_put(room, "gondola", 0.0, c + Vector2(3.2, 0.1), metal)
+	_center(room, "mat", 0.0, Vector2(0, 2.0))
+	_corners(room, "crate")
 	_corners(room, "plant")
 
 
@@ -607,8 +978,10 @@ func seats() -> Array[Dictionary]:
 			"chair":
 				out.append({"room": f["room"], "pos": to_world(f, Vector2(0, 0.05)), "yaw": yaw, "type": "chair", "furn": i, "lift": SEAT_LIFT["chair"]})
 			"sofa":
-				for sx in [-0.28, 0.28]:
+				for sx in [-0.2, 0.2]:
 					out.append({"room": f["room"], "pos": to_world(f, Vector2(s.x * sx, 0.1)), "yaw": yaw, "type": "sofa", "furn": i, "lift": SEAT_LIFT["sofa"]})
+			"armchair":
+				out.append({"room": f["room"], "pos": to_world(f, Vector2(0, 0.1)), "yaw": yaw, "type": "armchair", "furn": i, "lift": SEAT_LIFT["armchair"]})
 			"bench":
 				for sx in [-0.25, 0.25]:
 					out.append({"room": f["room"], "pos": to_world(f, Vector2(s.x * sx, 0.05)), "yaw": yaw, "type": "bench", "furn": i, "lift": SEAT_LIFT["bench"]})

@@ -293,6 +293,8 @@ func _end_step() -> void:
 	body.visible = true
 	body.clear_entry_pose()
 	_release_vehicle()
+	vehicle.roll.rider = false
+	vehicle.roll.rest_on_stand()
 	_finish()
 
 

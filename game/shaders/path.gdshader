@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode cull_disabled;
 
+#include "res://shaders/unmarked.gdshaderinc"
+
 uniform sampler2D detail : filter_linear_mipmap, repeat_enable;
 global uniform float wetness;
 global uniform float rain;
@@ -703,7 +705,7 @@ void fragment() {
 	}
 	ALBEDO = col;
 	ALPHA = clamp(r.a, 0.0, 1.0);
-	ROUGHNESS = rough;
+	ROUGHNESS = unmarked(rough);
 	SPECULAR = mix(mix(0.2, 0.4, wet), 0.75, pud);
 	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(wnrm), 0.0)).xyz);
 }

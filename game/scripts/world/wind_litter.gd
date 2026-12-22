@@ -53,6 +53,21 @@ func item_count() -> int:
 	return _items.size()
 
 
+func spill(at: Vector3, count: int) -> void:
+	for k in count:
+		if _items.size() >= MAX_ITEMS:
+			_items.remove_at(0)
+		var it := Item.new()
+		it.kind = 1 if _rng.randf() < 0.75 else 2
+		it.size = _rng.randf_range(0.18, 0.3)
+		it.pos = at + Vector3(_rng.randf_range(-0.3, 0.3), _rng.randf_range(0.3, 0.8), _rng.randf_range(-0.3, 0.3))
+		it.vel = Vector3(_rng.randf_range(-2.0, 2.0), _rng.randf_range(0.5, 2.5), _rng.randf_range(-2.0, 2.0))
+		it.axis = Vector3(_rng.randf_range(-1, 1), _rng.randf_range(0.3, 1.0), _rng.randf_range(-1, 1)).normalized()
+		it.spin = _rng.randf_range(-8.0, 8.0)
+		it.life = -40.0
+		_items.append(it)
+
+
 func gust_strength() -> float:
 	var base := clampf((WindField.speed() - 2.0) / 8.0, 0.0, 1.0)
 	return base * (0.4 + 0.6 * WindField.gust()) * clampf(_rain_factor(), 0.0, 1.0)
@@ -256,7 +271,7 @@ func _step(it: Item, delta: float, wind: Vector2) -> void:
 	var sp := Vector2(it.vel.x, it.vel.z).length()
 	if it.grounded and sp < 0.08 and not strong:
 		it.rest += delta
-		if it.rest > 8.0:
+		if it.rest > 8.0 and it.life > 0.0:
 			it.fade = maxf(0.0, it.fade - delta / 1.5)
 	else:
 		it.rest = 0.0

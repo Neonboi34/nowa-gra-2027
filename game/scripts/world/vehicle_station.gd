@@ -36,16 +36,7 @@ func setup(p: Player, on_spawn: Callable, center := Track.CENTER) -> void:
 	sign.modulate = Color.GOLD
 	sign.pixel_size = 0.024
 	sign.visibility_range_end = 90
-	sign.text = "TOR TESTOWY\n[Y] Wybierz pojazd\n↙ Próby fizyki"
-	for i in Track.LANES.size():
-		var label := Label3D.new()
-		add_child(label)
-		label.global_position = Terrain.at2(center + Vector2(-82, Track.LANES[i]), 1.6)
-		label.text = Track.TITLES[i] + "  →"
-		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		label.pixel_size = 0.011
-		label.modulate = Color.GOLD
-		label.visibility_range_end = 48
+	sign.text = "[Y] Vehicles"
 	menu.layer = 19
 	menu.visible = false
 	menu.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -60,7 +51,7 @@ func setup(p: Player, on_spawn: Callable, center := Track.CENTER) -> void:
 	var box := VBoxContainer.new()
 	panel.add_child(box)
 	var title := Label.new()
-	title.text = "TOR TESTOWY   /   Wybierz pojazd"
+	title.text = "TEST TRACK   /   Choose a vehicle"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.modulate = Color.GOLD
 	box.add_child(title)
@@ -72,7 +63,7 @@ func setup(p: Player, on_spawn: Callable, center := Track.CENTER) -> void:
 		menu_rows.append([title_model, id, ""])
 		for liv: String in VehicleModels.spec(id)["liv"]:
 			menu_rows.append([title_model + "  /  " + liv.capitalize(), id, liv])
-	menu_rows.append(["Samolot  /  na prostej startowej", "aircraft", ""])
+	menu_rows.append(["Aircraft  /  on the runway", "aircraft", ""])
 	menu_rows.sort_custom(func(a: Array, b: Array) -> bool:
 		return _sort_key(a[0]).naturalnocasecmp_to(_sort_key(b[0])) < 0)
 	for row: Array in menu_rows:
@@ -80,11 +71,11 @@ func setup(p: Player, on_spawn: Callable, center := Track.CENTER) -> void:
 	choices.item_activated.connect(_spawn)
 	box.add_child(status)
 	var button := Button.new()
-	button.text = "Wydaj pojazd  [Enter]"
+	button.text = "Spawn vehicle  [Enter]"
 	button.pressed.connect(func() -> void: _spawn(choices.get_selected_items()[0]))
 	box.add_child(button)
 	var cancel := Button.new()
-	cancel.text = "Zamknij  [Esc]"
+	cancel.text = "Close  [Esc]"
 	cancel.pressed.connect(_close)
 	box.add_child(cancel)
 	choices.select(0)
@@ -114,7 +105,7 @@ func _input(event: InputEvent) -> void:
 	if player.global_position.distance_to(global_position) > 7.0:
 		return
 	get_viewport().set_input_as_handled()
-	status.text = "Nowy pojazd zastąpi poprzedni testowy."
+	status.text = "A new vehicle replaces the previous test one."
 	menu.visible = true
 	get_tree().paused = true
 	choices.grab_focus()
@@ -128,14 +119,14 @@ func _spawn(index: int) -> void:
 	var plane: bool = entry[0] == "aircraft"
 	var pad := (Track.PAD if plane else BAY) + offset
 	if is_instance_valid(current) and current.driver:
-		status.text = "Poprzedni pojazd jest w użyciu."
+		status.text = "The previous vehicle is in use."
 		return
 	for other: Vehicle in get_tree().get_nodes_in_group("vehicles"):
 		if other == current:
 			continue
 		var pos := Vector2(other.global_position.x, other.global_position.z)
 		if pos.distance_to(pad) < 9.0 + other.length * 0.5:
-			status.text = "Miejsce zajęte. Przestaw pojazd."
+			status.text = "The spot is taken. Move the vehicle."
 			return
 	if is_instance_valid(current):
 		current.queue_free()

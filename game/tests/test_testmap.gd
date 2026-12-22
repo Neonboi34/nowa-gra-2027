@@ -86,7 +86,7 @@ func _test_data() -> void:
 	var sp: Array = region["spawn"]
 	var spawn := Vector3(sp[0], 0, sp[1])
 	_check(Terrain.loaded() and absf(Terrain.height(spawn.x, spawn.z)) < 0.001, "terrain is loaded and flat at spawn")
-	_check(absf(Terrain.height(1500.0, 1500.0)) < 0.001, "terrain is flat at the far corner")
+	_check(absf(Terrain.height(220.0, 1170.0)) < 0.001, "terrain is flat on the test pad")
 	var rd := streamer.nearest_road(spawn, 10.0)
 	_check(not rd.is_empty(), "spawn is within 10 m of a road")
 

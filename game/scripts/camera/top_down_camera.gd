@@ -42,6 +42,15 @@ const AUTO_COOLDOWN := 3.0
 const MANUAL_SUPPRESS := 8.0
 const WORLD_MASK := 1
 const EGG_CHECK := 0.06
+const GROUND_CLEAR := 2.4
+const LIFT_AHEAD: Array[float] = [0.2, 0.4, 0.6]
+const LIFT_RISE := 7.0
+const SOON_STEP := 0.05
+const LIFT_HOLD := 0.6
+const LIFT_DROP := 13.0
+const LIFT_RATE := 70.0
+const TELEPORT := 20.0
+const CLEARANCE_RATE := 75.0
 const EGG_CULL_RADIUS := 36.0
 const TILT_SPEED := 0.6
 const TILT_EASE := 3.0
@@ -75,11 +84,19 @@ var _stride_time := 0.0
 var _frame_ahead := 0.0
 var _clearance_pitch := 0.0
 var _roof_lift := 0.0
+var _roof_hold := 0.0
+var _soon := 0.0
+var _soon_t := 0.0
+var _eye_raw := Vector3.INF
+var _focus_last := Vector3.ZERO
 var target: Node3D
 var zoom := 1.0
 var _zoom_s := 1.0
 var _height := 34.0
 var _lead := Vector3.ZERO
+var aim_lead := Vector3.ZERO
+var _aim_lead := Vector3.ZERO
+var _kick := Vector3.ZERO
 var _shake := 0.0
 var _fxz := Vector2.ZERO
 var _iso_goal := 0.0
@@ -155,6 +172,10 @@ func add_shake(amount: float) -> void:
 	_shake = clampf(_shake + amount, 0.0, 1.5)
 
 
+func kick(push: Vector3) -> void:
+	_kick = (_kick + push).limit_length(1.4)
+
+
 var _ground := 0.0
 
 
@@ -189,6 +210,7 @@ func mode() -> int:
 
 
 func set_mode(m: int, instant := false) -> void:
+	_roof_hold = 0.0
 	var was_iso := is_iso()
 	_chase = m == Settings.CamMode.CHASE
 	if _chase:
@@ -364,11 +386,14 @@ func _tpos() -> Vector3:
 
 func snap() -> void:
 	_roof_lift = 0.0
+	_eye_raw = Vector3.INF
 	_clearance_pitch = 0.0
 	_hold_heading()
 	_frame_ahead = CHASE_AHEAD if _current_vehicle() else 0.035
 	_shake = 0.0
 	_lead = Vector3.ZERO
+	_kick = Vector3.ZERO
+	_aim_lead = Vector3.ZERO
 	if target:
 		var pos := target.global_position
 		_ground = pos.y
@@ -420,7 +445,13 @@ func _place(shake_off: Vector2, delta := 0.0, instant := false) -> void:
 		if span > 0.001:
 			var ratio := minf(limit / span, 1.0)
 			var required := rad_to_deg(acos(cos(deg_to_rad(pitch)) * ratio)) if ratio < 1.0 else 0.0
-			_clearance_pitch = maxf(required, _clearance_pitch - 32.0 * delta)
+			if instant:
+				_clearance_pitch = maxf(required, _clearance_pitch - 32.0 * delta)
+			elif required > _clearance_pitch:
+				var eased := (required - _clearance_pitch) * (1.0 - exp(-5.0 * delta))
+				_clearance_pitch += minf(eased, CLEARANCE_RATE * delta)
+			else:
+				_clearance_pitch = maxf(required, _clearance_pitch - 32.0 * delta)
 			if _clearance_pitch > -pitch + 0.001 and pitch > -89.999:
 				var scale_xz := cos(deg_to_rad(_clearance_pitch)) / cos(deg_to_rad(pitch))
 				rotation_degrees = Vector3(-_clearance_pitch, yaw, 0.0)
@@ -428,17 +459,72 @@ func _place(shake_off: Vector2, delta := 0.0, instant := false) -> void:
 				eye.y += _dist * (sin(deg_to_rad(_clearance_pitch)) - sin(deg_to_rad(-pitch)))
 	else:
 		_clearance_pitch = 0.0
-	if target and not interior and not _flying:
-		var needed := Sight.camera_lift(eye)
-		_roof_lift = maxf(needed, move_toward(_roof_lift, 0.0, 12.0 * delta))
-		if _roof_lift > 0.0:
-			var boom := global_basis.z * _dist + Vector3.UP * _roof_lift
+	if target and not interior:
+		var wanted := eye
+		_roof_lift = _lift_step(eye, f, delta, instant)
+		if not instant and _eye_raw.is_finite() and f.distance_to(_focus_last) < TELEPORT and _eye_need(eye) > _roof_lift:
+			_roof_lift = maxf(_roof_lift, _eye_need(_eye_raw))
+			var low := 0.0
+			var high := 1.0
+			for i in 7:
+				var mid := (low + high) * 0.5
+				if _eye_need(_eye_raw.lerp(wanted, mid)) > _roof_lift:
+					high = mid
+				else:
+					low = mid
+			eye = _eye_raw.lerp(wanted, low)
+		_roof_lift = maxf(_roof_lift, _eye_need(eye))
+		_eye_raw = eye
+		_focus_last = f
+		if _roof_lift > 0.0 or eye != wanted:
+			var boom := eye - f + Vector3.UP * _roof_lift
 			eye.y += _roof_lift
 			_dist = boom.length()
-			rotation_degrees = Vector3(-rad_to_deg(asin(clampf(boom.y / _dist, 0.0, 1.0))), yaw, 0.0)
+			var turn := yaw if eye.is_equal_approx(wanted + Vector3.UP * _roof_lift) or Vector2(boom.x, boom.z).length() < 0.5 else rad_to_deg(atan2(boom.x, boom.z))
+			rotation_degrees = Vector3(-rad_to_deg(asin(clampf(boom.y / _dist, 0.0, 1.0))), turn, 0.0)
 	else:
 		_roof_lift = 0.0
+		_eye_raw = Vector3.INF
 	global_position = eye
+
+
+func _eye_need(eye: Vector3) -> float:
+	return maxf(Sight.camera_lift(eye), Terrain.height(eye.x, eye.z) + GROUND_CLEAR - eye.y)
+
+
+func _lift_step(eye: Vector3, focus: Vector3, delta: float, instant: bool) -> float:
+	var now := maxf(_eye_need(eye), 0.0)
+	if instant or not _eye_raw.is_finite() or focus.distance_to(_focus_last) >= TELEPORT:
+		_roof_hold = LIFT_HOLD
+		return now
+	_soon_t -= delta
+	if _soon_t > 0.0:
+		return _lift_toward(maxf(now, _soon), delta)
+	_soon_t = SOON_STEP
+	var soon := now
+	if delta > 0.0 and eye.distance_to(_eye_raw) < 200.0 * delta:
+		var drift := (eye - _eye_raw) / delta
+		for t in LIFT_AHEAD:
+			soon = maxf(soon, _eye_need(eye + drift * t))
+	var left := deg_to_rad(_yaw_goal - _yaw) * _e
+	var grow := maxf(zoom, _drive_zoom) / maxf(_zoom_s, 0.01)
+	if _yaw_p < 1.0 or absf(grow - 1.0) > 0.02:
+		for k in [0.2, 0.4, 0.6, 0.8, 1.0]:
+			soon = maxf(soon, _eye_need(focus + (eye - focus).rotated(Vector3.UP, left * k) * lerpf(1.0, grow, k)))
+	_soon = soon
+	return _lift_toward(soon, delta)
+
+
+func _lift_toward(soon: float, delta: float) -> float:
+	var lift := _roof_lift
+	if soon >= lift - 0.05:
+		_roof_hold = LIFT_HOLD
+		lift += clampf((soon - lift) * (1.0 - exp(-LIFT_RISE * delta)), 0.0, LIFT_RATE * delta)
+	else:
+		_roof_hold -= delta
+		if _roof_hold <= 0.0:
+			lift = maxf(move_toward(lift, soon, minf(LIFT_DROP, (lift - soon) * 5.0 + 0.5) * delta), soon)
+	return lift
 
 
 func _process(delta: float) -> void:
@@ -639,6 +725,9 @@ func _camera_step(delta: float) -> void:
 	if _shake > 0.01:
 		shake_off = Vector2(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1)) * _shake * 0.6
 		_shake = maxf(0.0, _shake - delta * 2.5)
+	_kick *= exp(-14.0 * delta)
+	_aim_lead = _aim_lead.lerp(Vector3.ZERO if v else aim_lead, 1.0 - exp(-3.0 * delta))
+	shake_off += Vector2(_kick.x + _aim_lead.x, _kick.z + _aim_lead.z)
 	_ground = lerpf(_ground, _tpos().y, 1.0 - exp(-(6.0 if ac else 3.0) * delta))
 	_fxz = Vector2(lerpf(_fxz.x, goal.x, k), lerpf(_fxz.y, goal.z, k))
 	_place(shake_off, delta)

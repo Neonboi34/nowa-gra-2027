@@ -601,3 +601,88 @@ The breakable chunk hooks cover streamed props and tree trunks, including kind 2
 - Vegetation perf and player ring (2026-12-17, branch feature/vegperf): grass reach max is now 1.3x and, with zoom, `grass_density` (global shader float, `GrassBuilder.density_for`, 1.0 to 0.55) and a smaller `near_fraction` (0.28 to 0.08) thin the blades; the far clump mesh starts earlier. Greenery tiles are built per variant (`GreenMeshes.variant_mesh`, tile key `variant`, -1 = combined mesh when a type has fewer than `SPLIT_MIN` instances in a tile) because the combined mesh drew every variant for every instance (about 9M triangles submitted in the test spot, mostly collapsed); tile buffers are shuffled per chunk, so `GreeneryBuilder.apply_frac` (group `green_mm`, driven by `GrassField._update_green`) shows a uniform prefix, 100 % up to zoom 1.0 and 40 % at 2.6. GPU at the station spot (392,386) per zoom 0.45/1.0/1.8/2.6: 6.2/7.1/7.8/8.75 ms before, 6.3/7.0/6.9/6.7 ms after.
 - Player white ring is a screen-space dilation in `outline.gdshader`: `char_entry.gdshader` writes ROUGHNESS 0.4314 for instances with `outline_a` > 0.35 (a marker in the normal-roughness buffer, grass uses 0), the outline pass dilates that mask by ink + ring px (scaled by body size, ring min 2 px), only inside screen rects of `CharMesh.ringed` skeletons (`OutlinePass._update_rects`) and only on pixels not in front of the character. The old `char_outline` inverted hull is gone; the dark ink hull stays. Do not give any other material that exact roughness.
 - Shot tool: `tools/shots/run_shots.ps1` needs `-ExecutionPolicy Bypass` here; the index now has draws, prims, gpu_ms and cpu_ms, and a spot key `perf_frames` waits before sampling. Several spots in one run carry state over, so time one spot per process (`--only`). Spots: `tools/shots/spots_vegperf.json`, `spots_outline.json`.
+
+## Look, relief and town life (2026-12-22, n22)
+- Character scale `CharLook.VIS` is 1.45 (was 1.6), a person is about 2.55 m.
+- `world/day_mood.gd`: every day rolls one evening (gold, rose, ember, violet, milk) from the date hash; `apply` recolours sun, ambient and haze of the grade. Rule for sunsets: warm sun, cool blue-violet ambient. Warm ambient turns everything brown. `DayMood.forced` or shot key `mood` pins one.
+- `pixel_screen.gdshader` split tone (`split_light`, `split_shade`, `split_k`) and `halation` come from Atmosphere statics. Evening `sun_pitch` starts at 24 deg, lower angles leave the ground without sun. Sun beams = volumetric fog only in golden hour and morning mist (`Settings.sun_beams`).
+- `fx/air_life.gd`: pollen, fireflies (May and summer, away from city glow), autumn leaves.
+- Test map relief: `build_relief` in `build_testmap.py` (noise times a mask of flat zones, roads flattened across and smoothed along). `relief_flat_zones` lists what must stay flat: pad, airstrip, test track, water, rail, arboretum, slope sandbox, spawn.
+- `tools/testmap/town_life.py` dresses courtyards, estates, allotments, verges, groves, hedgerows. Everything goes through `Placer`, which checks `blocked` and earlier footprints.
+- Tenement rows used a 1.0 m gap while the overlap filter dropped anything closer than 1.5 m, so every second one vanished. Rows are now flush with occasional 5 m alleys.
+- The camera keeps `GROUND_CLEAR` above the terrain. In shot spots `tilt` is 0..1; use mode `low` for low angles.
+## Lever rifle and HUD (night n22)
+- Player arms: only fists and the LARGE lever rifle (`WeaponDefs.PLAYER`); PISTOL/SMG/RIFLE are NPC-only (`npc: true`), `Inventory.give` refuses them. `vehicle.gd` still uses `WeaponDefs.PISTOL`.
+- Saves store `inventory.weapons` by key plus `equipped`; old `owned/ammo/mag` arrays load as nothing.
+- Rifle pose is procedural in `player/rifle_carry.gd` via `CharBody.pose_hook` (end of `_animate`), arms by `_ik`; mesh in `gfx/rifle_mesh.gd`, effects in `combat/shot_fx.gd`, sound in `combat/rifle_sfx.gd`.
+- Tests: physics runs at more than 60 Hz here, so wait with `Engine.physics_ticks_per_second`; `Input.action_press` does not reach `_unhandled_input`.
+- Shot tour actions for weapons: `down`/`up` (held input), `fire` (snaps the flash frame), `enter`/`exit`/`lights_off` for interiors.
+- HUD rule: nothing permanent; new text must flash and fade or be tied to a state the player needs.
+## Vehicle weight, character, road profiles (2026-12-22, n22-roads)
+- Terrain steeper than WALL_SLOPE (0.84) is a wall: `_resolve_bank` runs on the ground and in the air; suspension wheel samples ignore it (`_foot`). Without that an airborne side hit was lifted to 7 m.
+- Two-wheelers use a narrow convex hull (`_fit_bike_hull`), rebuilt when the rider or lean reach changes; `_rest_shape` restores it.
+- Loose car wheels roll in `Debris._wheel_step` (mesh axle is local Y, bike wheels local X). Missing wheels sag the body through `sag_target()`.
+- Per-model feel and engine voice: `VehicleCharacter.TABLE` (multipliers on top of ROAD_TUNING). Compare with `tests/bench_handling.gd`.
+- Zone traffic: `RoadProfile.DATA`, weights `TrafficMix.GROUPS/SHARES`, override key `road_zones` in region.json (`{"profile": "WILD", "rect": [x0,z0,x1,z1]}` or `polygon` flat x,z). `TrafficManager.profile_at(p, road_class)`. Check with `tests/bench_road_zones.gd`.
+- AI speed in this map is mostly curve-bound, so posted 90 is only reached on straights.
+## Interiors look pass (2026-12-22, n22)
+- Geometry goes through `InteriorMesh` (arrays, not SurfaceTool) and one shader `shaders/interior.gdshader`: UV is metres (walls: height in UV.y), UV2 is (pattern, param). `InteriorStyle` holds the 7 styles; the room dict carries `style`, `wall_pat`, `floor_pat`.
+- Sizes derive from `CharLook.VIS`. Windows live in `InteriorLayout.windows` so furniture avoids them; `_put` rejects any piece that breaks the 1.2 m lane (`lanes_ok`).
+- The default camera looks at the S and E walls: tall furniture prefers N/W and fades (`Tall<side>`) when its wall is cut away; ceiling shades fade when they would cover the player.
+- Wall parts: `Wall<side>` shell scales down with the cut-away, `Fit<side>` (trim, windows, decor) just hides.
+- Containers: `InteriorFurniture.lid` is the moving part; `InteriorLoot.take(id)` with id `hs:floor:furniture` is the API for the bag system (money only, kept until restart, not saved).
+- Floor build is 50-230 ms on the main thread, hidden by the enter/stairs fade; it is not spread over frames.
+- Tests: `test_interiors`, `test_interior_quality`. Shots: `tools/shots/spots_n22_int.json`, `spots_n22_int2.json`.
+
+
+## Characters, slopes and bag (night n22)
+- `_profile` bands must colour per ring and use smooth normals (`_tri_n`), otherwise bodies read as stacked segments. `CharMesh.torso_rows` is shared by the mesh and the bag strap wrap.
+- Slopes: `Player.slope_speed`, slide above `SLIDE_FROM` (about 40 deg) sets `CharBody.slide`; `CharBody._grade` (from its own motion) shortens stride and adds lean for every character.
+- Arms of a character holding something are restored after `_gestures`; carried hands swing on `_prop_p/_prop_v`.
+- Items: `ItemDefs` (combat/item_defs.gd), `Inventory.add_item(id, count) -> leftover`, saved as `items`.
+- Anything that must get the white ring has to use `CharMesh.outline_material()`; a StandardMaterial strap was painted over by the ring.
+- Do not shrink the entry `reach_down` bend: `test_vehicle_exit` needs the hand on the rotating handle.
+## Camera clearance, ring mark, tyre marks (n22-snaps)
+
+- The white character ring is keyed on ROUGHNESS 0.4314 in the normal buffer: any other surface near that value gets ringed (wet roads, car edges). World shaders must pass roughness through `unmarked()`; the screen-space roughness limiter stays off.
+- Camera clearance is `Sight.camera_lift` (also checks buildings spilling over a chunk edge and towers) plus `_lift_step`, which lifts ahead of yaw/zoom/motion and lets the eye lag instead of jumping. Checked by `tests/test_camera_clear.gd`.
+- `TopDownCamera` screenshots and tests of the town need `start_at_track` false; the testmap starts at the test track.
+- Tyre marks are `blend_mul` so fog and shadows cannot end up lighter than the mark.
+- Test map driveways are capped to the 2.7 m gate opening; `ROAD_ZONES` in `build_testmap.py` forces road profiles.
+
+## Street life, animals, bins (2026-12-22, n22-life)
+- `city/street_life.gd` dresses 48 m cells at runtime from building records and the walk net (no chunk rebuild). `city/street_play.gd` holds people and toys. Meshes: `gfx/life_meshes.gd`, `gfx/soft_mesh.gd`, `gfx/animal_meshes.gd`.
+- `FacadeBuilder` already draws shop signs, awnings and windows and protrudes about 0.25 m: keep wall items at 0.3 m or more and add no second signs.
+- MultiMeshInstance3D with instances far from its origin still culls correctly with `visibility_range_end`.
+- `CharBody.play` replaces a held gesture: seated extras must only use `look_at_point`.
+- Lawn chats reuse `Pedestrian.Reaction.WATCH` (walk there, talk, rejoin on foot). Spot rule: `PedestrianManager.talk_spot_ok`.
+- Birds advance only above `Sight.height_at` of what is ahead, so flight never crosses a building box.
+- Bins (kinds 5, 16, 54-58) break into `world/bin_manager.gd`; `Breakables.restore` puts them back out of sight.
+- A script parse error in a preloaded manager makes headless tests hang until the timeout: run `--check-only` first.
+
+## Character mesh, faces and vehicle entry (night n22 round 2)
+- CharLook.face/extra come from a hash of the look (derive_traits); anything that changes the mesh must be in key().
+- Vertex COLOR.a tags drive char_entry.gdshader via instance "soft_move": LID_A closes eyelids, HEM_A lags coat/skirt hems.
+- _panel/_surface_z follow torso_rows; change both profile shape and the u exponent together.
+- Coats: trousers hip profile is shrunk and jacket-coloured, or it pokes through when legs bend.
+- Vehicle entry: upright reach is _entry_posture (arm, then hips, then slight torso twist); test_vehicle_entry keeps hand within 0.18 m.
+- Cars without a passenger door: pick the door side that exists, else set_entry_door swings the driver door.
+- Preview 14 people with E:/n22/tools/group.gd (windowed --script).
+
+## Night round n22 integration (2026-12-22)
+- `ArrivalFill` (city/arrival_fill.gd): parking, traffic and pedestrians may spawn in view for 4 s after the start or a jump over 45 m; call `step` before any early return, otherwise a long drive looks like a jump.
+- Test map parking comes from `town_life.kerb_parking` ("kerb", half on the pavement) and `Placer.car` ("drive", courtyards). `test_kerb_flow` checks jams and hits.
+- Tenement blocks: `tenement_paving` gives street paving (plaza) and trodden yards (gravel) with grass islands.
+- `build_testmap.py` stops on errors before writing: check its exit code before trusting later tests.
+- Bikes: `CarRoll.rest_on_stand` only after a calm `VehicleExit` step; a bike whose rider vanished still falls (`test_two_wheel`).
+- Flowers are 0.46-0.72 wide and grow in pairs; bigger ones looked larger than heads.
+- `test_chase_camera` "yaw follows" varies 1-11 deg between runs (limit 8); rerun before suspecting the camera.
+## Fleet geometry (n22, 2026-12-22)
+- The coachwork files use X, longitudinal Z, height Y. Transform the shell, door and wiper rails together. Keep lamp origins in the original coordinates.
+- BodyStyle profiles in body_style.gd control windscreen rake, rear rake, crown lift, rear drop, waist rise and roof taper in that order.
+- VehicleBody clips the solid belt deck inside the cabin before adding furniture. A translucent windscreen alone exposes the painted deck.
+- Keep the glass triangles in the deformable mesh. The shared second shader pass draws those triangles with transparency. It adds rendering work even though stored geometry is shared.
+- Visual wheel radii come from the lifted axle specs. The drivetrain radius can be smaller. VehicleFactory binds the visual cut to the shell and both doors.
+- test_fleet_unique compares 48 sections per body and counts complete vehicle meshes including detachable parts. The original 76 base vehicles averaged 11605 triangles.
+- Physics runs at 120 Hz: frame time = F / (1 - 0.12 * tick_ms), so a tick over ~4 ms collapses the frame rate to 30. Check `phys/f` first. Parked cars wake only for vehicles on course (`ParkingManager._on_course`), the bag strap mesh rebuilds every third frame, far flocks tick at 16 Hz, traffic is capped at 34.
+- Trains: passengers are skipped by `_run_over_checks`. Slides ignore ledges (`Player._on_ledge`), otherwise a quay throws the swimmer back.

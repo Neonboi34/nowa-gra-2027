@@ -3,7 +3,7 @@ extends CanvasLayer
 
 signal cam_mode_changed(mode: int)
 
-const CONTROLS := "WASD / arrows: move, drive (S brakes and reverses)\nShift: run (hold on a bicycle to sprint, less control)   Space: dodge / handbrake\nF / Enter: enter or exit a vehicle (jump out while moving)\nPlane: W / S throttle (S also brakes on the ground), A / D bank or steer, Space pull up, Shift push down, F exit on the ground\nH: horn   G: board or leave the bus\nMouse: aim   LMB / Ctrl: fire   RMB: aim   R: reload\nQ / E or 1-7: switch weapons\nWheel or +/-: zoom   V: cycle camera view (chase / top-down / isometric)   Z / C: rotate view (isometric)   U / J: tilt view toward top-down   N: auto tilt   M: map   P: phone\nF5: quick save   F9: quick load   T: +1 hour   F3: debug   F12: snapshot\nI: shoulder bag (stand still on foot)   I / Esc: close bag\nEsc: this menu"
+const CONTROLS := "WASD / arrows: move, drive (S brakes and reverses)\nShift: run (hold on a bicycle to sprint, less control)   Space: dodge / handbrake\nF / Enter: enter or exit a vehicle (jump out while moving)\nPlane: W / S throttle (S also brakes on the ground), A / D bank or steer, Space pull up, Shift push down, F exit on the ground\nH: horn   G: board or leave the bus\nMouse: aim   LMB / Ctrl: fire   RMB: aim   R: reload\nQ / E or 1 / 2: fists / rifle (RMB also draws the rifle; fire only while aiming)\nWheel or +/-: zoom   V: cycle camera view (chase / top-down / isometric)   Z / C: rotate view (isometric)   U / J: tilt view toward top-down   N: auto tilt   M: map   P: phone\nF5: quick save   F9: quick load   T: +1 hour   F3: debug   F12: snapshot\nI: shoulder bag (stand still on foot)   I / Esc: close bag\nEsc: this menu"
 
 var open := false
 var _root: Control
@@ -62,6 +62,7 @@ func _main() -> void:
 	UiKit.button(box, "Credits", _credits)
 	UiKit.button(box, "Map Editor", _open_editor)
 	UiKit.button(box, "Quit to desktop", func() -> void: get_tree().quit())
+	UiKit.label(box, "Map data (c) OpenStreetMap contributors, ODbL", 13)
 	first.grab_focus.call_deferred()
 
 
@@ -150,14 +151,12 @@ func _settings() -> void:
 		Settings.apply()
 		Settings.save_all())
 	UiKit.row(box, "VSync", vs)
-	var hp := CheckButton.new()
-	hp.button_pressed = Settings.show_help
-	hp.toggled.connect(func(on: bool) -> void:
-		Settings.show_help = on
-		Settings.save_all()
-		if Hud.inst:
-			Hud.inst.refresh_help())
-	UiKit.row(box, "Show control hints", hp)
+	var beams := CheckButton.new()
+	beams.button_pressed = Settings.sun_beams
+	beams.toggled.connect(func(on: bool) -> void:
+		Settings.sun_beams = on
+		Settings.save_all())
+	UiKit.row(box, "Sun beams", beams)
 	UiKit.button(box, "Back", _main).grab_focus.call_deferred()
 
 

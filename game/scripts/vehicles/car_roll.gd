@@ -4,6 +4,9 @@ extends RefCounted
 const G := 9.81
 const EPS := 0.012
 const REST_ANGLE := 1.46
+const STAND_ANGLE := -0.16
+const STAND_SPEED := 2.6
+const STAND_KNOCK := 0.9
 
 var phi := 0.0
 var omega := 0.0
@@ -33,6 +36,7 @@ var rider := false
 var spd := 0.0
 var _lean_lim := 0.45
 var _fall_dir := 0.0
+var parked := false
 var _half_wb := 0.8
 
 
@@ -58,8 +62,8 @@ func setup(v: Vehicle) -> void:
 		_wheel.append(int(p[2]))
 	_rp.resize(_pts.size())
 	_i_cg = (4.0 * w * w + top * top) / 12.0
-	_lean_grad = deg_to_rad(6.5 if heavy else (3.2 if v.police else 4.2))
-	_pitch_grad = deg_to_rad(2.2 if heavy else 2.6)
+	_lean_grad = deg_to_rad(6.5 if heavy else (3.2 if v.police else 4.2)) * v.quirk_lean
+	_pitch_grad = deg_to_rad(2.2 if heavy else 2.6) / sqrt(v.quirk_soft)
 	_assist = 0.5 if heavy else 2.0
 
 
@@ -79,6 +83,7 @@ func reset() -> void:
 	rider = false
 	spd = 0.0
 	_fall_dir = 0.0
+	parked = false
 
 
 func _rot(p: Vector2, a: float) -> Vector2:
@@ -185,7 +190,12 @@ func step(dt: float, a_lat: float, a_long: float, push: float) -> void:
 
 func _two_wheel_step(dt: float, a_lat: float) -> void:
 	var a := absf(phi)
-	if rider:
+	if rider or spd > STAND_SPEED * 1.4:
+		parked = false
+	if parked:
+		_fall_dir = 0.0
+		omega += ((STAND_ANGLE - phi) * 60.0 - omega * 13.0) * dt
+	elif rider:
 		_fall_dir = 0.0
 		var target := clampf(atan(a_lat / G), -_lean_lim, _lean_lim)
 		if spd < 1.5:
@@ -237,10 +247,17 @@ func get_hash_seed() -> int:
 
 func crash(dv_lat: float, contact_h: float) -> void:
 	if _static:
-		omega -= clampf(dv_lat / maxf(_cg, 0.3) * (0.25 if rider else 0.6), -4.0, 4.0)
+		var kick := clampf(dv_lat / maxf(_cg, 0.3) * (0.25 if rider else 0.6), -4.0, 4.0)
+		omega -= kick
+		if absf(kick) > STAND_KNOCK:
+			parked = false
 		return
 	var lever := (contact_h - _cg) * 0.5
 	omega += clampf(lever * dv_lat / (_i_cg + 0.3), -4.0, 4.0)
+
+
+func rest_on_stand() -> void:
+	parked = _static and spd < STAND_SPEED and absf(phi) < 0.4
 
 
 func resting_upright() -> bool:

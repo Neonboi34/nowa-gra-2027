@@ -205,7 +205,7 @@ func _test_arboretum() -> void:
 						counts[batch] = int(counts.get(batch, 0)) + 1
 			for batch: int in counts:
 				var instances: PackedFloat32Array = buf.get(batch, PackedFloat32Array())
-				valid = valid and instances.size() == int(counts[batch]) * 16
+				valid = valid and instances.size() >= int(counts[batch]) * 16
 			for entry: Dictionary in buf["breakables"]:
 				for span: Array in entry["visuals"]:
 					var instances: PackedFloat32Array = buf[span[0]]

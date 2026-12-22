@@ -12,6 +12,8 @@ const LIGHT_VEH := 36.0
 const LIGHT_RATE := 40.0
 const MAX_SEEN := 512
 const HIDE_DELAY := 0.25
+const FACADE_HOLD := 0.7
+const FACADE_FADE := 1.2
 const ACTOR_STEP := 0.08
 const FAN_PERIOD := 0.1
 const FAN_JUMP := 4.0
@@ -293,7 +295,7 @@ func _update_seen() -> void:
 	for key in _recent_facades.keys():
 		if Sight.seen.has(key):
 			continue
-		if _now - float(_recent_facades[key][1]) >= 0.45:
+		if _now - float(_recent_facades[key][1]) >= FACADE_FADE:
 			_recent_facades.erase(key)
 		else:
 			keys.append(key)
@@ -309,7 +311,7 @@ func _update_seen() -> void:
 			_pool.append(pg)
 		var node := _pool[n]
 		node.polygon = shift * (_recent_facades[key][0] as PackedVector2Array)
-		node.color.a = 1.0 - smoothstep(0.20, 0.45, _now - float(_recent_facades[key][1]))
+		node.color.a = 1.0 - smoothstep(FACADE_HOLD, FACADE_FADE, _now - float(_recent_facades[key][1]))
 		node.visible = true
 		n += 1
 	for i in range(n, _pool_used):

@@ -71,6 +71,12 @@ var radio_station := -1
 @export var beam_width := 9.0
 @export var beam_reach := 18.0
 @export var bottom := 0.26
+@export var quirk_tail := 0.0
+@export var quirk_hop := 0.0
+@export var quirk_lean := 1.0
+@export var quirk_soft := 1.0
+var engine_tune: Dictionary = {}
+var _hop_phase := 0.0
 const PEDAL_POWER := 420.0
 const SPRINT_POWER := 900.0
 
@@ -161,6 +167,13 @@ var _part_hits: Array = []
 var deform: CarDeform
 var _col: CollisionShape3D
 var _col_box: BoxShape3D
+var _rest_shape: Shape3D
+var _bike_half := 0.3
+var _hull_reach := 0.0
+var _hull_manned := false
+var _sag := Vector3.ZERO
+var _sag_v := Vector3.ZERO
+var _sag_moving := false
 var systems: CarSystems
 var _wob := 0.0
 var _lamp_home: Dictionary = {}
@@ -261,6 +274,9 @@ func _ready() -> void:
 	_col_box.size = Vector3(width, body_height, length)
 	_col.shape = _col_box
 	_col.position = Vector3(0, body_height * 0.5, 0)
+	_rest_shape = _col_box
+	if two_wheel:
+		_fit_bike_hull(0.0, false)
 	add_child(_col)
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 	center_of_mass = Vector3(0, body_height * 0.5, cg_rear_offset * (cg_to_front + cg_to_rear))
@@ -371,17 +387,52 @@ func _update_tilt(force := false, delta := 0.0) -> void:
 	var moved := _ground_tilt()
 	var key := Vector4(roll.phi, roll.lean, roll.pitch, roll.cg_now)
 	var dy := _sink_dy + _skip_dy
-	var same := not force and not moved and key.is_equal_approx(_tilt_key) and is_equal_approx(dy, _tilt_sink)
+	_step_sag(force, delta)
+	var same := not force and not moved and not _sag_moving and key.is_equal_approx(_tilt_key) and is_equal_approx(dy, _tilt_sink)
 	if not same or two_wheel:
 		_tilt_key = key
 		_tilt_sink = dy
 		var b := roll.visual_basis()
-		_tilt.transform = Transform3D(_ground_b * b, _ground_b * roll.visual_origin(b) + Vector3(0.0, _ground_dy + dy, 0.0))
+		var base := _ground_b * Basis.from_euler(Vector3(_sag.x, 0.0, _sag.y))
+		_tilt.transform = Transform3D(base * b, base * roll.visual_origin(b) + Vector3(0.0, _ground_dy + dy - _sag.z, 0.0))
 		if two_wheel and parts and not track_airborne:
 			_tilt.position.y += parts.seat_cycle(_tilt.global_transform, dy, roll.wheels_down == 2)
 	if parts and not two_wheel and (force or not same or _susp_moving) and (force or _lod_k <= 2):
 		_susp_moving = parts.suspend(_tilt.global_transform, delta, force or not _susp_ready)
 		_susp_ready = true
+
+
+func sag_target() -> Vector3:
+	var out := Vector3.ZERO
+	if two_wheel or parts == null:
+		return out
+	var drop := clampf(bottom - 0.05, 0.12, minf(wheel_radius * 0.7, 0.22))
+	var wb := cg_to_front + cg_to_rear
+	for i in 4:
+		if parts.missing_wheels[i] == 0:
+			continue
+		out.x += (-1.0 if i < 2 else 1.0) * 0.75 * drop / wb
+		out.y += (1.0 if i % 2 == 0 else -1.0) * 0.75 * drop / track
+		out.z += 0.25 * drop
+	out.z = minf(out.z, drop)
+	return out
+
+
+func _step_sag(snap: bool, delta: float) -> void:
+	var target := sag_target()
+	_sag_moving = not _sag.is_equal_approx(target) or _sag_v.length_squared() > 1e-5
+	if not _sag_moving:
+		return
+	if snap:
+		_sag = target
+		_sag_v = Vector3.ZERO
+		return
+	var step := minf(delta, 0.05)
+	_sag_v += ((target - _sag) * 120.0 - _sag_v * 11.0) * step
+	_sag += _sag_v * step
+	if _sag.distance_squared_to(target) < 1e-6 and _sag_v.length_squared() < 1e-4:
+		_sag = target
+		_sag_v = Vector3.ZERO
 
 
 func lamp_heads() -> Array[MeshInstance3D]:
@@ -390,6 +441,34 @@ func lamp_heads() -> Array[MeshInstance3D]:
 
 func lamp_tails() -> Array[MeshInstance3D]:
 	return _tails
+
+
+func _fit_bike_hull(reach: float, manned: bool) -> void:
+	_hull_reach = reach
+	_hull_manned = manned
+	var sp := VehicleModels.spec(model)
+	var axles: Array = sp["axles"]
+	var front: Dictionary = axles[0]
+	var rear: Dictionary = axles[axles.size() - 1]
+	var tyre := maxf(float(front["w"]), float(rear["w"])) * 0.5 + 0.04
+	_bike_half = clampf(width * 0.26, tyre + 0.05, 0.38)
+	var top := roof_height if manned else float(sp["ride"]["bars"][0]) + 0.05
+	var rows := [Vector2(tyre, float(front["z"]) - float(front["r"]) - 0.05), Vector2(_bike_half, float(front["z"]) * 0.45),
+		Vector2(_bike_half, float(rear["z"]) * 0.65), Vector2(tyre, float(rear["z"]) + float(rear["r"]) + 0.05),
+		Vector2(width * 0.5, float(sp["ride"]["bars"][1]))]
+	var points := PackedVector3Array()
+	for row: Vector2 in rows:
+		for side: float in [-1.0, 1.0]:
+			var half := row.x
+			if side == signf(reach):
+				half = maxf(half, absf(reach))
+			points.append(Vector3(side * half, 0.08, row.y))
+			points.append(Vector3(side * half, top, row.y))
+	var shape := ConvexPolygonShape3D.new()
+	shape.points = points
+	_col.shape = shape
+	_col.position = Vector3.ZERO
+	_rest_shape = shape
 
 
 func set_collision_hull(shape: Shape3D) -> void:
@@ -431,8 +510,8 @@ func clear_mount() -> void:
 
 
 func restore_collision() -> void:
-	if _col and _col.shape != _col_box:
-		_col.shape = _col_box
+	if _col and _rest_shape and _col.shape != _rest_shape:
+		_col.shape = _rest_shape
 
 
 func lod() -> int:
@@ -945,6 +1024,7 @@ func _throw_rider(dv: float, dir: Vector3) -> Node3D:
 	var spot := global_position
 	if is_instance_valid(entry_user):
 		spot += dir * (width * 0.5 + 0.15)
+	push = _clear_of_walls(push)
 	clear_controls()
 	handbrake = true
 	if drv is Player:
@@ -970,6 +1050,26 @@ func _throw_rider(dv: float, dir: Vector3) -> Node3D:
 		ped.thrown(push, dv, self)
 		return ped
 	return null
+
+
+func _clear_of_walls(push: Vector3) -> Vector3:
+	if not is_inside_tree():
+		return push
+	var space := get_world_3d().direct_space_state
+	for i in 2:
+		var flat := Vector3(push.x, 0.0, push.z)
+		if flat.length() < 0.5:
+			break
+		var from := global_position + Vector3.UP * 1.1
+		var ray := PhysicsRayQueryParameters3D.create(from, from + flat.normalized() * (1.4 + flat.length() * 0.25), 1, [get_rid()])
+		var found := space.intersect_ray(ray)
+		if found.is_empty():
+			break
+		var normal: Vector3 = found["normal"]
+		normal.y = 0.0
+		normal = normal.normalized()
+		push -= normal * minf(0.0, push.dot(normal)) * 1.25
+	return push
 
 
 func knock_rider(dv: float, from: Vector3) -> Node3D:
@@ -1519,10 +1619,9 @@ func _vehicle_step(delta: float) -> void:
 		continuous_cd = use_ccd
 	if two_wheel:
 		var reach := sin(roll.phi) * roof_height * smoothstep(0.7, 1.4, absf(roll.phi))
-		var extra := maxf(0.0, absf(reach) - width * 0.5)
-		if absf(_col_box.size.x - width - extra) > 0.005 or (extra == 0.0 and _col.position.x != 0.0):
-			_col_box.size.x = width + extra
-			_col.position.x = signf(reach) * extra * 0.5
+		var manned := driver != null
+		if absf(reach - _hull_reach) > 0.02 or manned != _hull_manned or (reach == 0.0 and _hull_reach != 0.0):
+			_fit_bike_hull(reach, manned)
 	var lk := 1
 	if not human:
 		var d2 := Vector2(global_position.x - focus.x, global_position.z - focus.z).length_squared()
@@ -1567,19 +1666,26 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	Prof.add(&"vehicle_forces", t0)
 
 
+const WALL_SLOPE := 0.84
+const WALL_STEP := 0.3
+const WALL_POINTS: Array[Vector2] = [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1),
+	Vector2(0, -1), Vector2(0, 1), Vector2(-1, 0), Vector2(1, 0)]
+
+
 func _resolve_bank(state: PhysicsDirectBodyState3D) -> void:
 	var pose := state.transform
 	var normal := Vector3.ZERO
 	var depth := 0.0
 	var hit := Vector3.ZERO
-	for i in 4:
-		var corner := Vector3(width * (-0.5 if i & 1 else 0.5), 0.3, length * (-0.5 if i & 2 else 0.5))
+	var half := Vector2(_bike_half if two_wheel else width * 0.5, length * 0.5)
+	for unit in WALL_POINTS:
+		var corner := Vector3(unit.x * half.x, WALL_STEP, unit.y * half.y)
 		var q := pose * corner
 		var rise := Terrain.height(q.x, q.z) - q.y
 		if rise <= 0.0:
 			continue
 		var grade := Terrain.slope(q.x, q.z, 0.2)
-		if grade.length_squared() < 0.85 * 0.85:
+		if grade.length_squared() < WALL_SLOPE * WALL_SLOPE:
 			continue
 		var penetration := rise / grade.length()
 		if penetration > depth:
@@ -1590,14 +1696,35 @@ func _resolve_bank(state: PhysicsDirectBodyState3D) -> void:
 		return
 	pose.origin -= normal * minf(depth, 0.4)
 	state.transform = pose
-	var closing := state.linear_velocity.dot(normal)
+	var v := state.linear_velocity
+	var closing := v.dot(normal)
 	if closing <= 0.0:
 		return
-	state.linear_velocity -= normal * (closing + minf(1.5, closing * 0.12))
+	var along := Vector3(v.x, 0.0, v.z) - normal * closing
+	var bounce := clampf(closing * 0.22, 0.0, 2.2) if closing > 1.0 else 0.0
+	v -= normal * (closing + bounce)
+	if along.length_squared() > 0.01:
+		v -= along.normalized() * minf(along.length(), closing * 0.2)
+	state.linear_velocity = v
+	if closing > 1.0:
+		var lever := pose.basis * Vector3(hit.x, 0.0, hit.z)
+		var yaw := clampf(lever.cross(-normal * closing).y * 0.12, -1.6, 1.6)
+		state.angular_velocity = Vector3(0.0, state.angular_velocity.y * 0.55 + yaw, 0.0)
 	if closing > 1.5 and _impact_cool <= 0.0:
 		_impact_cool = 0.25
+		var side := pose.basis.x
+		side.y = 0.0
+		roll.crash(-normal.dot(side.normalized()) * closing, 0.3)
+		if two_wheel and driver != null and _throw.is_empty() and closing > maxf(_eject_dv, 4.0):
+			_throw = [closing, normal]
 		impact.emit(closing)
+		_thud(closing)
 		_body_hit(hit, closing)
+
+
+func _thud(force: float) -> void:
+	var k := clampf((force - 1.5) / 9.0, 0.0, 1.0)
+	Sfx.play_at("crash", global_position, lerpf(-14.0, 3.0, k), lerpf(0.72, 0.46, k))
 
 
 func _touchdown(state: PhysicsDirectBodyState3D, speed_y: float) -> void:
@@ -1605,6 +1732,7 @@ func _touchdown(state: PhysicsDirectBodyState3D, speed_y: float) -> void:
 	state.linear_velocity *= 1.0 - minf(0.32, severity * 0.033)
 	state.angular_velocity *= 1.0 - minf(0.5, severity * 0.06)
 	impact.emit(severity)
+	_thud(speed_y)
 	var excess := maxf(0.0, speed_y - 5.5)
 	_crash_dmg += minf(excess * excess * 2.5 * crash_k, max_hp * 0.2)
 
@@ -1625,12 +1753,12 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 		_hy_z = o.z
 		_hy = Terrain.height(o.x, o.z)
 	var gy := _hy
+	if detailed or (two_wheel and (on_course or track_airborne)):
+		_resolve_bank(state)
+		if state.transform.origin != o:
+			o = state.transform.origin
+			gy = Terrain.height(o.x, o.z)
 	if detailed:
-		if not track_airborne:
-			_resolve_bank(state)
-			if state.transform.origin != o:
-				o = state.transform.origin
-				gy = Terrain.height(o.x, o.z)
 		gy = _suspension.step(self, state.transform, state.linear_velocity.length(), gy, state.step)
 		track_airborne = _suspension.airborne
 		if _suspension.landing_speed > 2.5:
@@ -1776,6 +1904,12 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 	var fz_rear := maxf(vehicle_mass * g * (cg_to_front + center_of_mass.z) / wb + transfer, vehicle_mass * g * 0.1)
 	var fz_static := vehicle_mass * g * 0.5
 
+	if quirk_hop > 0.0 and throttle_eff > 0.7 and absf(vlong_body) < 9.0 and drive != 0.0:
+		_hop_phase = fmod(_hop_phase + dt * TAU * 7.5, TAU)
+		var shake := sin(_hop_phase) * quirk_hop * (1.0 - absf(vlong_body) / 9.0)
+		drive *= 1.0 - maxf(shake, 0.0) * 0.7
+		roll.pitch_v += shake * 0.9 * dt * 10.0
+
 	var total_slide := 0.0
 	var drive_slide := 0.0
 	var tipped := roll.tipped or (two_wheel and roll.wheels_down == 0)
@@ -1816,6 +1950,8 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 
 		var f_long := 0.0
 		var driven := (not is_front) if rear_drive else is_front
+		if quirk_tail > 0.0 and human and not is_front:
+			max_f *= 1.0 - quirk_tail * clampf(absf(_accel_lat) / 7.0, 0.0, 1.0) * (1.0 - throttle_eff)
 		if driven:
 			f_long += drive * ((0.0 if miss > 0 else 1.0) if two_wheel else 1.0 - 0.35 * miss)
 		if braking > 0.0:

@@ -17,8 +17,11 @@ from shapely.ops import substring, unary_union
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "osm"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import numpy as np
+import shapely
+from scipy.ndimage import gaussian_filter
 import path_kinds as pk
 import rail_zone
+import town_life
 import water_zone
 from build_region import GARDEN_KINDS, GATE_POST, TOWN_FENCE_INSET, remote_bias, sections_flush, yard_items
 from street_clearance import EntranceGuard, clear_street_trees, prop_footprint, relocate
@@ -66,6 +69,13 @@ ROADS = [
      "pts": [(1472, 185), (1300, 185), (1300, 275), (1472, 275)]},
 ]
 
+ROAD_ZONES = [
+    {"profile": "CITY", "rect": [150.0, 150.0, 490.0, 490.0]},
+    {"profile": "TOWN", "rect": [140.0, 140.0, 670.0, 670.0]},
+    {"profile": "VILLAGE", "rect": [40.0, 1010.0, 690.0, 1110.0]},
+    {"profile": "WILD", "rect": [1150.0, 0.0, 1600.0, 1600.0]},
+    {"profile": "RURAL", "rect": [0.0, 0.0, 1150.0, 1600.0]},
+]
 PAD = (120.0, 1070.0, 320.0, 1270.0)
 PAD_GRID = 25.0
 AIR_RUNWAY = (570.0, 967.5, 1020.0, 1002.5)
@@ -116,6 +126,8 @@ SLOPE_TREES = [
     [1395.0, 150.0, 2.2, 8], [1235.0, 270.0, 2.4, 2],
 ]
 TERRAIN_CELL = 2.0
+RELIEF = None
+TRACK_RECT = (128.0, 1296.0, 258.0, 154.0)
 TERRAIN_ORIGIN = (-64.0, -64.0)
 MINIMAP_MPP = 2.0
 LAMP_SPACING = 70.0
@@ -129,6 +141,7 @@ ISOLATED = [
 ISOLATED_SIZE = (10.0, 8.5, 4.6)
 RAIL_FENCE_CLEAR = 3.0
 TREE_SPACING = 26.0
+GATE_OPENING = 2.7
 
 
 def r2(v):
@@ -467,7 +480,7 @@ def make_town(road_zone, rng):
                 if xb - (x + w) < wmin:
                     w = xb - x
                 local.append(rect_building(r2(x), r2(zt), r2(x + w), r2(zt + depth), r2(rng.uniform(hmin, hmax)), kind, hs()))
-                x += w + gap
+                x += w + (gap if kind != "kamienica" or rng.random() < 0.72 else 5.0)
 
         def row_z(xt, depth, kind, hmin, hmax, za, zb, wmin, wmax, gap):
             z = za
@@ -476,14 +489,14 @@ def make_town(road_zone, rng):
                 if zb - (z + w) < wmin:
                     w = zb - z
                 local.append(rect_building(r2(xt), r2(z), r2(xt + depth), r2(z + w), r2(rng.uniform(hmin, hmax)), kind, hs()))
-                z += w + gap
+                z += w + (gap if kind != "kamienica" or rng.random() < 0.72 else 5.0)
 
         if plan == "kamienica":
             d = 16.0
-            row_x(z0, d, "kamienica", 13, 19, x0, x1, 18, 30, 1.0)
-            row_x(z1 - d, d, "kamienica", 13, 19, x0, x1, 18, 30, 1.0)
-            row_z(x0, d, "kamienica", 13, 19, z0 + d + 1.0, z1 - d - 1.0, 18, 28, 1.0)
-            row_z(x1 - d, d, "kamienica", 13, 19, z0 + d + 1.0, z1 - d - 1.0, 18, 28, 1.0)
+            row_x(z0, d, "kamienica", 11, 19, x0, x1, 13, 24, 0.06)
+            row_x(z1 - d, d, "kamienica", 11, 19, x0, x1, 13, 24, 0.06)
+            row_z(x0, d, "kamienica", 11, 19, z0 + d + 4.5, z1 - d - 4.5, 13, 24, 0.06)
+            row_z(x1 - d, d, "kamienica", 11, 19, z0 + d + 4.5, z1 - d - 4.5, 13, 24, 0.06)
             cx, cz = (x0 + x1) / 2, (z0 + z1) / 2
             local.append(rect_building(r2(cx - 20), r2(cz - 9), r2(cx + 20), r2(cz + 9), 4.5, "shop", hs()))
         elif plan == "houses":
@@ -522,7 +535,7 @@ def make_town(road_zone, rng):
             poly = box(*b["box"])
             if poly.distance(road_zone) < 1.0:
                 continue
-            if any(poly.distance(box(*o["box"])) < 1.5 for o in buildings):
+            if any(poly.distance(box(*o["box"])) < (0.03 if b["k"] == o["k"] == "kamienica" else 1.5) for o in buildings):
                 continue
             if b["k"] == "house":
                 b["front"] = -1 if b["box"][1] == z0 + 8 else 1
@@ -553,6 +566,27 @@ def drive_points(dx, frontage, inward, length, apron, hidden, bend):
         u = i / n
         pts.append((dx + bend * smoothstep(0.3, 1.0, u), frontage + inward * length * u))
     return pts
+
+
+def tenement_paving(road_zone, sidewalk_zone, building_geoms):
+    rng = random.Random(4471)
+    streets, yards = [], []
+    for (bi, bj), plan in sorted(BLOCK_PLAN.items()):
+        if plan != "kamienica":
+            continue
+        x0, x1 = TOWN_XS[bi] + 9.0, TOWN_XS[bi + 1] - 9.0
+        z0, z1 = TOWN_ZS[bj] + 9.0, TOWN_ZS[bj + 1] - 9.0
+        inner = box(x0 + 16.0, z0 + 16.0, x1 - 16.0, z1 - 16.0)
+        streets.append(box(x0 - 9.0, z0 - 9.0, x1 + 9.0, z1 + 9.0).difference(inner))
+        yard = inner
+        for _ in range(24):
+            cx, cz = rng.uniform(x0 + 22, x1 - 22), rng.uniform(z0 + 22, z1 - 22)
+            pts = [(cx + math.cos(k * math.tau / 12) * rng.uniform(5.0, 10.5), cz + math.sin(k * math.tau / 12) * rng.uniform(4.5, 9.0)) for k in range(12)]
+            yard = yard.difference(Polygon(pts).buffer(0))
+        yards.append(yard.simplify(0.3))
+    solid = building_geoms.buffer(-0.05)
+    paved = unary_union(streets).difference(unary_union([road_zone, sidewalk_zone, solid]))
+    return paved, unary_union(yards).difference(solid)
 
 
 def pick_enterable(buildings, road_zone):
@@ -662,7 +696,7 @@ def house_plots(buildings, road_zone, hidden, rail_clip=None):
         garden_kind = garden_cycle[house_i % len(garden_cycle)]
         house_i += 1
         gw = 0.95 + 0.4 * prng.random()
-        dw = pk.drive_width(drive_kind, prng.random())
+        dw = min(pk.drive_width(drive_kind, prng.random()), GATE_OPENING - 0.15)
         inward = -front
         length = abs((door[1] - front * 1.8) - frontage)
         pts = None
@@ -725,7 +759,7 @@ def house_plots(buildings, road_zone, hidden, rail_clip=None):
         assert items
         yards.extend(items)
         hseed = prng.randrange(1, 65535)
-        recs.append(pk.record(drive_kind, hseed, dw, pts, w0=pk.flare_width(drive_kind, dw), tier=tier))
+        recs.append(pk.record(drive_kind, hseed, dw, pts, w0=min(pk.flare_width(drive_kind, dw), GATE_OPENING), tier=tier))
         apron = gw + (1.2 if garden_kind in (pk.G_PAVER, pk.G_BRICK, pk.G_STEP) else 1.7)
         start = (door[0], door[1] + front * 0.25)
         route = [start, reach] if fence_mode == "none" else [start, gate, reach]
@@ -1002,8 +1036,78 @@ def bump(x, z, spec):
     return peak * (1.0 - u * u) ** 2
 
 
+def relief_field(x, z):
+    a = 5.4 * np.sin(x / 57.0 + 1.3 * np.sin(z / 96.0)) * np.sin(z / 63.0 + 0.8 + 0.9 * np.sin(x / 118.0))
+    b = 2.2 * np.sin((x * 0.8 + z * 0.6) / 27.0 + 2.1) * np.sin((z * 0.8 - x * 0.6) / 33.0)
+    c = 4.6 * np.sin((x + z) / 150.0 + 0.6)
+    return a + b + c
+
+
+def relief_flat_zones():
+    tx, tz, tw, td = TRACK_RECT
+    zones = [(box(*PAD), 10.0, 120.0), (box(560, 950, 1040, 1062), 8.0, 130.0), (box(tx, tz, tx + tw, tz + td), 10.0, 110.0),
+             (Point(*POND[:2]).buffer(46.0), 24.0, 80.0), (LineString([(140, 720), (770, 720)]), 24.0, 80.0),
+             (LineString([(1232, 864), (1308, 921), (1400, 1014), (1409, 1105), (1405, 1180), (1415, 1310), (1420, 1480)]), 34.0, 70.0),
+             (LineString([(1222, 857), (1170, 812), (1142, 760)]), 26.0, 70.0),
+             (LineString(rail_zone.PTS), 40.0, 90.0), (Point(*SPAWN).buffer(10.0), 8.0, 90.0),
+             (box(1010, 181, 1206, 480), 8.0, 60.0), (Point(*SLOPE_HILL[:2]).buffer(SLOPE_HILL[2]), 4.0, 60.0),
+             (Point(*SLOPE_KNOLL[:2]).buffer(SLOPE_KNOLL[2]), 4.0, 60.0)]
+    return zones
+
+
+def build_relief():
+    global RELIEF
+    n = int((SIZE + 200.0) / TERRAIN_CELL) + 1
+    xs = -100.0 + np.arange(n) * TERRAIN_CELL
+    gx, gz = np.meshgrid(xs, xs)
+    fx, fz = gx.ravel(), gz.ravel()
+    pts = shapely.points(fx, fz)
+    mask = np.ones(fx.shape)
+    for geom, inner, fade in relief_flat_zones():
+        u = np.clip((shapely.distance(pts, geom) - inner) / fade, 0.0, 1.0)
+        mask = np.minimum(mask, u * u * (3.0 - 2.0 * u))
+    edge = np.minimum(np.minimum(fx, fz), np.minimum(SIZE - fx, SIZE - fz))
+    u = np.clip((edge - 8.0) / 70.0, 0.0, 1.0)
+    mask = np.minimum(mask, u * u * (3.0 - 2.0 * u))
+    town = shapely.distance(pts, box(150, 150, 650, 650))
+    u = np.clip(town / 90.0, 0.0, 1.0)
+    town_k = 0.42 + 0.58 * u * u * (3.0 - 2.0 * u)
+    raw = (relief_field(fx, fz) + 4.5) * mask * town_k
+    RELIEF = (xs[0], gaussian_filter(raw.reshape(n, n), 22.0 / TERRAIN_CELL))
+    best = np.full(fx.shape, 1e9)
+    road_h = np.zeros(fx.shape)
+    near = np.full(fx.shape, 1e9)
+    for rd in ROADS:
+        path = LineString(road_path(rd))
+        d = shapely.distance(pts, path)
+        half = rd["w"] * 0.5 + 3.5
+        sel = np.nonzero((d < half + 22.0) & (d < best))[0]
+        q = shapely.get_coordinates(shapely.line_interpolate_point(path, shapely.line_locate_point(path, pts[sel])))
+        road_h[sel] = sample_relief(q[:, 0], q[:, 1])
+        best[sel] = d[sel]
+        near[sel] = np.minimum(near[sel], np.maximum(d[sel] - half, 0.0))
+    u = np.clip(near / 22.0, 0.0, 1.0)
+    blend = u * u * (3.0 - 2.0 * u)
+    out = np.where(best < 1e8, road_h * (1.0 - blend) + raw * blend, raw)
+    u = np.clip(mask / 0.5, 0.0, 1.0)
+    out = gaussian_filter((out * u * u * (3.0 - 2.0 * u)).reshape(n, n), 1.0)
+    out[mask.reshape(n, n) <= 0.0] = 0.0
+    RELIEF = (xs[0], out)
+
+
+def sample_relief(x, z):
+    x0, grid = RELIEF
+    n = grid.shape[0]
+    u = np.clip((np.asarray(x, dtype=np.float64) - x0) / TERRAIN_CELL, 0.0, n - 1.001)
+    v = np.clip((np.asarray(z, dtype=np.float64) - x0) / TERRAIN_CELL, 0.0, n - 1.001)
+    i, j = u.astype(int), v.astype(int)
+    a, b = u - i, v - j
+    return (grid[j, i] * (1 - a) + grid[j, i + 1] * a) * (1 - b) + (grid[j + 1, i] * (1 - a) + grid[j + 1, i + 1] * a) * b
+
+
 def terrain_height(x, z):
-    return hill_height(x, z) + bump(x, z, SLOPE_HILL) + bump(x, z, SLOPE_KNOLL)
+    base = hill_height(x, z) + bump(x, z, SLOPE_HILL) + bump(x, z, SLOPE_KNOLL)
+    return base + (float(sample_relief(x, z)) if RELIEF is not None else 0.0)
 
 
 def line_props(p0, p1, kind):
@@ -1035,7 +1139,7 @@ def check_flat_elsewhere(road_zone, lane_zone):
     worst = 0.0
     for poly in to_polys(outside):
         for x, z in poly.exterior.coords:
-            worst = max(worst, abs(terrain_height(x, z) - hill_height(x, z)))
+            worst = max(worst, abs(terrain_height(x, z) - hill_height(x, z) - float(sample_relief(x, z))))
     zones = [box(64, 64, 660, 1060), box(*PAD), box(820, 176, 940, 640), box(1010, 181, 1206, 480),
              box(832, 704, 1080, 908), Point(*POND[:2]).buffer(60.0), box(800, 70, 870, 150), box(1175, 0, 1230, 60),
              box(560, 957, 1040, 1060)]
@@ -1045,7 +1149,7 @@ def check_flat_elsewhere(road_zone, lane_zone):
             for iz in range(21):
                 x, z = x0 + (x1 - x0) * ix / 20.0, z0 + (z1 - z0) * iz / 20.0
                 if zone.contains(Point(x, z)):
-                    worst = max(worst, abs(terrain_height(x, z) - hill_height(x, z)))
+                    worst = max(worst, abs(terrain_height(x, z) - hill_height(x, z) - float(sample_relief(x, z))))
     if worst > 1e-6:
         raise SystemExit("slope hills leak into existing zones: %.3f" % worst)
 
@@ -1205,6 +1309,7 @@ def main():
     region_dir = out / REGION
     (region_dir / "chunks").mkdir(parents=True, exist_ok=True)
     rng = random.Random(2027)
+    build_relief()
 
     nodes, edges, jr, signals = build_graph()
     for rd in ROADS:
@@ -1307,6 +1412,19 @@ def main():
     trees = clear_street_trees([t for t in town_trees + street_trees if not plot_zone.covers(Point(t[:2]))]
                                + arboretum_trees, props, blockers=[paths, drives]) + meadow_trees + slope_trees
     trees = [t for t in trees if not wet_zone.contains(Point(t[:2])) and not rail_keep.contains(Point(t[:2]))]
+    crop_zone = box(828, 700, 1084, 912)
+    tx, tz, tw, td = TRACK_RECT
+    blocked = unary_union([road_zone.buffer(2.2), sidewalk_zone.buffer(0.3), building_geoms.buffer(1.2), plot_zone.buffer(0.4), paths.buffer(0.8),
+                           drives.buffer(1.0), wet_zone.buffer(1.0), rail_keep.buffer(2.0), air_zone.buffer(6.0), pad_poly.buffer(4.0), crop_zone,
+                           box(tx, tz, tx + tw, tz + td), box(1006, 178, 1210, 484), box(806, 160, 950, 650), *corridors]
+                          + [Point(m[0], m[1]).buffer(9.0) for m in TELECOM_MASTS] + [Point(s[0], s[1]).buffer(26.0) for s in SITES]
+                          + [Point(b["door"]).buffer(5.0) for b in buildings if "door" in b])
+    blocks = [(plan, (TOWN_XS[i] + 9.0, TOWN_ZS[j] + 9.0, TOWN_XS[i + 1] - 9.0, TOWN_ZS[j + 1] - 9.0)) for (i, j), plan in sorted(BLOCK_PLAN.items())]
+    street_paving, yard_paving = tenement_paving(road_zone, sidewalk_zone, building_geoms)
+    verge = [(LineString(road_path(rd)), rd["w"], rd["cls"]) for rd in ROADS if rd["id"] not in ("loop", "market", "cross", "hill_lane")]
+    life_props, life_trees, yard_cars = town_life.dress(props, trees, blocked, blocks, verge, SIZE, sample_relief)
+    props += life_props
+    trees += clear_street_trees(life_trees, props)
     for p in props:
         if not (0 < p[0] < SIZE and 0 < p[1] < SIZE):
             raise SystemExit("prop out of bounds %s" % p)
@@ -1317,13 +1435,17 @@ def main():
         raise SystemExit("building near the airstrip")
     zebras = zebra_marks(crossings, edges) + wz.promenade_zebras()
     stops = stop_marks(crossings, edges, signals)
+    parking_spots += yard_cars
+    parking_spots += town_life.kerb_parking(edges, nodes, props + [[t[0], t[1]] for t in trees], blocks,
+                                            unary_union([m.buffer(4.0) for m in zebras + stops] + corridors))
+    print("parking", len(parking_spots))
     assert abs(unary_union(zebras + stops).area - sum(mark.area for mark in zebras + stops)) < 1e-6
     assert all(road_zone.covers(mark) for mark in zebras + stops)
     marks = unary_union(dash_marks(edges, nodes, jr) + zebras + stops).intersection(road_zone.buffer(-0.15))
     marks = marks.union(unary_union(pad_lines())).union(airstrip_marks())
     geoms = {
         "road": road_zone, "sidewalk": sidewalk_zone, "curb": curb_zone, "marks": marks, "parking_asphalt": pad_poly.difference(road_zone),
-        "plaza": promenade, "water": water_poly,
+        "plaza": unary_union([promenade, street_paving]), "gravel": yard_paving, "water": water_poly,
     }
     geoms.update(meadow_layers)
     layer_names = ["water", "rail", "road", "sidewalk", "curb", "marks", "gravel", "flower", "plaza", "marsh",
@@ -1420,7 +1542,7 @@ def main():
         "places": [{"name": TOWN["name"], "type": TOWN["kind"], "pos": list(TOWN["pos"])}],
         "centers": [{"name": TOWN["name"], "kind": TOWN["kind"], "pos": list(TOWN["pos"]), "core": TOWN["core"]}],
         "rail": rail_data,
-        "bus_stops": [], "stations": [], "bus_routes": [], "landmarks": [], "plazas": [], "pins": [],
+        "bus_stops": [], "stations": [], "bus_routes": [], "landmarks": [], "plazas": [], "pins": [], "road_zones": ROAD_ZONES,
         "minimap": mm, "attribution": "", "sandbox": True, "surfaces": SURFACES, "airstrips": airstrip_region(),
         "terrain": {"file": "height.bin", "origin": list(TERRAIN_ORIGIN), "cell": TERRAIN_CELL, "w": tw, "h": th,
                     "min": round(min(heights), 3), "max": round(max(heights), 3), "source": "flat test terrain with hills, a slope zone and carved water",

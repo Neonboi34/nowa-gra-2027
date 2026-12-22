@@ -10,6 +10,8 @@ const SUSP_UP := 0.1
 const SUSP_DOWN := 0.14
 const SUSP_K := 260.0
 const SUSP_C := 19.0
+const STEER_SHOWN := 0.56
+const BENT_SHOWN := 0.14
 
 static var _cycle_material: StandardMaterial3D
 static var _rubber: StandardMaterial3D
@@ -28,6 +30,8 @@ var heads_left := 2
 var bend := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
 var _paint: StandardMaterial3D
 var _sparks: Array = []
+var _scrape: AudioStreamPlayer3D
+static var _scrape_wav: AudioStreamWAV
 var extras: Array = []
 var _bars: MeshInstance3D
 var _arms: Array[MeshInstance3D] = []
@@ -211,7 +215,7 @@ static func _shared() -> void:
 	if _rubber:
 		return
 	_rubber = StandardMaterial3D.new()
-	_rubber.albedo_color = Color(0.07, 0.07, 0.08)
+	_rubber.albedo_color = Color("#d0d4da")
 	_rubber.roughness = 0.9
 	_rubber.vertex_color_use_as_albedo = true
 	_alloy = StandardMaterial3D.new()
@@ -235,7 +239,10 @@ static func _shared() -> void:
 
 
 static func _wheel_mesh(r: float, w: float, model := "") -> ArrayMesh:
+	var spokes: int = VehicleBody.Style.SPOKES.get(model, 0)
 	var segs := 40 if model != "" else 28
+	if spokes > 0:
+		segs = spokes * maxi(3, roundi(40.0/spokes))
 	var spoked := w < 0.08
 	if spoked:
 		segs = 24
@@ -310,6 +317,14 @@ static func _wheel_mesh(r: float, w: float, model := "") -> ArrayMesh:
 					inset = spoke if sector % 4 < 2 else hub
 				elif model in ["zuk_a", "szlak_s", "piatka", "lipa", "borewicz", "mazur_s", "mazur_k"]:
 					inset = Color("#98a1aa") if sector % 4 < 2 else rim
+				if spokes > 0:
+					var step := segs / spokes
+					var slot := i % step
+					var polished := model in ["perla","bawaria","wektor","kropka","szlak_x"]
+					spoke = Color("#d5d9de") if polished else Color("#828e99")
+					inset = spoke if slot < step/2 else Color("#222630")
+					if model in ["bawaria","trakt","szlak_x"] and slot == step-2:
+						inset = Color("#b5bcc6")
 				_quad(verts, norms, cols, Vector3(c0.x*rr,yr,c0.y*rr), Vector3(c1.x*rr,yr,c1.y*rr),
 					Vector3(c1.x*mid,yr,c1.y*mid), Vector3(c0.x*mid,yr,c0.y*mid), ny, rim)
 				var dish := ny * (hw - r*0.083)
@@ -317,7 +332,10 @@ static func _wheel_mesh(r: float, w: float, model := "") -> ArrayMesh:
 				_quad(verts, norms, cols, u*mid + dish, v*mid + dish, v*hr + lip, u*hr + lip,
 					(ny + nm*0.22).normalized(), inset)
 			else:
-				_quad(verts, norms, cols, Vector3(c0.x * rr, yr, c0.y * rr), Vector3(c1.x * rr, yr, c1.y * rr), Vector3(c1.x * hr, yr, c1.y * hr), Vector3(c0.x * hr, yr, c0.y * hr), ny, rim)
+				var ring := rr * 0.84
+				var vent := hub if i % 4 == 0 else rim
+				_quad(verts, norms, cols, u*rr+lip, v*rr+lip, v*ring+lip, u*ring+lip, ny, rim)
+				_quad(verts, norms, cols, u*ring+lip, v*ring+lip, v*hr+lip, u*hr+lip, ny, vent)
 			var yh: float = y + sgn * 0.008
 			var h0 := Vector3(c0.x * hr, yh, c0.y * hr)
 			var h1 := Vector3(c1.x * hr, yh, c1.y * hr)
@@ -472,8 +490,9 @@ func suspend(tilt: Transform3D, dt: float, snap: bool) -> bool:
 func _pose_wheel(p: Dictionary) -> void:
 	var i := int(p["index"])
 	var b := bend[i]
-	var yaw := (-_steer if i < 2 else 0.0) + b
-	var roll_z := PI * 0.5 + absf(b) * 0.6 * (-1.0 if i % 2 == 0 else 1.0) * (1.0 if b != 0.0 else 0.0)
+	var shown := clampf(b * 0.5, -BENT_SHOWN, BENT_SHOWN)
+	var yaw := clampf((-_steer if i < 2 else 0.0) + shown, -STEER_SHOWN, STEER_SHOWN)
+	var roll_z := PI * 0.5 + absf(shown) * 0.6 * (-1.0 if i % 2 == 0 else 1.0)
 	(p["node"] as Node3D).basis = Basis.from_euler(Vector3(0.0, yaw, roll_z)) * Basis(Vector3.UP, float(p["spin"]))
 
 
@@ -527,6 +546,8 @@ func rebuild() -> void:
 	for fx in _sparks:
 		(fx as Node).queue_free()
 	_sparks.clear()
+	if is_instance_valid(_scrape):
+		_scrape.stop()
 	for e in extras:
 		(e as Node).queue_free()
 	extras.clear()
@@ -580,6 +601,8 @@ func _detach(p: Dictionary, dv: float) -> void:
 	var out := Vector3(p["pos"].x, 0, p["pos"].z).normalized()
 	var push := vehicle.global_transform.basis * out * randf_range(1.5, 3.0 + dv * 0.3)
 	var v0 := vehicle.linear_velocity * 0.7 + push + Vector3(0, randf_range(1.5, 3.5), 0)
+	if kind == WHEEL:
+		v0 = _loose_velocity(p["pos"])
 	match kind:
 		HEAD, TAIL:
 			var mat := _glass if kind == HEAD else _red_glass
@@ -593,8 +616,7 @@ func _detach(p: Dictionary, dv: float) -> void:
 			var mi := node as MeshInstance3D
 			var debris := Debris.spawn(world, mi.mesh, mi.material_override, node.global_transform, v0, float(p["lie"]), vehicle)
 			if debris and kind == WHEEL:
-				debris.radius = p["r"]
-				debris.rest_y = p["half_width"]
+				debris.roll_free(p["r"], p["half_width"], Vector3.RIGHT if vehicle.two_wheel else Vector3.UP)
 			node.queue_free()
 			if kind == WHEEL:
 				var wi := int(p["index"])
@@ -605,6 +627,17 @@ func _detach(p: Dictionary, dv: float) -> void:
 					bend[wi + 1] = 0.0
 				_add_sparks(p["pos"])
 	vehicle.impact.emit(1.2)
+
+
+func _loose_velocity(at: Vector3) -> Vector3:
+	var lever := vehicle.global_transform.basis * Vector3(at.x, 0.0, at.z)
+	var carried := vehicle.linear_velocity
+	var before := vehicle._tick_vel.length()
+	carried = carried.limit_length(minf(before + 4.0, 30.0))
+	carried += vehicle.angular_velocity.limit_length(3.0).cross(lever)
+	carried.y = 0.0
+	var side := vehicle.global_transform.basis.x * signf(at.x)
+	return carried.limit_length(30.0) + side * randf_range(0.5, 1.4) + Vector3.UP * randf_range(0.6, 1.4)
 
 
 func _add_sparks(pos: Vector3) -> void:
@@ -645,6 +678,47 @@ func _add_sparks(pos: Vector3) -> void:
 func update_sparks(speed: float) -> void:
 	for fx in _sparks:
 		(fx as CPUParticles3D).emitting = speed > 3.0
+	var dragging := not _sparks.is_empty() and speed > 1.0 and not vehicle.two_wheel
+	if not dragging:
+		if is_instance_valid(_scrape):
+			_scrape.stop()
+		return
+	if not is_instance_valid(_scrape):
+		_scrape = AudioStreamPlayer3D.new()
+		_scrape.stream = _scrape_stream()
+		_scrape.unit_size = 6.0
+		_scrape.max_distance = 45.0
+		add_child(_scrape)
+	var k := clampf(speed / 14.0, 0.0, 1.0)
+	_scrape.volume_db = lerpf(-20.0, -7.0, k)
+	_scrape.pitch_scale = lerpf(0.7, 1.25, k)
+	if not _scrape.playing:
+		_scrape.play()
+
+
+static func _scrape_stream() -> AudioStreamWAV:
+	if _scrape_wav:
+		return _scrape_wav
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 41
+	var count := 11025
+	var data := PackedByteArray()
+	data.resize(count * 2)
+	var low := 0.0
+	var band := 0.0
+	for i in count:
+		var white := rng.randf_range(-1.0, 1.0)
+		low += (white - low) * 0.55
+		band += (low - band) * 0.12
+		var chatter := 0.65 + 0.35 * sin(TAU * 23.0 * float(i) / 22050.0)
+		data.encode_s16(i * 2, int(clampf((low - band) * chatter, -1.0, 1.0) * 14000.0))
+	_scrape_wav = AudioStreamWAV.new()
+	_scrape_wav.format = AudioStreamWAV.FORMAT_16_BITS
+	_scrape_wav.mix_rate = 22050
+	_scrape_wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	_scrape_wav.loop_end = count
+	_scrape_wav.data = data
+	return _scrape_wav
 
 
 func axle_missing(front: bool) -> int:

@@ -3,6 +3,8 @@ extends RefCounted
 
 const DOOR_STUB := 3.0
 const DOOR_GATE_REACH := 30.0
+const VILLAGE_LIME := Color(0.86, 0.83, 0.74)
+const VILLAGE_MOSS := Color(0.36, 0.38, 0.27)
 const GROUND_LAYERS := ["shore", "marsh", "rail", "road", "parking_asphalt", "parking_concrete", "gravel", "flower", "plaza", "sidewalk", "curb", "marks"]
 const GROUND_GRID_DIVISIONS := 32
 const SUBMERGE_LAYERS := ["marsh", "parking_asphalt", "parking_concrete", "gravel", "flower", "plaza"]
@@ -662,6 +664,7 @@ class BldAcc:
 	var gable_flag := 0.0
 	var rects: Array[Rect2] = []
 	var self_index := -1
+	var profile: Dictionary = {}
 
 	func w_vert(p: Vector3, n: Vector3, u: float, col: Color, nowin: bool) -> void:
 		wv.append(p)
@@ -924,15 +927,17 @@ static func _building_arrays(blds: Array, origin: Array, pin_chunk: bool = false
 			lo_p = Vector2(minf(lo_p.x, float(rr[ri])), minf(lo_p.y, float(rr[ri + 1])))
 			hi_p = Vector2(maxf(hi_p.x, float(rr[ri])), maxf(hi_p.y, float(rr[ri + 1])))
 		acc.rects.append(Rect2(lo_p, hi_p - lo_p))
+	var profiles := FacadeTypes.district(blds, acc.rects, acc.origin)
 	var bi := -1
 	for b in blds:
 		bi += 1
 		acc.self_index = bi
+		acc.profile = profiles[bi]
 		acc.pinned = pin_chunk and b.has("hs")
 		var ring: Array = b["r"]
-		var tris: Array = b["t"]
+		var tris: Array = b.get("t", [])
 		var h: float = b["h"]
-		var kind: String = b["k"]
+		var kind := str(b.get("k", b.get("kind", "house")))
 		var n := ring.size() / 2
 		if n < 3:
 			continue
@@ -1345,94 +1350,64 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 	if not acc.pinned and String(info.get("st", "")) != "rynek":
 		h = visual_height(h, kind)
 	var n := pts.size()
-	var kid := 1
-	var wall_col: Color
-	var roof_col: Color
-	var par_h := 0.0
-	var par_off := 0.0
-	var pitched := 0
-	var barn := false
-	var hall := false
+	var bounds := Rect2(pts[0], Vector2.ZERO)
+	for pt in pts:
+		bounds = bounds.expand(pt)
+	var variant := int(acc.profile.get("seed", hs))
+	var type := str(acc.profile.get("type",""))
+	if type.is_empty():
+		type = FacadeTypes.choose(kind, info, maxf(bounds.size.x, bounds.size.y), minf(bounds.size.x, bounds.size.y), h, hs, false, "")
+	var legacy := type == "landmark"
+	var spec: Array = FacadeTypes.TYPES.get(type, FacadeTypes.TYPES.station)
+	var kid := int(spec[FacadeTypes.KIND])
+	var barn := kid == 6
+	var hall := kid == 4
+	var vil := str(info.get("st", "")) == "vil"
+	var wt := int(info.get("wt", -1))
+	var rynek := str(info.get("st", "")) == "rynek" and kid != 7
+	var rf := int(info.get("rf", 0)) == 1
+	var nv := not acc.pinned and not rynek
+	var wall_col := FacadeTypes.paint(spec[FacadeTypes.PALETTE], variant >> 4)
+	var trim_col := LM_TRIM
+	var roof_mat := int(spec[FacadeTypes.COVER])
+	var roof_col := _pick([ROOF_FLAT, BuildingVariety.ROOF_SHEET, BuildingVariety.ROOF_ETERNIT, BuildingVariety.ROOF_TILE, BuildingVariety.ROOF_TAR][roof_mat], variant >> 7)
 	var lm_id := 0
 	var lm_orth := false
-	var trim_col := LM_TRIM
-	match kind:
-		"house", "farm", "barn":
-			kid = 0
-			barn = kind == "barn" or (kind == "farm" and _bh(hs, 2) < 0.4)
-			wall_col = _pick(BARN_COLORS if barn else HOUSE_COLORS, hs)
-			roof_col = _pick(ROOF_BARN if barn else ROOF_HOUSE, hs >> 3)
-			pitched = 1 if (barn or _bh(hs, 3) < 0.65) else 2
-			if barn:
-				kid = 6
-		"shop":
-			kid = 3
-			wall_col = _pick(SHOP_COLORS, hs)
-			roof_col = _pick(ROOF_FLAT, hs >> 3)
-			par_h = 0.5
-		"kamienica":
-			kid = 2
-			wall_col = _pick(KAM_COLORS, hs)
-			roof_col = _pick(ROOF_FLAT, hs >> 3)
-			par_h = 0.7
-			par_off = 0.22
-		"hall", "industrial":
-			kid = 4
-			hall = true
-			wall_col = _pick(IND_COLORS, hs)
-			roof_col = _pick(ROOF_FLAT, hs >> 3)
-			if _bh(hs, 4) < 0.25:
-				pitched = 1
-			else:
-				par_h = 0.35
-		"landmark":
-			kid = 7
-			var rel := String(info.get("rel", ""))
-			var look := _lm_look(String(info.get("lk", "heritage")), rel, hs)
+	var par_h := 0.42 if kid in [1,2,3,4] else 0.26
+	var par_off := 0.0
+	var rvar := int(spec[FacadeTypes.PITCH])
+	var pitched := 2 if rvar == 2 else (1 if rvar > 0 else 0)
+	if kid == 7:
+		var rel := str(info.get("rel", ""))
+		var look := _lm_look(str(info.get("lk", type)), rel, hs)
+		lm_id = look[3]
+		lm_orth = lm_id == 3 and rel == "orthodox"
+		if legacy or lm_orth:
 			wall_col = look[0]
 			roof_col = look[1]
 			trim_col = look[2]
-			lm_id = look[3]
-			lm_orth = lm_id == 3 and rel == "orthodox"
+			pitched = 0
+			roof_mat = 0
+		if legacy:
 			par_h = 0.5
-		_:
-			wall_col = _pick(RES_COLORS, hs)
-			roof_col = _pick(ROOF_FLAT, hs >> 3)
-			par_h = 0.6
-	var rf := int(info.get("rf", 0)) == 1
-	var rynek := String(info.get("st", "")) == "rynek" and kid != 7
-	if String(info.get("st", "")) == "vil" and (kid == 0 or kid == 6):
-		wall_col = _pick(VIL_BARNS if barn else VIL_WALLS, hs)
-		roof_col = _pick(VIL_BARN_ROOFS if barn else VIL_ROOFS, hs >> 3)
+	if vil and kid != 7:
+		wall_col = wall_col.lerp(VILLAGE_LIME, 0.16)
+		roof_col = roof_col.lerp(VILLAGE_MOSS, 0.14)
+	if type in ["longhouse","foothills"]:
+		roof_col = _pick([Color("30353c"),Color("393837"),Color("454b50")], variant)
+	if type == "villa":
+		roof_col = _pick(RYNEK_ROOFS, variant)
+	if type == "podlasie":
+		trim_col = _pick([Color("fff3d4"),Color("c9e6d9"),Color("f7f3e7")], variant)
 	if rynek:
 		wall_col = _pick(RYNEK_COLORS, hs)
-		trim_col = RYNEK_TRIM
 		if rf:
 			roof_col = _pick(RYNEK_ROOFS, hs >> 3)
-	if kid != 7:
-		roof_col = _jit(roof_col, hs, 63, 0.08)
-		if not rynek:
-			wall_col = _jit(wall_col, hs, 61, 0.04)
-	if info.has("wt") and kid == 0 and not barn:
-		wall_col = _tier_tint(wall_col, int(info["wt"]))
-		roof_col = _tier_tint(roof_col, int(info["wt"]))
-	var nv := not acc.pinned and not rynek
-	var vil := String(info.get("st", "")) == "vil"
-	var wt := int(info.get("wt", -1))
-	var fin_style := 0.0
-	var wear_bits := 0
-	var roof_mat := 0
-	if nv and (kid == 0 or kid == 1 or kid == 6):
-		var lk := BuildingVariety.look(hs, kid, vil, wt, wall_col)
-		fin_style = 10.0 * float(int(lk[0]) + 10 * int(lk[1]))
-		wear_bits = int(lk[2])
-		var new_col: Color = lk[3]
-		if new_col != wall_col:
-			wall_col = _jit(new_col, hs, 61, 0.04)
-	if nv and (kid == 0 or kid == 6):
-		var rl := BuildingVariety.roof_look(hs, barn, vil, roof_col)
-		roof_mat = int(rl[0])
-		roof_col = rl[1]
+	if not legacy:
+		wall_col = _jit(_tier_tint(wall_col,wt), variant, 61, 0.045)
+		roof_col = _jit(_tier_tint(roof_col,wt), variant, 63, 0.065)
+	var wear_bits := BuildingVariety.wear(variant, wt, type)
+	var fin_style := 10.0 * float(int(spec[FacadeTypes.FINISH]) + 10 * int(spec[FacadeTypes.WINDOW]))
 	var q: Array[Vector2] = []
 	var rect := false
 	var ux := Vector2.RIGHT
@@ -1456,80 +1431,46 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 			wx = (q[3] - q[0] + q[2] - q[1]).normalized()
 			hl = ((q[1] - q[0]).length() + (q[2] - q[3]).length()) * 0.25
 			hw = ((q[3] - q[0]).length() + (q[2] - q[1]).length()) * 0.25
-	if not rect and pitched > 0:
+	if not rect:
 		pitched = 0
-		if hall:
-			par_h = 0.35
 	if rf and kid != 7 and rect and not barn:
 		pitched = 2
-	var rvar := 0
+		roof_mat = 3
 	var gablet := false
-	if kid == 0 and rect and not barn:
-		var rv := _bh(hs, 40)
-		var rw := _bh(hs, 41)
-		if hl * hw * 4.0 < 40.0 and rv < 0.55:
-			rvar = 5
-			pitched = 1
-		elif rw < 0.12:
-			rvar = 4
-			pitched = 2
-		elif rw < 0.3 and hl >= hw * 1.3:
-			rvar = 3
-			pitched = 1
-		else:
-			gablet = hw >= 3.0 and hl >= hw + 1.8 and _bh(hs, 42) < 0.2
-		if nv and not rf and rvar == 0 and not gablet:
-			var form := BuildingVariety.house_form(hs, hl, hw, vil)
-			if form == 4:
-				rvar = 4
-				pitched = 2
-			elif form >= 6:
-				rvar = form
-				pitched = 1 if form < 8 else (2 if form == 8 else 0)
-	elif kid == 6 and rect and nv and pitched > 0 and hw >= 2.2 and _bh(hs, 602) < 0.3:
-		rvar = 7
-	var wk := 0.78 if rf else 0.62
+	if rect and type == "villa" and hw > 3.2 and hl > hw + 1.0:
+		gablet = not info.has("door") and _bh(hs, 42) < 0.45
+	if type == "villa" and not rf and rect and hw >= 3.0 and not gablet:
+		pitched = 1
+		rvar = 6 if _bh(hs, 41) < 0.45 else 0
+	if type == "farmhouse" and rect and not rf and _bh(hs, 41) < 0.33:
+		rvar = 3
+	if type == "kostka" and rect and not rf:
+		rvar = 9
+	var steep := rect and kid == 2 and type in ["kamienica","restored","familok"] and not rf and not rynek and hw >= 4.0 and _bh(variant, 47) < 0.58
+	if steep:
+		pitched = 1
+		roof_mat = 3 if _bh(variant, 48) < 0.62 else 1
+		roof_col = _jit(_pick(BuildingVariety.ROOF_TILE if roof_mat == 3 else BuildingVariety.ROOF_SHEET, variant >> 7), variant, 63, 0.065)
+	if type in ["garages","blaszak"]:
+		h = clampf(h, 2.85, 3.6)
+	var wk := 0.78 if rf or kid in [1,2,3,7] else 0.62
 	var wall_top := hi + h
 	var ridge := wall_top
 	if pitched > 0:
-		if hall:
-			var rise := clampf(hw * (0.12 + 0.1 * _bh(hs, 56)), 0.7, 1.9)
-			wall_top = hi + h - rise
-			ridge = hi + h
-		elif barn:
-			wall_top = maxf(lo + 0.5 * h, hi + 2.2)
-			ridge = minf(hi + h + 0.8, wall_top + hw * (0.75 + 0.4 * _bh(hs, 56)))
-		elif rvar == 4:
-			var rise := clampf(hw * 0.3, 0.9, 1.5)
-			wall_top = maxf(hi + h - rise, hi + 2.8)
-			ridge = wall_top + rise
-		elif rvar == 5:
-			var rise := clampf(hw * 0.32, 0.5, 1.1)
-			wall_top = maxf(hi + h - rise * 0.6, hi + 2.4)
-			ridge = wall_top + rise
-		elif rvar == 6:
-			var rise := clampf(hw * 0.6, 1.6, 2.6)
-			wall_top = maxf(hi + h - rise * 0.8, hi + 2.8)
-			ridge = wall_top + rise
-		elif rvar == 7:
-			wall_top = maxf(lo + 0.5 * h, hi + 2.4)
-			ridge = wall_top + clampf(hw * 0.85, 1.8, 3.2)
-		elif rvar == 8:
-			wall_top = hi + 6.0 + 0.4 * _bh(hs, 605)
-			ridge = wall_top + clampf(hw * 0.3, 0.8, 1.3)
-		else:
-			wall_top = maxf(lo + wk * h, hi + 2.5)
-			ridge = minf(maxf(hi + h, wall_top + 1.3), wall_top + hw * 0.95)
-	if rvar == 9:
-		wall_top = hi + 6.2 + 0.5 * _bh(hs, 605)
+		var rise := minf(hw * 0.95, h * (1.0 - wk))
+		if hall or type == "silo":
+			rise = clampf(hw * 0.14, 0.45, 1.65)
+		elif type == "foothills":
+			rise = minf(hw * 1.23, h * 0.59)
+		elif type in ["podlasie","barn","longhouse","villa"]:
+			rise = minf(hw * 0.94, h * 0.49)
+		wall_top = hi + maxf(2.5, h - rise)
+		ridge = wall_top + rise
+	elif rvar == 9:
+		wall_top = hi + clampf(h, 3.4, 7.65)
 		ridge = wall_top
-		par_h = 0.3
-	elif rvar == 10:
-		wall_top = hi + clampf(h, 3.4, 7.0)
-		ridge = wall_top
-		par_h = 0.45
 	var plan := {}
-	if pitched == 0 and (kid == 7 or ((kid == 0 or kid == 6 or rf) and not rect)):
+	if pitched == 0 and (kid == 7 or ((rvar != 0 and rvar != 9 or rf) and not rect)):
 		plan = _inset_plan(pts, kid == 7)
 		if not plan.is_empty():
 			par_h = 0.0
@@ -1538,21 +1479,15 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 			if kid != 7:
 				wall_top = maxf(lo + wk * h, hi + 2.5)
 	var wallh := wall_top - lo
-	var cw := 2.8 + 0.6 * _bh(hs, 6)
-	var floor_h := 2.8 + 0.6 * _bh(hs, 5)
-	if not acc.pinned and not rynek and kid != 7:
-		floor_h += 0.35
-	if kid == 7:
-		if lm_id == 3:
-			cw = 6.5
-			floor_h = 6.5
-		elif lm_id == 4 or lm_id == 7:
-			cw = 3.4
-			floor_h = 3.6
-		else:
-			cw = 4.2
-			floor_h = 4.6
+	var cw := float(spec[FacadeTypes.BAY]) * (0.92 + 0.16 * _bh(variant, 6))
+	var floor_h := float(spec[FacadeTypes.STOREY]) if not legacy else 4.6
 	var nf := maxi(1, roundi(wallh / floor_h))
+	if kid in [3,4,6] or type == "church":
+		nf = 1
+	elif type in ["tower","retrofit","panel"]:
+		nf = clampi(nf, 1, 11)
+	elif type in ["podlasie","foothills"]:
+		nf = 1
 	acc.kind_id = float(kid)
 	acc.style = float(lm_id) + 0.9 * _bh(hs, 1) if kid == 7 else _bh(hs, 1) + (2.0 if rynek else 0.0) + fin_style
 	acc.wear = float(wear_bits)
@@ -1584,7 +1519,7 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 	cx.wall_col = wall_col
 	cx.roof_col = roof_col
 	cx.trim_col = trim_col
-	cx.accent_col = _pick(ACCENT_COLS, hs >> 5)
+	cx.accent_col = _pick(ACCENT_COLS, variant >> 5)
 	cx.sign_col = _pick(SIGN_COLS, hs >> 4)
 	cx.slab_col = wall_col.lerp(CAP_COL, 0.5)
 	cx.n = n
@@ -1609,35 +1544,18 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 			cx.short_i = i
 	var door: Array = info.get("door", [])
 	cx.enter = bool(info.get("enter", false))
-	if (kid == 0 or cx.enter) and door.size() == 2:
+	if door.size() == 2:
 		cx.door_pos = Vector2(float(door[0]), float(door[1]))
 		for i in n:
 			var on_wall := Geometry2D.get_closest_point_to_segment(cx.door_pos, pts[i], pts[(i + 1) % n])
-			if on_wall.distance_squared_to(cx.door_pos) < 0.0001:
+			if on_wall.distance_squared_to(cx.door_pos) < 0.01:
 				cx.door_i = i
 				break
 	if kid == 0 and rect:
 		var dwall := cx.door_i if cx.door_i >= 0 else cx.main_i
 		var de := pts[(dwall + 1) % n] - pts[dwall]
 		cx.door_out = Vector2(de.y, -de.x).normalized() * osign
-	if kid == 1:
-		if _bh(hs, 7) < 0.3 or _bh(hs, 47) < 0.2:
-			var pr := _bh(hs, 46)
-			cx.pat = 0 if pr < 0.35 else (1 if pr < 0.6 else (2 if pr < 0.8 else 3))
-		if rect and _bh(hs, 8) < 0.5:
-			var bs := _bh(hs, 48)
-			cx.balc = 0 if bs < 0.35 else (1 if bs < 0.6 else (2 if bs < 0.8 else 3))
-			cx.bstep = 2 if _bh(hs, 49) < 0.65 else 3
-		elif nv and rect and _bh(hs, 690) < 0.25:
-			cx.balc = 1 if _bh(hs, 692) < 0.5 else 2
-			cx.bstep = 3
-		cx.mixb = nv and rect and _bh(hs, 691) < 0.4
-		var pm := _bh(hs, 50)
-		if pm >= 0.5:
-			cx.par_mode = 1 if pm < 0.75 else (2 if pm < 0.9 else 3)
-			cx.par_col = Color(0.3, 0.3, 0.32) if cx.par_mode == 1 else (cx.accent_col if cx.par_mode == 2 else Color(0.84, 0.83, 0.8))
-	elif kid == 2 and rect and _bh(hs, 53) < 0.3:
-		cx.balc = 1
+	var facade := FacadeBuilder.new(acc, cx, type, variant, best)
 	var sun_dir := Vector3(0.6, 0, -0.8)
 	var u0 := 0.0
 	for i in n:
@@ -1656,7 +1574,7 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 		var shade := 0.9 + 0.1 * nrm.dot(sun_dir)
 		var c_lo := _shade(wall_col, shade, seed_a)
 		var c_hi := _shade(wall_col, shade * 0.93, seed_a)
-		if kid == 7:
+		if legacy:
 			acc.w_quad(p0, p1, base_y, wall_top, nrm, lm_u0[i], lm_u1[i], c_lo, c_hi, lm_nw[i] > 0.5, true)
 			if lm_nw[i] <= 0.5:
 				acc.window_pools(p0, p1, lm_u0[i], lm_u1[i], nrm2, wall_top, c_lo)
@@ -1664,24 +1582,13 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 			var tcol := _shade(trim_col, shade, seed_a)
 			acc.w_quad(p0 + co, p1 + co, wall_top - 0.6, wall_top, nrm, u0, u1, tcol, tcol, true, false)
 			acc.r_flat_quad(p0 + co, p1 + co, p1, p0, wall_top, trim_col)
+			if cx.door_i == i and cx.enter:
+				cx.dir = dir
+				cx.nrm = nrm
+				cx.nrm2 = nrm2
+				cx.shade = shade
+				_enter_door(acc,cx,cx.door_pos)
 		else:
-			acc.w_quad(p0, p1, base_y, wall_top, nrm, u0, u1, c_lo, c_hi, false, true)
-			acc.window_pools(p0, p1, u0, u1, nrm2, wall_top, c_lo)
-			if rynek:
-				var rco := nrm2 * 0.18
-				var rtc := _shade(trim_col, shade, seed_a)
-				acc.w_quad(p0 + rco, p1 + rco, wall_top - 0.5, wall_top, nrm, u0, u1, rtc, rtc, true, false)
-				acc.r_flat_quad(p0 + rco, p1 + rco, p1, p0, wall_top, trim_col)
-		if pitched == 0 and par_h > 0.0:
-			var pc := _shade(wall_col, shade * 0.86, seed_a) if cx.par_mode == 0 else _shade(cx.par_col, shade, seed_a)
-			var outer := nrm2 * par_off
-			if par_off > 0.0:
-				acc.w_quad(p0 + outer, p1 + outer, wall_top - 0.45, wall_top + par_h, nrm, u0, u1, pc, pc, true, true)
-			else:
-				acc.w_quad(p0, p1, wall_top, wall_top + par_h, nrm, u0, u1, pc, pc, true, true)
-			var inner := -nrm2 * 0.28
-			acc.r_flat_quad(p0 + outer, p1 + outer, p1 + inner, p0 + inner, wall_top + par_h, CAP_COL)
-		if kid != 7:
 			cx.i = i
 			cx.p0 = p0
 			cx.p1 = p1
@@ -1692,10 +1599,21 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 			cx.shade = shade
 			cx.cells = cells
 			cx.u0 = u0
-			_wall_deco(acc, cx)
+			facade.wall()
+		if pitched == 0 and par_h > 0.0:
+			var pc := _shade(wall_col, shade * 0.86, seed_a) if cx.par_mode == 0 else _shade(cx.par_col, shade, seed_a)
+			var outer := nrm2 * par_off
+			if par_off > 0.0:
+				acc.w_quad(p0 + outer, p1 + outer, wall_top - 0.45, wall_top + par_h, nrm, u0, u1, pc, pc, true, true)
+			else:
+				acc.w_quad(p0, p1, wall_top, wall_top + par_h, nrm, u0, u1, pc, pc, true, true)
+			var inner := -nrm2 * 0.28
+			acc.r_flat_quad(p0 + outer, p1 + outer, p1 + inner, p0 + inner, wall_top + par_h, CAP_COL)
 		u0 = fmod(u1, 64.0)
 	if kid == 7 and info.has("tw"):
 		_add_tower(acc, pts, info, h, lo, hi, lm_orth, roof_col, wall_col, trim_col, seed_a, lm_id == 2, hs, gl)
+	if rect and not legacy:
+		facade.rooftop(cen, ux, wx, hl, hw, ridge)
 	var solar := kid == 0 and _bh(hs, 65) < 0.17
 	var roof_start := acc.rv.size()
 	if not plan.is_empty():
@@ -1707,11 +1625,9 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 	cx.roof_x = ux
 	cx.roof_z = wx
 	if pitched > 0:
-		var ov := 0.15 if hall else (0.5 if (barn or rvar == 4) else 0.4)
+		var ov := 0.075 if type == "longhouse" else (0.78 if type == "foothills" else (0.2 if hall else 0.44))
 		if rvar == 6:
 			BuildingVariety.broken_roof(acc, q, wall_top, ridge, 0.3, roof_col, wall_col, seed_a, 0.62, 0.85)
-		elif rvar == 7:
-			BuildingVariety.broken_roof(acc, q, wall_top, ridge, ov, roof_col, wall_col, seed_a, 0.5, 0.72)
 		elif rvar == 5:
 			_roof_shed(acc, q, wall_top, ridge, hs, roof_col, wall_col, seed_a)
 		elif rvar == 3:
@@ -1720,9 +1636,11 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 			_roof_pitched(acc, q, wall_top, ridge, pitched == 2, ov, roof_col, wall_col, seed_a)
 		var roof_end := acc.rv.size()
 		BuildingVariety.tag_roof(acc, roof_start, roof_end, roof_mat)
+		if rvar in [0,1,2]:
+			facade.eaves(cen, ux, wx, hl, hw, ridge, ov)
 		if gablet:
 			_gablet(acc, cx, cen, ux, wx, hl, hw, wall_top, ridge)
-		if kid == 0 and rvar != 5:
+		if (kid == 0 or type in ["familok","station"]) and rvar != 5:
 			var r := _bh(hs, 9)
 			var cnt := 0 if r < 0.15 else (1 if r < 0.65 else 2)
 			var half_r := maxf(hl - hw, 0.0) if pitched == 2 else hl
@@ -1742,27 +1660,34 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 					acc.r_box(c, ux, 0.28, 0.28, y_roof - 0.3, ridge + 0.8, brick, brick * 0.7)
 		if rvar == 6 and cx.fresh:
 			BuildingVariety.mansard_dormers(acc, cx, cen, ux, wx, hl, hw, wall_top, ridge, 0.62, 0.85)
-		if kid == 0 and rect and not barn:
-			_house_roof_extras(acc, cx, cen, ux, wx, hl, hw, ridge, rvar, gablet, ov)
-			BuildingVariety.house_roof_extras(acc, cx, cen, ux, wx, hl, hw, ridge, rvar, gablet)
+		if type == "villa" and not gablet and rvar != 6:
+			_add_dormers(acc, cx, cen, ux, wx, hw + hl * 0.7, hw, wall_top, ridge)
+		if kid == 0 and not cx.enter and type != "villa":
 			BuildingVariety.extension(acc, cx, cen, ux, wx, hl, hw)
-		if kid == 6 and rect:
+		if type == "barn" and rect:
 			BuildingVariety.barn_extra(acc, cx, cen, ux, wx, hl, hw)
 		if solar:
 			_solar_on_roof(acc, cx, roof_start, roof_end, false)
-		if rf and kid >= 1 and kid <= 3:
+		if (rf and kid >= 1 and kid <= 3) or steep:
 			_add_dormers(acc, cx, cen, ux, wx, hl, hw, wall_top, ridge)
 		return
 	if kid == 0 and (rvar == 9 or rvar == 10):
 		roof_col = _pick(BuildingVariety.ROOF_TAR, hs >> 4)
+	if tris.is_empty():
+		tris = []
+		for idx in Geometry2D.triangulate_polygon(pts):
+			tris.append(pts[idx].x)
+			tris.append(pts[idx].y)
 	for k in range(0, tris.size(), 2):
 		var pr := Vector3(tris[k], wall_top, tris[k + 1])
 		acc.r_vert(pr, Vector3.UP, Vector2(pr.x, pr.z) * 0.12, roof_col)
-	if nv and kid != 7 and _bh(hs, 640) < 0.6:
+	if kid != 7:
 		BuildingVariety.tag_roof(acc, roof_start, acc.rv.size(), 4)
 	if solar:
 		_solar_on_roof(acc, cx, roof_start, acc.rv.size(), true)
-	if rect and kid == 1:
+	if rect and kid in [1, 2, 3, 4]:
+		BuildingVariety.flat_clutter(acc, cx, cen, ux, wx, hl, hw)
+	if rect and kid == 1 and type != "school" and nf > 3:
 		var cnt := 1 + (1 if _bh(hs, 20) > 0.5 else 0)
 		for bi in cnt:
 			var sgn := 1.0 if bi == 0 else -1.0
@@ -1781,7 +1706,7 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 		_hall_roof(acc, cx, cen, ux, wx, hl, hw)
 	elif rect and kid == 3:
 		_shop_roof(acc, cx, cen, ux, wx, hl, hw)
-	elif rect and kid == 0:
+	elif rect and kid == 0 and not cx.enter:
 		BuildingVariety.extension(acc, cx, cen, ux, wx, hl, hw)
 
 
@@ -1796,305 +1721,6 @@ static func _pt(c: Vector2, ux: Vector2, wx: Vector2, x: float, z: float, y: flo
 	return Vector3(p.x, y, p.y)
 
 
-static func _wp(cx: BldCtx, t: float) -> Vector2:
-	return cx.p0 + cx.dir * (cx.ln * t / float(cx.cells))
-
-
-static func _wall_deco(acc: BldAcc, cx: BldCtx) -> void:
-	match cx.kid:
-		0:
-			if cx.rect:
-				_deco_house(acc, cx)
-		1:
-			if not cx.rynek:
-				_deco_blok(acc, cx)
-		2:
-			if not cx.rynek:
-				_deco_kam(acc, cx)
-		3:
-			_deco_shop(acc, cx)
-		4:
-			_deco_hall(acc, cx)
-		6:
-			_deco_barn(acc, cx)
-
-
-static func _deco_blok(acc: BldAcc, cx: BldCtx) -> void:
-	var hs := cx.hs
-	var cells := cx.cells
-	var lo := cx.lo
-	var fh := cx.fh
-	var off := cx.nrm2 * 0.05
-	var ac := _shade(cx.accent_col, cx.shade, cx.seed_a)
-	var ac2 := _shade(cx.accent_col, cx.shade * 0.93, cx.seed_a)
-	if _bh(hs, 306) < 0.8 and cx.ln >= 2.0:
-		var pcol := _plinth_col(cx)
-		var poff := cx.nrm2 * 0.02
-		acc.w_quad(cx.p0 + poff, cx.p1 + poff, cx.base_y, lo + 0.25, cx.nrm, cx.u0, cx.u0 + float(cells), pcol, pcol, true, false)
-	if cx.i != cx.main_i and cx.ln >= 7.0 and cx.ln < 16.0 and _bh(hs, 307 + cx.i) < 0.12:
-		var gw := minf(cx.ln - 2.4, 2.4 + 1.2 * _bh(hs, 340))
-		var gs := 1.2 + (cx.ln - 2.4 - gw) * _bh(hs, 341 + cx.i)
-		_scribble(acc, cx, gs, gs + gw, lo + 0.12, lo + minf(0.34 * fh - 0.08, 0.95), 350 + cx.i * 12)
-	match cx.pat:
-		0:
-			if cells >= 4 and cx.ln >= 12.0:
-				var bi := cells / 2
-				acc.w_quad(_wp(cx, float(bi)) + off, _wp(cx, float(bi + 1)) + off, cx.base_y, cx.wall_top, cx.nrm, cx.u0 + float(bi), cx.u0 + float(bi + 1), ac, ac2, false, false)
-		1:
-			if cx.ln >= 8.0:
-				for k in cx.nf:
-					var y0 := lo + (float(k) + 0.8) * fh
-					var y1 := minf(lo + float(k + 1) * fh, cx.wall_top)
-					acc.w_quad(cx.p0 + off, cx.p1 + off, y0, y1, cx.nrm, cx.u0, cx.u0 + float(cells), ac, ac, true, false)
-		2:
-			if cells >= 4:
-				acc.w_quad(cx.p0 + off, _wp(cx, 1.0) + off, cx.base_y, cx.wall_top, cx.nrm, cx.u0, cx.u0 + 1.0, ac, ac2, false, false)
-				acc.w_quad(_wp(cx, float(cells - 1)) + off, cx.p1 + off, cx.base_y, cx.wall_top, cx.nrm, cx.u0 + float(cells - 1), cx.u0 + float(cells), ac, ac2, false, false)
-		3:
-			if cells >= 3 and cx.ln >= 9.0:
-				var bi := 1 if cells < 7 else cells / 2
-				acc.w_quad(_wp(cx, float(bi) + 0.25) + off, _wp(cx, float(bi) + 0.75) + off, cx.base_y, cx.wall_top, cx.nrm, 0.0, 1.0, ac, ac2, true, false)
-	if cx.enter:
-		if cx.i == cx.door_i:
-			_enter_door(acc, cx, cx.door_pos)
-	elif cx.budget > 0 and cells >= 4 and cx.ln >= 10.0 and (cx.i == cx.main_i or cx.ln >= 16.0):
-		var cnt := mini(mini(cells / 4, 2), cx.budget)
-		for k in cnt:
-			var ci := (cells * (2 * k + 1)) / (2 * cnt)
-			var mid := _wp(cx, float(ci) + 0.5)
-			var dcol := _shade(_pick(DOOR_COLS, hs >> (3 + k)), cx.shade, 1.0)
-			var doff := cx.nrm2 * 0.07
-			acc.w_quad(mid - cx.dir * 0.7 + doff, mid + cx.dir * 0.7 + doff, lo, lo + 2.2, cx.nrm, 0.0, 1.0, dcol, dcol, true, false)
-			_door_steps(acc, cx, mid, 0.9)
-			var cc := _shade(cx.slab_col, 0.85, 1.0)
-			acc.r_box(mid + cx.nrm2 * 0.6, cx.dir, 1.2, 0.6, lo + 2.45, lo + 2.62, cc, CAP_COL)
-			cx.budget -= 1
-	if cx.balc >= 0 and cx.ln >= 12.0:
-		var slab := _shade(cx.slab_col, cx.shade, 1.0)
-		var front := slab
-		if cx.balc == 1:
-			front = IRON_COL
-		elif cx.balc == 2:
-			front = _shade(_pick(BALC_GLASS, hs >> 4), cx.shade, 1.0)
-		elif cx.balc == 3:
-			front = _shade(cx.accent_col, cx.shade, 1.0)
-		var bi := 1
-		while bi < cells - 1:
-			var mid := _wp(cx, float(bi) + 0.5)
-			for k in range(1, cx.nf):
-				var bst := cx.balc
-				var bfront := front
-				if cx.mixb:
-					var mr := _bh(hs, 700 + bi * 7 + k)
-					if mr < 0.35:
-						bst = 1
-						bfront = IRON_COL
-					elif mr < 0.55:
-						bst = 2
-						bfront = _shade(_pick(BALC_GLASS, hs >> (4 + k)), cx.shade, 1.0)
-					elif mr < 0.72:
-						bst = 5
-						bfront = _shade(_pick(BALC_GLASS, hs >> (5 + k)), cx.shade, 1.0)
-					elif mr < 0.88:
-						bst = 4
-						bfront = _shade(Color(0.9, 0.9, 0.88), cx.shade, 1.0)
-				_balcony(acc, mid, cx.dir, cx.nrm2, lo + float(k) * fh, 0.95, 1.1, bst, slab, bfront)
-			bi += cx.bstep
-	if cx.i == cx.main_i and cells >= 3 and cx.nf >= 2:
-		if _bh(hs, 75) < 0.45:
-			var cnt := 2 + int(_bh(hs, 84) * 4.0)
-			for k in cnt:
-				var ci := 1 + int(_bh(hs, 90 + k) * float(cells - 2))
-				var fl := 1 + int(_bh(hs, 100 + k) * float(cx.nf - 1))
-				_ac_unit(acc, _wp(cx, float(ci) + 0.5), cx.dir, cx.nrm2, lo + float(fl) * fh + 0.38)
-		if _bh(hs, 77) < 0.4:
-			var cnt := 1 + int(_bh(hs, 85) * 3.0)
-			for k in cnt:
-				var ci := 1 + int(_bh(hs, 110 + k) * float(cells - 2))
-				var fl := 1 + int(_bh(hs, 114 + k) * float(cx.nf - 1))
-				_dish(acc, _wp(cx, float(ci) + 0.5) + cx.dir * 0.9, cx.nrm2, lo + float(fl) * fh + 1.8, _pick(DISH_COLS, hs >> (2 + k)))
-	BuildingVariety.blok_walls(acc, cx)
-
-
-static func _deco_house(acc: BldAcc, cx: BldCtx) -> void:
-	var hs := cx.hs
-	var door_wall := cx.door_i if cx.door_i >= 0 else cx.main_i
-	if _bh(hs, 302) < 0.85 and cx.ln >= 2.0:
-		var pcol := _plinth_col(cx)
-		var poff := cx.nrm2 * 0.02
-		acc.w_quad(cx.p0 + poff, cx.p1 + poff, cx.base_y, cx.lo + 0.2, cx.nrm, cx.u0, cx.u0 + float(cx.cells), pcol, pcol, true, false)
-	if cx.pitched > 0 and cx.ln >= 2.0 and _bh(hs, 303) < 0.6:
-		var woff := cx.nrm2 * 0.02
-		var wc0 := _shade(cx.wall_col, cx.shade * 0.97, cx.seed_a)
-		var wc1 := _shade(cx.wall_col, cx.shade * 0.78, cx.seed_a)
-		acc.w_quad(cx.p0 + woff, cx.p1 + woff, cx.wall_top - 0.25, cx.wall_top, cx.nrm, cx.u0, cx.u0 + float(cx.cells), wc0, wc1, true, false)
-	if cx.i != door_wall and cx.ln >= 3.0 and _bh(hs, 304) < 0.22:
-		_flower_boxes(acc, cx, 0, 0.3, -1.0, -1.0, 320 + cx.i * 6)
-	if cx.i == door_wall and cx.ln >= 5.0:
-		var t_door := 0.5 + (-1.0 if _bh(hs, 83) < 0.5 else 1.0) * (0.2 + 0.1 * _bh(hs, 86))
-		var mid := cx.door_pos if cx.door_i >= 0 else cx.p0 + cx.dir * (cx.ln * t_door)
-		if cx.door_i >= 0 or _bh(hs, 87) < 0.85:
-			if cx.enter:
-				_enter_door(acc, cx, mid)
-			else:
-				var dcol := _shade(_pick(DOOR_COLS, hs >> 6), cx.shade, 1.0)
-				var doff := cx.nrm2 * 0.04
-				acc.w_quad(mid - cx.dir * 0.5 + doff, mid + cx.dir * 0.5 + doff, cx.lo, cx.lo + 2.1, cx.nrm, 0.0, 1.0, dcol, dcol, true, false)
-				_door_steps(acc, cx, mid, 0.85)
-			if cx.door_i < 0:
-				acc.doors.append([mid, cx.nrm2])
-			var pside := 1.0 if _bh(hs, 305) < 0.5 else -1.0
-			for tries in 2:
-				var ps := (mid - cx.p0).dot(cx.dir) + 0.78 * pside
-				if ps > 0.3 and ps < cx.ln - 0.3 and _window_clear(cx, ps, 0.14):
-					var pm := mid + cx.dir * (0.78 * pside) + cx.nrm2 * 0.05
-					var plate := Color(0.1, 0.3, 0.62, cx.seed_a)
-					var plate_in := Color(0.82, 0.85, 0.9, cx.seed_a)
-					acc.w_quad(pm - cx.dir * 0.14, pm + cx.dir * 0.14, cx.lo + 1.5, cx.lo + 1.7, cx.nrm, 0.0, 1.0, plate, plate, true, false)
-					var pm2 := pm + cx.nrm2 * 0.01
-					for bi in 3:
-						var bo := cx.dir * (float(bi - 1) * 0.08)
-						acc.w_quad(pm2 + bo - cx.dir * 0.02, pm2 + bo + cx.dir * 0.02, cx.lo + 1.54, cx.lo + 1.66, cx.nrm, 0.0, 1.0, plate_in, plate_in, true, false)
-					break
-				pside = -pside
-			if _bh(hs, 45) < 0.55:
-				_porch(acc, cx, mid)
-			elif cx.fresh:
-				BuildingVariety.entrance(acc, cx, mid)
-		if cx.ln >= 7.5 and cx.nf >= 2 and _bh(hs, 68) < 0.3:
-			var mb := cx.p0 + cx.dir * (cx.ln * (1.0 - t_door))
-			var rail: Color = IRON_COL if _bh(hs, 88) < 0.6 else Color(0.36, 0.24, 0.16)
-			_balcony(acc, mb, cx.dir, cx.nrm2, cx.lo + cx.fh, 1.1, 1.0, 1, _shade(cx.slab_col, cx.shade, 1.0), rail)
-	if cx.i == (cx.main_i + 2) % cx.n and cx.ln >= 3.0 and _bh(hs, 67) < 0.2:
-		var dmid := cx.p0 + cx.dir * (cx.ln * (0.3 + 0.4 * _bh(hs, 89)))
-		_dish(acc, dmid, cx.nrm2, cx.wall_top - 0.8, _pick(DISH_COLS, hs >> 5))
-	BuildingVariety.house_walls(acc, cx)
-
-
-static func _deco_kam(acc: BldAcc, cx: BldCtx) -> void:
-	var hs := cx.hs
-	var lo := cx.lo
-	var fh := cx.fh
-	var tc := _shade(cx.trim_col, cx.shade, cx.seed_a)
-	var off := cx.nrm2 * 0.1
-	if cx.nf >= 2:
-		acc.w_quad(cx.p0 + off, cx.p1 + off, lo + fh - 0.12, lo + fh + 0.12, cx.nrm, cx.u0, cx.u0 + float(cx.cells), tc, tc, true, false)
-	if cx.pitched == 0:
-		var o34 := cx.nrm2 * 0.34
-		var o22 := cx.nrm2 * 0.22
-		acc.w_quad(cx.p0 + o34, cx.p1 + o34, cx.wall_top + 0.3, cx.wall_top + 0.64, cx.nrm, cx.u0, cx.u0 + float(cx.cells), tc, tc, true, false)
-		acc.r_flat_quad(cx.p0 + o34, cx.p1 + o34, cx.p1 + o22, cx.p0 + o22, cx.wall_top + 0.64, cx.trim_col)
-	else:
-		var o25 := cx.nrm2 * 0.25
-		acc.w_quad(cx.p0 + o25, cx.p1 + o25, cx.wall_top - 0.35, cx.wall_top, cx.nrm, cx.u0, cx.u0 + float(cx.cells), tc, tc, true, false)
-		acc.r_flat_quad(cx.p0 + o25, cx.p1 + o25, cx.p1, cx.p0, cx.wall_top, cx.trim_col)
-	if _bh(hs, 54) < 0.55 and cx.ln >= 2.0:
-		var gc := _shade(_pick(GF_COLS, hs >> 7), cx.shade, cx.seed_a)
-		var goff := cx.nrm2 * 0.04
-		acc.w_quad(cx.p0 + goff, cx.p1 + goff, cx.base_y, lo + cx.fh * 0.97, cx.nrm, cx.u0, cx.u0 + float(cx.cells), gc, gc, false, false)
-	if cx.balc >= 0 and cx.i == cx.main_i and cx.cells >= 3 and cx.nf >= 3:
-		var slab := _shade(cx.slab_col, cx.shade, 1.0)
-		var ci := cx.cells / 2
-		_balcony(acc, _wp(cx, float(ci) + 0.5), cx.dir, cx.nrm2, lo + fh, 0.9, 0.7, 1, slab, IRON_COL)
-		if cx.cells >= 6 and _bh(hs, 82) < 0.5:
-			_balcony(acc, _wp(cx, float(ci) + 2.5), cx.dir, cx.nrm2, lo + fh, 0.9, 0.7, 1, slab, IRON_COL)
-	if cx.nf >= 2 and cx.ln >= 4.0 and _bh(hs, 308) < 0.2:
-		var av0 := -1.0
-		var av1 := -1.0
-		if cx.balc >= 0 and cx.i == cx.main_i:
-			av0 = cx.ln * (float(cx.cells / 2) + 0.5) / float(cx.cells)
-			av1 = av0 + cx.ln * 2.0 / float(cx.cells)
-		_flower_boxes(acc, cx, 1, 0.26, av0, av1, 380 + cx.i * 6)
-	if cx.rise > 0.5 and cx.ln >= 3.0 and _bh(hs, 309) < 0.6 and (cx.pitched == 2 or absf(cx.dir.dot(cx.eave_ax)) > 0.9):
-		var gcol := _shade(_pick(GUTTER_COLS, hs >> 11), cx.shade, 1.0)
-		var ext := 0.4 if cx.pitched == 2 else 0.0
-		var yo := cx.wall_top - 0.4 * cx.rise / cx.roof_hw
-		acc.r_box((cx.p0 + cx.p1) * 0.5 + cx.nrm2 * 0.43, cx.dir, cx.ln * 0.5 + ext, 0.045, yo - 0.12, yo + 0.03, gcol, gcol)
-		if cx.pipes < 2 and cx.ln >= 5.0 and _bh(hs, 312 + cx.i) < 0.5:
-			cx.pipes += 1
-			var sgn := 1.0 if _bh(hs, 316 + cx.i) < 0.5 else -1.0
-			_downpipe(acc, (cx.p0 + cx.p1) * 0.5 + cx.dir * sgn * (cx.ln * 0.5 - 0.2), cx.nrm2, lo, yo, 0.43, gcol)
-	BuildingVariety.shop_shutter(acc, cx)
-
-
-static func _deco_shop(acc: BldAcc, cx: BldCtx) -> void:
-	if cx.i != cx.main_i:
-		return
-	var hs := cx.hs
-	var lo := cx.lo
-	var fh := cx.fh
-	var sc := _shade(cx.sign_col, cx.shade, cx.seed_a)
-	var m0 := 0.3 + cx.ln * 0.2 * _bh(hs, 52)
-	var m1 := 0.3 + cx.ln * 0.2 * _bh(hs, 82)
-	var y0 := lo + fh * (0.72 + 0.08 * _bh(hs, 51))
-	var y1 := y0 + fh * (0.18 + 0.09 * _bh(hs, 91))
-	var off := cx.nrm2 * 0.1
-	var a := cx.p0 + cx.dir * m0 + off
-	var b := cx.p1 - cx.dir * m1 + off
-	acc.w_quad(a, b, y0, y1, cx.nrm, cx.u0, cx.u0 + float(cx.cells), sc, sc, true, false)
-	if a.distance_to(b) > 2.0:
-		var lc := Color(0.15, 0.15, 0.16) if cx.sign_col.v > 0.6 else Color(0.92, 0.9, 0.84)
-		lc = _shade(lc, cx.shade, 1.0)
-		var loff := cx.nrm2 * 0.12
-		var pad := (y1 - y0) * 0.24
-		acc.w_quad(a + cx.dir * 0.35 + loff, b - cx.dir * 0.35 + loff, y0 + pad, y1 - pad, cx.nrm, cx.u0, cx.u0 + float(cx.cells), lc, lc, true, false)
-	var span := minf(cx.ln - 1.2, 9.0)
-	if span >= 2.4 and _bh(hs, 71) < 0.65:
-		var cnt := clampi(roundi(span), 2, 9)
-		var step := span / float(cnt)
-		var start := cx.ln * 0.5 - span * 0.5
-		var c1: Color = _pick(AWNING_COLS, hs >> 8)
-		var c2 := AWNING_LIGHT if _bh(hs, 73) < 0.55 else c1
-		var yt := lo + fh * 0.7
-		var yb := lo + fh * 0.52
-		for k in cnt:
-			var col := _shade(c1 if k % 2 == 0 else c2, cx.shade, 1.0)
-			var a0 := cx.p0 + cx.dir * (start + float(k) * step)
-			var a1 := cx.p0 + cx.dir * (start + float(k + 1) * step)
-			var f0 := a0 + cx.nrm2
-			var f1 := a1 + cx.nrm2
-			acc.r_pitch_tri(_v3(a0, yt), _v3(a1, yt), _v3(f1, yb), col, cx.dir, cx.nrm2)
-			acc.r_pitch_tri(_v3(a0, yt), _v3(f1, yb), _v3(f0, yb), col, cx.dir, cx.nrm2)
-			acc.r_side(f0, f1, yb - 0.22, yb, cx.nrm, col)
-	BuildingVariety.shop_shutter(acc, cx)
-
-
-static func _deco_hall(acc: BldAcc, cx: BldCtx) -> void:
-	var hs := cx.hs
-	var off := cx.nrm2 * 0.05
-	if cx.i != cx.main_i and cx.ln >= 10.0 and _bh(hs, 310 + cx.i) < 0.16:
-		var gw := minf(cx.ln - 2.4, 3.0 + 2.0 * _bh(hs, 342))
-		var gs := 1.2 + (cx.ln - 2.4 - gw) * _bh(hs, 343 + cx.i)
-		_scribble(acc, cx, gs, gs + gw, cx.lo + 0.15, cx.lo + cx.fh * 0.5, 480 + cx.i * 12)
-	if _bh(hs, 79) < 0.4:
-		var bc := _shade(_pick(HALL_BANDS, hs >> 9), cx.shade, cx.seed_a)
-		var by := cx.wall_top - 0.3
-		acc.w_quad(cx.p0 + off, cx.p1 + off, by - 0.9, by, cx.nrm, cx.u0, cx.u0 + float(cx.cells), bc, bc, true, false)
-	if cx.i == cx.main_i and cx.ln >= 9.0 and _bh(hs, 78) < 0.6:
-		var cnt := clampi(int(cx.ln / 7.0), 1, 4)
-		var dc := _shade(_pick(DOCK_COLS, hs >> 10), cx.shade, 1.0)
-		var half := minf(1.6, cx.ln / float(cnt) * 0.3)
-		var top := minf(cx.lo + 3.2, cx.wall_top - 0.5)
-		var doff := cx.nrm2 * 0.06
-		for k in cnt:
-			var mid := cx.p0 + cx.dir * (cx.ln * (float(k) + 0.5) / float(cnt))
-			acc.w_quad(mid - cx.dir * half + doff, mid + cx.dir * half + doff, cx.lo, top, cx.nrm, 0.0, 1.0, dc, dc, true, false)
-
-
-static func _deco_barn(acc: BldAcc, cx: BldCtx) -> void:
-	if cx.i != cx.short_i or cx.ln < 4.0 or _bh(cx.hs, 80) > 0.75:
-		return
-	var half := minf(1.6, cx.ln * 0.3)
-	var top := minf(cx.lo + 3.3, cx.wall_top - 0.5)
-	var mid := (cx.p0 + cx.p1) * 0.5
-	var gc := _shade(Color(0.2, 0.14, 0.1) if _bh(cx.hs, 81) < 0.7 else Color(0.34, 0.12, 0.09), cx.shade, 1.0)
-	var off := cx.nrm2 * 0.05
-	if cx.fresh:
-		BuildingVariety.panel(acc, mid - cx.dir * half + off, mid + cx.dir * half + off, cx.lo, top, cx.nrm, gc.lightened(0.15), 4)
-	else:
-		acc.w_quad(mid - cx.dir * half + off, mid + cx.dir * half + off, cx.lo, top, cx.nrm, 0.0, 1.0, gc, gc, true, false)
-
-
 static func _downpipe(acc: BldAcc, wall_pt: Vector2, out: Vector2, y0: float, yo: float, gout: float, col: Color) -> void:
 	var perp := Vector2(-out.y, out.x)
 	acc.r_box(wall_pt + out * 0.07, perp, 0.04, 0.04, y0 + 0.18, yo - 0.08, col, col)
@@ -2102,115 +1728,11 @@ static func _downpipe(acc: BldAcc, wall_pt: Vector2, out: Vector2, y0: float, yo
 	acc.r_box(wall_pt + out * 0.15, out, 0.1, 0.04, y0, y0 + 0.2, col, col)
 
 
-static func _plinth_col(cx: BldCtx) -> Color:
-	var base := cx.wall_col
-	if _bh(cx.hs, 313) < 0.5:
-		base = base.lerp(Color(0.4, 0.39, 0.38), 0.55)
-	return _shade(base, cx.shade * 0.66, cx.seed_a)
-
-
-static func _window_clear(cx: BldCtx, s: float, half: float) -> bool:
-	var cell := cx.ln / float(cx.cells)
-	var c := (floorf(s / cell) + 0.5) * cell
-	return absf(s - c) - half > cell * 0.28
-
-
-static func _flower_boxes(acc: BldAcc, cx: BldCtx, floor_min: int, sill: float, av0: float, av1: float, salt: int) -> void:
-	var cnt := mini(2, cx.cells)
-	var prev_c := -1
-	var prev_f := -1
-	var cw := cx.ln / float(cx.cells)
-	for k in cnt:
-		var ci := clampi(int(_bh(cx.hs, salt + k) * float(cx.cells)), 0, cx.cells - 1)
-		var fl := mini(floor_min + int(_bh(cx.hs, salt + 2 + k) * float(cx.nf - floor_min)), cx.nf - 1)
-		if ci == prev_c and fl == prev_f:
-			continue
-		prev_c = ci
-		prev_f = fl
-		var along := cw * (float(ci) + 0.5)
-		if av0 >= 0.0 and along > av0 - 1.2 and along < av1 + 1.2:
-			continue
-		var mid := cx.p0 + cx.dir * along
-		var hx := minf(cw * 0.2, 0.62)
-		var ys := cx.lo + (float(fl) + sill) * cx.fh
-		var col := _shade(Color(0.36, 0.23, 0.15) if _bh(cx.hs, salt + 4) < 0.6 else Color(0.86, 0.85, 0.8), cx.shade, 1.0)
-		var green := Color(0.2, 0.34, 0.15)
-		acc.r_box(mid + cx.nrm2 * 0.14, cx.dir, hx, 0.13, ys - 0.2, ys + 0.06, col, green)
-		for j in 3:
-			var fc: Color = _pick(FLOWER_COLS, cx.hs >> (3 + j + k))
-			var fp := mid + cx.nrm2 * 0.14 + cx.dir * ((float(j) - 1.0) * hx * 0.62)
-			var fa := cx.dir * 0.09
-			var fb := cx.nrm2 * 0.09
-			acc.r_flat_quad(fp - fa - fb, fp + fa - fb, fp + fa + fb, fp - fa + fb, ys + 0.09, fc)
-
-
-static func _scribble(acc: BldAcc, cx: BldCtx, s0: float, s1: float, y0: float, y1: float, salt: int) -> void:
-	var base: Color = _pick(GRAF_COLS, cx.hs >> 5)
-	var alt: Color = _pick(GRAF_COLS, cx.hs >> 8)
-	var segs := 5
-	var prev := Vector2(s0, lerpf(y0, y1, _bh(cx.hs, salt)))
-	for j in segs:
-		var nx := Vector2(lerpf(s0, s1, float(j + 1) / float(segs)), lerpf(y0, y1, _bh(cx.hs, salt + 1 + j)))
-		for pass_i in 2:
-			var col: Color = base if pass_i == 0 else alt
-			var th := 0.075 if pass_i == 0 else 0.03
-			var off := cx.nrm2 * (0.06 + 0.01 * float(pass_i))
-			var a := cx.p0 + cx.dir * prev.x + off
-			var b := cx.p0 + cx.dir * nx.x + off
-			var c4 := Color(col.r * cx.shade, col.g * cx.shade, col.b * cx.shade, cx.seed_a)
-			var va := Vector3(a.x, prev.y - th, a.y)
-			var vb := Vector3(b.x, nx.y - th, b.y)
-			var vc := Vector3(b.x, nx.y + th, b.y)
-			var vd := Vector3(a.x, prev.y + th, a.y)
-			var ua := cx.u0 + prev.x * float(cx.cells) / cx.ln
-			var ub := cx.u0 + nx.x * float(cx.cells) / cx.ln
-			acc.w_vert(va, cx.nrm, ua, c4, true)
-			acc.w_vert(vb, cx.nrm, ub, c4, true)
-			acc.w_vert(vc, cx.nrm, ub, c4, true)
-			acc.w_vert(va, cx.nrm, ua, c4, true)
-			acc.w_vert(vc, cx.nrm, ub, c4, true)
-			acc.w_vert(vd, cx.nrm, ua, c4, true)
-		prev = nx
-
-
-static func _balcony(acc: BldAcc, mid: Vector2, dir: Vector2, out: Vector2, y: float, half_w: float, depth: float, style: int, slab: Color, front: Color) -> void:
-	var nrm := Vector3(out.x, 0.0, out.y)
-	var nl := Vector3(-dir.x, 0.0, -dir.y)
-	var nr := Vector3(dir.x, 0.0, dir.y)
-	var a0 := mid - dir * half_w
-	var a1 := mid + dir * half_w
-	var f2 := a0 + out * depth
-	var f3 := a1 + out * depth
-	acc.r_flat_quad(a0, a1, f3, f2, y, slab)
-	acc.r_side(f2, f3, y - 0.14, y + 0.04, nrm, slab)
-	match style:
-		1:
-			acc.r_side(f2, f3, y + 0.88, y + 0.98, nrm, front)
-			acc.r_side(f2, f3, y + 0.38, y + 0.44, nrm, front)
-			acc.r_side(a0, f2, y + 0.88, y + 0.98, nl, front)
-			acc.r_side(a1, f3, y + 0.88, y + 0.98, nr, front)
-		2, 3:
-			acc.r_side(f2, f3, y + 0.04, y + 0.95, nrm, front)
-			acc.r_side(a0, f2, y + 0.04, y + 0.95, nl, front)
-			acc.r_side(a1, f3, y + 0.04, y + 0.95, nr, front)
-		4:
-			acc.r_side(f2, f3, y + 0.9, y + 0.98, nrm, front)
-			acc.r_side(a0, f2, y + 0.9, y + 0.98, nl, front)
-			acc.r_side(a1, f3, y + 0.9, y + 0.98, nr, front)
-			acc.r_side(f2, f3, y + 0.08, y + 0.14, nrm, front)
-			acc.r_side(f2, f3, y + 0.46, y + 0.5, nrm, front)
-		5:
-			acc.r_side(f2, f3, y + 0.04, y + 1.95, nrm, front)
-			acc.r_side(a0, f2, y + 0.04, y + 1.95, nl, front)
-			acc.r_side(a1, f3, y + 0.04, y + 1.95, nr, front)
-		_:
-			acc.r_side(f2, f3, y + 0.04, y + 0.85, nrm, front)
-
-
 static func _enter_door(acc: BldAcc, cx: BldCtx, mid: Vector2) -> void:
 	var dark := _shade(Color(0.1, 0.09, 0.09), cx.shade, 1.0)
 	var doff := cx.nrm2 * 0.03
-	acc.w_quad(mid - cx.dir * 0.5 + doff, mid + cx.dir * 0.5 + doff, cx.lo, cx.lo + 2.1, cx.nrm, 0.0, 1.0, dark, dark, true, false)
+	var half := cx.dir * (InteriorLayout.DOOR_W * 0.5 - 0.05)
+	acc.w_quad(mid - half + doff, mid + half + doff, cx.lo, cx.lo + InteriorLayout.DOOR_H - 0.05, cx.nrm, 0.0, 1.0, dark, dark, true, false)
 	_door_steps(acc, cx, mid, 0.85)
 
 
@@ -2234,33 +1756,6 @@ static func _door_steps(acc: BldAcc, cx: BldCtx, mid: Vector2, half: float) -> v
 		var g_low := minf(g_mid, minf(acc.ground(tip + perp), acc.ground(tip - perp)))
 		acc.r_box_solid(c, cx.dir, half, depth * 0.5, g_low - 0.15, y_top, side, top)
 		dist += depth
-
-
-static func _porch(acc: BldAcc, cx: BldCtx, mid: Vector2) -> void:
-	var dir := cx.dir
-	var out := cx.nrm2
-	var lo := cx.lo
-	var post := Color(0.88, 0.87, 0.84)
-	var pb := minf(lo - 0.3, minf(acc.ground(mid + out * 0.9 + dir * 0.8), acc.ground(mid + out * 0.9 - dir * 0.8)) - 0.1)
-	acc.r_box(mid + out * 0.45, dir, 0.8, 0.45, pb, lo + 0.22, _shade(CAP_COL, 0.9, 1.0), CAP_COL)
-	if _bh(cx.hs, 57) < 0.5:
-		acc.r_box(mid + out * 0.6, dir, 1.1, 0.6, lo + 2.45, lo + 2.6, _shade(cx.roof_col, 0.85, 1.0), cx.roof_col)
-	else:
-		var w0 := mid - dir * 1.1
-		var w1 := mid + dir * 1.1
-		var f0 := w0 + out * 1.15
-		var f1 := w1 + out * 1.15
-		var rfp := mid + out * 1.15
-		var ey := lo + 2.4
-		var ry := lo + 3.0
-		acc.r_pitch_tri(_v3(w0, ey), _v3(f0, ey), _v3(rfp, ry), cx.roof_col, dir, out)
-		acc.r_pitch_tri(_v3(w0, ey), _v3(rfp, ry), _v3(mid, ry), cx.roof_col, dir, out)
-		acc.r_pitch_tri(_v3(w1, ey), _v3(f1, ey), _v3(rfp, ry), cx.roof_col, dir, out)
-		acc.r_pitch_tri(_v3(w1, ey), _v3(rfp, ry), _v3(mid, ry), cx.roof_col, dir, out)
-		acc.r_pitch_tri(_v3(f0, ey), _v3(f1, ey), _v3(rfp, ry), post, dir, out)
-	for si in 2:
-		var sg := 1.0 if si == 0 else -1.0
-		acc.r_box(mid + dir * (0.98 * sg) + out * 1.0, dir, 0.06, 0.06, lo, lo + 2.45, post, post)
 
 
 static func _ac_unit(acc: BldAcc, p: Vector2, dir: Vector2, out: Vector2, y: float) -> void:
@@ -2354,30 +1849,6 @@ static func _hall_roof(acc: BldAcc, cx: BldCtx, cen: Vector2, ux: Vector2, wx: V
 		var c := cen + ux * (hl * 0.7 * (_bh(hs, 131 + k) * 2.0 - 1.0)) + wx * (hw * 0.6 * (_bh(hs, 134 + k) * 2.0 - 1.0))
 		if cx.reserve_roof(c, Vector2(0.22, 0.22)):
 			acc.r_box(c, ux, 0.22, 0.22, cx.wall_top, cx.wall_top + 0.6 + 0.5 * _bh(hs, 137 + k), Color(0.6, 0.62, 0.64), Color(0.45, 0.46, 0.48))
-
-
-static func _house_roof_extras(acc: BldAcc, cx: BldCtx, cen: Vector2, ux: Vector2, wx: Vector2, hl: float, hw: float, ridge: float, rvar: int, gablet: bool, ov: float) -> void:
-	var hs := cx.hs
-	var eaves := cx.wall_top
-	if rvar == 5 or ridge - eaves < 0.8:
-		return
-	var gable_like := cx.pitched == 1 and rvar == 0
-	if not gablet and rvar == 0 and hw >= 3.4 and ridge - eaves >= 1.6 and _bh(hs, 44) < 0.25:
-		var hl2 := hw + hl * 0.7 if gable_like else hl
-		_add_dormers(acc, cx, cen, ux, wx, hl2, hw, eaves, ridge)
-	if gable_like or rvar == 3:
-		if _bh(hs, 69) < 0.6:
-			var gc: Color = _pick(GUTTER_COLS, hs >> 11)
-			var slope := (ridge - eaves) / hw
-			var yo := eaves - ov * slope
-			for si in 2:
-				var sg := 1.0 if si == 0 else -1.0
-				acc.r_box(cen + wx * sg * (hw + ov + 0.03), ux, hl + ov, 0.045, yo - 0.12, yo + 0.03, gc, gc)
-			var sx := 1.0 if _bh(hs, 300) < 0.5 else -1.0
-			var pcnt := 1 + (1 if _bh(hs, 301) < 0.5 else 0)
-			for pi in pcnt:
-				var sg := 1.0 if pi == 0 else -1.0
-				_downpipe(acc, cen + wx * sg * hw + ux * sx * sg * (hl - 0.15), wx * sg, cx.lo, yo, ov + 0.03, gc)
 
 
 static func _solar_on_roof(acc: BldAcc, cx: BldCtx, start: int, end: int, flat: bool) -> void:

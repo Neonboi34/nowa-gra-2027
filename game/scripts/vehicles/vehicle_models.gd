@@ -81,6 +81,10 @@ const LIVERIES := {
 }
 
 const PALETTES := {
+	"executive": [[22.0,Color("#272a32")],[16.0,Color("#414951")],[15.0,Color("#b4b8bc")],
+		[14.0,Color("#1e344e")],[12.0,Color("#f0eee7")],[7.0,Color("#5e2031")],[6.0,Color("#294943")]],
+	"city": [[14.0,Color("#c84232")],[12.0,Color("#506e89")],[11.0,Color("#efe5cd")],
+		[10.0,Color("#80a697")],[9.0,Color("#c99733")],[15.0,Color("#afb1b9")],[9.0,Color("#324352")]],
 	"modern": [[4.0, Color("#59747a")], [3.0, Color("#822e51")], [3.0, Color("#9bafa3")],
 		[14.0, Color(0.72, 0.73, 0.75)], [12.0, Color(0.28, 0.29, 0.31)], [15.0, Color(0.93, 0.93, 0.92)],
 		[12.0, Color(0.06, 0.06, 0.07)], [7.0, Color(0.55, 0.56, 0.58)], [8.0, Color(0.08, 0.14, 0.30)],
@@ -202,6 +206,7 @@ static func spec(id: String) -> Dictionary:
 			point[1] = minf(point[1], float(d["belt"]) + (0.24 if d["heavy"] else 0.14))
 	_variety(d)
 	_tune(d)
+	VehicleCharacter.apply(id, d)
 	if d["cat"] == "car" or d["cat"] == "van":
 		_size_road_body(d, 1.14 if d["cat"] == "car" else 1.07)
 	d["decals"] = (d["decals"] as Array) + _details(d)
@@ -432,7 +437,12 @@ static func _weighted(list: Array, rng: RandomNumberGenerator) -> Color:
 
 
 static func pick_color(sp: Dictionary, rng: RandomNumberGenerator) -> Color:
-	var c := _weighted(_pal(sp["palette"]), rng)
+	var palette: String = sp["palette"]
+	if sp["id"] in ["bawaria","trakt","stolica_gt","szlak_x","luk","perla"]:
+		palette = "executive"
+	elif sp["id"] in ["kropka","plus","kropla","tik","lipa","szostka","piatka"]:
+		palette = "city"
+	var c := _weighted(_pal(palette), rng)
 	var h := fposmod(c.h + rng.randf_range(-0.015, 0.015), 1.0)
 	var sat := clampf(c.s * rng.randf_range(0.9, 1.1), 0.0, 1.0)
 	var val := clampf(c.v * rng.randf_range(0.92, 1.06), 0.0, 1.0)
@@ -474,6 +484,14 @@ static func pick_wear(sp: Dictionary, rng: RandomNumberGenerator) -> Vector4:
 	else:
 		dirt = rng.randf_range(0.0, 0.25)
 		fade = rng.randf_range(0.0, 0.1)
+	var rural: bool = sp["id"] in ["pickup","step","odra","puszcza","tarpan","timber","tipper"] or sp["cat"] == "tractor"
+	if rural:
+		dirt = maxf(0.35, dirt)
+	else:
+		dirt *= 0.18
+	if sp["id"] in ["bawaria","trakt","stolica_gt","szlak_x","luk","morawa_rs"]:
+		fade *= 0.32
+		dirt *= 0.3
 	return Vector4(dirt, rust, fade, rng.randf() * 100.0)
 
 
@@ -2074,7 +2092,7 @@ static func _size_road_body(sp: Dictionary, k: float) -> void:
 static func _size_two_wheeler(sp: Dictionary) -> void:
 	var ride: Dictionary = sp["ride"]
 	var pedal: bool = ride["kind"] == "pedal"
-	var k := CharLook.VIS if pedal else 1.8
+	var k := CharLook.VIS
 	sp["visual_scale"] = k
 	ride["stem"] = float(ride["stem"]) * k
 	for key in ["L", "W", "body_h", "roof", "track", "cgf", "cgr", "cgh", "wr", "belt", "roof_w"]:
@@ -2384,6 +2402,20 @@ static func _door_lines(sp: Dictionary, blocks: Array, cabin: Dictionary, layout
 
 static func _face_lights(sp: Dictionary, blocks: Array, out: Array) -> void:
 	var lamps: Dictionary = sp["lamps"]
+	if sp["cat"] in ["truck","van","bus"] or sp["id"] == "pickup":
+		var heavy: bool = sp["cat"] == "truck"
+		var height := 1.07 if heavy else 0.83
+		var rear := _face(blocks, false, 0.0, height)
+		if not rear.is_empty() and float(rear["lim"]) > 0.42 and absf(float(rear["z"])-float(sp["L"])*0.5) < 0.09:
+			var z := float(rear["z"])
+			out.append(_pd("z",z+0.009,_prect(-0.31,height-0.09,0.31,height+0.09),"trim",false))
+			out.append(_pd("z",z+0.013,_prect(-0.29,height-0.073,0.29,height+0.073),"white",false))
+			out.append(_pd("z",z+0.017,_prect(-0.289,height-0.071,-0.239,height+0.071),"#285698",false))
+			for s: float in [-1.0,1.0]:
+				var x := s * minf(float(rear["lim"])-0.115,float(sp["W"])*0.39)
+				out.append(_pd("z",z+0.009,_prect(x-0.094,height-0.126,x+0.094,height+0.21),"trim",false))
+				out.append(_pd("z",z+0.013,_prect(x-0.075,height-0.104,x+0.075,height+0.097),"#ac2e38",false))
+				out.append(_pd("z",z+0.013,_prect(x-0.075,height+0.11,x+0.075,height+0.19),"amber",false))
 	for front in [true, false]:
 		var list: Array = lamps["head"] if front else lamps["tail"]
 		for lp: Array in list:

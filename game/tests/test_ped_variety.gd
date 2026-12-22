@@ -219,9 +219,12 @@ func _dog(scene: Node) -> void:
 			if i % 90 == 0:
 				var ang := rng.randf() * TAU
 				a.tgt = Vector2(a.home.x, a.home.y) + Vector2.from_angle(ang) * 9.0
-				a.alert = 3.0
+				a.goal = a.tgt
+				a.state = YardAnimalManager.State.WALK
+				a.want = 4.0
+				a.timer = 3.0
 				a.lie = 0.0
-			ym._update_dog(a, 1.0 / 60.0, FAR + Vector2(100.0, 100.0))
+			ym._update(a, 1.0 / 60.0, FAR + Vector2(100.0, 100.0))
 			var p := Vector2(a.pos.x, a.pos.z)
 			steps += 1
 			if Sight.inside_building(p) or absf(p.x - fence_at.x) < 0.12 and absf(p.y - fence_at.y) < 6.0:
@@ -316,20 +319,20 @@ func _accessories() -> void:
 	body.free()
 	var yard := YardAnimalManager.new()
 	yard._build_multimeshes()
-	for i in 4:
+	for kind: int in AnimalMeshes.SPEC:
 		var animal := YardAnimalManager.Animal.new()
-		animal.cat = i >= 2
-		animal.marking = i
+		animal.kind = kind
+		animal.cat = AnimalMeshes.is_cat(kind)
 		yard._animals.append(animal)
 	yard._flush()
 	var ok := true
-	for i in 4:
-		ok = ok and yard._mm[6 + i].visible_instance_count == 1
+	for i in AnimalMeshes.SPEC.size():
+		ok = ok and yard._bodies[i].visible_instance_count == 1 and yard._heads[i].visible_instance_count == 1
 	yard._animals.clear()
 	yard._flush()
-	for i in 4:
-		ok = ok and yard._mm[6 + i].visible_instance_count == 0
-	_check(ok, "dog spots, saddles, tabby and calico batches follow animal visibility")
+	for i in AnimalMeshes.SPEC.size():
+		ok = ok and yard._bodies[i].visible_instance_count == 0 and yard._heads[i].visible_instance_count == 0
+	_check(ok, "every animal breed batch follows animal visibility")
 	yard.free()
 
 

@@ -4,6 +4,9 @@ extends Node3D
 const Close := preload("res://scripts/combat/close_combat.gd")
 const MAX_DECALS := 90
 const IMPACT_MIN_SPEED := 2.5
+const ShotFx := preload("res://scripts/combat/shot_fx.gd")
+const PIERCE_REACH := 6.0
+const PIERCE_MASS := 60.0
 
 signal shot_fired(pos: Vector3)
 
@@ -22,9 +25,7 @@ var wrecks := 0
 
 var _tracer_mat: StandardMaterial3D
 var _flash_mat: StandardMaterial3D
-var _grenade_mesh: SphereMesh
-var _grenade_mat: StandardMaterial3D
-var _grenades: Array = []
+var effects: ShotFx
 var _decals: Array[Node3D] = []
 var _hit_cool: Dictionary = {}
 var _time := 0.0
@@ -125,11 +126,27 @@ func setup(p: Player, s: WorldStreamer, t: TrafficManager, pm: PedestrianManager
 	_flash_mat.albedo_color = Color(1.0, 0.75, 0.3, 0.9)
 	_flash_mat.albedo_texture = ProcTex.puff()
 	_flash_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	_grenade_mesh = SphereMesh.new()
-	_grenade_mesh.radius = 0.16
-	_grenade_mesh.height = 0.32
-	_grenade_mat = StandardMaterial3D.new()
-	_grenade_mat.albedo_color = Color(0.22, 0.28, 0.16)
+	shot_fx()
+
+
+func shot_fx() -> ShotFx:
+	if effects == null:
+		effects = ShotFx.new()
+		add_child(effects)
+	return effects
+
+
+func sound_space(pos: Vector3) -> String:
+	if InteriorState.active:
+		return "room"
+	var space := get_world_3d().direct_space_state
+	var walls := 0
+	for i in 8:
+		var dir := Vector3.FORWARD.rotated(Vector3.UP, TAU * i / 8.0)
+		var q := PhysicsRayQueryParameters3D.create(pos + Vector3.UP * 0.4, pos + Vector3.UP * 0.4 + dir * 18.0, 1)
+		if not space.intersect_ray(q).is_empty():
+			walls += 1
+	return "street" if walls >= 2 else "field"
 
 
 static func make_puddle() -> MeshInstance3D:
@@ -177,16 +194,16 @@ func fire(shooter: Node3D, origin: Vector3, dir2: Vector2, w: int, accuracy: flo
 	if not vis.is_finite():
 		vis = origin
 	var def := WeaponDefs.get_def(w)
+	var heavy := WeaponDefs.is_heavy(w)
 	var pellets: int = def["pellets"]
 	var spread: float = float(def["spread"]) * (2.0 - accuracy) + (1.0 - accuracy) * 0.12
 	var rng: float = range_override if range_override > 0.0 else def["range"]
-	var dmg: float = def["dmg"]
 	var knock: float = def["knock"]
 	var aim_offset := aim_at - origin
 	var base := Vector2(aim_offset.x, aim_offset.z).normalized() if aim_at.is_finite() else dir2.normalized()
 	var space := get_world_3d().direct_space_state
-	var ex := _excludes(shooter)
 	var by_player := shooter is Player
+	var struck := false
 	for i in pellets:
 		var a := _rng.randfn(0.0, spread * 0.5)
 		var d2 := base.rotated(a)
@@ -195,64 +212,114 @@ func fire(shooter: Node3D, origin: Vector3, dir2: Vector2, w: int, accuracy: flo
 		if aim_at.is_finite():
 			end.y += aim_offset.y * distance / maxf(Vector2(aim_offset.x, aim_offset.z).length(), 0.1)
 		else:
-			end.y = Terrain.height(end.x, end.z) + origin.y - Terrain.height(origin.x, origin.z)
-		var q := PhysicsRayQueryParameters3D.create(origin, end, 1 | 2 | 4 | 8 | 16)
-		q.exclude = ex
-		var hit := space.intersect_ray(q)
+			end.y = InteriorState.ground(end.x, end.z) + origin.y - InteriorState.ground(origin.x, origin.z)
+		var ex := _excludes(shooter)
+		var passed: Array[Node] = []
+		var dmg: float = def["dmg"]
+		var passes := 2 if heavy else 1
 		var hit_pos := end
-		var hit_t := 1.0
-		var collider: Object = null
-		if not hit.is_empty():
-			hit_pos = hit["position"]
-			collider = hit["collider"]
-			hit_t = origin.distance_to(hit_pos) / maxf(origin.distance_to(end), 0.01)
-		var ped := _ped_on_ray(origin, end, hit_t, shooter, aim_at.is_finite())
-		var rider_limit := hit_pos
-		if ped:
-			var ped_pos := ped.global_position
-			var ped_distance := Vector2(ped_pos.x - origin.x, ped_pos.z - origin.z).dot(d2)
-			rider_limit = origin.lerp(end, ped_distance / distance)
-		var rider_hit := _rider_on_ray(origin, end, rider_limit, shooter, team)
-		var info := {"source": shooter, "kind": "bullet", "from": origin, "push": Vector3(d2.x, 0, d2.y) * knock, "team": team}
-		if rider_hit:
-			hit_pos = rider_hit.rider.chest_position()
-			var thrown := rider_hit.knock_rider(0.0, origin)
-			if thrown:
-				thrown.call("take_damage", dmg, info)
-				_burst(hit_pos, Color(0.6, 0.05, 0.04), 10, 2.5)
-		elif ped:
-			hit_pos = ped.global_position + Vector3(0, 1.1 * CharLook.VIS, 0)
-			ped.take_damage(dmg, info)
-			_burst(hit_pos, Color(0.6, 0.05, 0.04), 10, 2.5)
-		elif collider and collider.has_method("take_damage"):
-			if collider is Vehicle:
-				collider.take_damage(dmg * 0.8, info)
-				_burst(hit_pos, Color(1.0, 0.85, 0.4), 6, 4.0)
-			elif collider is Fighter or collider is Player:
-				if not (team == "police" and collider is Fighter and (collider as Fighter).team == "police"):
-					var hit_damage := dmg
-					if collider is Player and shooter.is_in_group("mission") and Wanted.inst:
-						hit_damage *= Wanted.inst.director.dmg_mult()
-					collider.take_damage(hit_damage, info)
-					hit_pos.y = maxf(hit_pos.y, (collider as Node3D).global_position.y + 1.1 * CharLook.VIS)
+		while passes > 0:
+			passes -= 1
+			var q := PhysicsRayQueryParameters3D.create(origin, end, 1 | 2 | 4 | 8 | 16)
+			q.exclude = ex
+			var hit := space.intersect_ray(q)
+			hit_pos = end
+			var hit_t := 1.0
+			var collider: Object = null
+			if not hit.is_empty():
+				hit_pos = hit["position"]
+				collider = hit["collider"]
+				hit_t = origin.distance_to(hit_pos) / maxf(origin.distance_to(end), 0.01)
+			var ped := _ped_on_ray(origin, end, hit_t, shooter, aim_at.is_finite(), passed)
+			var rider_limit := hit_pos
+			if ped:
+				var ped_pos := ped.global_position
+				var ped_distance := Vector2(ped_pos.x - origin.x, ped_pos.z - origin.z).dot(d2)
+				rider_limit = origin.lerp(end, ped_distance / distance)
+			var rider_hit := _rider_on_ray(origin, end, rider_limit, shooter, team)
+			var info := {"source": shooter, "kind": "bullet", "from": origin, "push": Vector3(d2.x, 0, d2.y) * knock, "team": team}
+			var through := false
+			if rider_hit:
+				hit_pos = rider_hit.rider.chest_position()
+				var thrown := rider_hit.knock_rider(0.0, origin)
+				if thrown:
+					thrown.call("take_damage", dmg, info)
 					_burst(hit_pos, Color(0.6, 0.05, 0.04), 10, 2.5)
-			elif collider is PoliceHelicopter and team != "police":
-				(collider as PoliceHelicopter).take_damage(dmg, info)
-				_burst(hit_pos, Color(1.0, 0.85, 0.4), 6, 4.0)
-		elif collider:
-			_burst(hit_pos, Color(0.85, 0.8, 0.7), 5, 3.0)
-			if _rng.randf() < 0.25:
-				Sfx.play_at("ricochet", hit_pos, -8.0)
-		elif Terrain.has_water() and Terrain.water_depth(hit_pos.x, hit_pos.z) > 0.15:
-			Splash.burst(hit_pos.x, hit_pos.z, Splash.Kind.SPLASH, 0.5)
+					struck = true
+			elif ped:
+				hit_pos = ped.global_position + Vector3(0, 1.1 * CharLook.VIS, 0)
+				ped.take_damage(dmg, info)
+				_burst(hit_pos, Color(0.6, 0.05, 0.04), 24 if heavy else 10, 4.5 if heavy else 2.5)
+				struck = true
+				passed.append(ped)
+				through = true
+				end = origin.lerp(end, minf(1.0, (origin.distance_to(ped.global_position) + PIERCE_REACH) / distance))
+				dmg *= 0.6
+			elif collider and collider.has_method("take_damage"):
+				if collider is Vehicle:
+					collider.take_damage(float(def.get("car_dmg", dmg * 0.8)), info)
+					_impact("spark", hit_pos, d2, heavy)
+					struck = true
+				elif collider is Fighter or collider is Player:
+					if not (team == "police" and collider is Fighter and (collider as Fighter).team == "police"):
+						var hit_damage := dmg
+						if collider is Player and shooter.is_in_group("mission") and Wanted.inst:
+							hit_damage *= Wanted.inst.director.dmg_mult()
+						collider.take_damage(hit_damage, info)
+						hit_pos.y = maxf(hit_pos.y, (collider as Node3D).global_position.y + 1.1 * CharLook.VIS)
+						_burst(hit_pos, Color(0.6, 0.05, 0.04), 24 if heavy else 10, 4.5 if heavy else 2.5)
+						struck = true
+						if collider is Fighter:
+							ex.append((collider as Fighter).get_rid())
+							through = true
+							end = origin.lerp(end, minf(1.0, (origin.distance_to(hit_pos) + PIERCE_REACH) / distance))
+							dmg *= 0.6
+				elif collider is PoliceHelicopter and team != "police":
+					(collider as PoliceHelicopter).take_damage(dmg, info)
+					_impact("spark", hit_pos, d2, heavy)
+					struck = true
+			elif collider is RigidBody3D and heavy and (collider as RigidBody3D).mass <= PIERCE_MASS:
+				var body := collider as RigidBody3D
+				body.apply_impulse(Vector3(d2.x, 0.25, d2.y) * minf(body.mass * knock, 90.0), hit_pos - body.global_position)
+				_impact("splinter", hit_pos, d2, heavy)
+				ex.append(body.get_rid())
+				through = true
+			elif collider:
+				_impact("wall", hit_pos, d2, heavy)
+				if _rng.randf() < 0.25:
+					Sfx.play_at("ricochet", hit_pos, -8.0)
+			elif not InteriorState.active and Terrain.has_water() and Terrain.water_depth(hit_pos.x, hit_pos.z) > 0.15:
+				Splash.burst(hit_pos.x, hit_pos.z, Splash.Kind.SPLASH, 0.5)
+			if not through:
+				break
 		if by_player and i == 0:
 			_alert_targets(origin, hit_pos)
-		_tracer(vis, hit_pos)
-	_flash(vis)
-	Sfx.play_at(String(def["sound"]), origin, 0.0 if by_player else -3.0)
-	noise(origin, float(def["noise"]), shooter)
+		_tracer(vis, hit_pos, 0.025 if heavy else 0.05)
+	if heavy:
+		var forward := Vector3(base.x, 0, base.y)
+		var barrel := Callable()
+		if by_player:
+			barrel = (shooter as Player).rifle.muzzle
+		shot_fx().shot(vis, forward, barrel)
+		Sfx.shot(origin, sound_space(origin))
+		if by_player and struck:
+			shot_fx().hit_stop()
+		noise(origin, float(def["noise"]), shooter, CharEvents.Kind.GUNSHOT)
+	else:
+		_flash(vis)
+		Sfx.play_at(String(def["sound"]), origin, 0.0 if by_player else -3.0)
+		noise(origin, float(def["noise"]), shooter)
 	if by_player:
 		Wanted.crime_at(0.25, origin)
+
+
+func _impact(kind: String, at: Vector3, d2: Vector2, heavy: bool) -> void:
+	if heavy:
+		shot_fx().puff(kind, at, Vector3(-d2.x, 0.45, -d2.y))
+	elif kind == "spark":
+		_burst(at, Color(1.0, 0.85, 0.4), 6, 4.0)
+	else:
+		_burst(at, Color(0.85, 0.8, 0.7), 5, 3.0)
 
 
 func _rider_on_ray(origin: Vector3, end: Vector3, limit: Vector3, shooter: Node, team: String) -> Vehicle:
@@ -277,7 +344,7 @@ func _rider_on_ray(origin: Vector3, end: Vector3, limit: Vector3, shooter: Node,
 	return best
 
 
-func _ped_on_ray(a: Vector3, b: Vector3, max_t: float, shooter: Node, check_height: bool) -> Pedestrian:
+func _ped_on_ray(a: Vector3, b: Vector3, max_t: float, shooter: Node, check_height: bool, skip: Array[Node] = []) -> Pedestrian:
 	var a2 := Vector2(a.x, a.z)
 	var ab := Vector2(b.x, b.z) - a2
 	var l2 := ab.length_squared()
@@ -287,7 +354,7 @@ func _ped_on_ray(a: Vector3, b: Vector3, max_t: float, shooter: Node, check_heig
 	var best_t := max_t
 	for n in get_tree().get_nodes_in_group("pedestrians"):
 		var ped := n as Pedestrian
-		if ped == shooter or ped.state == Pedestrian.State.DOWN:
+		if ped == shooter or skip.has(ped) or ped.state == Pedestrian.State.DOWN:
 			continue
 		var p := ped.pos2() - a2
 		var t := p.dot(ab) / l2
@@ -398,31 +465,17 @@ func investigate_noise(pos: Vector3, radius: float, source: Node = null) -> void
 			(car.driver as PoliceDriver).hear(pos)
 
 
-func noise(pos: Vector3, radius: float, source: Node = null) -> void:
+func noise(pos: Vector3, radius: float, source: Node = null, kind := -1) -> void:
 	investigate_noise(pos, radius, source)
 	for v in Vehicle.all:
 		var driver := v.driver as TrafficDriver
 		if driver and not driver is PoliceDriver and not v.police and not v.wrecked and v.global_position.distance_squared_to(pos) <= 900.0:
 			driver.response.gunfire(driver, pos)
-	CharEvents.emit(pos, radius * 1.3, CharEvents.Kind.EXPLOSION if radius >= 60.0 else CharEvents.Kind.GUNSHOT)
+	if kind < 0:
+		kind = CharEvents.Kind.EXPLOSION if radius >= 60.0 else CharEvents.Kind.GUNSHOT
+	CharEvents.emit(pos, radius * 1.3, kind)
 	if pedestrians and radius > 6.0:
 		pedestrians.panic_around(Vector2(pos.x, pos.z), radius, 7.0)
-
-
-func throw_grenade(shooter: Node3D, from: Vector3, to: Vector3) -> void:
-	var d := Vector3(to.x - from.x, 0, to.z - from.z)
-	if d.length() > 18.0:
-		d = d.normalized() * 18.0
-	var target := from + d
-	target.y = Terrain.height(target.x, target.z) + 0.2
-	var mi := MeshInstance3D.new()
-	mi.mesh = _grenade_mesh
-	mi.material_override = _grenade_mat
-	add_child(mi)
-	mi.global_position = from
-	var flight := clampf(d.length() / 13.0, 0.25, 1.4)
-	_grenades.append({"node": mi, "from": from, "to": target, "t": 0.0, "flight": flight, "fuse": 2.2, "source": shooter})
-	Sfx.play_at("throw", from, -6.0)
 
 
 func explode(pos: Vector3, radius: float, dmg: float, source: Node) -> void:
@@ -488,31 +541,7 @@ func _combat_step(delta: float) -> void:
 	if honking and not _horn_on:
 		investigate_noise(player.vehicle.global_position, 20.0)
 	_horn_on = honking
-	_tick_grenades(delta)
 	_run_over_checks()
-
-
-func _tick_grenades(delta: float) -> void:
-	var i := 0
-	while i < _grenades.size():
-		var g: Dictionary = _grenades[i]
-		var node: MeshInstance3D = g["node"]
-		g["t"] = float(g["t"]) + delta
-		g["fuse"] = float(g["fuse"]) - delta
-		var k := minf(float(g["t"]) / float(g["flight"]), 1.0)
-		var from: Vector3 = g["from"]
-		var to: Vector3 = g["to"]
-		var p := from.lerp(to, k)
-		p.y = lerpf(from.y, to.y, k) + sin(k * PI) * maxf(from.distance_to(to) * 0.3, 1.0)
-		node.global_position = p
-		node.rotation.x += delta * 12.0
-		if float(g["fuse"]) <= 0.0:
-			var src: Variant = g["source"]
-			explode(Terrain.at(p, 0.3), 7.0, 130.0, src as Node if is_instance_valid(src) else null)
-			node.queue_free()
-			_grenades.remove_at(i)
-			continue
-		i += 1
 
 
 func _run_over_checks() -> void:
@@ -535,7 +564,9 @@ func _run_over_checks() -> void:
 		for a in actors:
 			var act := a as Node3D
 			var ap := act.global_position
-			if absf(ap.x - vp.x) > reach or absf(ap.z - vp.z) > reach:
+			if absf(ap.x - vp.x) > reach or absf(ap.z - vp.z) > reach or absf(ap.y - vp.y) > 2.5:
+				continue
+			if act is Player and (act as Player).in_train():
 				continue
 			var local := v.global_transform.affine_inverse() * ap
 			if absf(local.x) > v.width * 0.5 + 0.35 or absf(local.z) > v.length * 0.5 + 0.35:
@@ -629,7 +660,7 @@ func _react(car: Vehicle, other: Vehicle, dv: float) -> void:
 
 func _road_rage_driver(spot: Vector3, line: String) -> Fighter:
 	var r := _rng.randi_range(0, 9)
-	var w := WeaponDefs.FISTS if r < 6 else (WeaponDefs.BAT if r < 9 else WeaponDefs.PISTOL)
+	var w := WeaponDefs.FISTS if r < 9 else WeaponDefs.PISTOL
 	var f := spawn_fighter("rage", spot, w, 60.0, 0.0)
 	f.give_up = 25.0
 	f.speed = 5.2
@@ -673,18 +704,15 @@ func clear_police() -> void:
 	for n in get_tree().get_nodes_in_group("fighters"):
 		if not n.is_in_group("mission"):
 			n.queue_free()
-	for g in _grenades:
-		(g["node"] as Node).queue_free()
-	_grenades.clear()
 
 
-func _tracer(a: Vector3, b: Vector3) -> void:
+func _tracer(a: Vector3, b: Vector3, width: float) -> void:
 	var len_ab := a.distance_to(b)
 	if len_ab < 0.3:
 		return
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
-	bm.size = Vector3(0.05, 0.05, len_ab)
+	bm.size = Vector3(width, width, len_ab)
 	mi.mesh = bm
 	mi.material_override = _tracer_mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

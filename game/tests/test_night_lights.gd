@@ -123,7 +123,7 @@ func _run() -> void:
 				var normals: PackedVector3Array = ground["curb"][Mesh.ARRAY_NORMAL]
 				curb_count += normals.size()
 				for n in normals:
-					normals_ok = normals_ok and n.is_finite() and n.y > 0.999 and n.is_normalized()
+					normals_ok = normals_ok and n.is_finite() and n.y > 0.94 and n.is_normalized()
 			var pools: Array = built["window_pools"]
 			if pools.is_empty():
 				continue
@@ -135,7 +135,7 @@ func _run() -> void:
 			for i in range(0, centers.size(), POOL_VERTICES):
 				var outward := Vector2.from_angle(directions[i].x)
 				pools_ok = _has_lit_window(built["walls"], centers[i], outward, colors[i].r > 0.5) and pools_ok
-	_check(normals_ok and curb_count > 0, "%d flat test-world curb normals are unit length and point up" % curb_count)
+	_check(normals_ok and curb_count > 0, "%d test-world curb normals are unit length and point up on graded roads" % curb_count)
 	_check(pools_ok and count > 0, "%d test-world pools match outward-facing lit facade cells and their tint" % count)
 	streamer.free()
 	print("PASS night_lights" if failures == 0 else "FAIL night_lights (%d)" % failures)

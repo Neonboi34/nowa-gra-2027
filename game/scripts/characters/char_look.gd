@@ -30,7 +30,10 @@ const TROUSERS := [
 	Color(0.24, 0.36, 0.56), Color(0.52, 0.48, 0.42), Color(0.36, 0.26, 0.18),
 ]
 const SHOES := [Color(0.08, 0.07, 0.07), Color(0.3, 0.2, 0.12), Color(0.85, 0.85, 0.82), Color(0.2, 0.2, 0.24)]
-const VIS := 1.6
+const VIS := 1.45
+const EXTRA_OPEN := 1
+const EXTRA_SCARF := 2
+const EXTRA_ROLLED := 4
 const GAIT_CAD := 0.5
 
 const YOUNG := [Color("ba5160"), Color("327995"), Color("cb823d"), Color("6774ae"), Color("39917e")]
@@ -77,6 +80,8 @@ var nervous := 0.3
 var friendly := 0.5
 var asym := 0.0
 var pace := 1.0
+var face := 0
+var extra := 0
 
 
 static func _pick(rng: RandomNumberGenerator, arr: Array) -> Color:
@@ -149,6 +154,11 @@ static func random(rng: RandomNumberGenerator, winter: bool = GameDate.season_in
 	elif rng.randf() < 0.2:
 		l.posture = 0.85
 	l.stride *= 1.0 - 0.1 * l.belly
+	if l.age < 0.14 and stature >= 0.05 and stature <= 0.95:
+		l.height = _q(l.height * 0.91, 0.04)
+		l.limbs = minf(l.limbs, 0.92)
+		l.belly = minf(l.belly, 0.25)
+		l.beard = Beard.NONE
 	l.derive_traits()
 	return l
 
@@ -266,6 +276,7 @@ static func uniform(jacket_col: Color, cap_col: Color, rng: RandomNumberGenerato
 		l.hair_style = Hair.SHORT
 	l.posture = absf(l.posture) * 0.6 + 0.2
 	l.derive_traits()
+	l.extra = 0
 	return l
 
 
@@ -293,10 +304,20 @@ static func hero() -> CharLook:
 	l.nervous = 0.2
 	l.friendly = 0.5
 	l.asym = 0.03
+	l.extra = EXTRA_OPEN
 	return l
 
 
 func derive_traits() -> void:
+	var f := hash("%.3f|%.3f|%.3f|%s|%s|%s" % [height, age, shoulders, jacket.to_html(false), hair.to_html(false), skin.to_html(false)])
+	face = f % 6
+	extra = 0
+	if (f >> 4) % 5 < 2:
+		extra |= EXTRA_OPEN
+	if (f >> 8) % 7 == 0 and outfit not in [Outfit.TANK, Outfit.DRESS]:
+		extra |= EXTRA_SCARF
+	if (f >> 12) % 4 == 0 and outfit in [Outfit.BASIC, Outfit.KNIT, Outfit.APRON, Outfit.WORK]:
+		extra |= EXTRA_ROLLED
 	var h := hash("%s|%.2f|%.2f|%.2f|%.2f" % [key(), stride, arm_swing, energy, posture])
 	asym = (float(h & 0xff) / 255.0 - 0.5) * 0.24
 	pace = 0.92 + float((h >> 8) & 0xff) / 255.0 * 0.16
@@ -308,7 +329,7 @@ func body_scale() -> float:
 
 
 func key() -> String:
-	return ("%d_%d_%d_%d_%d_%d_" % [outfit, carry, foot, beard, specs, int(shorts)]) + "%d_%d_%d_%s_%.2f_%.4f_%.4f_%.2f_%.2f_%.2f_%d_%s_%s_%s_%s_%s_%s_%d_%d_%s" % [int(fem), lower, int(bag), bag_color.to_html(false),
+	return ("%d_%d_%d_%d_%d_%d_%d_%d_%d_%d_" % [outfit, carry, foot, beard, specs, int(shorts), face, extra, int(age < 0.14), int(age > 0.72)]) + "%d_%d_%d_%s_%.2f_%.4f_%.4f_%.2f_%.2f_%.2f_%d_%s_%s_%s_%s_%s_%s_%d_%d_%s" % [int(fem), lower, int(bag), bag_color.to_html(false),
 		height, shoulders, hips, limbs, belly, head_size, hair_style,
 		skin.to_html(false), hair.to_html(false), jacket.to_html(false), trousers.to_html(false),
 		shoes.to_html(false), hat.to_html(false), int(short_sleeves), int(backpack), pack_color.to_html(false)]

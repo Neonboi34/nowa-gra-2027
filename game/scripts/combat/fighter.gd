@@ -255,14 +255,9 @@ func _ready() -> void:
 	body.settled.connect(_on_body_settled)
 	if WeaponDefs.kind_of(weapon) != WeaponDefs.Kind.MELEE:
 		_gun = MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3(0.09, 0.09, 0.55 if weapon == WeaponDefs.PISTOL else 0.85)
-		_gun.mesh = bm
-		var m := StandardMaterial3D.new()
-		m.albedo_color = Color(0.08, 0.08, 0.09)
-		_gun.material_override = m
-		_gun.rotation_degrees = Vector3(90, 0, 0)
-		_gun.position = Vector3(0, -bm.size.z * 0.32, -0.02) * CharLook.VIS
+		_gun.mesh = RifleMesh.sidearm(weapon != WeaponDefs.PISTOL)
+		_gun.rotation_degrees = Vector3(-90, 0, 0)
+		_gun.position = Vector3(0, -0.09, -0.01) * CharLook.VIS
 		_gun.scale = Vector3.ONE * CharLook.VIS
 		body.hand_r().add_child(_gun)
 	_bubble = Label3D.new()
@@ -381,9 +376,7 @@ func _die(push: Vector3, kind := "") -> void:
 	CharEvents.emit(global_position, 24.0, CharEvents.Kind.SCREAM, 1.0)
 	Sfx.play_at("splat", global_position, -4.0)
 	if Pickups.inst:
-		if WeaponDefs.kind_of(weapon) == WeaponDefs.Kind.GUN and _rng.randf() < 0.7:
-			Pickups.inst.drop_weapon(global_position, weapon, maxi(mag, 6))
-		elif team != "police":
+		if team != "police":
 			Pickups.inst.drop_cash(global_position, _rng.randi_range(10, 60))
 	if Combat.inst:
 		Combat.inst.kills += 1
@@ -476,7 +469,7 @@ func _fighter_step(delta: float) -> void:
 		body.set_aim(false)
 		body.set_crouch(0.0)
 		body.set_mood(0.0, 0.5 if team == "rage" and give_up > 0.0 else 0.05, 0.0)
-		if is_instance_valid(return_driver) and _home_ready(24.0) and return_driver.vehicle == home_car and home_car.linear_velocity.length() < 1.0:
+		if is_instance_valid(return_driver) and _home_ready(60.0) and return_driver.vehicle == home_car and home_car.linear_velocity.length() < 1.0:
 			_board_walk(delta, 0.55)
 			return
 		if team == "police" and _home_ready(60.0):
@@ -716,7 +709,7 @@ func _shoot(dir: Vector3, in_car: bool, pl: Player) -> void:
 	body.recoil(0.15 + float(def["knock"]) * 0.06)
 	var vis := muzzle
 	if _gun:
-		vis = body.hand_r().global_position + dir * (_gun.mesh as BoxMesh).size.z * 0.6 * CharLook.VIS
+		vis = body.hand_r().global_position + dir * (0.2 if weapon == WeaponDefs.PISTOL else 0.6) * CharLook.VIS
 	Combat.inst.fire(self, muzzle, Vector2(dir.x, dir.z), weapon, acc, team, vis)
 	mag -= 1
 	_cd = float(def["rate"]) * _rng.randf_range(1.4, 2.2)

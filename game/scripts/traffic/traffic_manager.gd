@@ -3,6 +3,7 @@ extends Node3D
 
 signal car_spawned(v: Vehicle)
 
+const FILL_GAP := 18.0
 const MAST_MIN_W := 9.0
 const LAMP_COLORS := [Color(0.25, 1.0, 0.35), Color(1.0, 0.78, 0.1), Color(1.0, 0.15, 0.1)]
 
@@ -14,7 +15,7 @@ var time := 0.0
 var cars: Array = []
 var obstacles: Array = []
 var reservations: Dictionary = {}
-var max_cars := 48
+var max_cars := 34
 var spawn_max := 175.0
 var despawn_dist := 240.0
 var enabled := true
@@ -31,8 +32,11 @@ var offscreen_despawns := 0
 
 var _rng := RandomNumberGenerator.new()
 var _mix := TrafficMix.new()
+var _zones: Array = []
+var _near_cls: PackedStringArray = []
 var _patrols: Array = []
 var _tick := 0.0
+var _fill := ArrivalFill.new()
 var _obs_tick := 0.0
 var _seed := 1
 var _lights: Dictionary = {}
@@ -64,6 +68,7 @@ func setup(s: WorldStreamer, focus_node: Node3D, cam: Camera3D) -> void:
 	net.setup(s.roads)
 	net.turns.start_warm(s.roads)
 	_mix.setup(s.region)
+	_zones = s.region.get("road_zones", [])
 	_rng.seed = 7027
 	_post_mat = StandardMaterial3D.new()
 	_post_mat.vertex_color_use_as_albedo = true
@@ -145,26 +150,20 @@ func pedestrian_density_at(p: Vector2) -> float:
 	return _mix.pedestrian_density(p)
 
 
-func density_at(p: Vector2) -> float:
-	var best := 0.7
-	for c in streamer.region.get("centers", []):
-		var cp := Vector2(c["pos"][0], c["pos"][1])
-		var core: float = c["core"]
-		var reach := core * 1.6
-		var d := cp.distance_to(p)
-		if d >= reach:
-			continue
-		var t := 1.0 - d / reach
-		var k := 1.0
-		match String(c["kind"]):
-			"city":
-				k = 1.0 + 1.7 * t
-			"town":
-				k = 0.9 + 0.8 * t
-			_:
-				k = 0.8 + 0.4 * t
-		best = maxf(best, k)
-	return best
+func profile_at(p: Vector2, road_class := "tertiary") -> RoadProfile:
+	return RoadProfile.resolve(_mix, _zones, p, road_class)
+
+
+func road_class_at(p: Vector2) -> String:
+	var rd := streamer.nearest_road(Vector3(p.x, 0, p.y), 60.0)
+	return "tertiary" if rd.is_empty() else String(rd["edge"]["cls"])
+
+
+func lane_limit(lane: int, boldness: float) -> float:
+	var ei := lane >> 1
+	var pts: PackedVector2Array = net.edge_pts[ei]
+	var cls := String(net.edges[ei]["cls"])
+	return profile_at(pts[pts.size() / 2], cls).driver_limit(cls, boldness)
 
 
 func _off_road(p: Vector2, push: Vector2) -> Vector2:
@@ -218,12 +217,15 @@ func _refresh_near(fp: Vector2) -> void:
 				if pts[i].distance_to(fp) < 150.0:
 					road_m += pts[i].distance_to(pts[i + 1])
 	net.turns.request_warm(_near)
-	var k := density_at(fp) * (1.0 - 0.45 * Atmosphere.night) * (1.0 - 0.15 * Atmosphere.rain)
-	_target = clampi(int(road_m / 45.0 * k), 3, max_cars)
+	var cls := road_class_at(fp)
+	var k := RoadProfile.blended_density(_mix, _zones, fp, cls, Atmosphere.night) * (1.0 - 0.15 * Atmosphere.rain)
+	var profile := profile_at(fp, cls)
+	_target = mini(maxi(int(road_m / 45.0 * k), 1 if profile.name == "WILD" else 2), max_cars)
 
 
 func _spawn_some() -> void:
 	var fp := _focus_pos()
+	var filling := _fill.step(fp, 0.35, streamer.is_area_loaded(focus.global_position))
 	_refresh_near(fp)
 	var target := _target
 	var active := 0
@@ -236,9 +238,11 @@ func _spawn_some() -> void:
 	if near.is_empty():
 		return
 	var vr := _view_radius()
+	if filling:
+		vr = FILL_GAP
 	var spawned := 0
 	for attempt in 24:
-		if spawned >= 3 or active + spawned >= target:
+		if spawned >= (1 if filling else 3) or active + spawned >= target:
 			break
 		var ei: int = near[_rng.randi() % near.size()]
 		if not net.turns.ready(ei) and active * 3 > target:
@@ -258,10 +262,16 @@ func _spawn_some() -> void:
 		var dist := p.distance_to(fp)
 		if dist < vr or dist > spawn_max:
 			continue
-		if _occupied(p, 28.0):
+		var cls := String(net.edges[ei]["cls"])
+		var profile := profile_at(p, cls)
+		if _occupied(p, profile.spacing):
 			continue
 		if _spawn_car(lane, d, p, (sub[sub.size() - 1] - p).normalized()):
 			spawned += 1
+			if _rng.randf() < profile.group and d > 26.0:
+				var back := RoadNetwork.sub_line(pts, d - 20.0, d - 18.0)
+				if back[0].distance_to(fp) >= vr and _spawn_car(lane, d - 20.0, back[0], (back[back.size() - 1] - back[0]).normalized(), 13.0):
+					spawned += 1
 
 
 func _occupied(p: Vector2, r: float) -> bool:
@@ -282,10 +292,11 @@ func _patrol_ok() -> bool:
 	return _patrols.size() < 2
 
 
-func _spawn_car(lane: int, d: float, p: Vector2, dir: Vector2) -> bool:
+func _spawn_car(lane: int, d: float, p: Vector2, dir: Vector2, room := 0.0) -> bool:
 	var e: Dictionary = net.edges[lane >> 1]
 	var lane_w := float(e["w"]) if int(e.get("ow", 0)) != 0 else float(e["w"]) * 0.5
-	var area := _mix.area_at(p)
+	var profile := profile_at(p, String(e["cls"]))
+	var area := profile.table
 	var town := _mix.town_at(p)
 	var riders := LookPool.available(LookPool.Mode.RANDOM)
 	var pk: Dictionary = {}
@@ -297,7 +308,8 @@ func _spawn_car(lane: int, d: float, p: Vector2, dir: Vector2) -> bool:
 		pk = {"model": "klin", "livery": "", "role": "traffic"}
 	var police: bool = pk["role"] == "police"
 	var model: String = pk["model"] if not police else "morawa"
-	if _occupied(p, 28.0 + float(VehicleModels.spec(model)["L"]) * 0.5):
+	var clear := room if room > 0.0 else profile.spacing
+	if _occupied(p, clear + float(VehicleModels.spec(model)["L"]) * 0.5):
 		return false
 	_seed += 1
 	var car: Vehicle
@@ -325,7 +337,7 @@ func _spawn_car(lane: int, d: float, p: Vector2, dir: Vector2) -> bool:
 		car.siren = true
 		drv.aggression *= 1.3
 	car.driver = drv
-	var v0 := minf(minf(net.speed_of(lane >> 1) * 0.6, 8.0), car.ai_vmax)
+	var v0 := minf(minf(drv.speed_limit_of(lane) * 0.6, 12.0), car.ai_vmax)
 	car.linear_velocity = Vector3(dir.x, 0, dir.y) * v0
 	cars.append(car)
 	obstacles.append(car)
@@ -650,8 +662,10 @@ func reserve(node: int, drv: Object, h: Vector2, minor: bool, patience := 0.0) -
 	var holders: Array = reservations.get(node, [])
 	var alive := []
 	for hd in holders:
+		if not is_instance_valid(hd[0]):
+			continue
 		var od: Object = hd[0]
-		if not is_instance_valid(od) or not od.enabled or od.vehicle == null:
+		if not od.enabled or not is_instance_valid(od.vehicle):
 			continue
 		var op := Vector2(od.vehicle.global_position.x, od.vehicle.global_position.z)
 		if op.distance_to(np) > 40.0:
