@@ -301,7 +301,7 @@ static func build(data: Dictionary, splat: Image, origin: Array) -> Dictionary:
 									var wv := wf
 									if near_wall and k4 > 0.45:
 										wv = 0.8 + 0.19 * k1
-									_add(bufs, counts, tab, weed_t, k2, x, y, z, yi + 11, 0.9 + 0.5 * k1, 0.9 + 0.5 * k4, wv)
+									_add(bufs, counts, tab, weed_t, k2, x, y, z, yi + 11, 0.55 + 0.35 * k1, 0.65 + 0.4 * k4, wv)
 								elif bank and k3 < 0.7:
 									_add(bufs, counts, tab, sedge_t, k2, x, y, z, yi + 5, 0.9 + 0.5 * k1, 0.9 + 0.5 * k4, k4)
 								elif bank and k3 < 0.82:
@@ -313,7 +313,7 @@ static func build(data: Dictionary, splat: Image, origin: Array) -> Dictionary:
 							elif w > 0.5 and k3 > 0.96:
 								_add(bufs, counts, tab, shrub_t, k4, x, y, z, yi, 0.8 + 0.7 * k1, 0.7 + 0.6 * k2, k2)
 							if pf > 0.1 and k4 < (pf - 0.1) * 1.8:
-								_flower(bufs, counts, tab, x, y, z, yi, k1, k2, k3)
+								_flower(bufs, counts, tab, x, y, z, yi, k1, k2, k3, blk, mn)
 						elif cls == 1:
 							if (near or field_edge) and roll < 0.85:
 								var y1 := Terrain.height(ox + x, oz + z) - 0.02
@@ -322,14 +322,14 @@ static func build(data: Dictionary, splat: Image, origin: Array) -> Dictionary:
 								else:
 									_add(bufs, counts, tab, short_t, k2, x, y1, z, yi, big, 0.8 + 0.5 * k2, k4)
 								if k3 < 0.1:
-									_add(bufs, counts, tab, weed_t, k2, x, y1, z, yi + 11, 0.9 + 0.5 * k1, 0.9 + 0.5 * k4, wf)
+									_add(bufs, counts, tab, weed_t, k2, x, y1, z, yi + 11, 0.55 + 0.35 * k1, 0.65 + 0.4 * k4, wf)
 								if pf > 0.15 and k4 < 0.3:
-									_flower(bufs, counts, tab, x, y1, z, yi, k1, k2, k3)
+									_flower(bufs, counts, tab, x, y1, z, yi, k1, k2, k3, blk, mn)
 						elif cls == 2:
 							var fe := forest_edge or near_any
 							var y2 := Terrain.height(ox + x, oz + z) - 0.02
 							if roll < 0.55:
-								_add(bufs, counts, tab, fern_t, k3, x, y2, z, yi, 0.9 + 0.6 * k1, 0.8 + 0.5 * k2, k4)
+								_add(bufs, counts, tab, fern_t, k3, x, y2, z, yi, 0.65 + 0.45 * k1, 0.7 + 0.5 * k2, k4)
 							elif roll < 0.62:
 								_add(bufs, counts, tab, shrub_t, k4, x, y2, z, yi, 0.7 + 0.6 * k1, 0.7 + 0.5 * k2, k2)
 							elif fe and roll < 0.75:
@@ -344,7 +344,7 @@ static func build(data: Dictionary, splat: Image, origin: Array) -> Dictionary:
 								if roll < 0.6:
 									_add(bufs, counts, tab, short_t, k2, x, y5, z, yi, 0.7 + 0.5 * k1, 0.7 + 0.5 * k2, k4)
 								if k3 < 0.1:
-									_add(bufs, counts, tab, weed_t, k2, x, y5, z, yi + 11, 0.8 + 0.4 * k1, 0.8 + 0.4 * k4, wf)
+									_add(bufs, counts, tab, weed_t, k2, x, y5, z, yi + 11, 0.5 + 0.3 * k1, 0.6 + 0.35 * k4, wf)
 						elif cls == 4:
 							var y6 := Terrain.height(ox + x, oz + z) - 0.02
 							if roll < 0.85:
@@ -359,7 +359,7 @@ static func build(data: Dictionary, splat: Image, origin: Array) -> Dictionary:
 								_add(bufs, counts, tab, tall_t, 0.2 + 0.5 * k3, x, y7, z, yi, 0.9 + 0.5 * k1, 0.9 + 0.5 * k2, 0.5 + 0.5 * k4)
 						else:
 							var y8 := Terrain.height(ox + x, oz + z) - 0.02
-							_flower(bufs, counts, tab, x, y8, z, yi, k1, k2, k3)
+							_flower(bufs, counts, tab, x, y8, z, yi, k1, k2, k3, blk, mn)
 							if k4 < 0.5:
 								_add(bufs, counts, tab, short_t, k2, x, y8, z, yi, 0.8 + 0.4 * k1, 0.7 + 0.4 * k2, k3)
 			for t in GreenMeshes.COUNT:
@@ -424,18 +424,30 @@ static func _meadow_patch(bufs: Array[PackedFloat32Array], counts: PackedInt32Ar
 		var yaw := rng.randi_range(0, 63)
 		var v := rng.randf()
 		if kind == GreenMeshes.FLOWER:
-			_flower(bufs, counts, tab, p.x, y, p.y, yaw, v, rng.randf(), 0.34)
+			_flower(bufs, counts, tab, p.x, y, p.y, yaw, v, rng.randf(), 0.34, blocked, size)
 		elif kind == GreenMeshes.MEADOW_DEBRIS:
 			_add(bufs, counts, tab, kind, 0.25 if roll < 0.016 else 0.98, p.x, y, p.y, yaw,
 				0.82 + v * 0.5, 0.8 + v * 0.43, 0.1 if roll < 0.016 else 0.9)
 		else:
-			_add(bufs, counts, tab, kind, 0.75, p.x, y, p.y, yaw, 0.62 + v * 0.25,
-				1.42 + v * 0.34, v)
+			_add(bufs, counts, tab, kind, 0.75, p.x, y, p.y, yaw, (0.4 if kind == GreenMeshes.THISTLE else 0.62) + v * 0.2,
+				(0.8 if kind == GreenMeshes.THISTLE else 1.42) + v * 0.34, v)
 		added += 1
 	return added
 
 
-static func _flower(bufs: Array[PackedFloat32Array], counts: PackedInt32Array, tab: PackedFloat32Array, x: float, y: float, z: float, yi: int, k1: float, k2: float, k3: float) -> void:
+static func _flower(bufs: Array[PackedFloat32Array], counts: PackedInt32Array, tab: PackedFloat32Array, x: float, y: float, z: float, yi: int, k1: float, k2: float, k3: float, blocked: PackedByteArray, side: int) -> void:
+	_flower_one(bufs, counts, tab, x, y, z, yi, k1, k2, k3)
+	if k2 < 0.6:
+		var a := (yi & 63) * 2
+		var d := 0.38 + 0.3 * k1
+		var px := x + tab[a] * d
+		var pz := z + tab[a + 1] * d
+		if px < 0.0 or pz < 0.0 or px >= side or pz >= side or blocked[int(pz) * side + int(px)] != 0:
+			return
+		_flower_one(bufs, counts, tab, px, y, pz, yi + 23, 1.0 - k1, k2, k3)
+
+
+static func _flower_one(bufs: Array[PackedFloat32Array], counts: PackedInt32Array, tab: PackedFloat32Array, x: float, y: float, z: float, yi: int, k1: float, k2: float, k3: float) -> void:
 	var cell := int(floorf(x / 9.0)) * 7919 + int(floorf(z / 9.0)) * 104729
 	var ci := (cell ^ (cell >> 7)) & 0x7fffffff
 	if k3 > 0.75:
@@ -446,14 +458,14 @@ static func _flower(bufs: Array[PackedFloat32Array], counts: PackedInt32Array, t
 	var o := n * FLOATS
 	if o >= buf.size():
 		return
-	var sx := 0.85 + 0.5 * k1
+	var sx := 0.46 + 0.26 * k1
 	var yy := yi & 63
 	var c := tab[yy * 2] * sx
 	var s := tab[yy * 2 + 1] * sx
 	buf[o] = c
 	buf[o + 2] = s
 	buf[o + 3] = x
-	buf[o + 5] = (0.8 + 0.5 * k2) * HEIGHT_FACTOR[GreenMeshes.FLOWER]
+	buf[o + 5] = (0.62 + 0.36 * k2) * HEIGHT_FACTOR[GreenMeshes.FLOWER]
 	buf[o + 7] = y
 	buf[o + 8] = -s
 	buf[o + 10] = c
