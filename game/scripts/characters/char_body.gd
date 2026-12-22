@@ -45,6 +45,8 @@ const MOTION_TAU := 0.1
 const SETTLE_CYCLE := 0.5
 const SETTLE_AMP := 0.5
 const SETTLE_H := 0.22
+const MAX_SOLE_TILT := 0.48
+const BRUSH_TIME := 0.55
 const SPRINT_FROM := 5.2
 const SPRINT_TO := 7.5
 const UPPER_ONLY := [Gesture.TALK, Gesture.PHONE, Gesture.POINT, Gesture.WAVE, Gesture.NOD, Gesture.SHRUG, Gesture.HANDS_UP,
@@ -80,6 +82,18 @@ var bag_grip := Vector3.ZERO
 var pose_hook := Callable()
 var ledge_u := -1.0
 var ledge_point := Vector3.ZERO
+var ledge_normal := Vector3.FORWARD
+var ledge_from := Vector3.ZERO
+var ledge_to := Vector3.ZERO
+var ledge_low := false
+var _normals := PackedVector3Array([Vector3.UP, Vector3.UP])
+var _normal_goals := PackedVector3Array([Vector3.UP, Vector3.UP])
+var _lean := Vector2.ZERO
+var _lean_goal := Vector2.ZERO
+var _brush_t := -1.0
+var _brush_side := 1.0
+var _brush_full := false
+var _brush_k := 1.0
 var rifle_aim := 0.0
 var stride_k := 1.0
 var rig_owner: Node3D
@@ -680,7 +694,7 @@ func ragdoll(push: Vector3, hit_y := 1.0, lift := 0.0, kill := true, getup_delay
 	_aim_w = 0.0
 	var vel := _vel
 	var xf := skel.global_transform
-	_rag = CharRagdoll.create(self, vel, push, hit_y, lift, ignore)
+	_rag = CharRagdoll.create(self, vel, push, hit_y, lift, ignore, kill)
 	skel.top_level = true
 	skel.global_transform = xf
 	_rag.settled.connect(_on_rag_settled)
@@ -1262,26 +1276,47 @@ func _plan_contacts(dt: float, travel: Vector3, weight: float, pivot: float) -> 
 		var foot := Quaternion(Vector3.UP, -side * lerpf(0.09,0.035,weight) - travel.x*0.22*_walk)
 		_soles[i] = foot * Quaternion(Vector3.RIGHT, pitch)
 		if grounded and refresh:
-			var center := point + foot * Vector3.BACK * CharMesh.SHOE_SOLE.w * _s
-			var world := xf * center
-			var floor_y := WorldChunk.ground_height(world.x,world.z)
-			if idle:
-				for end: int in [-1,1]:
-					var edge := xf * (center + foot * Vector3.BACK * end * 0.115 * _s)
-					floor_y = maxf(floor_y,WorldChunk.ground_height(edge.x,edge.z))
-			elif cycle < stance:
-				var toe := xf * (center + foot * Vector3.FORWARD * 0.12 * _s)
-				var rise := WorldChunk.ground_height(toe.x, toe.z) - floor_y
-				if absf(rise) < 0.06 * _s:
-					var grade := atan2(rise, 0.12 * _s)
-					_soles[i] = foot * Quaternion(Vector3.RIGHT, pitch + grade)
-					floor_y += CharMesh.SHOE_SOLE.w * _s * sin(grade)
-			_idle_surfaces[i] = floor_y
+			_sample_ground(i, xf, point + foot * Vector3.BACK * CharMesh.SHOE_SOLE.w * _s, foot)
+		var goal := _normal_goals[i] if grounded and (idle or cycle < stance) else Vector3.UP
+		_normals[i] = goal if _pose_snap else _normals[i].slerp(goal, 1.0 - exp(-14.0 * dt))
+		var up := (inv.basis * _normals[i]).normalized()
+		_soles[i] = Quaternion(Vector3.UP, up) * foot * Quaternion(Vector3.RIGHT, pitch)
 		var ground := clampf(_idle_surfaces[i]-xf.origin.y,-0.27*_s,0.27*_s) if grounded else 0.0
 		slope += ground * clampf((point-neutral).dot(travel)/maxf(half,0.1),-1.0,1.0)
-		point.y += ground + clearance + absf(sin(pitch)) * (0.19 if pitch < 0.0 else 0.08) * _s
+		var center_off := foot * Vector3.BACK * CharMesh.SHOE_SOLE.w * _s
+		var ankle_h := _jp[leg+2].y
+		var seat := (ankle_h + up.x * center_off.x + up.z * center_off.z) / maxf(up.y, 0.7) - ankle_h
+		point.y += ground + seat + clearance + absf(sin(pitch)) * (0.19 if pitch < 0.0 else 0.08) * _s
 		_targets[i] = point
+	var mean := (inv.basis * (_normals[0] + _normals[1])).normalized()
+	var calm := 1.0 - clampf(weight * 2.0, 0.0, 1.0)
+	_lean_goal = Vector2(mean.x, mean.z) * 0.28 * calm
 	_terrain_pitch = lerpf(_terrain_pitch, clampf(slope,-0.2,0.3),1.0-exp(-7.0*dt))
+
+
+func _sample_ground(i: int, xf: Transform3D, center: Vector3, foot: Quaternion) -> void:
+	var ahead := foot * Vector3.FORWARD * 0.11 * _s
+	var side := foot * Vector3.RIGHT * 0.055 * _s
+	var at := xf * center
+	var floor_y := WorldChunk.ground_height(at.x, at.z)
+	var heights := PackedFloat32Array()
+	for off: Vector3 in [ahead, -ahead, side, -side]:
+		var p := xf * (center + off)
+		heights.append(WorldChunk.ground_height(p.x, p.z))
+	var rise := heights[0] - heights[1]
+	var tilt := heights[2] - heights[3]
+	var normal := Vector3.UP
+	if absf(rise) > 0.13 * _s or absf(tilt) > 0.07 * _s:
+		for h in heights:
+			floor_y = maxf(floor_y, h)
+	else:
+		var local := foot * Vector3(-tilt / (0.11 * _s), 1.0, rise / (0.22 * _s)).normalized()
+		var angle := Vector3.UP.angle_to(local)
+		if angle > MAX_SOLE_TILT:
+			local = Vector3.UP.slerp(local, MAX_SOLE_TILT / angle)
+		normal = (xf.basis * local).normalized()
+	_idle_surfaces[i] = floor_y
+	_normal_goals[i] = normal
 
 
 func _solve_contacts(dt: float) -> void:
@@ -1299,6 +1334,35 @@ func _solve_contacts(dt: float) -> void:
 		var leg := CharMesh.ULEG_L if i == 0 else CharMesh.ULEG_R
 		var pole := _soles[i] * Vector3.FORWARD + Vector3.RIGHT * (i*2-1) * 0.095
 		_ik(leg, _targets[i], pole, _soles[i], false)
+	_lean = _lean.lerp(_lean_goal, 1.0 - exp(-6.0 * dt))
+	if _lean.length_squared() > 0.000001:
+		var bend := Quaternion(Vector3.BACK, _lean.x) * Quaternion(Vector3.RIGHT, -_lean.y)
+		skel.set_bone_pose_rotation(CharMesh.SPINE, skel.get_bone_pose_rotation(CharMesh.SPINE) * bend)
+
+
+func brush(side: float, hands_full: bool, strength: float) -> void:
+	if _down or _rag != null:
+		return
+	_brush_t = 0.0
+	_brush_side = side
+	_brush_full = hands_full
+	_brush_k = clampf(strength, 0.3, 1.0)
+
+
+func _brush_pose(dt: float) -> void:
+	_brush_t += dt
+	if _brush_t >= BRUSH_TIME:
+		_brush_t = -1.0
+		return
+	var w := sin(PI * _brush_t / BRUSH_TIME) * _brush_k
+	var left := _brush_side < 0.0
+	if _brush_full:
+		_addq(CharMesh.SPINE, Vector3(-0.08 * w, _brush_side * 0.2 * w, 0.0))
+		_addq(CharMesh.CHEST, Vector3(-0.06 * w, _brush_side * 0.38 * w, -_brush_side * 0.08 * w))
+		_addq(CharMesh.CLAV_L if left else CharMesh.CLAV_R, Vector3(0.0, -_brush_side * 0.2 * w, 0.0))
+	else:
+		_addq(CharMesh.CHEST, Vector3(0.0, _brush_side * 0.16 * w, 0.0))
+		_arm(left, [Vector3(0.9, 0.0, -0.35), Vector3(1.1, 0, 0)], w)
 
 
 const WALK_KEYS := [
@@ -1597,6 +1661,8 @@ func _animate(dt: float) -> void:
 		_aim_pitch = 0.0
 		_aim_yaw = 0.0
 	_actions(dt)
+	if _brush_t >= 0.0:
+		_brush_pose(dt)
 	if auto_idle and bag_reach == 0 and w < 0.1 and _g == Gesture.NONE and not _aim and fear < 0.3:
 		_idle_t += dt
 		if _idle_t > _idle_next:
@@ -1661,26 +1727,80 @@ func _soft_step(dt: float) -> void:
 
 
 func _ledge_hands() -> void:
-	var w := smoothstep(0.0, 0.18, ledge_u) * (1.0 - smoothstep(0.68, 0.88, ledge_u))
-	if w <= 0.0:
-		return
+	var u := ledge_u
+	var w := smoothstep(0.0, 0.16, u) * (1.0 - smoothstep(0.7, 0.86, u))
+	if ledge_low:
+		w = smoothstep(0.0, 0.14, u) * (1.0 - smoothstep(0.55, 0.78, u))
 	var inv := skel.global_transform.affine_inverse()
+	var right := ledge_normal.cross(Vector3.UP)
+	if w > 0.0:
+		var sides := [-1.0] if ledge_low else [-1.0, 1.0]
+		var grips: Array[Vector3] = []
+		for sg: float in sides:
+			grips.append(inv * (ledge_point + right * sg * 0.2 * _s + ledge_normal * 0.02 + Vector3.UP * 0.045))
+		var reach := _rest[CharMesh.LARM_L].length() + _rest[CharMesh.HAND_L].length() - 0.008
+		for pass_i in 4:
+			for i in grips.size():
+				var arm := CharMesh.UARM_L if sides[i] < 0.0 else CharMesh.UARM_R
+				var d := grips[i] - skel.get_bone_global_pose(arm).origin
+				var excess := d.length() - reach
+				if excess > 0.0:
+					skel.set_bone_pose_position(CharMesh.HIPS, skel.get_bone_pose_position(CharMesh.HIPS) + d.normalized() * excess * w)
+		var elbows := smoothstep(0.28, 0.48, u) * (1.0 - smoothstep(0.58, 0.72, u))
+		for i in grips.size():
+			var sg: float = sides[i]
+			var pole := Vector3(sg, -0.4, 0.5).lerp(Vector3(sg * 0.7, 0.9, 0.7), elbows)
+			_ik(CharMesh.UARM_L if sg < 0.0 else CharMesh.UARM_R, grips[i], pole, Quaternion.IDENTITY, true, w)
+	var legs := smoothstep(0.0, 0.06, u) * (1.0 - smoothstep(0.9, 1.0, u))
+	if legs <= 0.0:
+		return
 	for sg: float in [-1.0, 1.0]:
-		var at := ledge_point + global_basis.x * sg * 0.2 * _s + Vector3.UP * 0.04
-		_ik(CharMesh.UARM_L if sg < 0.0 else CharMesh.UARM_R, inv * at, Vector3(sg, -0.3, 0.5), Quaternion.IDENTITY, true, w)
+		var at := inv * _ledge_foot(sg, u, right)
+		_ik(CharMesh.ULEG_L if sg < 0.0 else CharMesh.ULEG_R, at, Vector3(sg * 0.3, 0.25, -1.0), Quaternion.IDENTITY, false, legs)
+
+
+func _ledge_foot(sg: float, u: float, right: Vector3) -> Vector3:
+	var ankle := Vector3.UP * 0.075 * _s
+	var spread := right * sg * 0.11 * _s
+	var start := ledge_from + spread + ankle
+	var end := ledge_to + spread + ankle
+	var plant := ledge_point + ledge_normal * 0.14 + spread + ankle
+	var over := ledge_point - ledge_normal * 0.1 + spread + Vector3.UP * 0.24
+	if ledge_low:
+		if sg > 0.0:
+			var first := _arc(start, over, plant, smoothstep(0.08, 0.48, u))
+			return first.lerp(end, smoothstep(0.72, 0.95, u))
+		return _arc(start, over, end, smoothstep(0.46, 0.9, u))
+	var hang := Vector3(ledge_point.x, minf(global_position.y + 0.14, ledge_point.y - 0.2), ledge_point.z) - ledge_normal * 0.2 + spread
+	hang.y = maxf(hang.y, start.y)
+	if sg > 0.0:
+		var lifted := start.lerp(hang, smoothstep(0.3, 0.5, u))
+		if u > 0.5:
+			lifted = _arc(hang, over, plant, smoothstep(0.5, 0.68, u))
+		return lifted.lerp(end, smoothstep(0.86, 1.0, u))
+	if u <= 0.7:
+		return start.lerp(hang, smoothstep(0.32, 0.5, u))
+	return _arc(hang, over, end, smoothstep(0.7, 0.9, u))
+
+
+static func _arc(a: Vector3, via: Vector3, b: Vector3, t: float) -> Vector3:
+	return a.lerp(via, t).lerp(via.lerp(b, t), t)
 
 
 func _ledge_pose(u: float) -> void:
-	var pull := smoothstep(0.12, 0.4, u) * (1.0 - smoothstep(0.75, 1.0, u))
-	var knee := smoothstep(0.36, 0.6, u) * (1.0 - smoothstep(0.76, 1.0, u))
-	_hip_off.y -= 0.14 * _s * knee
-	_layer(CharMesh.SPINE, Vector3(-0.45, 0, 0), pull)
-	_layer(CharMesh.CHEST, Vector3(-0.25, 0, 0), pull)
-	_layer(CharMesh.HEAD, Vector3(0.25, 0, 0), pull)
-	_layer(CharMesh.ULEG_L, Vector3(0.25, 0, -0.05), pull)
-	_layer(CharMesh.LLEG_L, Vector3(-0.55, 0, 0), pull)
-	_layer(CharMesh.ULEG_R, Vector3(1.9, 0, 0.3), knee)
-	_layer(CharMesh.LLEG_R, Vector3(-2.1, 0, 0), knee)
+	var bend := smoothstep(0.0, 0.18, u) * 0.3 + smoothstep(0.3, 0.52, u) * 0.7
+	bend *= 1.0 - smoothstep(0.68, 0.96, u)
+	var dip := smoothstep(0.14, 0.28, u) * (1.0 - smoothstep(0.28, 0.42, u))
+	var stand := smoothstep(0.66, 0.8, u) * (1.0 - smoothstep(0.8, 0.98, u))
+	if ledge_low:
+		bend = 0.55 * smoothstep(0.0, 0.3, u) * (1.0 - smoothstep(0.4, 0.85, u))
+		dip = 0.0
+	_hip_off.y -= _s * (0.14 * dip + 0.09 * stand)
+	_hip_off.x += _s * 0.05 * stand
+	_addq(CharMesh.HIPS, Vector3(0, 0, -0.09 * stand))
+	_layer(CharMesh.SPINE, Vector3(-0.55, 0, 0), bend)
+	_layer(CharMesh.CHEST, Vector3(-0.3, 0, 0), bend)
+	_layer(CharMesh.HEAD, Vector3(0.35, 0, 0), bend)
 
 
 func _aim_support_ik(w: float) -> void:

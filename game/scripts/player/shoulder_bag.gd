@@ -2,12 +2,17 @@ extends BoneAttachment3D
 
 const CANVAS := Color("526941")
 const TRIM := Color("303f29")
+const SHADE := Color("11160e")
 const Carry := preload("res://scripts/player/rifle_carry.gd")
 const HALF := Vector3(0.16, 0.1, 0.07)
 var _strap_frame := -9
 var pouch := Node3D.new()
 var hinge := Node3D.new()
 const OUTLINE := 0.4314
+const REST := Vector3(-0.225, -0.14, 0.165)
+const REST_YAW := 2.15
+const ANCHOR := Vector3(0.14, 0.246, 0.0)
+const STRAP_GIVE := 0.11
 var flap_cloth := ShaderMaterial.new()
 var cloth := ShaderMaterial.new()
 var pressure := 0.0
@@ -20,6 +25,8 @@ var previous := Vector3.ZERO
 var progress := 0.0
 var torso: Array = []
 var aside := 0.0
+var strap_length := 0.0
+var _yaw := INF
 
 
 func _box(parent: Node3D, at: Vector3, size: Vector3, color: Color) -> MeshInstance3D:
@@ -167,6 +174,7 @@ func setup(body: CharBody) -> void:
 	hinge.position = Vector3(0,0.125,0.075)
 	_cover()
 	update_pose(body, Vector3.ZERO, false, 0.0)
+	strap_length = pouch.position.distance_to(ANCHOR)
 
 
 func update_pose(body: CharBody, motion: Vector3, opening: bool, delta: float) -> void:
@@ -177,6 +185,11 @@ func update_pose(body: CharBody, motion: Vector3, opening: bool, delta: float) -
 	phase += speed * delta * 3.2
 	swing_velocity -= (motion - previous).limit_length(6) * 0.12
 	previous = motion
+	var yaw := body.global_rotation.y if body.is_inside_tree() else 0.0
+	if _yaw != INF:
+		var turned := clampf(angle_difference(_yaw, yaw), -0.3, 0.3)
+		swing_velocity += Vector3(turned * 0.35, 0.0, -turned * 0.55)
+	_yaw = yaw
 	var stride := Vector3(0.008*sin(phase), -0.010*cos(2*phase), 0.033*cos(phase)) * speed/8
 	var remaining := minf(delta, 0.1)
 	while remaining > 0:
@@ -195,13 +208,16 @@ func update_pose(body: CharBody, motion: Vector3, opening: bool, delta: float) -
 	var near_hip := (1.0-smoothstep(0.13,0.29,absf(wrist.x+0.24))) * (1.0-smoothstep(0.08,0.29,wrist.y))
 	var contact := clampf((depth-offset.z+0.065)/0.12,0,1)*near_hip*(1-reach)
 	pressure = lerpf(pressure,contact,1.0-exp(-delta*(32 if contact > pressure else 7)))
-	var rest := hips.origin/unit + hips.basis * (Vector3(-0.182,-0.158,0.222+pressure*0.09) + offset)
+	var rest := hips.origin/unit + hips.basis * (REST + Vector3(0.0, 0.0, pressure * 0.09) + offset)
 	aside = lerpf(aside, body.rifle_aim, 1.0 - exp(-9.0 * delta))
-	rest += hips.basis * Vector3(0.11, 0.01, 0.035) * aside * (1-reach)
+	rest += hips.basis * Vector3(0.07, 0.0, 0.03) * aside * (1-reach)
 	var held := Vector3(-0.07,-0.17,-0.215)
 	pouch.position = rest.lerp(held,reach) + Vector3(-0.115,0,-0.09)*sin(PI*reach)
-	var carry := hips.basis * Basis(Vector3.UP,2.62) * Basis(Vector3.BACK,-0.08 - offset.z*4)
+	var carry := hips.basis * Basis(Vector3.UP,REST_YAW) * Basis(Vector3.BACK,-0.08 - offset.z*4)
 	pouch.basis = carry.slerp(Basis.IDENTITY,reach)
+	if strap_length > 0.0 and reach <= 0.0:
+		var span := pouch.position - ANCHOR
+		pouch.position = ANCHOR + span.normalized() * clampf(span.length(), strap_length * (1.0 - STRAP_GIVE), strap_length * (1.0 + STRAP_GIVE))
 	_keep_out(body, chest)
 	for material: ShaderMaterial in [cloth,flap_cloth]:
 		material.set_shader_parameter("motion",Vector3(offset.z,offset.y,offset.x))
@@ -238,7 +254,12 @@ func _keep_out(body: CharBody, chest: Transform3D) -> void:
 	var points := samples()
 	for i in points.size():
 		points[i] = chest * points[i]
-	pouch.position += chest.basis.inverse() * Carry.clearance(points, Carry.torso_capsule(body, unit), 0.004)
+	var moved := Carry.clearance(points, Carry.torso_capsule(body, unit), 0.004)
+	for i in points.size():
+		points[i] += moved
+	var thigh := [body.skel.get_bone_global_pose(CharMesh.ULEG_L).origin / unit, body.skel.get_bone_global_pose(CharMesh.LLEG_L).origin / unit, 0.078 * body.look.limbs]
+	moved += Carry.clearance(points, thigh, 0.004)
+	pouch.position += chest.basis.inverse() * moved
 
 
 func _wrap(at: Vector3, spine: Transform3D, side: float) -> Vector3:
@@ -312,6 +333,7 @@ func _strap(side: float, spine: Transform3D, hips: Transform3D, reach: float) ->
 	points.append(end)
 	var prev := Vector3.ZERO
 	var edge := Vector3.ZERO
+	var under := Vector3.ZERO
 	for i in points.size():
 		var at := points[i]
 		var tangent := (points[mini(i+1,points.size()-1)] - points[maxi(i-1,0)]).normalized()
@@ -323,10 +345,15 @@ func _strap(side: float, spine: Transform3D, hips: Transform3D, reach: float) ->
 		var width := normal.cross(tangent).normalized()*side*0.021
 		if width.dot(edge) < 0:
 			width = -width
+		var sink := normal * 0.005
 		if i > 0:
 			ribbon.surface_set_color(TRIM)
 			ribbon.surface_set_normal(normal)
 			for vertex: Vector3 in [prev-edge,prev+edge,at+width,prev-edge,at+width,at-width]:
 				ribbon.surface_add_vertex(vertex)
+			ribbon.surface_set_color(SHADE)
+			for vertex: Vector3 in [prev-edge*1.75-under,prev+edge*1.75-under,at+width*1.75-sink,prev-edge*1.75-under,at+width*1.75-sink,at-width*1.75-sink]:
+				ribbon.surface_add_vertex(vertex)
 		prev = at
 		edge = width
+		under = sink
