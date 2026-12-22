@@ -257,7 +257,7 @@ func _overflow(prop: Breakables.Prop) -> void:
 	mi.mesh = PropMeshes.mesh(PropMeshes.BAG_ONE)
 	mi.material_override = _mat(Color(0.14, 0.15, 0.17))
 	mi.scale = Vector3.ONE * 0.55
-	mi.visibility_range_end = 70.0
+	mi.visibility_range_end = StreetLife.RANGE
 	add_child(mi)
 	mi.global_position = prop.position + Vector3(0.0, PropMeshes.mesh(mesh_id(prop.kind)).get_aabb().end.y - 0.12, 0.0)
 

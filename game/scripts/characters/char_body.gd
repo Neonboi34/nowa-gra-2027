@@ -78,6 +78,9 @@ var _soft := Vector4.ZERO
 var _skin_mesh: MeshInstance3D
 var bag_grip := Vector3.ZERO
 var pose_hook := Callable()
+var ledge_u := -1.0
+var ledge_point := Vector3.ZERO
+var rifle_aim := 0.0
 var stride_k := 1.0
 var rig_owner: Node3D
 var motion_frame: Node3D:
@@ -1638,6 +1641,8 @@ func _animate(dt: float) -> void:
 			var local := mesh.global_basis.transposed() * _entry_clip_normal
 			var offset := _entry_clip_normal.dot(mesh.global_position - _entry_clip_point)
 			mesh.set_instance_shader_parameter("entry_plane", Vector4(local.x, local.y, local.z, offset))
+	if _g == Gesture.CLIMB and ledge_u >= 0.0:
+		_ledge_hands()
 	if pose_hook.is_valid():
 		pose_hook.call(dt)
 	_soft_step(dt)
@@ -1653,6 +1658,29 @@ func _soft_step(dt: float) -> void:
 	if next != _soft:
 		_soft = next
 		_skin_mesh.set_instance_shader_parameter("soft_move", next)
+
+
+func _ledge_hands() -> void:
+	var w := smoothstep(0.0, 0.18, ledge_u) * (1.0 - smoothstep(0.68, 0.88, ledge_u))
+	if w <= 0.0:
+		return
+	var inv := skel.global_transform.affine_inverse()
+	for sg: float in [-1.0, 1.0]:
+		var at := ledge_point + global_basis.x * sg * 0.2 * _s + Vector3.UP * 0.04
+		_ik(CharMesh.UARM_L if sg < 0.0 else CharMesh.UARM_R, inv * at, Vector3(sg, -0.3, 0.5), Quaternion.IDENTITY, true, w)
+
+
+func _ledge_pose(u: float) -> void:
+	var pull := smoothstep(0.12, 0.4, u) * (1.0 - smoothstep(0.75, 1.0, u))
+	var knee := smoothstep(0.36, 0.6, u) * (1.0 - smoothstep(0.76, 1.0, u))
+	_hip_off.y -= 0.14 * _s * knee
+	_layer(CharMesh.SPINE, Vector3(-0.45, 0, 0), pull)
+	_layer(CharMesh.CHEST, Vector3(-0.25, 0, 0), pull)
+	_layer(CharMesh.HEAD, Vector3(0.25, 0, 0), pull)
+	_layer(CharMesh.ULEG_L, Vector3(0.25, 0, -0.05), pull)
+	_layer(CharMesh.LLEG_L, Vector3(-0.55, 0, 0), pull)
+	_layer(CharMesh.ULEG_R, Vector3(1.9, 0, 0.3), knee)
+	_layer(CharMesh.LLEG_R, Vector3(-2.1, 0, 0), knee)
 
 
 func _aim_support_ik(w: float) -> void:
@@ -2222,6 +2250,8 @@ func _gestures(dt: float) -> void:
 			_layer(CharMesh.LLEG_L, Vector3(lerpf(-1.9, -1.2, swing), 0, 0), ev)
 			_arm(false, [Vector3(1.0, 0.0, -0.1), Vector3(0.25, 0, 0)], ev)
 			_arm(true, [Vector3(lerpf(0.4, 0.9, swing), 0.0, -0.45), Vector3(0.5, 0, 0)], ev)
+		Gesture.CLIMB when ledge_u >= 0.0:
+			_ledge_pose(ledge_u)
 		Gesture.CLIMB:
 			var reach := 1.0 - smoothstep(0.0, 0.6, u)
 			var push := smoothstep(0.2, 0.7, u)

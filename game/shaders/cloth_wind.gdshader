@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode cull_back;
+render_mode cull_disabled;
 
 #include "res://shaders/unmarked.gdshaderinc"
 
@@ -10,6 +10,7 @@ uniform float pin_y = 1.9;
 uniform float span = 0.9;
 uniform float strength = 1.0;
 uniform float roughness_v = 0.7;
+uniform vec4 tint : source_color = vec4(1.0);
 
 void vertex() {
 	vec3 wp = MODEL_MATRIX[3].xyz;
@@ -35,6 +36,6 @@ void vertex() {
 }
 
 void fragment() {
-	ALBEDO = COLOR.rgb;
+	ALBEDO = COLOR.rgb * tint.rgb;
 	ROUGHNESS = unmarked(roughness_v);
 }

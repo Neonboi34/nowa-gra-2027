@@ -231,12 +231,20 @@ func fire(shooter: Node3D, origin: Vector3, dir2: Vector2, w: int, accuracy: flo
 				collider = hit["collider"]
 				hit_t = origin.distance_to(hit_pos) / maxf(origin.distance_to(end), 0.01)
 			var ped := _ped_on_ray(origin, end, hit_t, shooter, aim_at.is_finite(), passed)
+			var play := _street_play()
+			if play:
+				var near_t := hit_t if ped == null else _along(origin, end, ped.global_position)
+				var actor := play.actor_on_ray(origin, end, near_t, aim_at.is_finite())
+				if actor:
+					ped = play.turn_loose(actor, Vector2(origin.x, origin.z))
 			var rider_limit := hit_pos
 			if ped:
 				var ped_pos := ped.global_position
 				var ped_distance := Vector2(ped_pos.x - origin.x, ped_pos.z - origin.z).dot(d2)
 				rider_limit = origin.lerp(end, ped_distance / distance)
 			var rider_hit := _rider_on_ray(origin, end, rider_limit, shooter, team)
+			var seat_limit := hit_t if ped == null else minf(hit_t, _along(origin, end, ped.global_position))
+			var seated := {} if rider_hit else CarOccupants.on_ray(origin, end, seat_limit, collider if ped == null else null, shooter, team, not aim_at.is_finite())
 			var info := {"source": shooter, "kind": "bullet", "from": origin, "push": Vector3(d2.x, 0, d2.y) * knock, "team": team}
 			var through := false
 			if rider_hit:
@@ -246,6 +254,15 @@ func fire(shooter: Node3D, origin: Vector3, dir2: Vector2, w: int, accuracy: flo
 					thrown.call("take_damage", dmg, info)
 					_burst(hit_pos, Color(0.6, 0.05, 0.04), 10, 2.5)
 					struck = true
+			elif not seated.is_empty():
+				var car: Vehicle = seated["car"]
+				hit_pos = seated["point"]
+				car.occupants.damage(seated["seat"], dmg, info)
+				car.take_damage(float(def.get("car_dmg", dmg * 0.8)) * 0.25, info)
+				_impact("spark", hit_pos, d2, heavy)
+				_burst(hit_pos, Color(0.6, 0.75, 0.85), 8, 2.0)
+				_burst(hit_pos, Color(0.6, 0.05, 0.04), 24 if heavy else 10, 4.5 if heavy else 2.5)
+				struck = true
 			elif ped:
 				hit_pos = ped.global_position + Vector3(0, 1.1 * CharLook.VIS, 0)
 				ped.take_damage(dmg, info)
@@ -322,6 +339,15 @@ func _impact(kind: String, at: Vector3, d2: Vector2, heavy: bool) -> void:
 		_burst(at, Color(0.85, 0.8, 0.7), 5, 3.0)
 
 
+func _along(a: Vector3, b: Vector3, p: Vector3) -> float:
+	var ab := Vector2(b.x - a.x, b.z - a.z)
+	return Vector2(p.x - a.x, p.z - a.z).dot(ab) / maxf(ab.length_squared(), 0.01)
+
+
+func _street_play() -> StreetPlay:
+	return get_tree().get_first_node_in_group("street_play") as StreetPlay
+
+
 func _rider_on_ray(origin: Vector3, end: Vector3, limit: Vector3, shooter: Node, team: String) -> Vehicle:
 	var dir := origin.direction_to(end)
 	var best_dist := origin.distance_to(limit)
@@ -389,6 +415,12 @@ func melee(attacker: Node3D, w: int, team: String, move: Close) -> bool:
 		for n in get_tree().get_nodes_in_group("pedestrians"):
 			if (n as Pedestrian).state not in [Pedestrian.State.DOWN, Pedestrian.State.KNOCKED]:
 				targets.append(n)
+		var play := _street_play()
+		if play:
+			for actor in play.actors_in_front(a2, f2, reach + 0.35):
+				var turned := play.turn_loose(actor, a2)
+				if turned:
+					targets.append(turned)
 	if player and not (attacker is Player) and not player.dead and player.vehicle == null and player.riding == null:
 		targets.append(player)
 	var hit_any := false
@@ -474,6 +506,8 @@ func noise(pos: Vector3, radius: float, source: Node = null, kind := -1) -> void
 	if kind < 0:
 		kind = CharEvents.Kind.EXPLOSION if radius >= 60.0 else CharEvents.Kind.GUNSHOT
 	CharEvents.emit(pos, radius * 1.3, kind)
+	if kind == CharEvents.Kind.GUNSHOT and _street_play():
+		_street_play().scare(pos, 12.0)
 	if pedestrians and radius > 6.0:
 		pedestrians.panic_around(Vector2(pos.x, pos.z), radius, 7.0)
 
@@ -609,6 +643,11 @@ func eject_driver(v: Vehicle, by: Player, side: float) -> void:
 	if drv.has_method("release"):
 		drv.call("release")
 	v.driver = null
+	var seated := CarOccupants.take_driver(v)
+	CarOccupants.clear(v)
+	if seated and (drv is PoliceDriver or pedestrians == null):
+		seated.queue_free()
+		seated = null
 	var spot := v.entry_driver_position(side)
 	var push := (v.global_basis.x * side + v.global_basis.z * 0.62).normalized() * 4.1
 	Sfx.play_at("punch", spot, -7.0)
@@ -622,11 +661,14 @@ func eject_driver(v: Vehicle, by: Player, side: float) -> void:
 	if drv is TrafficDriver or drv is RouteDriver:
 		Wanted.crime_at(0.35, spot)
 		if drv is TrafficDriver and _rng.randf() < 0.2:
+			if seated:
+				seated.queue_free()
 			var fighter := _road_rage_driver(spot, "Get out of my car!")
 			fighter.body.pose_dragged_from_seat(push, spot)
 			fighter.body.ragdoll(push, 0.8, 0.65, false, 1.25, v)
 		elif pedestrians:
-			var ped := pedestrians.spawn_loose(Vector2(spot.x, spot.z), Vector2(by.global_position.x, by.global_position.z))
+			var ped := pedestrians.spawn_loose(Vector2(spot.x, spot.z), Vector2(by.global_position.x, by.global_position.z), seated)
+			CarOccupants.hand_over(ped, seated)
 			ped.body.pose_dragged_from_seat(push, spot)
 			ped.thrown(push, 2.0, v)
 		else:

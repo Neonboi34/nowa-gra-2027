@@ -189,6 +189,7 @@ static func build(data: Dictionary, build_contact := true) -> Dictionary:
 	var green_task := -1
 	if out.has("splat") and GreeneryBuilder.active():
 		green_task = WorkerThreadPool.add_task(GreeneryBuilder.build_into.bind(gdata, out["splat"], origin, green))
+	out["paved"] = PavedMask.build(gdata, origin)
 	out["walls"] = b[0]
 	out["roofs"] = b[1]
 	out["window_pools"] = b[3]
@@ -2564,6 +2565,8 @@ static func _prop_buffers(props: Array, origin: Array, hk: Dictionary = {}) -> D
 				_fence_run(runs, kind, x, z, yaw, hp)
 			elif kind == 35:
 				_culvert_run(runs, x, z, yaw, rad)
+			elif kind == 40:
+				runs.add(40, x, z, yaw, 2.5, 3.0, 0.3)
 			elif kind == 41:
 				runs.add(41, x, z, yaw, 3.0, 3.0, 1.8)
 			elif kind == 47 and int(rad) != 1:

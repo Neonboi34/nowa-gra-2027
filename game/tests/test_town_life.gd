@@ -40,7 +40,7 @@ func _run() -> void:
 	var lines := 0
 	for c: Variant in life.cells.values():
 		lines += c.lines.size()
-	_check(lines > 0, "courtyard wash lines (%d)" % lines)
+	_check(lines <= 6, "courtyard wash lines are rare (%d)" % lines)
 
 	for i in 6:
 		yard.spawn_wild(Vector2(372 + i * 3, 262), i % 2 == 0)

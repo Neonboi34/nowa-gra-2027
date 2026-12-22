@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode cull_disabled;
 
 #include "res://shaders/unmarked.gdshaderinc"
+#include "res://shaders/aa_lines.gdshaderinc"
 
 uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 #include "res://shaders/egg_inc.gdshaderinc"
@@ -32,7 +33,7 @@ void panel_surface(int ptype, vec2 uv, vec3 wp, vec3 tint, float seed, float gra
 	emis = vec3(0.0);
 	if (ptype == 0) {
 		float slat = fract(wp.y * 9.0);
-		c = tint * (0.78 + 0.22 * smoothstep(0.0, 0.5, slat) * (1.0 - 0.3 * smoothstep(0.85, 1.0, slat)));
+		c = tint * (0.78 + 0.22 * mix(0.73, smoothstep(0.0, 0.5, slat) * (1.0 - 0.3 * smoothstep(0.85, 1.0, slat)), aa_keep(wp.y * 9.0)));
 		c *= 0.9 + 0.1 * grain;
 		rough = 0.5;
 		spec = 0.5;
@@ -45,11 +46,11 @@ void panel_surface(int ptype, vec2 uv, vec3 wp, vec3 tint, float seed, float gra
 		spec = 0.45;
 	} else if (ptype == 6) {
 		float slat = fract(wp.y*9.5);
-		c = tint * mix(0.52, 1.0, smoothstep(0.0,0.24,slat));
+		c = tint * mix(0.52, 1.0, mix(0.88, smoothstep(0.0,0.24,slat), aa_keep(wp.y*9.5)));
 		float cut = abs(uv.x-0.5) + 1.4*abs(uv.y-0.53);
 		c *= mix(0.16,1.0,smoothstep(0.12,0.14,cut));
 	} else if (ptype == 8 || ptype == 9) {
-		float seam = step(fract(uv.x*3.0),0.034);
+		float seam = aa_line(uv.x*3.0, 0.034);
 		c = tint * mix(0.93,0.48,seam);
 		if (ptype == 8) {
 			c += vec3(0.04,0.08,0.12) * (1.0 + 0.6*sin(wp.x+wp.z+wp.y*2.0));
@@ -63,13 +64,13 @@ void panel_surface(int ptype, vec2 uv, vec3 wp, vec3 tint, float seed, float gra
 			gl = mix(vec3(0.2, 0.28, 0.33), vec3(0.55, 0.65, 0.72), h);
 		}
 		
-		float bar = step(fract(uv.x * (ptype == 3 ? 4.0 : 3.0)), 0.06) + step(abs(fract(wp.y * 0.55) - 0.5), 0.015);
+		float bar = aa_line(uv.x * (ptype == 3 ? 4.0 : 3.0), 0.06) + step(abs(fract(wp.y * 0.55) - 0.5), 0.015);
 		c = mix(gl, tint * 0.8, clamp(bar, 0.0, 1.0));
 		rough = 0.12;
 		spec = 0.8;
 	} else {
 		float pl = floor(along * 3.2);
-		float edge = step(0.06, fract(along * 3.2));
+		float edge = 1.0 - aa_line(along * 3.2, 0.06);
 		c = tint * (0.8 + 0.3 * hash(vec3(pl, 0.0, seed))) * mix(0.6, 1.0, edge);
 		float br = step(abs(fract(wp.y * 0.6) - 0.5), 0.03);
 		c = mix(c, tint * 0.6, br);
@@ -83,14 +84,14 @@ vec3 facade_finish(int fin, int kd, vec3 base, vec3 vcol, vec3 wp, vec2 uv, floa
 		float brow = floor(wp.y * 4.0);
 		float boff = 0.5 * mod(brow, 2.0);
 		float bu = along * 1.1 + boff;
-		float mortar = min(step(fract(wp.y * 4.0), 0.1) + step(fract(bu), 0.05), 1.0);
-		vec3 g = vcol * (0.8 + 0.3 * hash(vec3(floor(bu), brow, seed))) * (0.9 + 0.15 * grain);
+		float mortar = min(aa_line(wp.y * 4.0, 0.1) + aa_line(bu, 0.05), 1.0);
+		vec3 g = vcol * (0.8 + 0.3 * mix(0.5, hash(vec3(floor(bu), brow, seed)), aa_keep(wp.y * 6.0))) * (0.9 + 0.15 * grain);
 		c = mix(g, g * 0.62 + vec3(0.03), mortar);
 	} else if (fin == 2) {
 		float brow = floor(wp.y * 12.0);
 		float bu = along * 3.6 + 0.5 * mod(brow, 2.0);
-		float mortar = min(step(fract(wp.y * 12.0), 0.14) + step(fract(bu), 0.07), 1.0);
-		vec3 b = vcol * (0.74 + 0.4 * hash(vec3(floor(bu), brow, seed))) * (0.9 + 0.12 * grain);
+		float mortar = min(aa_line(wp.y * 12.0, 0.14) + aa_line(bu, 0.07), 1.0);
+		vec3 b = vcol * (0.74 + 0.4 * mix(0.5, hash(vec3(floor(bu), brow, seed)), aa_keep(wp.y * 6.0))) * (0.9 + 0.12 * grain);
 		c = mix(b, vec3(0.66, 0.64, 0.58) * (0.9 + 0.1 * grain), mortar);
 	} else if (fin == 3) {
 		vec2 pc = floor(vec2(along * 0.3, wp.y * 0.45));
@@ -102,7 +103,7 @@ vec3 facade_finish(int fin, int kd, vec3 base, vec3 vcol, vec3 wp, vec2 uv, floa
 		} else if (bh(seed, 25.0) < 0.5) {
 			foam = vec3(0.8, 0.86, 0.9);
 		}
-		float seam = min(step(fract(along * 1.0), 0.03) + step(fract(wp.y * 2.0), 0.04), 1.0);
+		float seam = min(aa_line(along * 1.0, 0.03) + aa_line(wp.y * 2.0, 0.04), 1.0);
 		vec2 dw = fract(vec2(along * 2.0, wp.y * 2.0)) - 0.5;
 		float dowel = 1.0 - smoothstep(0.03, 0.06, length(dw));
 		vec3 fc = foam * (0.9 + 0.1 * grain) * (1.0 - 0.1 * seam);
@@ -127,7 +128,7 @@ vec3 facade_finish(int fin, int kd, vec3 base, vec3 vcol, vec3 wp, vec2 uv, floa
 		vec2 tp = floor(vec2(along * 7.0, wp.y * 7.0));
 		float th = hash(vec3(tp, seed));
 		vec3 tcol = th < 0.34 ? vec3(0.72, 0.6, 0.38) : (th < 0.67 ? vec3(0.45, 0.5, 0.52) : vec3(0.8, 0.78, 0.72));
-		tcol *= 1.0 - 0.18 * step(fract(along * 7.0), 0.1) - 0.18 * step(fract(wp.y * 7.0), 0.1);
+		tcol *= 1.0 - 0.18 * aa_line(along * 7.0, 0.1) - 0.18 * aa_line(wp.y * 7.0, 0.1);
 		c = mix(base, tcol, dado);
 		float band = step(abs(uv.y - 0.9), 0.05);
 		vec2 bp = floor(vec2(along * 9.0, wp.y * 9.0));
@@ -136,9 +137,9 @@ vec3 facade_finish(int fin, int kd, vec3 base, vec3 vcol, vec3 wp, vec2 uv, floa
 		c = mix(c, bcol, band * 0.9);
 	} else if (fin == 6) {
 		float board = fract(wp.y * 5.5);
-		float edge = smoothstep(0.0, 0.12, board) * (1.0 - 0.25 * smoothstep(0.85, 1.0, board));
+		float edge = mix(0.9, smoothstep(0.0, 0.12, board) * (1.0 - 0.25 * smoothstep(0.85, 1.0, board)), aa_keep(wp.y * 5.5));
 		float lane = floor(wp.y * 5.5);
-		float plank = 0.82 + 0.28 * hash(vec3(lane, floor(along * 0.45), seed));
+		float plank = 0.82 + 0.28 * mix(0.5, hash(vec3(lane, floor(along * 0.45), seed)), aa_keep(wp.y * 5.5));
 		c = base * plank * mix(0.7, 1.0, edge) * (0.9 + 0.2 * grain);
 	} else if (fin == 7) {
 		float col_i = floor(uv.x);
@@ -153,15 +154,15 @@ vec3 facade_finish(int fin, int kd, vec3 base, vec3 vcol, vec3 wp, vec2 uv, floa
 			t3 = vec3(0.82, 0.82, 0.9);
 		}
 		vec3 panel = pr < 0.34 ? t1 : (pr < 0.67 ? t2 : t3);
-		float band = step(fract(uv.y), 0.14);
+		float band = aa_line(uv.y, 0.14);
 		float field = mod(floor(uv.y / 2.0)+floor(uv.x/3.0),3.0);
 		panel = mix(panel, vcol*0.68, step(1.5,field)*0.74);
 		c = mix(base, panel * (0.9 + 0.12 * grain), 0.75);
 		c = mix(c, base * 0.8, band * 0.5 * step(0.5, bh(seed, 27.0)));
 	} else if (fin == 8) {
-		float rib = 0.82 + 0.2 * step(0.5, fract(along * 4.0)) + 0.06 * sin(along * 25.0);
+		float rib = 0.82 + 0.2 * (1.0 - aa_line(along * 4.0, 0.5)) + 0.06 * sin(along * 25.0) * aa_keep(along * 4.0);
 		c = vcol * rib * (0.92 + 0.12 * grain);
-		float lap = step(fract(wp.y * 0.4), 0.02);
+		float lap = aa_line(wp.y * 0.4, 0.02);
 		c = mix(c, c * 0.7, lap);
 	} else if (fin == 9) {
 		float stone = 1.0 - step(0.35, uv.y + 0.2 * (grain - 0.5));
@@ -206,7 +207,7 @@ vec3 facade_wear(int wear, vec3 base, vec3 wp, vec2 uv, float seed, float grain,
 		float patch = smoothstep(0.62, 0.7, texture_noise(wp, along));
 		float shell = smoothstep(0.71,0.78,texture_noise(wp,along)+0.31*(grain-0.5));
 		float row = floor(wp.y*10.0);
-		float joint = min(step(fract(wp.y*10.0),0.11) + step(fract(along*3.25+mod(row,2.0)*0.5),0.07),1.0);
+		float joint = min(aa_line(wp.y*10.0, 0.11) + aa_line(along*3.25+mod(row,2.0)*0.5, 0.07),1.0);
 		c = mix(c * soot, vec3(0.37, 0.31, 0.25), patch * 0.49);
 		c = mix(c,vec3(0.33,0.13,0.08)+joint*0.15,shell*0.8);
 	}
@@ -291,15 +292,15 @@ void fragment() {
 	base *= 1.0 - 0.5 * (1.0 - smoothstep(0.0, 0.7, UV.y)) * (0.8 + 0.4 * grain);
 
 	if (kd == 1 && !nowin && fin == 0) {
-		float seam = min(step(f.x, 0.025) + step(f.y, 0.03), 1.0);
+		float seam = min(aa_line(UV.x, 0.025) + aa_line(UV.y, 0.03), 1.0);
 		base *= 1.0 - 0.28 * seam;
 	}
 	if (kd == 4) {
-		base *= 0.88 + 0.14 * (0.5 + 0.5 * sin(along * 14.0));
+		base *= 0.88 + 0.14 * (0.5 + 0.5 * sin(along * 14.0) * aa_keep(along * 2.3));
 	}
 	if (kd == 6 && (fin == 0 || fin == 6)) {
 		float plank = floor(along * 3.0);
-		float edge = step(0.07, fract(along * 3.0));
+		float edge = 1.0 - aa_line(along * 3.0, 0.07);
 		base *= (0.82 + 0.3 * hash(vec3(plank, 0.0, seed))) * mix(0.65, 1.0, edge);
 	}
 
@@ -310,7 +311,7 @@ void fragment() {
 			base *= mix(0.8, 1.0, smoothstep(0.0, 0.18, bd)) * (0.95 + 0.08 * hash(vec3(floor(wpos.y * 4.5), seed, 1.0)));
 		} else if (cl < 0.16) {
 			float pk = floor(along * 3.0);
-			float pe = step(0.05, fract(along * 3.0));
+			float pe = 1.0 - aa_line(along * 3.0, 0.05);
 			base *= (0.92 + 0.14 * hash(vec3(pk, 0.0, seed))) * mix(0.8, 1.0, pe);
 		}
 	}
@@ -485,8 +486,8 @@ void fragment() {
 			float brow = floor(wpos.y * 7.0);
 			float bcol = floor(along * 2.6 + 0.5 * mod(brow, 2.0));
 			float bx = fract(along * 2.6 + 0.5 * mod(brow, 2.0));
-			float mortar = min(step(bx, 0.08) + step(fract(wpos.y * 7.0), 0.12), 1.0);
-			pc = mix(vec3(0.5, 0.26, 0.2) * (0.78 + 0.4 * hash(vec3(bcol, brow, seed))), vec3(0.62, 0.6, 0.55), mortar);
+			float mortar = min(step(bx, 0.08) + aa_line(wpos.y * 7.0, 0.12), 1.0);
+			pc = mix(vec3(0.5, 0.26, 0.2) * (0.78 + 0.4 * mix(0.5, hash(vec3(bcol, brow, seed)), aa_keep(wpos.y * 7.0))), vec3(0.62, 0.6, 0.55), mortar);
 		} else if (pr >= 0.65 && pr < 0.8) {
 			pc = vec3(0.2, 0.18, 0.17) * (0.9 + 0.2 * grain);
 		} else if (pr >= 0.8 && pr < 0.92) {
@@ -629,7 +630,7 @@ void fragment() {
 		float item = step(fract(pane_y * 5.0), item_h) * step(shelf, 2.5) * step(0.22, hash(vec3(slot, shelf, seed + 5.0)));
 		vec3 goods = 0.35 + 0.65 * cos(vec3(0.0, 2.1, 4.2) + 6.28 * hash(vec3(slot, shelf, seed + 9.0)));
 		lamp *= mix(vec3(0.62 + 0.5 * pane_y), 0.25 + 0.55 * goods, item);
-		lamp *= 1.0 - 0.6 * step(fract(pane_y * 5.0), 0.07) * step(shelf, 2.5);
+		lamp *= 1.0 - 0.6 * aa_line(pane_y * 5.0, 0.07) * step(shelf, 2.5);
 	}
 	float tv = step(0.71,room)*step(room,0.81)*(0.55+0.45*sin(TIME*9.2+seed)*sin(TIME*3.8));
 	lamp = mix(lamp,vec3(0.28,0.54,1.0),tv*0.84);

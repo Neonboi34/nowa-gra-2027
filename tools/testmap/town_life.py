@@ -5,7 +5,7 @@ from shapely.geometry import LineString, Point, box
 from shapely.ops import unary_union
 from shapely.prepared import prep
 
-BENCH, BIN, BUSH, ROCK = 0, 5, 3, 4
+BENCH, BIN, BUSH, ROCK = 0, 5, 3, 7
 BAGS, CONTAINER, SHRINE, BEATER, PLAYGROUND, BALE, WOODPILE, POLE, PALLET, HEDGE = 15, 16, 18, 19, 20, 21, 22, 23, 25, 26
 FENCE, WALL, PICKET = 12, 13, 37
 VEG, GREENHOUSE, WASH, DOGHOUSE, GARDEN, BARREL, COMPOST, SWING, DECO = 40, 41, 42, 43, 44, 45, 46, 47, 48
@@ -89,14 +89,14 @@ def courtyard(pl, rng, b):
     for k in range(3):
         pl.prop(x1 - 5, z0 + 10 + k * 3.0, -math.pi / 2, BIG_BIN, k)
     pl.prop(x1 - 5, z0 + 21, 0.4, BAGS)
-    for k in range(5):
-        pl.prop(rng.uniform(x0 + 6, x1 - 6), rng.uniform(z0 + 14, z1 - 12), rng.uniform(0, 6.28), WASH if k % 2 else BENCH)
-    for k in range(4):
-        pl.prop(rng.uniform(x0 + 4, x1 - 4), rng.uniform(z0 + 10, z1 - 10), rng.uniform(0, 6.28), rng.choice([WOODPILE, PALLET, BARREL]))
+    if rng.random() < 0.5:
+        pl.prop(x0 + 4.0, (z0 + z1) * 0.5, math.pi / 2, WASH)
+    for k, kind in enumerate((WOODPILE, PALLET, BARREL)):
+        pl.prop(x0 + 2.4, z0 + 12 + k * 3.2, math.pi / 2, kind)
     for k in range(9):
         pl.car(x0 + 5 + k * 3.5, z0 + 11.5, 0.0, -1.0)
         pl.car(x1 - 32 + k * 3.5, z1 - 11.5, 0.0, 1.0)
-    for kind in (PLAYGROUND, SWING, CONTAINER, GREENHOUSE, VEG, GARDEN, VEG):
+    for kind in (PLAYGROUND, SWING, GARDEN):
         for _ in range(30):
             if pl.prop(rng.uniform(x0 + 10, x1 - 10), rng.uniform(z0 + 18, z1 - 18), rng.choice([0.0, math.pi / 2]), kind):
                 break
@@ -123,14 +123,15 @@ def courtyard(pl, rng, b):
 def estate(pl, rng, b):
     x0, z0, x1, z1 = b
     for k in range(3):
-        pl.prop(rng.uniform(x0 + 12, x1 - 12), rng.uniform(z0 + 12, z1 - 12), rng.choice([0.0, 1.57]), PLAYGROUND)
-    for k in range(4):
-        px, pz = rng.uniform(x0 + 8, x1 - 8), rng.uniform(z0 + 8, z1 - 8)
+        px, pz = rng.uniform(x0 + 14, x1 - 14), rng.uniform(z0 + 14, z1 - 14)
+        if pl.prop(px, pz, 0.0, PLAYGROUND):
+            for side in (-1.0, 1.0):
+                pl.prop(px + side * 6.2, pz, side * math.pi / 2, BENCH)
+            pl.prop(px + 6.2, pz + 2.4, 0.0, BIN)
+    for px, pz, yaw in ((x0 + 5, (z0 + z1) * 0.5, math.pi / 2), (x1 - 5, (z0 + z1) * 0.5, -math.pi / 2)):
         for i in range(3):
-            pl.prop(px + i * 2.7, pz, 0.0, BIG_BIN, i)
-        pl.prop(px - 3.6, pz, 0.0, BEATER)
-    for k in range(16):
-        pl.prop(rng.uniform(x0 + 5, x1 - 5), rng.uniform(z0 + 5, z1 - 5), rng.choice([0.0, 1.57, 3.14, 4.71]), BENCH)
+            pl.prop(px, pz + (i - 1) * 2.7, yaw, BIG_BIN, i)
+        pl.prop(px, pz + 6.6, yaw, BEATER)
     garage_row(pl, x1 - 50, z1 - 5, True, 9, GARAGE_TIN, math.pi)
     for k in range(44):
         pl.tree(rng.uniform(x0 + 4, x1 - 4), rng.uniform(z0 + 4, z1 - 4), rng.uniform(1.9, 3.6), rng.choice([BIRCH, LINDEN, MAPLE, ROWAN, CHESTNUT, PINE]), 2.6)
@@ -201,11 +202,12 @@ def countryside(pl, rng, size, relief, town):
         elif rng.random() < 0.3 and not town.contains(Point(x, z)):
             pl.tree(x, z, rng.uniform(1.6, 3.4), rng.choice([OAK, BIRCH, WILLOW, FRUIT, ROWAN, 11]), 2.0)
     for _ in range(14):
-        x, z = rng.uniform(60, size - 60), rng.uniform(60, size - 60)
+        x, z, a = rng.uniform(60, size - 60), rng.uniform(60, size - 60), rng.uniform(0, math.pi)
         if town.contains(Point(x, z)):
             continue
         for k in range(rng.randint(4, 9)):
-            pl.prop(x + rng.uniform(-22, 22), z + rng.uniform(-22, 22), rng.uniform(0, 6.28), BALE)
+            u, v = (k % 3 - 1) * 8.5, (k // 3 - 1) * 10.0
+            pl.prop(x + math.cos(a) * u - math.sin(a) * v, z + math.sin(a) * u + math.cos(a) * v, -a, BALE)
 
 
 def verge_rows(pl, rng, roads, town):
@@ -239,8 +241,8 @@ def dress(props, trees, blocked, blocks, roads, size, relief):
         elif plan == "mixed":
             garage_row(pl, x0 + 6, z0 + 48, True, 8, GARAGE_BRICK, 0.0)
             garage_row(pl, x0 + 6, z0 + 60, True, 8, GARAGE_BRICK, math.pi)
-            for k in range(10):
-                pl.prop(rng.uniform(x0 + 60, x1 - 24), rng.uniform(z0 + 6, z0 + 44), rng.uniform(0, 6.28), rng.choice([PALLET, CONTAINER, BARREL, WOODPILE]))
+            for k, kind in enumerate((PALLET, PALLET, WOODPILE, BARREL, BARREL, CONTAINER)):
+                pl.prop(x0 + 40 + k * 3.6, z0 + 49, 0.0, kind)
             for k in range(22):
                 pl.prop(rng.uniform(x0 + 4, x1 - 4), rng.uniform(z0 + 4, z1 - 4), rng.uniform(0, 6.28), BUSH)
             for k in range(18):

@@ -14,6 +14,7 @@ var longest: float
 var main: bool
 var broad: bool
 var door: float
+var gate_door := false
 var floor_y: float
 var top: float
 var style: float
@@ -85,6 +86,7 @@ func wall() -> void:
 	main = c.i == (c.door_i if c.door_i >= 0 else c.main_i)
 	broad = c.ln >= longest * 0.84 or main
 	door = -50.0
+	gate_door = false
 	if main and c.door_i >= 0:
 		door = (c.door_pos - c.p0).dot(c.dir)
 	elif main and c.ln > 3.2 and c.kid not in [4,6]:
@@ -144,6 +146,8 @@ func _entry() -> void:
 	var high := floor_y + (InteriorLayout.DOOR_H if c.enter else minf(2.58,top-floor_y-0.12))
 	if c.enter:
 		ChunkBuilder._enter_door(a,c,mid)
+	elif gate_door:
+		ChunkBuilder._door_steps(a,c,mid,1.5)
 	else:
 		var paint := ChunkBuilder._pick(ChunkBuilder.DOOR_COLS, seed_v)
 		_front(door-half,door+half,floor_y,high,0.07,paint)
@@ -408,11 +412,10 @@ func _tenement() -> void:
 		if door >= l and door <= r:
 			center = clampf(door,l+1.54,r-1.54)
 			gate = true
+			gate_door = not c.enter
 		if gate:
 			var half := 1.5
-			_cheeks(center-half,center+half,floor_y,line-0.29,0,-1.45,col.darkened(0.5))
-			_panel(center-half,center+half,c.base_y,line-0.29,-1.45,INK,4)
-			_cap(center-half,center+half,line-0.29,-1.45,0,INK)
+			_gate(center,half,line-0.29,col,key)
 			_front(center-half,center+half,line-0.29,line,0,trim)
 			_store(l,center-half,line,key,cell)
 			_store(center+half,r,line,key+5,cell+bay+1)
@@ -420,6 +423,29 @@ func _tenement() -> void:
 			_store(l,r,line,key,cell)
 		if s>0 and c.pitched==0:
 			a.r_box(_p(l,-1.65),c.dir,0.13,1.9,top,cap+0.28,col,STEEL)
+
+
+func _gate(center: float, half: float, high: float, col: Color, key: int) -> void:
+	var back := -0.55
+	var l := center-half
+	var r := center+half
+	var paint: Color = ChunkBuilder._pick(ChunkBuilder.DOOR_COLS,key)
+	_cheeks(l,r,c.base_y,high,0,back,col.darkened(0.35))
+	_front(l,r,c.base_y,high,back,trim.darkened(0.25))
+	_cap(l,r,high,back,0,trim.darkened(0.3))
+	_front(l,r,c.base_y,floor_y+0.05,0,STEEL)
+	_cap(l,r,floor_y+0.05,back,0,STEEL.lightened(0.12))
+	var top_door := minf(floor_y+2.75,high-0.5)
+	for side: float in [-1.0,1.0]:
+		var a0 := center+side*0.03
+		var a1 := center+side*(half-0.16)
+		var x0 := minf(a0,a1)
+		var x1 := maxf(a0,a1)
+		_front(x0,x1,floor_y+0.05,top_door,back+0.06,paint)
+		_front(x0+0.16,x1-0.16,floor_y+0.3,floor_y+1.0,back+0.1,paint.darkened(0.25))
+		_front(x0+0.16,x1-0.16,floor_y+1.2,top_door-0.2,back+0.1,Color("344855"))
+		_front(center+side*0.13-0.03,center+side*0.13+0.03,floor_y+0.95,floor_y+1.35,back+0.15,Color("cca658"))
+	_front(l+0.16,r-0.16,top_door+0.1,high-0.12,back+0.08,Color("344855"))
 
 
 func _retail() -> void:

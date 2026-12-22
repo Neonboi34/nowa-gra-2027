@@ -3,10 +3,11 @@ extends Node3D
 
 const CELL := 48.0
 const BUILD_RADIUS := 78.0
-const FREE_RADIUS := 105.0
+const BUILD_RADIUS_FAR := 140.0
+const FREE_MARGIN := 27.0
 const URGENT_RADIUS := 40.0
 const BUILD_BUDGET_US := 1500
-const RANGE := 95.0
+const RANGE := 320.0
 const MAX_LIGHTS := 4
 const MAX_EMITTERS := 8
 const TOWN_KINDS := ["kamienica", "shop", "blok", "hall", "house"]
@@ -163,10 +164,11 @@ func _stream(at: Vector2) -> void:
 		while _job != null and Time.get_ticks_usec() < end:
 			_advance()
 		return
-	var lo := Vector2i(floori((at.x - BUILD_RADIUS) / CELL), floori((at.y - BUILD_RADIUS) / CELL))
-	var hi := Vector2i(floori((at.x + BUILD_RADIUS) / CELL), floori((at.y + BUILD_RADIUS) / CELL))
+	var reach := build_reach()
+	var lo := Vector2i(floori((at.x - reach) / CELL), floori((at.y - reach) / CELL))
+	var hi := Vector2i(floori((at.x + reach) / CELL), floori((at.y + reach) / CELL))
 	var best := Vector2i.MAX
-	var best_d := BUILD_RADIUS
+	var best_d := reach
 	for x in range(lo.x, hi.x + 1):
 		for z in range(lo.y, hi.y + 1):
 			var k := Vector2i(x, z)
@@ -181,12 +183,18 @@ func _stream(at: Vector2) -> void:
 				_advance()
 		return
 	for k: Vector2i in cells:
-		if ((Vector2(k) + Vector2(0.5, 0.5)) * CELL).distance_to(at) > FREE_RADIUS:
+		if ((Vector2(k) + Vector2(0.5, 0.5)) * CELL).distance_to(at) > reach + FREE_MARGIN:
 			play.drop_cell(cells[k])
 			(cells[k] as Cell).root.queue_free()
 			cells.erase(k)
 			_haunts()
 			return
+
+
+func build_reach() -> float:
+	if camera == null:
+		return BUILD_RADIUS
+	return clampf(TopDownCamera.view_height_of(camera) * 1.25, BUILD_RADIUS, BUILD_RADIUS_FAR)
 
 
 func _ready_cell(k: Vector2i) -> bool:
@@ -293,6 +301,12 @@ func _flush(c: Cell, limit := 1 << 30) -> bool:
 		_group(c, b[0]).add_child(mi)
 		c.batches.erase(key)
 	return true
+
+
+const SOLIDS := {
+	&"crate": Vector3(0.65, 0.44, 0.49), &"bike": Vector3(1.6, 0.95, 0.3), &"beater": Vector3(1.7, 1.7, 0.14),
+	&"mailbox": Vector3(0.42, 1.25, 0.3), &"feeder": Vector3(0.12, 1.4, 0.12),
+}
 
 
 func solid(c: Cell, at: Vector3, size: Vector3, yaw: float) -> void:
@@ -455,6 +469,8 @@ func _prop(c: Cell, e: Dictionary, t: float, out: float, r: float, id: StringNam
 	if not free_spot(c, p, r):
 		return false
 	_put(c, "all", id, Transform3D(facing(e["n"]) * Basis(Vector3.UP, turn), ground(p, lift)), color)
+	if SOLIDS.has(id):
+		solid(c, ground(p, lift), SOLIDS[id], atan2(e["n"].x, e["n"].y) + turn)
 	return true
 
 
@@ -539,6 +555,7 @@ func _front(c: Cell, e: Dictionary, rng: RandomNumberGenerator) -> void:
 				_put(c, "all", &"chessboard", _wall(e, t, 0.0, 1.3))
 				for s: float in [-1.0, 1.0]:
 					_put(c, "all", &"crate", _wall(e, t + s * 0.75, 0.0, 1.3))
+					solid(c, ground(_at(e, t + s * 0.75, 1.3)), SOLIDS[&"crate"], atan2(n.x, n.y))
 					c.actors.append({"kind": "chess", "pos": ground(_at(e, t + s * 0.75, 1.3)), "yaw": yaw_to(-dir * s), "group": "day"})
 		elif roll < 0.88:
 			_grandma(c, e, t)
@@ -586,7 +603,7 @@ func _back(c: Cell, e: Dictionary, rng: RandomNumberGenerator) -> void:
 	var t := 1.6
 	while t < ln - 1.4:
 		var roll := rng.randf()
-		if roll < 0.12:
+		if roll < 0.02:
 			if _prop(c, e, t, 0.55, 1.05, &"sofa", [Color.WHITE, Color(0.6, 0.8, 1.0), Color(0.8, 1.0, 0.7)][rng.randi() % 3], rng.randf_range(-0.1, 0.1)):
 				solid(c, ground(_at(e, t, 0.55)), Vector3(2.1, 0.8, 0.85), atan2(e["n"].x, e["n"].y))
 				c.haunts.append(_at(e, t, 1.3))
@@ -614,60 +631,70 @@ func _back(c: Cell, e: Dictionary, rng: RandomNumberGenerator) -> void:
 		elif roll < 0.9:
 			_prop(c, e, t, 0.75, 0.6, &"bike", PAINTS[rng.randi() % PAINTS.size()])
 		t += rng.randf_range(2.4, 3.8)
-	if rng.randf() < 0.4:
+	if rng.randf() < 0.08:
 		var from := rng.randf_range(0.5, maxf(0.6, ln - 5.0))
 		var a := _at(e, from, 3.6)
 		var b := _at(e, from + 3.6, 3.6)
-		if from + 3.6 < ln and free_spot(c, a, 0.3) and free_spot(c, b, 0.3) and free_spot(c, (a + b) * 0.5, 1.2):
+		if from + 3.6 < ln and free_spot(c, a, 0.3) and free_spot(c, b, 0.3) and PavedMask.open(streamer, (a + b) * 0.5, 2.2) and free_spot(c, (a + b) * 0.5, 1.2):
 			play.add_line(c, a, b, rng)
 
 
+func _lawn_spot(c: Cell, p: Vector2, r: float, walk_gap := 1.6) -> bool:
+	return _field_ok(p) and PavedMask.open(streamer, p, r) and free_spot(c, p, r, walk_gap)
+
+
 func _yard(c: Cell, rect: Rect2, rng: RandomNumberGenerator) -> void:
-	var recs := streamer.buildings_near(rect.get_center(), CELL * 0.8)
-	var dense := recs.any(func(r: Dictionary) -> bool: return r["k"] in ["kamienica", "shop", "blok"])
-	var made := 0
-	for attempt in 60:
-		if made >= (13 if dense else 4):
-			return
-		var p := rect.position + Vector2(rng.randf() * CELL, rng.randf() * CELL)
-		if not Sight.near_building(p, 30.0 if dense else 14.0) or streamer.nearest_road(Vector3(p.x, 0.0, p.y), 9.0).size() > 0:
-			continue
-		var yaw := float(rng.randi() % 4) * PI * 0.5 + rng.randf_range(-0.15, 0.15)
-		var basis := Basis(Vector3.UP, yaw)
-		var along := Vector2(cos(yaw), -sin(yaw))
-		var roll: int = [0, 0, 1, 1, 2, 3, 4, 5, 6, 6, 7, 7][rng.randi() % 12] if dense else [3, 5, 6, 7, 8, 9][rng.randi() % 6]
-		if not free_spot(c, p, 2.3, 1.6):
-			continue
-		made += 1
-		match roll:
-			0, 1:
-				play.add_line(c, p - along * 1.9, p + along * 1.9, rng)
-				c.haunts.append(p)
-			2:
-				_put(c, "all", &"sofa", Transform3D(basis, ground(p)), [Color.WHITE, Color(0.6, 0.8, 1.0), Color(0.8, 1.0, 0.7)][rng.randi() % 3])
-				_put(c, "all", &"spool", Transform3D(basis, ground(p + Vector2(sin(yaw), cos(yaw)) * 1.4)))
-				solid(c, ground(p), Vector3(2.1, 0.8, 0.85), yaw)
-				c.haunts.append(p + along * 1.6)
-			3:
-				_put(c, "all", &"beater", Transform3D(basis, ground(p)))
-			4:
-				_put(c, "chalk", &"hopscotch", Transform3D(basis, ground(p, 0.04)))
-			5:
-				_put(c, "all", &"feeder", Transform3D(basis, ground(p)))
-			6:
-				for i in 4:
-					var q := p + along * (i * 0.7 - 1.0)
-					_put(c, "all", &"crate", Transform3D(basis, ground(q, 0.44 if i == 3 else 0.0)))
-				_put(c, "all", &"bike", Transform3D(basis, ground(p + Vector2(sin(yaw), cos(yaw)) * 1.1)), PAINTS[rng.randi() % PAINTS.size()])
-			7:
-				for i in 5:
-					var q := p + Vector2.from_angle(i * 1.3) * 0.8
-					_put(c, "all", &"pot", Transform3D(basis, ground(q)))
-			8:
-				_put(c, "all", &"scarecrow", Transform3D(basis, ground(p)))
-			9:
-				for i in 2:
-					_put(c, "all", &"beehive", Transform3D(basis, ground(p + along * (i * 1.1))), [Color.WHITE, Color(0.6, 0.75, 1.0)][i])
+	var dense := streamer.buildings_near(rect.get_center(), CELL * 0.8).any(func(r: Dictionary) -> bool: return r["k"] in ["kamienica", "shop", "blok"])
+	var wanted: Array[StringName] = []
+	if rng.randf() < 0.16:
+		wanted.append(&"line")
+	if dense and rng.randf() < 0.25:
+		wanted.append(&"beater")
+	if rng.randf() < 0.3:
+		wanted.append(&"feeder")
+	if not dense and rng.randf() < 0.18:
+		wanted.append(&"beehive")
+	for id in wanted:
+		for attempt in 14:
+			var p := rect.position + Vector2(rng.randf() * CELL, rng.randf() * CELL)
+			if not Sight.near_building(p, 14.0) or not streamer.nearest_road(Vector3(p.x, 0.0, p.y), 11.0).is_empty():
+				continue
+			if not _lawn_spot(c, p, 2.4):
+				continue
+			var yaw := _wall_yaw(p)
+			var along := Vector2(cos(yaw), -sin(yaw))
+			var basis := Basis(Vector3.UP, yaw)
+			match id:
+				&"line":
+					play.add_line(c, p - along * 1.9, p + along * 1.9, rng)
+					c.haunts.append(p)
+				&"beehive":
+					_hives(c, p, yaw, 2)
+				_:
+					_put(c, "all", id, Transform3D(basis, ground(p)))
+			break
+
+
+func _wall_yaw(p: Vector2) -> float:
+	var best := 0.0
+	var best_d := INF
+	for rec: Dictionary in streamer.buildings_near(p, 24.0):
+		var ring: PackedVector2Array = rec["ring"]
+		for i in ring.size():
+			var a := ring[i]
+			var b := ring[(i + 1) % ring.size()]
+			var d := Geometry2D.get_closest_point_to_segment(p, a, b).distance_to(p)
+			if d < best_d and a.distance_to(b) > 2.0:
+				best_d = d
+				best = atan2(-(b - a).y, (b - a).x)
+	return best
+
+
+func _hives(c: Cell, at: Vector2, yaw: float, count: int) -> void:
+	for i in count:
+		var p := at + Vector2(cos(yaw), -sin(yaw)) * ((i - (count - 1) * 0.5) * 1.1)
+		_put(c, "all", &"beehive", Transform3D(Basis(Vector3.UP, yaw), ground(p)), [Color.WHITE, Color(0.6, 0.75, 1.0), Color(1.0, 0.85, 0.4), Color(0.65, 0.9, 0.6)][i % 4])
+		solid(c, ground(p), Vector3(0.7, 1.2, 0.65), yaw)
 
 
 func _square(c: Cell, rect: Rect2, rng: RandomNumberGenerator) -> void:
@@ -693,7 +720,7 @@ func _square(c: Cell, rect: Rect2, rng: RandomNumberGenerator) -> void:
 		solid(c, ground(at), Vector3(2.3, 2.5, 1.7), atan2(-out.x, -out.y))
 		var mi := MeshInstance3D.new()
 		mi.mesh = LifeMeshes.sign_mesh("PRESS LOTTO", KIOSK_BOARD)
-		mi.visibility_range_end = 60.0
+		mi.visibility_range_end = RANGE
 		mi.transform = Transform3D(basis, ground(at - out * 1.1, 2.46))
 		c.root.add_child(mi)
 		c.lamps.append(ground(at - out * 1.4, 2.2))
@@ -704,52 +731,111 @@ func _square(c: Cell, rect: Rect2, rng: RandomNumberGenerator) -> void:
 func _country(c: Cell, rect: Rect2, rng: RandomNumberGenerator) -> void:
 	var road := streamer.nearest_road(Vector3(rect.get_center().x, 0.0, rect.get_center().y), CELL * 0.6)
 	if not road.is_empty():
-		var q: Vector2 = road["point"]
-		var along: Vector2 = road["dir"]
-		var side := Vector2(-along.y, along.x) * (1.0 if rng.randf() < 0.5 else -1.0)
-		var off := float(road["edge"]["w"]) * 0.5 + 3.6
-		var at := q + side * off
-		var roll := rng.randf()
-		if roll < 0.34 and _field_ok(at) and free_spot(c, at, 1.8):
-			var id := &"shrine" if roll < 0.2 else &"shelter"
-			var basis := facing(-side)
-			_put(c, "all", id, Transform3D(basis, ground(at)))
-			if id == &"shrine":
-				solid(c, ground(at), Vector3(1.0, 2.2, 1.0), atan2(-side.x, -side.y))
-				_put(c, "eve", &"flame", Transform3D(basis, ground(at)), Color(1.0, 0.55, 0.15), Color(0.1, 1.0, rng.randf()))
-				c.lamps.append(ground(at - side * 0.9, 0.9))
-			else:
-				solid(c, ground(at + side * 0.55), Vector3(3.2, 2.4, 0.3), atan2(-side.x, -side.y))
-		if rng.randf() < 0.5:
-			var p := q + side * (float(road["edge"]["w"]) * 0.5 - 0.7) + along * rng.randf_range(-12.0, 12.0)
-			c.toys.append({"kind": "puddle", "pos": p, "radius": 0.9})
-			_put(c, "all", &"puddle", Transform3D(facing(side).scaled_local(Vector3(1.4, 1.0, 0.9)), ground(p, 0.09)))
-	for i in 5:
-		var at := rect.position + Vector2(rng.randf_range(5.0, CELL - 5.0), rng.randf_range(5.0, CELL - 5.0))
-		var roll := rng.randf()
-		if not _field_ok(at) or not free_spot(c, at, 2.2):
+		_roadside(c, rect, road, rng)
+	var fields: Array[Vector2] = []
+	var rims: Array[Vector2] = []
+	var yards: Array[Vector2] = []
+	for i in 24:
+		var at := rect.position + Vector2(rng.randf_range(3.0, CELL - 3.0), rng.randf_range(3.0, CELL - 3.0))
+		if _surface(at) == "field":
+			if _field_edge(at) == 0:
+				fields.append(at)
 			continue
+		if not PavedMask.open(streamer, at, 2.4) or not _field_ok(at):
+			continue
+		if Sight.near_building(at, 26.0):
+			yards.append(at)
+		elif _field_edge(at) > 0 and streamer.nearest_road(Vector3(at.x, 0.0, at.y), 25.0).is_empty():
+			rims.append(at)
+	if not fields.is_empty() and rng.randf() < 0.45 and free_spot(c, fields[0], 1.5):
+		_put(c, "all", &"scarecrow", Transform3D(Basis(Vector3.UP, rng.randf() * TAU), ground(fields[0])))
+	if not rims.is_empty() and rng.randf() < 0.35 and free_spot(c, rims[0], 2.2):
 		var yaw := rng.randf() * TAU
-		var basis := Basis(Vector3.UP, yaw)
-		if roll < 0.09:
-			_put(c, "all", &"scarecrow", Transform3D(basis, ground(at)))
-		elif roll < 0.18:
-			for h in rng.randi_range(3, 5):
-				var p := at + Vector2(cos(yaw), -sin(yaw)) * (h * 1.1 - 2.0)
-				_put(c, "all", &"beehive", Transform3D(basis, ground(p)), [Color.WHITE, Color(0.6, 0.75, 1.0), Color(1.0, 0.85, 0.4), Color(0.65, 0.9, 0.6)][h % 4])
-				solid(c, ground(p), Vector3(0.7, 1.2, 0.65), yaw)
-		elif roll < 0.23:
-			_put(c, "all", &"hunting_stand", Transform3D(basis, ground(at)))
-			solid(c, ground(at), Vector3(1.8, 2.7, 1.8), yaw)
-		elif roll < 0.33:
-			_put(c, "all", &"tyres", Transform3D(basis, ground(at)))
-			solid(c, ground(at), Vector3(1.1, 0.8, 1.1), yaw)
-		elif roll < 0.5:
-			_put(c, "all", &"logs", Transform3D(basis, ground(at)))
+		_put(c, "all", &"hunting_stand", Transform3D(Basis(Vector3.UP, yaw), ground(rims[0])))
+		solid(c, ground(rims[0]), Vector3(1.8, 2.7, 1.8), yaw)
+	if not yards.is_empty() and rng.randf() < 0.4 and free_spot(c, yards[0], 2.2):
+		var at := yards[0]
+		var yaw := _wall_yaw(at)
+		var roll := rng.randf()
+		if roll < 0.45:
+			_put(c, "all", &"logs", Transform3D(Basis(Vector3.UP, yaw), ground(at)))
 			solid(c, ground(at), Vector3(2.1, 1.0, 1.2), yaw)
-		elif roll < 0.53:
-			_put(c, "all", &"stork_pole", Transform3D(basis, ground(at)))
+		elif roll < 0.8:
+			_hives(c, at, yaw, rng.randi_range(3, 4))
+		else:
+			_put(c, "all", &"stork_pole", Transform3D(Basis(Vector3.UP, yaw), ground(at)))
 			solid(c, ground(at), Vector3(0.35, 6.5, 0.35), yaw)
+
+
+func _roadside(c: Cell, rect: Rect2, road: Dictionary, rng: RandomNumberGenerator) -> void:
+	var edge: Dictionary = road["edge"]
+	var width := float(edge["w"])
+	if rng.randf() < 0.35:
+		var dir: Vector2 = road["dir"]
+		var out := Vector2(-dir.y, dir.x) * (1.0 if rng.randf() < 0.5 else -1.0)
+		var p: Vector2 = (road["point"] as Vector2) + out * (width * 0.5 - 0.7) + dir * rng.randf_range(-12.0, 12.0)
+		c.toys.append({"kind": "puddle", "pos": p, "radius": 0.9})
+		_put(c, "all", &"puddle", Transform3D(facing(out).scaled_local(Vector3(1.4, 1.0, 0.9)), ground(p, 0.09)))
+	for id: StringName in [&"shelter", &"shrine"]:
+		var spot := _landmark(int(road["index"]), edge, id)
+		if spot.is_empty() or not rect.has_point(spot[0]):
+			continue
+		var side: Vector2 = spot[1]
+		var at := (spot[0] as Vector2) + side * (width * 0.5 + 2.6)
+		if not PavedMask.open(streamer, at, 1.7) or not _field_ok(at) or not free_spot(c, at, 1.8):
+			continue
+		var basis := facing(-side)
+		_put(c, "all", id, Transform3D(basis, ground(at)))
+		var yaw := atan2(-side.x, -side.y)
+		if id == &"shrine":
+			solid(c, ground(at), Vector3(1.0, 2.2, 1.0), yaw)
+			_put(c, "eve", &"flame", Transform3D(basis, ground(at)), Color(1.0, 0.55, 0.15), Color(0.1, 1.0, rng.randf()))
+			c.lamps.append(ground(at - side * 0.9, 0.9))
+		else:
+			var across := Vector2(side.y, -side.x)
+			solid(c, ground(at + side * 0.56), Vector3(3.2, 2.5, 0.2), yaw)
+			for s: float in [-1.0, 1.0]:
+				solid(c, ground(at + across * (s * 1.52)), Vector3(0.14, 2.5, 1.3), yaw)
+			solid(c, ground(at + side * 0.32), Vector3(2.4, 0.6, 0.36), yaw)
+			solid(c, ground(at, 2.43), Vector3(3.4, 0.14, 1.6), yaw)
+
+
+static func _landmark(index: int, edge: Dictionary, id: StringName) -> Array:
+	var pts: Array = edge["pts"]
+	var total := 0.0
+	for i in pts.size() - 1:
+		total += Vector2(pts[i][0], pts[i][1]).distance_to(Vector2(pts[i + 1][0], pts[i + 1][1]))
+	if bool(edge.get("sidewalk", true)) or total < (240.0 if id == &"shelter" else 160.0):
+		return []
+	var h := absi(hash([index, id]))
+	var left := total * ((0.42 if id == &"shelter" else 0.72) + 0.1 * float(h % 100) / 100.0)
+	for i in pts.size() - 1:
+		var a := Vector2(pts[i][0], pts[i][1])
+		var b := Vector2(pts[i + 1][0], pts[i + 1][1])
+		var ln := a.distance_to(b)
+		if left <= ln:
+			var dir := (b - a) / maxf(ln, 0.001)
+			return [a + dir * left, Vector2(-dir.y, dir.x) * (1.0 if (h / 100) % 2 == 0 else -1.0)]
+		left -= ln
+	return []
+
+
+func _surface(p: Vector2) -> String:
+	var chunk := streamer.chunk_at(Vector3(p.x, 0.0, p.y))
+	if chunk == null:
+		return ""
+	var tone := chunk.surface_at_local(p.x - chunk.position.x, p.y - chunk.position.z)
+	return "field" if tone.r > 0.5 and tone.g <= 0.5 and tone.b <= 0.5 else ""
+
+
+func _field_edge(p: Vector2) -> int:
+	var here := _surface(p) == "field"
+	var changed := 0
+	var reach := 3.0 if here else 14.0
+	for k in 4:
+		if (_surface(p + Vector2.from_angle(k * PI * 0.5) * reach) == "field") != here:
+			changed += 1
+	return changed
 
 
 func _field_ok(p: Vector2) -> bool:

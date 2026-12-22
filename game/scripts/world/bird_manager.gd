@@ -534,11 +534,13 @@ func _scare(f: Flock, from: Vector2, allow_roof := true) -> void:
 func _send(f: Flock, landing: Vector2) -> void:
 	if Sight.inside_building(landing):
 		landing = GroundClear.settle(landing, 0.8)
+		if Sight.inside_building(landing):
+			landing = Sight.eject(landing, 0.8)
 	var ly := _ground(landing)
 	for b: Bird in f.birds:
 		var off := Vector2(_rng.randf_range(-2.4, 2.4), _rng.randf_range(-2.4, 2.4))
 		var lp := landing + b.home * 0.8 + off * 0.3
-		if not GroundClear.free_at(lp, 0.15):
+		if not GroundClear.free_at(lp, 0.15) or Sight.inside_building(lp):
 			lp = landing
 		_launch(b, Vector3(lp.x, ly, lp.y), f.crow)
 	f.flying = true
@@ -584,7 +586,7 @@ func _send_roof(f: Flock, near: Vector2) -> bool:
 		for i in f.birds.size():
 			var along := clampf(u * ln + (i - f.birds.size() * 0.5) * 0.55, 0.3, ln - 0.3)
 			var at := a + dir * along + inward * 0.18
-			_launch(f.birds[i], Vector3(at.x, y, at.y), f.crow)
+			_launch(f.birds[i], Vector3(at.x, maxf(y, _ground(at) + Sight.height_at(at) + 0.12), at.y), f.crow)
 		f.flying = true
 		f.roof = true
 		f.rest_t = _rng.randf_range(12.0, 40.0)
@@ -621,11 +623,11 @@ func _find_landing(f: Flock, p: Vector2) -> Vector2:
 			if net == null:
 				return Vector2.INF
 			var hit := net.nearest(q, 10.0)
-			if not hit.is_empty() and GroundClear.free_at(hit[2], 0.6):
+			if not hit.is_empty() and GroundClear.free_at(hit[2], 0.6) and not Sight.inside_building(hit[2]):
 				return hit[2]
 		else:
 			var s: String = streamer.surface_at(Vector3(q.x, 0.0, q.y)).get("name", "")
-			if (s == "field" or s == "grass") and (net == null or net.nearest(q, 10.0).is_empty()) and GroundClear.free_at(q, 0.6):
+			if (s == "field" or s == "grass") and (net == null or net.nearest(q, 10.0).is_empty()) and GroundClear.free_at(q, 0.6) and not Sight.inside_building(q):
 				return q
 	return Vector2.INF
 
@@ -670,7 +672,7 @@ func _fly(b: Bird, delta: float) -> bool:
 				b.roof_y = maxf(b.roof_y, over)
 	want = maxf(want, b.ceil_y)
 	var next := at.move_toward(goal, b.spd * delta)
-	var roof := _height_over(next) if b.roof_y > b.pos.y - 1.0 else -INF
+	var roof := _height_over(next)
 	var blocked := b.pos.y < roof - 0.2 and next.distance_to(goal) > 0.3
 	if left < 0.05:
 		want = b.land.y

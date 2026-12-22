@@ -27,9 +27,11 @@ var _actor_t := 0.0
 var _toy_t := 0.0
 var _tune_t := 0.0
 var _ball: MeshInstance3D
+var _cloth_mats: Dictionary = {}
 
 
 func setup(owner_life: StreetLife) -> void:
+	add_to_group("street_play")
 	life = owner_life
 	_rng.randomize()
 	for i in VOICES:
@@ -144,6 +146,19 @@ func add_stand(c: StreetLife.Cell, xf: Transform3D, goods: StringName) -> void:
 	life.solid(c, xf.origin, Vector3(1.8, 0.75, 0.6), xf.basis.get_euler().y)
 
 
+func _cloth_material(colour: Color) -> ShaderMaterial:
+	if not _cloth_mats.has(colour):
+		var mat := ShaderMaterial.new()
+		mat.shader = preload("res://shaders/cloth_wind.gdshader")
+		mat.set_shader_parameter("tint", colour)
+		mat.set_shader_parameter("pin_y", 1.9)
+		mat.set_shader_parameter("span", 0.75)
+		mat.set_shader_parameter("strength", 2.5)
+		mat.set_shader_parameter("roughness_v", 0.9)
+		_cloth_mats[colour] = mat
+	return _cloth_mats[colour]
+
+
 func add_line(c: StreetLife.Cell, a: Vector2, b: Vector2, rng: RandomNumberGenerator) -> void:
 	var dir := a.direction_to(b)
 	var across := Vector3(dir.x, 0.0, dir.y)
@@ -158,11 +173,7 @@ func add_line(c: StreetLife.Cell, a: Vector2, b: Vector2, rng: RandomNumberGener
 	var d := 0.5
 	while d < a.distance_to(b) - 0.4:
 		var cloth := _part(c.root, StreetLife.CLOTH_IDS[rng.randi() % StreetLife.CLOTH_IDS.size()], Vector3.ZERO)
-		var tint := StandardMaterial3D.new()
-		tint.albedo_color = StreetLife.CLOTHS[rng.randi() % StreetLife.CLOTHS.size()]
-		tint.roughness = 0.9
-		tint.cull_mode = BaseMaterial3D.CULL_DISABLED
-		cloth.material_override = tint
+		cloth.material_override = _cloth_material(StreetLife.CLOTHS[rng.randi() % StreetLife.CLOTHS.size()])
 		cloth.global_transform = Transform3D(basis, StreetLife.ground(a + dir * d, 2.05 - 1.9))
 		cloths.append(cloth)
 		d += rng.randf_range(0.8, 1.1)
@@ -239,7 +250,7 @@ func _refresh_actors(at: Vector3) -> void:
 	var spots: Array = []
 	for c: StreetLife.Cell in life.cells.values():
 		for spot: Dictionary in c.actors:
-			if _open(spot) and (spot["pos"] as Vector3).distance_to(at) < ACTOR_RANGE:
+			if not spot.has("gone") and _open(spot) and (spot["pos"] as Vector3).distance_to(at) < ACTOR_RANGE:
 				spots.append(spot)
 	spots.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return (a["pos"] as Vector3).distance_squared_to(at) < (b["pos"] as Vector3).distance_squared_to(at))
 	spots.resize(mini(spots.size(), MAX_ACTORS))
@@ -258,6 +269,68 @@ func _refresh_actors(at: Vector3) -> void:
 		if not keep.has(key):
 			(actors[key] as Actor).root.queue_free()
 	actors = keep
+
+
+func _hittable(a: Actor) -> bool:
+	return a.spot["kind"] != "kid" and Combat.inst != null and Combat.inst.pedestrians != null
+
+
+func actor_on_ray(a: Vector3, b: Vector3, max_t: float, check_height: bool) -> Actor:
+	var a2 := Vector2(a.x, a.z)
+	var ab := Vector2(b.x, b.z) - a2
+	var l2 := ab.length_squared()
+	if l2 < 0.01:
+		return null
+	var best: Actor = null
+	var best_t := max_t
+	for actor: Actor in actors.values():
+		if not _hittable(actor):
+			continue
+		var at := actor.root.global_position
+		var p := Vector2(at.x, at.z) - a2
+		var t := p.dot(ab) / l2
+		if t <= 0.0 or t >= best_t or (p - ab * t).length() >= 0.42:
+			continue
+		var height := lerpf(a.y, b.y, t) - at.y
+		var seated: bool = actor.spot["kind"] in ["guest", "chess"]
+		if check_height and (height < 0.0 or height > (1.4 if seated else 1.85) * CharLook.VIS):
+			continue
+		best_t = t
+		best = actor
+	return best
+
+
+func actors_in_front(from: Vector2, forward: Vector2, reach: float) -> Array:
+	var found: Array = []
+	for actor: Actor in actors.values():
+		var rel := Vector2(actor.root.global_position.x, actor.root.global_position.z) - from
+		var dist := rel.length()
+		if _hittable(actor) and dist <= reach and (dist <= 0.3 or rel.normalized().dot(forward) >= 0.45):
+			found.append(actor)
+	return found
+
+
+func scare(at: Vector3, radius: float) -> void:
+	for actor: Actor in actors.values():
+		if _hittable(actor) and actor.root.global_position.distance_to(at) < radius:
+			turn_loose(actor, Vector2(at.x, at.z))
+
+
+func turn_loose(a: Actor, threat: Vector2) -> Pedestrian:
+	var at := a.root.global_position
+	var yaw := a.root.global_rotation.y
+	a.spot["gone"] = true
+	actors.erase(int(a.spot["id"]))
+	var body := a.body
+	a.root.remove_child(body)
+	a.root.queue_free()
+	body.transform = Transform3D.IDENTITY
+	body.stop_gesture()
+	body.clear_look()
+	var ped := Combat.inst.pedestrians.spawn_loose(Vector2(at.x, at.z), threat, body)
+	CarOccupants.hand_over(ped, body)
+	ped.rotation.y = yaw
+	return ped
 
 
 func _step_actor(a: Actor, delta: float) -> void:
