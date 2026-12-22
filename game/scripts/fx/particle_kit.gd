@@ -10,37 +10,41 @@ const BURST_MAX := 64
 const TILE := 64
 
 const PRESETS := {
-	"tyre_smoke": {"tile": [0, 4], "size": [0.4, 1.9], "life": 1.3, "lift": 0.5, "drag": 1.8, "wind": 0.7, "col": Color(0.8, 0.81, 0.84, 0.4), "speed": [0.3, 1.1], "spread": 75.0, "spin": 0.6, "fade_in": 0.08, "inherit": 0.18, "per_m": 2.4, "per_s": 14.0, "count": 8},
-	"dry_dust": {"tile": [4, 2], "size": [0.35, 1.7], "life": 1.1, "lift": -0.2, "drag": 2.0, "wind": 0.8, "col": Color(0.67, 0.57, 0.4, 0.55), "speed": [0.5, 2.0], "spread": 55.0, "spin": 0.5, "fade_in": 0.06, "inherit": 0.22, "per_m": 2.2, "per_s": 6.0, "count": 10},
+	"tyre_smoke": {"tile": [0, 4], "size": [0.6, 2.4], "life": 1.3, "lift": 0.5, "drag": 1.8, "wind": 0.7, "col": Color(0.86, 0.87, 0.9, 0.62), "speed": [0.3, 1.1], "spread": 75.0, "spin": 0.6, "fade_in": 0.08, "inherit": 0.18, "per_m": 3.0, "per_s": 22.0, "count": 8},
+	"dry_dust": {"tile": [4, 2], "size": [0.55, 2.3], "life": 1.1, "lift": -0.2, "drag": 2.0, "wind": 0.8, "col": Color(0.7, 0.59, 0.4, 0.68), "speed": [0.5, 2.0], "spread": 55.0, "spin": 0.5, "fade_in": 0.06, "inherit": 0.22, "per_m": 2.4, "per_s": 6.0, "count": 10, "raise": 0.35},
 	"gravel": {"kind": ROCK, "size": [0.045], "life": 2.2, "lift": -9.8, "bounce": 0.3, "col": Color(0.46, 0.41, 0.34, 1.0), "speed": [1.5, 4.0], "spread": 40.0, "spin": 14.0, "inherit": 0.25, "per_m": 0.9, "per_s": 6.0, "count": 10},
-	"mud_clods": {"kind": ROCK, "size": [0.06], "life": 2.6, "lift": -9.8, "bounce": 0.12, "col": Color(0.27, 0.2, 0.12, 1.0), "speed": [2.0, 4.5], "spread": 35.0, "spin": 9.0, "inherit": 0.2, "per_m": 0.9, "per_s": 8.0, "count": 10, "with": {"grass_blades": 1.0}},
-	"grass_blades": {"kind": SPLINTER, "size": [0.12], "life": 2.0, "lift": -7.0, "bounce": 0.0, "col": Color(0.36, 0.5, 0.18, 1.0), "speed": [1.8, 4.5], "spread": 45.0, "spin": 11.0, "inherit": 0.2, "per_m": 1.2, "per_s": 8.0, "count": 8},
-	"wet_spray": {"tile": [7, 1], "size": [0.07, 0.1], "life": 0.55, "lift": -7.0, "drag": 0.8, "wind": 0.3, "stretch": 0.07, "col": Color(0.82, 0.88, 0.96, 0.55), "speed": [2.0, 4.6], "spread": 28.0, "inherit": 0.3, "per_m": 3.4, "per_s": 10.0, "count": 14, "with": {"spray_mist": 0.55}},
-	"spray_mist": {"tile": [6, 1], "size": [0.45, 1.7], "life": 0.85, "lift": -0.3, "drag": 2.4, "wind": 0.6, "col": Color(0.74, 0.79, 0.87, 0.34), "speed": [0.4, 1.6], "spread": 50.0, "spin": 0.7, "fade_in": 0.1, "inherit": 0.22, "per_m": 1.9, "per_s": 6.0, "count": 8},
+	"mud_clods": {"kind": ROCK, "size": [0.25], "life": 2.6, "lift": -9.8, "bounce": 0.12, "col": Color(0.46, 0.33, 0.19, 1.0), "speed": [2.0, 4.5], "spread": 35.0, "spin": 9.0, "inherit": 0.2, "per_m": 0.9, "per_s": 8.0, "count": 10, "with": {"grass_blades": 1.0, "turf_puff": 1.0}},
+	"grass_blades": {"kind": SPLINTER, "size": [0.36], "life": 2.0, "lift": -7.0, "bounce": 0.0, "col": Color(0.36, 0.5, 0.18, 1.0), "speed": [1.8, 4.5], "spread": 45.0, "spin": 11.0, "inherit": 0.2, "per_m": 1.2, "per_s": 8.0, "count": 8},
+	"turf_puff": {"tile": [4, 2], "size": [0.9, 2.8], "life": 1.0, "lift": 0.25, "drag": 2.2, "wind": 0.6, "col": Color(0.55, 0.39, 0.2, 0.95), "speed": [0.6, 2.0], "spread": 55.0, "spin": 0.5, "fade_in": 0.08, "inherit": 0.18, "per_m": 2.6, "per_s": 5.0, "count": 8, "raise": 0.65},
+	"wet_spray": {"tile": [7, 1], "size": [0.19, 0.24], "life": 0.75, "lift": -7.0, "drag": 0.8, "wind": 0.3, "stretch": 0.055, "col": Color(0.86, 0.92, 1.0, 0.45), "speed": [2.5, 5.5], "spread": 28.0, "inherit": 0.3, "per_m": 4.5, "per_s": 10.0, "count": 14, "with": {"road_mist": 1.0}},
+	"spray_mist": {"tile": [4, 2], "size": [0.3, 1.4], "life": 0.75, "lift": -0.3, "drag": 2.4, "wind": 0.6, "col": Color(0.76, 0.82, 0.9, 0.3), "speed": [0.4, 1.6], "spread": 50.0, "spin": 0.7, "fade_in": 0.1, "inherit": 0.22, "per_m": 1.9, "per_s": 6.0, "count": 8},
+	"road_mist": {"tile": [4, 2], "size": [1.1, 3.1], "life": 1.15, "lift": 0.45, "drag": 1.6, "wind": 0.6, "col": Color(0.74, 0.79, 0.86, 0.44), "speed": [0.4, 1.4], "spread": 55.0, "spin": 0.5, "fade_in": 0.12, "inherit": 0.16, "per_m": 1.5, "count": 8, "by_speed": true, "raise": 0.4},
 	"exhaust": {"tile": [0, 4], "size": [0.12, 0.75], "life": 0.95, "lift": 0.6, "drag": 2.0, "wind": 0.9, "col": Color(0.74, 0.74, 0.77, 0.34), "speed": [0.7, 1.5], "spread": 16.0, "spin": 0.8, "fade_in": 0.08, "inherit": 0.35, "per_m": 0.7, "per_s": 16.0, "count": 6},
-	"engine_smoke": {"tile": [0, 4], "size": [0.55, 2.4], "life": 2.1, "lift": 1.3, "drag": 0.9, "wind": 0.8, "col": Color(0.55, 0.55, 0.55, 0.5), "speed": [0.8, 1.8], "spread": 24.0, "spin": 0.45, "fade_in": 0.1, "inherit": 0.3, "per_m": 0.8, "per_s": 13.0, "count": 8},
+	"engine_smoke": {"tile": [0, 4], "size": [0.7, 2.8], "life": 2.1, "lift": 1.3, "drag": 0.9, "wind": 0.8, "col": Color(0.55, 0.55, 0.55, 0.5), "speed": [0.8, 1.8], "spread": 24.0, "spin": 0.45, "fade_in": 0.1, "inherit": 0.3, "per_m": 0.8, "per_s": 18.0, "count": 8},
 	"fire": {"tile": [8, 2], "size": [0.85, 0.3], "life": 0.6, "lift": 2.6, "drag": 1.6, "wind": 0.35, "col": Color(1.0, 0.78, 0.28, 0.95), "end": Color(0.85, 0.18, 0.04, 1.0), "emit": 0.9, "speed": [0.4, 1.6], "spread": 30.0, "inherit": 0.5, "per_m": 0.8, "per_s": 34.0, "count": 12, "light": true, "with": {"embers": 0.25, "fire_smoke": 0.25}},
 	"embers": {"tile": [10, 1], "size": [0.025, 0.015], "life": 0.9, "lift": 1.5, "drag": 1.0, "wind": 0.8, "stretch": 0.04, "col": Color(1.0, 0.72, 0.25, 1.0), "emit": 1.0, "speed": [1.0, 2.8], "spread": 40.0, "inherit": 0.3, "per_s": 8.0, "count": 8},
 	"fire_smoke": {"tile": [0, 4], "size": [0.6, 2.6], "life": 2.4, "lift": 1.6, "drag": 0.9, "wind": 0.9, "col": Color(0.13, 0.12, 0.11, 0.55), "speed": [1.2, 2.2], "spread": 20.0, "spin": 0.4, "fade_in": 0.2, "inherit": 0.3, "per_s": 9.0, "count": 8},
-	"explosion": {"parts": {"flash": 1.0, "fireball": 1.0, "black_smoke": 1.0, "blast_sparks": 1.0, "debris": 1.0, "crash_dust": 2.0}},
+	"explosion": {"parts": {"flash": 1.0, "fireball": 1.0, "black_smoke": 1.0, "blast_sparks": 1.0, "debris": 1.0, "crash_dust": 0.5}},
 	"flash": {"tile": [11, 1], "size": [3.2, 6.5], "life": 0.13, "col": Color(1.0, 0.92, 0.65, 0.95), "emit": 1.0, "speed": [0.0, 0.0], "spread": 0.0, "count": 2, "cull": 120.0},
 	"fireball": {"tile": [8, 2], "size": [1.2, 3.0], "life": 0.75, "lift": 2.0, "drag": 4.0, "col": Color(1.0, 0.82, 0.35, 1.0), "end": Color(0.42, 0.1, 0.04, 1.0), "emit": 0.85, "speed": [2.0, 9.0], "spread": 180.0, "spin": 0.8, "count": 26, "cull": 120.0},
-	"black_smoke": {"tile": [0, 4], "size": [1.0, 4.2], "life": 3.0, "lift": 1.5, "drag": 1.4, "wind": 0.9, "col": Color(0.12, 0.11, 0.1, 0.72), "speed": [1.0, 4.5], "spread": 75.0, "spin": 0.35, "fade_in": 0.12, "count": 20, "cull": 120.0},
+	"black_smoke": {"tile": [0, 4], "size": [1.0, 4.2], "life": 3.0, "lift": 1.5, "drag": 1.4, "wind": 0.9, "col": Color(0.035, 0.032, 0.03, 0.9), "end": Color(0.27, 0.26, 0.26, 1.0), "speed": [1.0, 4.5], "spread": 75.0, "spin": 0.35, "fade_in": 0.12, "count": 20, "cull": 120.0},
 	"blast_sparks": {"tile": [10, 1], "size": [0.06, 0.03], "life": 0.8, "lift": -10.0, "drag": 1.0, "stretch": 0.06, "col": Color(1.0, 0.82, 0.4, 1.0), "emit": 1.0, "speed": [6.0, 15.0], "spread": 85.0, "count": 34, "cull": 120.0},
 	"debris": {"kind": ROCK, "size": [0.11], "life": 4.5, "lift": -9.8, "bounce": 0.3, "col": Color(0.1, 0.09, 0.08, 1.0), "speed": [4.0, 10.0], "spread": 70.0, "spin": 12.0, "count": 22},
-	"metal_sparks": {"tile": [10, 1], "size": [0.035, 0.02], "life": 0.4, "lift": -11.0, "drag": 1.5, "stretch": 0.045, "col": Color(1.0, 0.84, 0.45, 1.0), "emit": 1.0, "speed": [3.0, 9.0], "spread": 55.0, "count": 14},
+	"metal_sparks": {"tile": [10, 1], "size": [0.07, 0.04], "life": 0.55, "lift": -11.0, "drag": 1.5, "stretch": 0.07, "col": Color(1.0, 0.84, 0.45, 1.0), "emit": 1.0, "speed": [3.0, 9.0], "spread": 55.0, "count": 22},
 	"drag_sparks": {"tile": [10, 1], "size": [0.035, 0.02], "life": 0.3, "lift": -12.0, "drag": 1.0, "stretch": 0.05, "col": Color(1.0, 0.86, 0.5, 1.0), "emit": 1.0, "speed": [3.0, 6.5], "spread": 28.0, "inherit": 0.1, "per_m": 1.5, "per_s": 26.0, "count": 8},
-	"glass_shards": {"kind": SHARD, "size": [0.085], "life": 5.0, "lift": -9.8, "bounce": 0.28, "col": Color(0.72, 0.88, 0.95, 1.0), "emit": 0.8, "speed": [1.5, 4.5], "spread": 65.0, "spin": 13.0, "count": 18},
-	"paint_chips": {"kind": CHIP, "size": [0.09], "life": 5.0, "lift": -8.0, "bounce": 0.2, "col": Color(0.5, 0.5, 0.52, 1.0), "speed": [1.5, 4.0], "spread": 65.0, "spin": 11.0, "count": 10},
-	"wood_splinters": {"kind": SPLINTER, "size": [0.2], "life": 4.0, "lift": -9.8, "bounce": 0.25, "col": Color(0.55, 0.39, 0.21, 1.0), "speed": [2.0, 5.5], "spread": 60.0, "spin": 10.0, "count": 14},
+	"glass_shards": {"kind": SHARD, "size": [0.17], "life": 9.0, "lift": -9.8, "bounce": 0.28, "col": Color(0.72, 0.88, 0.95, 1.0), "emit": 0.8, "speed": [2.0, 6.0], "spread": 65.0, "spin": 13.0, "count": 22},
+	"paint_chips": {"kind": CHIP, "size": [0.22], "life": 9.0, "lift": -8.0, "bounce": 0.2, "col": Color(0.5, 0.5, 0.52, 1.0), "speed": [2.0, 6.0], "spread": 65.0, "spin": 11.0, "count": 16},
+	"crash_bits": {"kind": CHIP, "size": [0.27], "life": 9.0, "lift": -9.8, "bounce": 0.25, "col": Color(0.09, 0.09, 0.1, 1.0), "speed": [2.0, 6.5], "spread": 75.0, "spin": 10.0, "count": 12},
+	"wood_splinters": {"kind": SPLINTER, "size": [0.46], "life": 4.0, "lift": -9.8, "bounce": 0.25, "col": Color(0.55, 0.39, 0.21, 1.0), "speed": [2.0, 5.5], "spread": 60.0, "spin": 10.0, "count": 18},
 	"masonry": {"tile": [4, 2], "size": [0.25, 1.2], "life": 0.95, "lift": -0.7, "drag": 2.8, "wind": 0.5, "col": Color(0.78, 0.74, 0.66, 0.75), "speed": [1.0, 4.0], "spread": 50.0, "spin": 0.5, "count": 9, "with": {"masonry_bits": 0.7}},
 	"masonry_bits": {"kind": ROCK, "size": [0.04], "life": 2.4, "lift": -9.8, "bounce": 0.3, "col": Color(0.66, 0.62, 0.56, 1.0), "speed": [1.5, 4.5], "spread": 55.0, "spin": 14.0, "count": 8},
-	"crash_dust": {"tile": [4, 2], "size": [0.4, 1.8], "life": 1.3, "lift": 0.1, "drag": 2.6, "wind": 0.6, "col": Color(0.55, 0.52, 0.46, 0.45), "speed": [1.0, 3.5], "spread": 85.0, "spin": 0.4, "count": 8},
+	"crash_dust": {"tile": [4, 2], "size": [0.7, 2.8], "life": 1.8, "lift": 0.1, "drag": 2.6, "wind": 0.6, "col": Color(0.66, 0.6, 0.5, 0.8), "speed": [1.0, 3.5], "spread": 85.0, "spin": 0.4, "count": 14},
+	"crash_cloud": {"tile": [4, 2], "size": [1.3, 3.8], "life": 2.3, "lift": 0.5, "drag": 2.0, "wind": 0.6, "col": Color(0.66, 0.6, 0.5, 0.78), "speed": [1.5, 6.0], "spread": 95.0, "spin": 0.35, "fade_in": 0.05, "count": 14},
 	"gun_smoke": {"tile": [0, 4], "size": [0.25, 1.15], "life": 1.4, "lift": 0.45, "drag": 4.0, "wind": 0.6, "col": Color(0.74, 0.72, 0.69, 0.45), "speed": [1.0, 7.0], "spread": 18.0, "spin": 0.5, "count": 12},
 	"barrel_smoke": {"tile": [0, 4], "size": [0.07, 0.34], "life": 0.9, "lift": 0.8, "drag": 2.0, "wind": 0.5, "col": Color(0.77, 0.77, 0.76, 0.32), "speed": [0.3, 0.7], "spread": 14.0, "spin": 0.8, "per_s": 18.0, "count": 4},
-	"blood": {"tile": [12, 1], "size": [0.11, 0.08], "life": 0.55, "lift": -9.0, "drag": 0.6, "col": Color(0.55, 0.04, 0.03, 0.95), "speed": [0.8, 2.8], "spread": 70.0, "spin": 1.0, "count": 9, "with": {"blood_mist": 0.35}},
-	"blood_mist": {"tile": [6, 1], "size": [0.18, 0.55], "life": 0.35, "drag": 3.0, "col": Color(0.5, 0.05, 0.04, 0.6), "speed": [0.3, 1.0], "spread": 80.0, "count": 3},
-	"leaves": {"kind": CHIP, "size": [0.1], "life": 4.0, "lift": -2.4, "bounce": 0.0, "col": Color(0.33, 0.46, 0.16, 1.0), "speed": [1.0, 3.5], "spread": 80.0, "spin": 6.0, "count": 16},
+	"blood": {"tile": [12, 1], "size": [0.2, 0.15], "life": 0.55, "lift": -9.0, "drag": 0.6, "col": Color(0.55, 0.04, 0.03, 0.95), "speed": [0.8, 2.8], "spread": 70.0, "spin": 1.0, "count": 14, "with": {"blood_mist": 0.35}},
+	"blood_mist": {"tile": [6, 1], "size": [0.4, 1.0], "life": 0.45, "drag": 3.0, "col": Color(0.5, 0.04, 0.03, 0.75), "speed": [0.3, 1.0], "spread": 80.0, "count": 3},
+	"leaves": {"kind": CHIP, "size": [0.24], "life": 4.0, "lift": -2.4, "bounce": 0.0, "col": Color(0.33, 0.46, 0.16, 1.0), "speed": [1.0, 3.5], "spread": 80.0, "spin": 6.0, "count": 24},
 	"water": {"tile": [7, 1], "size": [0.06, 0.08], "life": 0.8, "lift": -9.0, "drag": 0.5, "stretch": 0.05, "col": Color(0.84, 0.91, 1.0, 0.7), "speed": [1.8, 4.5], "spread": 40.0, "count": 16, "with": {"spray_mist": 0.4}},
 }
 
@@ -260,7 +264,7 @@ func _build() -> void:
 func _process(delta: float) -> void:
 	_now += delta
 	var w := WindField.dir() * WindField.speed()
-	var light := 1.0 - 0.82 * Atmosphere.night
+	var light := 1.0 - 0.7 * Atmosphere.night
 	for g in _mats.size():
 		if not _mmi[g].visible:
 			continue

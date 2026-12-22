@@ -13,6 +13,8 @@ func _run() -> void:
 	for shader: String in ["res://shaders/fx_sprite.gdshader", "res://shaders/fx_piece.gdshader"]:
 		if (load(shader) as Shader).get_shader_uniform_list().is_empty():
 			failed.append("shader " + shader)
+	if ParticleKit.PRESETS.size() > 40:
+		failed.append("more presets than the shader arrays hold")
 	for preset: String in ParticleKit.PRESETS:
 		kit.clear()
 		var n := ParticleKit.burst(preset, Vector3(0, 1, 0), Vector3.UP, 1.0)

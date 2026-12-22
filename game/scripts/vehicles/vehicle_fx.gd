@@ -13,7 +13,6 @@ var _mode := -1
 var _start_t := 0.0
 var _had_driver := false
 var _timer := 0.0
-var _hooked := false
 
 
 func stop() -> void:
@@ -24,9 +23,6 @@ func stop() -> void:
 
 
 func update(v: Vehicle, delta: float) -> void:
-	if not _hooked:
-		_hooked = true
-		v.impact.connect(_on_impact.bind(v))
 	var d := Vector2(v.global_position.x - Vehicle.focus.x, v.global_position.z - Vehicle.focus.z)
 	if d.length_squared() > RANGE_SQ:
 		stop()
@@ -109,12 +105,6 @@ func _loose(v: Vehicle, dust: ParticleStream, i: int) -> void:
 	stone.direction = dust.direction
 	stone.strength = dust.strength
 	stone.emitting = dust.emitting and absf(v.speed()) > 5.0
-
-
-func _on_impact(force: float, v: Vehicle) -> void:
-	if force < 3.0:
-		return
-	ParticleKit.burst("crash_dust", v.global_position + Vector3(0, 0.3, 0), Vector3.UP, clampf(force / 8.0, 0.3, 2.0))
 
 
 func _update_exhaust(v: Vehicle, has_driver: bool) -> void:

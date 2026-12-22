@@ -2565,8 +2565,6 @@ static func _prop_buffers(props: Array, origin: Array, hk: Dictionary = {}) -> D
 				_fence_run(runs, kind, x, z, yaw, hp)
 			elif kind == 35:
 				_culvert_run(runs, x, z, yaw, rad)
-			elif kind == 40:
-				runs.add(40, x, z, yaw, 2.5, 3.0, 0.3)
 			elif kind == 41:
 				runs.add(41, x, z, yaw, 3.0, 3.0, 1.8)
 			elif kind == 47 and int(rad) != 1:
@@ -2589,7 +2587,6 @@ static func _prop_buffers(props: Array, origin: Array, hk: Dictionary = {}) -> D
 			4:
 				var s := 0.8 + 0.5 * h1
 				var bp := Vector3(x, _ground_max(x, z, 0.8 * s, origin), z)
-				runs.add(4, x, z, yaw, 0.6 * s, 1.2 * s, 0.4)
 				bed.append_array(_xf_n(yaw, s, 1.0, bp, white, gn))
 				heads.append_array(_xf_n(yaw, s, 1.0, bp, FLOWER_COLS[int(h2 * FLOWER_COLS.size()) % FLOWER_COLS.size()], gn))
 			5:

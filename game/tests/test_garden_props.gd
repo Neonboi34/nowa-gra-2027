@@ -76,7 +76,7 @@ func _init() -> void:
 
 	var b40 := _one([10.0, 10.0, 0.0, 40])
 	_check(_instances(b40["props"], PropMeshes.VEG_BED) == 1 and _instances(b40["props"], PropMeshes.VEG_PLANTS) == 1, "bed has soil and plants")
-	_check(_cols(b40) == base_cols and _faces(b40) - base_faces == 30, "bed has one low collision box")
+	_check(_cols(b40) == base_cols and _faces(b40) == base_faces, "vegetable bed has no collision, so it can be walked over")
 
 	var b41 := _one([10.0, 10.0, 0.3, 41])
 	_check(_instances(b41["props"], PropMeshes.GREENHOUSE) == 1, "greenhouse instance")

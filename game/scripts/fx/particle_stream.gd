@@ -40,6 +40,8 @@ func step(delta: float) -> void:
 	_has_last = true
 	var def: Dictionary = ParticleKit.PRESETS[preset]
 	if not kit.in_range(at, float(def.get("cull", ParticleKit.CULL))):
+		if _light:
+			_light.visible = false
 		return
 	if def.get("light", false):
 		_flicker()
@@ -50,7 +52,11 @@ func step(delta: float) -> void:
 
 func _emit(kit: ParticleKit, name_of: String, at: Vector3, moved: Vector3, delta: float, ratio: float, tint: Color) -> void:
 	var def: Dictionary = ParticleKit.PRESETS[name_of]
+	var pace := 1.0
+	if def.has("by_speed"):
+		pace = clampf((moved.length() / maxf(delta, 0.001) - 5.0) / 23.0, 0.0, 1.0)
 	var rate := moved.length() * float(def.get("per_m", 0.0)) + delta * float(def.get("per_s", 0.0))
+	rate *= pace
 	rate *= ratio * lerpf(0.55, 1.0, clampf(strength, 0.0, 1.0))
 	var before := float(_debt.get(name_of, 0.0))
 	var owed := before + rate
@@ -68,8 +74,9 @@ func _emit(kit: ParticleKit, name_of: String, at: Vector3, moved: Vector3, delta
 		var jitter := basis * Vector3(randf_range(-extent.x, extent.x), randf_range(-extent.y, extent.y), randf_range(-extent.z, extent.z))
 		var col := kit.color_of(name_of, tint)
 		if not piece:
-			col.a *= clampf(strength, 0.0, 1.0)
-		kit.spawn(name_of, at - moved * (1.0 - f) + jitter, kit.velocity(name_of, dir, speed_scale) + carry, size_scale,
+			col.a *= clampf(strength, 0.0, 1.0) * lerpf(0.35, 1.0, pace)
+		jitter.y += float(def.get("raise", 0.0))
+		kit.spawn(name_of, at - moved * (1.0 - f) + jitter, kit.velocity(name_of, dir, speed_scale) + carry, size_scale * lerpf(0.55, 1.0, pace),
 				col, delta * (1.0 - f), maxf(0.0, drop + jitter.y))
 
 

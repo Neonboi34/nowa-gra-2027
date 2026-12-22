@@ -590,12 +590,16 @@ func _crash_fx(local: Vector3, dv: float) -> void:
 	var at := vehicle.to_global(Vector3(local.x, 0.55, local.z))
 	var out := (at - vehicle.to_global(Vector3(0, 0.3, 0))).normalized()
 	var carry := vehicle.linear_velocity * 0.35
-	var k := clampf(dv / 8.0, 0.25, 1.8)
-	ParticleKit.burst("metal_sparks", at, out + Vector3.UP * 0.5, k, Color(0, 0, 0, 0), carry)
+	var k := clampf(dv / 8.0, 0.25, 2.0)
+	var heavy := smoothstep(4.0, 11.0, dv)
 	var paint := vehicle.body_color
-	ParticleKit.burst("paint_chips", at, out + Vector3.UP, k, Color(paint.r, paint.g, paint.b, 1.0), carry)
-	if dv >= 6.0:
-		ParticleKit.burst("glass_shards", at + Vector3.UP * 0.35, out + Vector3.UP, k * 0.7, Color(0, 0, 0, 0), carry)
+	ParticleKit.burst("crash_dust", at + Vector3.UP * 0.5, out + Vector3.UP * 0.4, k * 0.6)
+	ParticleKit.burst("metal_sparks", at, out + Vector3.UP * 0.5, k * (1.0 + heavy), Color(0, 0, 0, 0), carry)
+	ParticleKit.burst("paint_chips", at + Vector3.UP * 0.3, out + Vector3.UP, k * (0.4 + heavy), Color(paint.r, paint.g, paint.b, 1.0), carry)
+	if heavy > 0.0:
+		ParticleKit.burst("crash_cloud", at + Vector3.UP * 0.9, out + Vector3.UP * 0.5, 0.4 + heavy * 1.4)
+		ParticleKit.burst("glass_shards", at + Vector3.UP * 0.8, out + Vector3.UP, heavy * 1.5, Color(0, 0, 0, 0), carry)
+		ParticleKit.burst("crash_bits", at + Vector3.UP * 0.5, out + Vector3.UP, heavy * 1.6, Color(0, 0, 0, 0), carry)
 
 
 func hit_from(world_from: Vector3, amount: float) -> void:
