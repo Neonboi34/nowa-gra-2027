@@ -71,6 +71,8 @@ static func make(model_id: String, rng: RandomNumberGenerator, livery := "", col
 			v.paint2 = Color("#9e3024") if v.body_color.b > v.body_color.r else Color("#386187")
 		elif option == "twotone" and model_id != "sedan" and v.body_color.v < 0.55:
 			v.paint2 = Color("#ede3cd")
+	if s["cat"] in ["car", "van"]:
+		v.ready.connect(_fit_arches.bind(v, s["axles"]), CONNECT_ONE_SHOT)
 	if s["cat"] in ["car", "van"] and model_id != "ute68" and not VehicleBody.COACHWORK.has(model_id):
 		var roll := v.wear.w * 0.01
 		var style := 1 if roll < 0.2 else (2 if roll < 0.4 else (3 if roll < 0.6 else 0))
@@ -78,6 +80,14 @@ static func make(model_id: String, rng: RandomNumberGenerator, livery := "", col
 			v.ready.connect(_dress_wheels.bind(v, style), CONNECT_ONE_SHOT)
 	v.police = lv.get("police", false)
 	return v
+
+
+static func _fit_arches(v: Vehicle, axles: Array) -> void:
+	var front: Dictionary = axles[0]
+	var cut := Vector4(front["z"], axles[1]["z"], front["r"], float(front["x"]) - float(front["w"])*0.53)
+	for part: MeshInstance3D in [v.body_node(), v._door, v._passenger_door]:
+		if part:
+			part.set_instance_shader_parameter("visual_arch", cut)
 
 
 static func _dress_wheels(v: Vehicle, style: int) -> void:

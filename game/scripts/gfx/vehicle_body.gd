@@ -1,6 +1,7 @@
 class_name VehicleBody
 extends RefCounted
 
+const Style := preload("res://scripts/vehicles/body_style.gd")
 const ARC_STEPS := 8
 const DECAL_STEP := 0.006
 
@@ -41,6 +42,9 @@ static func material() -> ShaderMaterial:
 	if _mat == null:
 		_mat = ShaderMaterial.new()
 		_mat.shader = load("res://shaders/vehicle.gdshader")
+		var glass := ShaderMaterial.new()
+		glass.shader = load("res://shaders/vehicle_glass.gdshader")
+		_mat.next_pass = glass
 	return _mat
 
 
@@ -115,6 +119,10 @@ const COACHWORK := {
 
 static func _coachwork_meshes(id: String, layout: Dictionary) -> Dictionary:
 	var lenses := {}
+	var mounts := {}
+	var shape: Array = Style.SHAPES.get(id, [])
+	var design: Array = Style.FRONTS.get(id, [])
+	var end := float(VehicleModels.spec(id)["L"])*0.5
 	var parts: Array = JSON.parse_string(FileAccess.get_file_as_string("res://data/coachwork/%s.json" % id))
 	var dim: Array = parts[1].get("layout", COACHWORK[id])
 	layout["front"] = dim[0]
@@ -125,10 +133,13 @@ static func _coachwork_meshes(id: String, layout: Dictionary) -> Dictionary:
 		var part: Dictionary = parts[i]
 		var points := PackedVector3Array()
 		for p: Array in part["vertices"]:
-			points.append(Vector3(p[0], p[2], p[1]))
+			points.append(Style.fascia(Style.sculpt(Vector3(p[0], p[2], p[1]), shape), design, end))
 		var colors := PackedColorArray()
 		for role: String in part["roles"]:
-			colors.append(role_color("#cf923d" if role == "gold" else role, 1.0, 0.0))
+			var col := role_color("#cf923d" if role == "gold" else role, 1.0, 0.0)
+			if i == 1 and role == "paint":
+				col.b = 0.25
+			colors.append(col)
 		var buffers := [PackedVector3Array(), PackedVector3Array(), PackedColorArray()]
 		var corners := {}
 		for f: Array in part["faces"]:
@@ -140,10 +151,18 @@ static func _coachwork_meshes(id: String, layout: Dictionary) -> Dictionary:
 				var key := Vector3i(int(signf(a.x)), int(role == "amber"), int(signf(a.z)))
 				if not lenses.has(key):
 					lenses[key] = PackedVector3Array()
+				for j in range(1,4):
+					var raw: Array = part["vertices"][int(f[j])]
+					var point := Vector3(raw[0],raw[2],raw[1])
+					var box: AABB = mounts.get(key,AABB(point,Vector3.ZERO))
+					mounts[key] = box.expand(point)
 				lenses[key].append_array(PackedVector3Array([a, b, c]))
 				continue
 			var first: int = buffers[0].size()
-			_tri(buffers[0], buffers[1], buffers[2], a, b, c, colors[int(f[0])], Vector3.ZERO)
+			var finish: Color = colors[int(f[0])]
+			if id in ["plus","iskra","perla","kropka","bursztyn"] and role == "paint" and i == 0 and minf(a.y,minf(b.y,c.y)) > float(layout["top"])*0.925:
+				finish.b = 0.4
+			_tri(buffers[0], buffers[1], buffers[2], a, b, c, finish, Vector3.ZERO)
 			if first == buffers[0].size():
 				continue
 			for j in 3:
@@ -160,10 +179,12 @@ static func _coachwork_meshes(id: String, layout: Dictionary) -> Dictionary:
 			for row: Array in part["windscreen"]:
 				var rail := PackedVector3Array()
 				for p: Array in row:
-					rail.append(Vector3(p[0], p[2], p[1]))
+					rail.append(Style.sculpt(Vector3(p[0], p[2], p[1]), shape))
 				rails.append(rail)
 			_wipers(buffers, rails[0], rails[1])
-			_cabin_furniture(layout, buffers, 0.79 if id in ["stolica_gt", "luk", "grot", "zar_am", "stratos"] else 1.0)
+			Style.cabin(id, layout, buffers, 0.79 if id in ["stolica_gt", "luk", "grot", "zar_am", "stratos","smuga"] else 1.0)
+		else:
+			Style.lining(buffers, layout)
 		layout["body" if i == 0 else "door"] = _surface(buffers[0], buffers[1], buffers[2])
 	layout["lenses"] = {}
 	for key: Vector3i in lenses:
@@ -171,7 +192,7 @@ static func _coachwork_meshes(id: String, layout: Dictionary) -> Dictionary:
 		var bounds := AABB(vertices[0], Vector3.ZERO)
 		for point in vertices:
 			bounds = bounds.expand(point)
-		var center := bounds.get_center()
+		var center: Vector3 = mounts[key].get_center()
 		var uv := PackedVector2Array()
 		var span := Vector2(maxf(bounds.size.x, 0.001), maxf(bounds.size.y, 0.001))
 		for j in vertices.size():
@@ -181,6 +202,11 @@ static func _coachwork_meshes(id: String, layout: Dictionary) -> Dictionary:
 		arrays.resize(Mesh.ARRAY_MAX)
 		arrays[Mesh.ARRAY_VERTEX] = vertices
 		arrays[Mesh.ARRAY_TEX_UV] = uv
+		if not design.is_empty() and key.y == 0:
+			var pattern := PackedVector2Array()
+			pattern.resize(uv.size())
+			pattern.fill(Vector2(design[3 if key.z < 0 else 4],key.x))
+			arrays[Mesh.ARRAY_TEX_UV2] = pattern
 		var lens := ArrayMesh.new()
 		lens.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		layout["lenses"][key] = [lens, center]
@@ -356,36 +382,19 @@ static func entry_meshes(model_id: String, livery: String, variant: int) -> Dict
 	_block({"x": [minf(x, h.x), maxf(x, h.x)], "y": [h.y - 0.021, h.y + 0.021],
 		"z": [h.z - 0.073, h.z + 0.073], "side": "trim", "top": "trim", "r": 0.012},
 		panel[0], panel[1], panel[2])
-	if layout["paired"]:
-		_cabin_furniture(layout, shell)
+	Style.cabin(model_id, layout, shell, 1.0)
+	Style.lining(panel, layout)
 	layout["body"] = _surface(shell[0], shell[1], shell[2])
 	layout["door"] = _surface(panel[0], panel[1], panel[2])
 	_entry_cache[key] = layout
 	return layout
 
 
-static func _cabin_furniture(layout: Dictionary, shell: Array, inset := 1.0) -> void:
-	var hinge: Vector3 = layout["hinge"]
-	var half := absf(hinge.x) * inset
-	var depth := float(layout["rear"]) - hinge.z
-	var height := float(layout["top"]) - hinge.y
-	for part in [
-		[-0.96, 0.96, 0.0, 1.0, 0.01, 0.06, "dark"],
-		[-0.89, 0.89, 0.01, 0.21, 0.26, 0.49, "trim"],
-		[-0.13, 0.13, 0.2, 0.92, 0.06, 0.27, "dark"],
-		[-0.65, -0.39, 0.22, 0.29, 0.40, 0.54, "dark"],
-	]:
-		_cabin_part(shell, hinge, half, depth, height, part)
-	for side: float in [-1.0, 1.0]:
-		var x := side * 0.51
-		_cabin_part(shell, hinge, half, depth, height, [x-0.31, x+0.31, 0.34, 0.91, 0.06, 0.23, "#504947"])
-		_cabin_part(shell, hinge, half, depth, height, [x-0.30, x+0.30, 0.79, 0.94, 0.23, 0.64, "#413e40"])
-		_cabin_part(shell, hinge, half, depth, height, [x-0.17, x+0.17, 0.82, 0.95, 0.64, 0.79, "trim"])
 
 
 static func _cabin_part(shell: Array, origin: Vector3, w: float, d: float, h: float, p: Array) -> void:
 	_block({"x": [w*p[0], w*p[1]], "z": [origin.z+d*p[2], origin.z+d*p[3]],
-		"y": [origin.y+h*p[4], origin.y+h*p[5]], "side": p[6], "top": p[6], "r": 0.025},
+		"y": [origin.y+h*p[4], origin.y+h*p[5]], "side": p[6], "top": p[6]},
 		shell[0], shell[1], shell[2])
 
 
@@ -632,10 +641,11 @@ static func _block(b: Dictionary, verts: PackedVector3Array, norms: PackedVector
 			if tag == door_tag and mid.z > float(door["front"]) + 0.009 and mid.z < float(door["rear"]) - 0.009:
 				_tri(panel[0], panel[1], panel[2], pa, pb, tb, col, hint)
 				_tri(panel[0], panel[1], panel[2], pa, tb, ta, col, hint)
-				var lining := col if role == "glass" else role_color("trim", 1.0, 0.0)
+				var lining := role_color("trim", 1.0, 0.0)
 				var inset_x := Vector3(-float(door["side"]) * 0.018, 0.0, 0.0)
-				_tri(panel[0], panel[1], panel[2], pa + inset_x, pb + inset_x, tb + inset_x, lining, -hint)
-				_tri(panel[0], panel[1], panel[2], pa + inset_x, tb + inset_x, ta + inset_x, lining, -hint)
+				if role != "glass":
+					_tri(panel[0], panel[1], panel[2], pa + inset_x, pb + inset_x, tb + inset_x, lining, -hint)
+					_tri(panel[0], panel[1], panel[2], pa + inset_x, tb + inset_x, ta + inset_x, lining, -hint)
 		else:
 			_tri(verts, norms, cols, pa, pb, tb, col, hint)
 			_tri(verts, norms, cols, pa, tb, ta, col, hint)

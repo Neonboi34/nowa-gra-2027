@@ -668,3 +668,11 @@ The breakable chunk hooks cover streamed props and tree trunks, including kind 2
 - Vehicle entry: upright reach is _entry_posture (arm, then hips, then slight torso twist); test_vehicle_entry keeps hand within 0.18 m.
 - Cars without a passenger door: pick the door side that exists, else set_entry_door swings the driver door.
 - Preview 14 people with E:/n22/tools/group.gd (windowed --script).
+
+## Fleet geometry (n22, 2026-12-22)
+- The coachwork files use X, longitudinal Z, height Y. Transform the shell, door and wiper rails together. Keep lamp origins in the original coordinates.
+- BodyStyle profiles in body_style.gd control windscreen rake, rear rake, crown lift, rear drop, waist rise and roof taper in that order.
+- VehicleBody clips the solid belt deck inside the cabin before adding furniture. A translucent windscreen alone exposes the painted deck.
+- Keep the glass triangles in the deformable mesh. The shared second shader pass draws those triangles with transparency. It adds rendering work even though stored geometry is shared.
+- Visual wheel radii come from the lifted axle specs. The drivetrain radius can be smaller. VehicleFactory binds the visual cut to the shell and both doors.
+- test_fleet_unique compares 48 sections per body and counts complete vehicle meshes including detachable parts. The original 76 base vehicles averaged 11605 triangles.
