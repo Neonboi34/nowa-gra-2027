@@ -308,6 +308,7 @@ func _update_shadow_range() -> void:
 
 func set_indoors(on: bool) -> void:
 	indoors = on
+	CharMesh.set_inside(on)
 	sun.visible = not on
 	if _rain_fx != null:
 		_rain_fx.visible = not on

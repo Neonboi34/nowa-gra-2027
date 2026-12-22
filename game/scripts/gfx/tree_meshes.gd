@@ -699,18 +699,18 @@ static func _pine(st: TreeSurface, variant: int) -> void:
 static func _sprays(st: TreeSurface, variant: int) -> void:
 	var scale_y := 1.0 / 3.78 if st.kind == CONIFER else 1.0
 	var offset := -0.46 if st.kind == CONIFER else 0.0
-	var tiers := 7 + variant
+	var tiers := 11 + variant
 	var tag := 1
 	for i in tiers:
 		var t := float(i) / (tiers - 1)
-		var count := 4 if i >= 5 else 7 - (i >> 1)
+		var count := maxi(4, 10 - int(t * 6.5))
 		var phase := st.bearing + i * 2.4 + st.rng.randf_range(-0.23, 0.23)
 		var level := lerpf(1.58, 4.20, t) + offset
-		var reach := lerpf(1.23, 0.16, t) * st.rng.randf_range(0.94, 1.06)
+		var reach := lerpf(1.25, 0.13, pow(t, 0.92)) * st.rng.randf_range(0.88, 1.08)
 		for j in count:
 			var angle := phase + TAU * j / count + st.rng.randf_range(-0.14, 0.14)
 			var length := reach * st.rng.randf_range(0.77, 1.11)
-			var drop := lerpf(1.00, 0.65, t) * st.rng.randf_range(0.85, 1.12)
+			var drop := lerpf(0.62, 0.36, t) * st.rng.randf_range(0.8, 1.2)
 			var y := minf(level + st.rng.randf_range(-0.08, 0.06), 4.19 + offset)
 			var root := Vector3.UP * y * scale_y
 			var way := _radial(angle, 1.0)
@@ -718,10 +718,10 @@ static func _sprays(st: TreeSurface, variant: int) -> void:
 			var green := _tone(CROWNS[st.kind], st.rng.randf_range(0.94, 1.04) + 0.06 * t)
 			var bend := st.rng.randf_range(-0.20, 0.20)
 			st.tag = tag
-			var base := st.point(root, Vector3.UP, _tone(green, 0.89))
+			var base := st.point(root, Vector3.UP, _tone(green, 0.62))
 			for k in 2:
 				var pos := 0.36 if k == 0 else 0.75
-				var width := length * (0.30 if k == 0 else 0.14)
+				var width := length * (0.2 if k == 0 else 0.13)
 				var mid := root + way * (length * pos) + across * (bend * pos * pos * length)
 				mid.y -= drop * (0.37 if k == 0 else 0.82) * scale_y
 				var depth := drop * (0.34 if k == 0 else 0.16) * scale_y
@@ -735,7 +735,7 @@ static func _sprays(st: TreeSurface, variant: int) -> void:
 				st.point(mid + across * width * 0.92 - Vector3.UP * depth * 0.48,
 					(flank + across).normalized(), green)
 			var tip := root + (way + across * bend) * length - Vector3.UP * drop * scale_y
-			var end := st.point(tip, (way + Vector3.UP * 0.36).normalized(), _tone(green, 1.27, 0.03))
+			var end := st.point(tip, (way + Vector3.UP * 0.36).normalized(), _tone(green, 1.42, 0.05))
 			st.connect_rings(base + 1, 4)
 			for k in 4:
 				var a := base + 1 + k

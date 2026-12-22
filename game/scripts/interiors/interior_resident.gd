@@ -34,10 +34,6 @@ var r_scan := 0.0
 var r_serial := 0
 var r_hold := 0.0
 var r_stuck := 0.0
-var r_say_t := 0.0
-var r_say_cd := 0.0
-var r_label: Label3D
-var r_seen_player := false
 var r_remember := false
 
 
@@ -91,34 +87,9 @@ func is_alive() -> bool:
 	return state != State.DOWN
 
 
-func _say(text: String, time := 3.0) -> void:
-	if r_say_cd > 0.0:
-		return
-	r_say_cd = 12.0
-	if r_label == null:
-		r_label = Label3D.new()
-		r_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		r_label.pixel_size = 0.01
-		r_label.font_size = 36
-		r_label.outline_size = 10
-		r_label.modulate = Color(1.0, 0.95, 0.8)
-		r_label.position = Vector3(0, 3.3, 0)
-		r_label.no_depth_test = true
-		Hud.tag_label(r_label)
-		add_child(r_label)
-	r_label.text = text
-	r_label.visible = true
-	r_say_t = time
-
-
 func _physics_process(delta: float) -> void:
 	if r_layout == null or r_scene == null or not is_instance_valid(r_player):
 		return
-	r_say_cd = maxf(r_say_cd - delta, 0.0)
-	if r_say_t > 0.0:
-		r_say_t -= delta
-		if r_say_t <= 0.0 and r_label != null:
-			r_label.visible = false
 	if state == State.DOWN or state == State.KNOCKED:
 		if body.is_ragdoll():
 			global_position = InteriorState.ground_at(body.ground_pos())
@@ -258,18 +229,12 @@ func _scan_threat() -> void:
 			alarm = true
 	var here := _player_here()
 	var level := _threat_level() if here else 0
-	if here and not r_seen_player:
-		r_seen_player = true
-		if r_remember:
-			_say("You again? Please, just leave...")
 	if alarm:
 		InteriorState.alarmed[r_layout.hs] = true
 		_react(here)
 		return
 	if here and level >= 2 and r_player.global_position.distance_to(global_position) < THREAT_RANGE:
 		_react(here)
-	elif here and level == 1 and r_role == Role.KEEPER:
-		_say("Easy there, friend.")
 	if here and r_mode in [RMode.COWER, RMode.HANDS_UP] and level >= 1:
 		r_hold = 6.0
 	if here and r_mode != RMode.FLEE and r_mode != RMode.COWER and r_mode != RMode.HANDS_UP and r_player.global_position.distance_to(global_position) < LOOK_RANGE:
@@ -283,7 +248,6 @@ func _react(here: bool) -> void:
 	_release_seat()
 	if r_role == Role.KEEPER and here and _threat_level() >= 1:
 		_start_hands(10.0)
-		_say("Take what you want! Just don't shoot!")
 		return
 	var other := _far_room()
 	if other < 0:

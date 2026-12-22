@@ -1,0 +1,150 @@
+{
+ "spots": [
+  {
+   "name": "living_noon",
+   "x": 340,
+   "z": 340,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.0,
+   "yaw": 45,
+   "interior": true,
+   "ikind": "house",
+   "ihs": 11,
+   "ilocal": [
+    11,
+    3.5
+   ]
+  },
+  {
+   "name": "living_night",
+   "x": 340,
+   "z": 340,
+   "mode": "iso",
+   "hour": 23,
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.0,
+   "yaw": 45,
+   "interior": true,
+   "ikind": "house",
+   "ihs": 11,
+   "ilocal": [
+    11,
+    3.5
+   ]
+  },
+  {
+   "name": "kitchen_noon",
+   "x": 340,
+   "z": 340,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.0,
+   "yaw": 135,
+   "interior": true,
+   "ikind": "house",
+   "ihs": 11,
+   "ilocal": [
+    3.2,
+    3.5
+   ]
+  },
+  {
+   "name": "kitchen_night",
+   "x": 340,
+   "z": 340,
+   "mode": "iso",
+   "hour": 23,
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.0,
+   "yaw": 135,
+   "interior": true,
+   "ikind": "house",
+   "ihs": 11,
+   "ilocal": [
+    3.2,
+    3.5
+   ]
+  },
+  {
+   "name": "bedroom_noon",
+   "x": 340,
+   "z": 340,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.0,
+   "yaw": 45,
+   "interior": true,
+   "ikind": "house",
+   "ihs": 12,
+   "ilocal": [
+    3,
+    10
+   ]
+  },
+  {
+   "name": "bedroom_night",
+   "x": 340,
+   "z": 340,
+   "mode": "iso",
+   "hour": 23,
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.0,
+   "yaw": 45,
+   "interior": true,
+   "ikind": "house",
+   "ihs": 12,
+   "ilocal": [
+    3,
+    10
+   ]
+  },
+  {
+   "name": "stairwell_noon",
+   "x": 340,
+   "z": 340,
+   "mode": "iso",
+   "hour": 12,
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.0,
+   "yaw": 45,
+   "interior": true,
+   "ikind": "blok",
+   "ihs": 15,
+   "ilocal": [
+    2.6,
+    7
+   ],
+   "ih": 14.0
+  },
+  {
+   "name": "stairwell_night",
+   "x": 340,
+   "z": 340,
+   "mode": "iso",
+   "hour": 23,
+   "weather": "clear",
+   "player": true,
+   "zoom": 1.0,
+   "yaw": 45,
+   "interior": true,
+   "ikind": "blok",
+   "ihs": 15,
+   "ilocal": [
+    2.6,
+    7
+   ],
+   "ih": 14.0
+  }
+ ]
+}

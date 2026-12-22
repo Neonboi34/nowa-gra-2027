@@ -12,6 +12,11 @@ const DOOR_SPEED := 5.0
 var layout: InteriorLayout
 var rooms: Array[Dictionary] = []
 var window_mat: StandardMaterial3D
+var patch_mat: ShaderMaterial
+var street_mat: ShaderMaterial
+var ghost_dark: StandardMaterial3D
+var ghost_seen: StandardMaterial3D
+var containers := {}
 var collider_count := 0
 var current := -1
 var doors: Array[Dictionary] = []
@@ -19,6 +24,7 @@ var lit: Array[bool] = []
 var fx: Array[Dictionary] = []
 var _clock := 0.0
 var _night := -1.0
+var _fridge: OmniLight3D
 
 
 func room_at(local: Vector2) -> int:
@@ -77,6 +83,11 @@ func update(delta: float, local: Vector2, cam_dir: Vector2) -> void:
 		r["alpha"] = a
 		var node: Node3D = r["node"]
 		var show := a > 0.001
+		var ghost: MeshInstance3D = r["ghost"]
+		if i == current:
+			r["visited"] = true
+		ghost.visible = a < 0.6
+		ghost.material_override = ghost_seen if r["visited"] else ghost_dark
 		if node.visible != show:
 			node.visible = show
 		if not show:
@@ -84,7 +95,20 @@ func update(delta: float, local: Vector2, cam_dir: Vector2) -> void:
 		var tr := 1.0 - a
 		for g: GeometryInstance3D in r["geo"]:
 			g.transparency = tr
-		(r["light"] as OmniLight3D).light_energy = float(r["energy"]) * a * (1.0 if lit[i] else 0.0)
+		var on := 1.0 if lit[i] else 0.0
+		var lamp: OmniLight3D = r["light"]
+		var boost := lerpf(0.75, 1.0, _night_k())
+		lamp.light_energy = float(r["energy"]) * boost * a * on
+		if lamp.shadow_enabled != (i == current):
+			lamp.shadow_enabled = i == current
+		for e: OmniLight3D in r["extra"]:
+			e.light_energy = 0.9 * boost * a * on
+		(r["glow"] as StandardMaterial3D).albedo_color = Color.WHITE if lit[i] else Color(0.3, 0.3, 0.34)
+		for s: MeshInstance3D in r["shades"]:
+			var box := s.mesh.get_aabb()
+			var mid := box.get_center()
+			var shadow_at := Vector2(mid.x, mid.z) - cam_dir * maxf(mid.y - 1.4, 0.0) * 0.9
+			s.transparency = 0.8 if local.distance_to(shadow_at) < 1.5 else maxf(tr, 0.45 if box.size.x > 1.0 else 0.0)
 		for w: Dictionary in r["walls"]:
 			var n: Vector2 = w["normal"]
 			var goal := LOW_SCALE if n.dot(cam_dir) > LOWER_DOT else 1.0
@@ -93,7 +117,11 @@ func update(delta: float, local: Vector2, cam_dir: Vector2) -> void:
 				cur = goal
 			w["k"] = cur
 			var wn: Node3D = w["node"]
-			if w["lintel"]:
+			if w.get("tall", false):
+				(wn as GeometryInstance3D).transparency = maxf(tr, 0.84 * (1.0 - cur) / (1.0 - LOW_SCALE))
+			elif w["fit"]:
+				wn.visible = cur > 0.6
+			elif w["lintel"]:
 				var lk := (cur - LOW_SCALE) / (1.0 - LOW_SCALE)
 				wn.scale = Vector3(1, maxf(lk, 0.001), 1)
 				wn.visible = lk > 0.03
@@ -117,6 +145,14 @@ func tick_doors(delta: float, actors: Array[Vector2], cam_dir: Vector2) -> void:
 				near_d = dist
 				side = (a.y - pos.y) if d["axis"] == 1 else (a.x - pos.x)
 		var goal := 1.0 if near_d < DOOR_TRIGGER and not d.has("locked") else 0.0
+		if d["held"]:
+			var forced := false
+			for n in range(1, actors.size()):
+				forced = forced or actors[n].distance_to(pos) < 1.4
+			if not forced:
+				goal = 0.0
+			if actors.is_empty() or actors[0].distance_to(pos) > 6.0:
+				d["held"] = false
 		if goal > 0.5 and absf(side) > 0.05:
 			d["side"] = signf(side)
 		var o: float = lerpf(d["open"], goal, k)
@@ -147,14 +183,50 @@ func tick_doors(delta: float, actors: Array[Vector2], cam_dir: Vector2) -> void:
 
 
 func fx_label(i: int) -> String:
-	var f := fx[i]
-	var on: bool = f["on"]
-	match f["type"]:
+	match fx[i]["type"]:
 		"tv":
-			return "[F] TV off" if on else "[F] TV on"
+			return "[F] TV"
 		"radio":
-			return "[F] Radio off" if on else "[F] Radio on"
-	return "[F] Tap"
+			return "[F] Radio"
+	return "[F] Water"
+
+
+func open_container(furn: int) -> void:
+	if containers.has(furn):
+		containers[furn]["hold"] = 2.6
+
+
+func tick_containers(delta: float) -> void:
+	for key: int in containers:
+		var c: Dictionary = containers[key]
+		var goal := 1.0 if float(c["hold"]) > 0.0 else 0.0
+		c["hold"] = maxf(float(c["hold"]) - delta, 0.0)
+		var o: float = move_toward(c["open"], goal, delta * 3.0)
+		if is_equal_approx(o, c["open"]):
+			continue
+		c["open"] = o
+		var node: Node3D = c["node"]
+		var e := smoothstep(0.0, 1.0, o)
+		if c["kind"] == "swing":
+			node.rotation.y = float(c["yaw"]) + float(c["amount"]) * e
+		else:
+			node.position = (c["base"] as Vector3) + Basis(Vector3.UP, c["yaw"]) * Vector3(0, 0, float(c["amount"]) * e)
+		if layout.furniture[key]["type"] == "fridge":
+			_fridge_light(key, o)
+
+
+func _fridge_light(furn: int, open: float) -> void:
+	if _fridge == null:
+		_fridge = OmniLight3D.new()
+		_fridge.light_color = Color(0.85, 0.95, 1.0)
+		_fridge.omni_range = 4.5
+		add_child(_fridge)
+	var f: Dictionary = layout.furniture[furn]
+	var fr := layout.front_of(f)
+	var p: Vector2 = (f["pos"] as Vector2) + fr * 0.75
+	_fridge.position = Vector3(p.x, 1.4, p.y)
+	_fridge.light_energy = 1.4 * open
+	_fridge.visible = open > 0.01
 
 
 func toggle_fx(i: int) -> void:
@@ -196,17 +268,29 @@ func set_lit(room: int, on: bool) -> void:
 		lit[room] = on
 
 
+func _night_k() -> float:
+	return clampf(_night, 0.0, 1.0)
+
+
 func set_night(night: float) -> void:
 	if absf(night - _night) < 0.01 or window_mat == null:
 		return
 	_night = night
-	var day := Color(0.62, 0.8, 0.95)
-	var dusk := Color(0.9, 0.55, 0.3)
-	var dark := Color(0.08, 0.1, 0.18)
+	var day := Color(0.66, 0.84, 1.0)
+	var dusk := Color(1.0, 0.56, 0.24)
+	var dark := Color(0.07, 0.11, 0.24)
 	var c := day.lerp(dusk, clampf(night * 2.0, 0.0, 1.0)).lerp(dark, clampf(night * 2.0 - 1.0, 0.0, 1.0))
+	var hour := Atmosphere.hour
+	var evening := clampf(1.0 - absf(hour - 18.6) / 2.4, 0.0, 1.0)
+	c = c.lerp(dusk, evening * (1.0 - clampf(night * 2.0 - 1.0, 0.0, 1.0)))
 	window_mat.albedo_color = c
-	window_mat.emission = c
-	window_mat.emission_energy_multiplier = lerpf(1.1, 0.35, night)
+	if patch_mat == null:
+		return
+	var sun := Color(1.0, 0.93, 0.78).lerp(Color(1.0, 0.5, 0.16), evening)
+	var deep := clampf(night * 2.0 - 1.0, 0.0, 1.0)
+	patch_mat.set_shader_parameter("tint", sun.lerp(Color(0.42, 0.56, 0.86), deep))
+	patch_mat.set_shader_parameter("strength", lerpf(lerpf(0.19, 0.34, evening), 0.045, deep))
+	street_mat.set_shader_parameter("strength", 0.14 * deep)
 
 
 func collision_bodies() -> Array[StaticBody3D]:

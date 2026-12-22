@@ -625,3 +625,12 @@ The breakable chunk hooks cover streamed props and tree trunks, including kind 2
 - Per-model feel and engine voice: `VehicleCharacter.TABLE` (multipliers on top of ROAD_TUNING). Compare with `tests/bench_handling.gd`.
 - Zone traffic: `RoadProfile.DATA`, weights `TrafficMix.GROUPS/SHARES`, override key `road_zones` in region.json (`{"profile": "WILD", "rect": [x0,z0,x1,z1]}` or `polygon` flat x,z). `TrafficManager.profile_at(p, road_class)`. Check with `tests/bench_road_zones.gd`.
 - AI speed in this map is mostly curve-bound, so posted 90 is only reached on straights.
+## Interiors look pass (2026-12-22, n22)
+- Geometry goes through `InteriorMesh` (arrays, not SurfaceTool) and one shader `shaders/interior.gdshader`: UV is metres (walls: height in UV.y), UV2 is (pattern, param). `InteriorStyle` holds the 7 styles; the room dict carries `style`, `wall_pat`, `floor_pat`.
+- Sizes derive from `CharLook.VIS`. Windows live in `InteriorLayout.windows` so furniture avoids them; `_put` rejects any piece that breaks the 1.2 m lane (`lanes_ok`).
+- The default camera looks at the S and E walls: tall furniture prefers N/W and fades (`Tall<side>`) when its wall is cut away; ceiling shades fade when they would cover the player.
+- Wall parts: `Wall<side>` shell scales down with the cut-away, `Fit<side>` (trim, windows, decor) just hides.
+- Containers: `InteriorFurniture.lid` is the moving part; `InteriorLoot.take(id)` with id `hs:floor:furniture` is the API for the bag system (money only, kept until restart, not saved).
+- Floor build is 50-230 ms on the main thread, hidden by the enter/stairs fade; it is not spread over frames.
+- Tests: `test_interiors`, `test_interior_quality`. Shots: `tools/shots/spots_n22_int.json`, `spots_n22_int2.json`.
+

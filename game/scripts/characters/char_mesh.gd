@@ -33,6 +33,7 @@ static var _ring_px := 0.0
 static var _fill := 0.0
 static var _rim := 0.0
 static var _vivid := 0.0
+static var _inside := false
 
 var _v := PackedVector3Array()
 var _n := PackedVector3Array()
@@ -55,8 +56,8 @@ static func material() -> ShaderMaterial:
 
 
 static func _push_fill(m: ShaderMaterial) -> void:
-	m.set_shader_parameter("fill", _fill)
-	m.set_shader_parameter("rim", _rim)
+	m.set_shader_parameter("fill", _fill * (0.12 if _inside else 1.0))
+	m.set_shader_parameter("rim", 0.0 if _inside else _rim)
 	m.set_shader_parameter("vivid", _vivid)
 
 
@@ -67,6 +68,11 @@ static func set_fill(fill: float, rim: float, vivid := 0.0) -> void:
 	for m in [_mat, _outline_mat, _entry_mat]:
 		if m != null:
 			_push_fill(m)
+
+
+static func set_inside(on: bool) -> void:
+	_inside = on
+	set_fill(_fill, _rim, _vivid)
 
 
 static func outline_material() -> ShaderMaterial:
