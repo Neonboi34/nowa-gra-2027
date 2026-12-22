@@ -12,10 +12,12 @@ uniform float canopy_gain = 1.0;
 uniform bool bend_bush = false;
 
 varying vec3 wpos;
+varying float front;
 varying vec3 wnrm;
 varying float lobe_tint;
 
 void vertex() {
+	front = near_weight(MODEL_MATRIX[3].xyz);
 	float seed = dot(MODEL_MATRIX[3].xz, vec2(0.137, 0.091));
 	lobe_tint = 1.0;
 	if (UV.x > 0.5 && !bend_bush) {
@@ -44,6 +46,9 @@ void vertex() {
 
 void fragment() {
 	egg_cut(wpos, FRAGCOORD.xy);
+	if (!IN_SHADOW_PASS) {
+		near_cut(wpos, FRAGCOORD.xy, front);
+	}
 	vec3 w = pow(abs(wnrm), vec3(4.0));
 	w /= max(w.x + w.y + w.z, 0.0001);
 	vec3 p = wpos * tex_scale;

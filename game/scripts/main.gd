@@ -59,6 +59,8 @@ var _bus_check_t := 0.0
 var bus_respawns := 0
 var _next_bus: RouteDriver = null
 const BUS_COLOR := Color(1.0, 0.85, 0.1)
+const START_ROUNDS := 15
+const DEV_ROUNDS := 9999
 
 
 func _ready() -> void:
@@ -103,7 +105,7 @@ func _ready() -> void:
 	player = Player.new()
 	player.name = "Player"
 	add_child(player)
-	player.inventory.give(WeaponDefs.LEVER, 15)
+	player.inventory.give(WeaponDefs.LEVER, DEV_ROUNDS if OS.is_debug_build() else START_ROUNDS)
 	var road := streamer.nearest_road(spawn, 60.0)
 	if not road.is_empty():
 		var dir: Vector2 = road["dir"]
@@ -495,7 +497,7 @@ func _debug_state() -> Dictionary:
 		d["bus"] = {"route": bus_driver.route_name, "next_stop": bus_driver.next_stop_name(),
 			"waiting": snappedf(bus_driver.waiting, 0.1), "respawns": bus_respawns,
 			"stopped_t": snappedf(bus_driver.stopped_t, 0.1)}
-	d["settings"] = {"pixel": Settings.pixel, "outline": Settings.outline, "char_read": Settings.char_read, "look": Settings.look,
+	d["settings"] = {"pixel": Settings.pixel, "outline": Settings.outline, "char_read": Settings.char_read, "char_ring": Settings.char_ring, "look": Settings.look,
 		"fullscreen": Settings.fullscreen, "vsync": Settings.vsync}
 	if special:
 		d["special"] = special.debug_info()

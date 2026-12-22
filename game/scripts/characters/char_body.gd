@@ -1684,10 +1684,23 @@ func _ledge_pose(u: float) -> void:
 
 
 func _aim_support_ik(w: float) -> void:
-	var hand := skel.get_bone_global_pose(CharMesh.HAND_R).origin
-	var fore := skel.get_bone_global_pose(CharMesh.LARM_R).origin
-	var dir := (hand - fore).normalized()
-	_ik(CharMesh.UARM_L, hand + dir * 0.34 * _s + Vector3.DOWN * 0.05 * _s, Vector3(-0.5, -1.0, 0.3), Quaternion.IDENTITY, true, w)
+	var hold := skel.get_bone_global_pose(CharMesh.HAND_R)
+	var shoulder := skel.get_bone_global_pose(CharMesh.UARM_R).origin
+	_ik(CharMesh.UARM_R, shoulder - hold.basis.y.normalized() * 0.3 * _s + Vector3(-0.08, -0.05, 0.0) * _s, Vector3(0.7, -1.0, 0.5),
+		hold.basis.get_rotation_quaternion(), false, w)
+	var gun := skel.get_bone_global_pose(CharMesh.HAND_R) * gun_in_hand()
+	var palm := (gun.basis.orthonormalized() * hand_basis(Vector3(0.5, 0.06, -0.86), Vector3.UP)).get_rotation_quaternion()
+	_ik(CharMesh.UARM_L, gun * Vector3(-0.045, -0.026, -0.15), Vector3(-0.8, -1.0, 0.3), palm, false, w)
+
+
+static func gun_in_hand() -> Transform3D:
+	return Transform3D(Basis(Vector3.RIGHT, -PI * 0.5).scaled(Vector3.ONE * CharLook.VIS), Vector3(-0.044, -0.09, -0.015) * CharLook.VIS)
+
+
+static func hand_basis(fingers: Vector3, side: Vector3) -> Basis:
+	var y := -fingers.normalized()
+	var x := (side - y * side.dot(y)).normalized()
+	return Basis(x, y, x.cross(y))
 
 
 func _actions(dt: float) -> void:

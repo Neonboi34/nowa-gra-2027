@@ -118,7 +118,7 @@ func _resize() -> void:
 	if on and cells > 0:
 		ink_px = 0.8 * _block * scale
 		ring_px = maxf(1.5, _block * scale)
-	CharMesh.set_ink_px(ink_px, ring_px if Settings.char_read >= 1 else 0.0)
+	CharMesh.set_ink_px(ink_px, ring_px if Settings.char_ring and Settings.char_read >= 1 else 0.0)
 	_apply_viewport.call_deferred(msaa, scale)
 
 

@@ -37,3 +37,15 @@ void egg_cut(vec3 wp, vec2 frag) {
 		discard;
 	}
 }
+
+float near_weight(vec3 root) {
+	return egg_p.w * smoothstep(-0.3, 1.7, egg_h.w - dot(root - egg_cam.xyz, egg_h.xyz));
+}
+
+void near_cut(vec3 wp, vec2 frag, float weight) {
+	float cutw = weight * smoothstep(1.7, 2.4, wp.y - egg_u.w);
+	float th = fract(52.9829189 * fract(dot(floor(frag), vec2(0.06711056, 0.00583715))));
+	if (cutw > th) {
+		discard;
+	}
+}
