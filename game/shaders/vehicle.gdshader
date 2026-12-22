@@ -31,6 +31,17 @@ float vnoise(vec2 p) {
 	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
+float fbm(vec2 p) {
+	const mat2 turn = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8));
+	float total = 0.5 * vnoise(p);
+	p = turn * p * 2.07 + vec2(17.3, 5.1);
+	total += 0.27 * vnoise(p);
+	p = turn * p * 2.13 + vec2(3.7, 29.9);
+	total += 0.15 * vnoise(p);
+	p = turn * p * 2.09 + vec2(11.9, 7.7);
+	return total + 0.08 * vnoise(p);
+}
+
 void vertex() {
 	v_col = COLOR;
 	v_pos = VERTEX;
@@ -96,18 +107,19 @@ void fragment() {
 	}
 	if (role > 0.5) {
 		vec2 grime = v_pos.xz + vec2(v_pos.y * 0.63, v_pos.y * 0.41) + vec2(wear.w * 0.37, wear.w * 0.19);
-		float broad = vnoise(grime * 1.7);
-		float fine = vnoise(grime * 7.0);
+		float broad = fbm(grime * 1.9);
+		float fine = fbm(grime.yx * 5.3 + vec2(7.0));
 		float low = 1.0 - smoothstep(0.15, 0.95, v_pos.y);
 		if (role > 2.5) {
 			float lum = dot(col, vec3(0.299, 0.587, 0.114));
 			col = mix(col, mix(vec3(lum), vec3(0.82), 0.22), clamp(wear.z * 0.62, 0.0, 0.5));
-			float rust = smoothstep(0.6, 0.8, broad * 0.7 + fine * 0.5) * wear.y * (0.45 + 1.1 * low);
-			rust = clamp(rust * 2.0, 0.0, 0.92);
+			float spread = wear.y * (0.12 + 0.24 * low);
+			float rust = smoothstep(0.7 - spread, 0.78 - spread, broad * 0.62 + fine * 0.38);
+			rust *= clamp(wear.y * 3.0, 0.0, 0.92);
 			col = mix(col, mix(vec3(0.42, 0.19, 0.07), vec3(0.27, 0.12, 0.06), fine), rust);
 			rough = mix(rough, 0.86, rust);
 		}
-		float dirt = clamp(wear.x * (0.18 + 1.05 * low) * (0.55 + 0.9 * fine), 0.0, 0.85);
+		float dirt = clamp(wear.x * (0.18 + 1.05 * low) * (0.7 + 0.6 * broad), 0.0, 0.85);
 		col = mix(col, col * vec3(0.55, 0.47, 0.38), dirt);
 		rough = mix(rough, 0.8, dirt * 0.7);
 		metal *= 1.0 - dirt * 0.6;
