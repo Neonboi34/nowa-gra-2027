@@ -21,11 +21,13 @@ def r2(v):
 
 
 class Placer:
-    def __init__(self, blocked, props, trees):
+    def __init__(self, blocked, props, trees, size):
+        self.size = size
         self.free = prep(blocked)
         self.cells = {}
         self.props = []
         self.trees = []
+        self.cars = []
         for p in props:
             self._mark(p[0], p[1], RADII.get(p[3], 0.8))
         for t in trees:
@@ -35,6 +37,8 @@ class Placer:
         self.cells.setdefault((int(x // 8), int(z // 8)), []).append((x, z, r))
 
     def clear(self, x, z, r):
+        if not (2.0 < x < self.size - 2.0 and 2.0 < z < self.size - 2.0):
+            return False
         cx, cz = int(x // 8), int(z // 8)
         for i in range(cx - 1, cx + 2):
             for j in range(cz - 1, cz + 2):
@@ -49,6 +53,13 @@ class Placer:
             return False
         self._mark(x, z, r)
         self.props.append([r2(x), r2(z), r2(yaw), kind, *extra])
+        return True
+
+    def car(self, x, z, dx, dz):
+        if not self.clear(x, z, 1.7):
+            return False
+        self._mark(x, z, 1.7)
+        self.cars.append([r2(x), r2(z), float(dx), float(dz), "drive"])
         return True
 
     def tree(self, x, z, size, kind, gap=1.4):
@@ -83,7 +94,28 @@ def courtyard(pl, rng, b):
     for k in range(4):
         pl.prop(rng.uniform(x0 + 4, x1 - 4), rng.uniform(z0 + 10, z1 - 10), rng.uniform(0, 6.28), rng.choice([WOODPILE, PALLET, BARREL]))
     for k in range(9):
-        pl.tree(rng.uniform(x0 + 5, x1 - 5), rng.uniform(z0 + 10, z1 - 10), rng.uniform(1.7, 3.0), rng.choice([CHESTNUT, LINDEN, FRUIT, ROWAN]), 2.4)
+        pl.car(x0 + 5 + k * 3.5, z0 + 11.5, 0.0, -1.0)
+        pl.car(x1 - 32 + k * 3.5, z1 - 11.5, 0.0, 1.0)
+    for kind in (PLAYGROUND, SWING, CONTAINER, GREENHOUSE, VEG, GARDEN, VEG):
+        for _ in range(30):
+            if pl.prop(rng.uniform(x0 + 10, x1 - 10), rng.uniform(z0 + 18, z1 - 18), rng.choice([0.0, math.pi / 2]), kind):
+                break
+    islands = 0
+    for _ in range(80):
+        hx, hz = rng.uniform(x0 + 8, x1 - 8), rng.uniform(z0 + 17, z1 - 17)
+        if islands >= 6 or not pl.clear(hx, hz, 5.0):
+            continue
+        islands += 1
+        pl.tree(hx, hz, rng.uniform(3.2, 4.0), rng.choice([CHESTNUT, LINDEN, MAPLE]), 1.6)
+        turn = rng.uniform(0, 1.5)
+        for k in range(3):
+            ang = k * math.tau / 3 + turn
+            pl.prop(hx + math.cos(ang) * 3.4, hz + math.sin(ang) * 3.4, math.pi / 2 - ang, BENCH if k else BIN)
+        for k in range(5):
+            ang = rng.uniform(0, math.tau)
+            pl.prop(hx + math.cos(ang) * 5.4, hz + math.sin(ang) * 5.4, ang, BUSH)
+    for k in range(18):
+        pl.tree(rng.uniform(x0 + 5, x1 - 5), rng.uniform(z0 + 10, z1 - 10), rng.uniform(2.2, 3.2), rng.choice([BIRCH, LINDEN, FRUIT, ROWAN]), 2.2)
     for k in range(16):
         pl.prop(rng.uniform(x0 + 3, x1 - 3), rng.uniform(z0 + 3, z1 - 3), rng.uniform(0, 6.28), BUSH)
 
@@ -195,7 +227,7 @@ def verge_rows(pl, rng, roads, town):
 def dress(props, trees, blocked, blocks, roads, size, relief):
     rng = random.Random(90210)
     town = box(130, 130, 670, 700)
-    pl = Placer(blocked, props, trees)
+    pl = Placer(blocked, props, trees, size)
     for plan, b in blocks:
         x0, z0, x1, z1 = b
         if plan == "kamienica":
@@ -218,4 +250,37 @@ def dress(props, trees, blocked, blocks, roads, size, relief):
                 pl.prop(rng.uniform(x0 + 5, x1 - 5), rng.uniform(z0 + 5, z1 - 5), rng.uniform(0, 6.28), BUSH)
     verge_rows(pl, rng, roads, town)
     countryside(pl, rng, size, relief, town)
-    return pl.props, pl.trees
+    return pl.props, pl.trees, pl.cars
+
+
+def kerb_parking(edges, nodes, props, blocks, keep_out):
+    rng = random.Random(3317)
+    zones = unary_union([box(b[0] - 9, b[1] - 9, b[2] + 9, b[3] + 9) for plan, b in blocks if plan in ("kamienica", "blocks", "mixed")])
+    taken = [Point(p[0], p[1]).buffer(0.45) for p in props]
+    solid = prep(unary_union(taken + [keep_out]))
+    spots = []
+    for e in edges:
+        for a, b in zip(e["pts"], e["pts"][1:]):
+            length = math.dist(a, b)
+            if length < 60:
+                continue
+            dx, dz = (b[0] - a[0]) / length, (b[1] - a[1]) / length
+            for side in (1.0, -1.0):
+                nx, nz = -dz * side, dx * side
+                off = e["w"] * 0.5 + 0.45
+                at = 24.0
+                while at < length - 24.0:
+                    run = rng.randint(2, 5)
+                    for _ in range(run):
+                        x, z = a[0] + dx * at + nx * off, a[1] + dz * at + nz * off
+                        at += 6.6
+                        if at > length - 18.0 or not zones.contains(Point(x + nx * 5.0, z + nz * 5.0)):
+                            continue
+                        if any(math.dist((x, z), n[:2]) < 21.0 for n in nodes):
+                            continue
+                        foot = LineString([(x - dx * 2.6, z - dz * 2.6), (x + dx * 2.6, z + dz * 2.6)]).buffer(0.95, cap_style="flat")
+                        if solid.intersects(foot):
+                            continue
+                        spots.append([r2(x), r2(z), r2(dx * side), r2(dz * side), "kerb", True])
+                    at += rng.uniform(9.0, 26.0)
+    return spots

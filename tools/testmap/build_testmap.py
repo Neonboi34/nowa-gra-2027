@@ -579,9 +579,9 @@ def tenement_paving(road_zone, sidewalk_zone, building_geoms):
         inner = box(x0 + 16.0, z0 + 16.0, x1 - 16.0, z1 - 16.0)
         streets.append(box(x0 - 9.0, z0 - 9.0, x1 + 9.0, z1 + 9.0).difference(inner))
         yard = inner
-        for _ in range(11):
+        for _ in range(24):
             cx, cz = rng.uniform(x0 + 22, x1 - 22), rng.uniform(z0 + 22, z1 - 22)
-            pts = [(cx + math.cos(k * math.tau / 12) * rng.uniform(3.5, 8.5), cz + math.sin(k * math.tau / 12) * rng.uniform(3.0, 7.0)) for k in range(12)]
+            pts = [(cx + math.cos(k * math.tau / 12) * rng.uniform(5.0, 10.5), cz + math.sin(k * math.tau / 12) * rng.uniform(4.5, 9.0)) for k in range(12)]
             yard = yard.difference(Polygon(pts).buffer(0))
         yards.append(yard.simplify(0.3))
     solid = building_geoms.buffer(-0.05)
@@ -1422,7 +1422,7 @@ def main():
     blocks = [(plan, (TOWN_XS[i] + 9.0, TOWN_ZS[j] + 9.0, TOWN_XS[i + 1] - 9.0, TOWN_ZS[j + 1] - 9.0)) for (i, j), plan in sorted(BLOCK_PLAN.items())]
     street_paving, yard_paving = tenement_paving(road_zone, sidewalk_zone, building_geoms)
     verge = [(LineString(road_path(rd)), rd["w"], rd["cls"]) for rd in ROADS if rd["id"] not in ("loop", "market", "cross", "hill_lane")]
-    life_props, life_trees = town_life.dress(props, trees, blocked, blocks, verge, SIZE, sample_relief)
+    life_props, life_trees, yard_cars = town_life.dress(props, trees, blocked, blocks, verge, SIZE, sample_relief)
     props += life_props
     trees += clear_street_trees(life_trees, props)
     for p in props:
@@ -1435,6 +1435,10 @@ def main():
         raise SystemExit("building near the airstrip")
     zebras = zebra_marks(crossings, edges) + wz.promenade_zebras()
     stops = stop_marks(crossings, edges, signals)
+    parking_spots += yard_cars
+    parking_spots += town_life.kerb_parking(edges, nodes, props + [[t[0], t[1]] for t in trees], blocks,
+                                            unary_union([m.buffer(4.0) for m in zebras + stops] + corridors))
+    print("parking", len(parking_spots))
     assert abs(unary_union(zebras + stops).area - sum(mark.area for mark in zebras + stops)) < 1e-6
     assert all(road_zone.covers(mark) for mark in zebras + stops)
     marks = unary_union(dash_marks(edges, nodes, jr) + zebras + stops).intersection(road_zone.buffer(-0.15))

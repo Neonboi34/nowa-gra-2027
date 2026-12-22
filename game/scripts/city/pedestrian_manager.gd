@@ -1,6 +1,7 @@
 class_name PedestrianManager
 extends Node3D
 
+const FILL_GAP := 5.0
 const CROSS_PEN := 10.0
 const SKIRT_OFFS := [0.0, 0.8, 1.6, 2.4, 3.2, -0.8, -1.6]
 const PLANS_PER_FRAME := 3
@@ -37,6 +38,7 @@ var _seats := {}
 
 var _rng := RandomNumberGenerator.new()
 var _tick := 0.0
+var _fill := ArrivalFill.new()
 var _clean_t := 0.0
 var _near: Array = []
 var _near_at := Vector2(INF, INF)
@@ -1341,6 +1343,7 @@ func _spawn_some() -> void:
 	if not net_ok:
 		return
 	var fp := _focus_pos()
+	var filling := _fill.step(fp, 0.134, streamer.is_area_loaded(focus.global_position))
 	_refresh_near(fp)
 	var alive := 0
 	for p in peds:
@@ -1348,7 +1351,7 @@ func _spawn_some() -> void:
 			alive += 1
 	if alive >= _target or _near.is_empty() or not LookPool.available(LookPool.Mode.RANDOM):
 		return
-	var vr := _view_radius()
+	var vr := FILL_GAP if filling else _view_radius()
 	for attempt in 16:
 		var sample: Array = _near[_rng.randi() % _near.size()]
 		var ei: int = sample[0]
@@ -1363,7 +1366,7 @@ func _spawn_some() -> void:
 		if _rng.randf() > chance or on_road(p) or Sight.inside_building(p) or _crowded(p, 1.2):
 			continue
 		var position := Terrain.at2(p)
-		if _in_view(position) or _rng.randf() > _spawn_preference(p):
+		if (not filling and _in_view(position)) or _rng.randf() > _spawn_preference(p):
 			continue
 		if _chat_ok(p) and _spawn_chat(p):
 			return

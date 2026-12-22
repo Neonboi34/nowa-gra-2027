@@ -3,6 +3,7 @@ extends Node3D
 
 signal car_spawned(v: Vehicle)
 
+const FILL_GAP := 18.0
 const MAST_MIN_W := 9.0
 const LAMP_COLORS := [Color(0.25, 1.0, 0.35), Color(1.0, 0.78, 0.1), Color(1.0, 0.15, 0.1)]
 
@@ -35,6 +36,7 @@ var _zones: Array = []
 var _near_cls: PackedStringArray = []
 var _patrols: Array = []
 var _tick := 0.0
+var _fill := ArrivalFill.new()
 var _obs_tick := 0.0
 var _seed := 1
 var _lights: Dictionary = {}
@@ -223,6 +225,7 @@ func _refresh_near(fp: Vector2) -> void:
 
 func _spawn_some() -> void:
 	var fp := _focus_pos()
+	var filling := _fill.step(fp, 0.35, streamer.is_area_loaded(focus.global_position))
 	_refresh_near(fp)
 	var target := _target
 	var active := 0
@@ -235,6 +238,8 @@ func _spawn_some() -> void:
 	if near.is_empty():
 		return
 	var vr := _view_radius()
+	if filling:
+		vr = FILL_GAP
 	var spawned := 0
 	for attempt in 24:
 		if spawned >= 3 or active + spawned >= target:

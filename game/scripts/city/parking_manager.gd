@@ -8,6 +8,7 @@ const MAX_PARKED := 45
 const JUNCTION_CLEAR := 15.0
 const BEND_SPAN := 12.0
 const BEND_MAX := 0.6
+const FILL_GAP := 7.0
 
 var streamer: WorldStreamer
 var focus: Node3D
@@ -22,6 +23,7 @@ var _grid: Dictionary = {}
 var _junctions: Dictionary = {}
 var _verdict: Dictionary = {}
 var _tick := 0.0
+var _fill := ArrivalFill.new()
 var _wake_tick := 0.0
 var _calm: Dictionary = {}
 var _mix := TrafficMix.new()
@@ -143,6 +145,9 @@ func _parking_step(delta: float) -> void:
 		return
 	_tick = 0.5
 	var fp := _focus_pos()
+	var filling := _fill.step(fp, 0.1, streamer.is_area_loaded(focus.global_position))
+	if filling:
+		_tick = 0.1
 	var vr := _view_radius()
 	spawn_radius = clampf(vr + 35.0, 60.0, 140.0)
 	despawn_radius = spawn_radius + 30.0
@@ -190,7 +195,7 @@ func _parking_step(delta: float) -> void:
 					continue
 				var sp: Array = _spots[i]
 				var d := Vector2(sp[0], sp[1]).distance_to(fp)
-				if d > spawn_radius or d < vr or not _spot_ok(i):
+				if d > spawn_radius or d < (FILL_GAP if filling else vr) or not _spot_ok(i):
 					continue
 				cand.append([d, i])
 	cand.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
