@@ -123,6 +123,7 @@ var _marks: Dictionary = {}
 var _target_hold := 0.0
 const Close := preload("res://scripts/combat/close_combat.gd")
 var duel := Close.new()
+var folk := preload("res://scripts/player/folk_bump.gd").new()
 var _combo := 0
 var _roll_t := 0.0
 var _roll_cd := 0.0
@@ -141,6 +142,8 @@ const VAULT_RETRY := 0.6
 const LEDGE_PUSH_TIME := 0.15
 const LEDGE_TOUCH := 0.11
 const LEDGE_DUR_CAP := 1.0
+const LOW_LEDGE := 0.7
+const LOW_LEDGE_DUR := 0.55
 const DROP_FROM := 0.3
 var _vault_t := -1.0
 var _vault_dur := 0.0
@@ -828,7 +831,7 @@ func _move_on_foot(delta: float) -> void:
 		spd = minf(spd, run_speed * READY_PACE)
 	if duel.committed() or duel.recovery > 0.0 or duel.guard > 0.0:
 		spd = minf(spd, 1.65)
-	spd *= WaterState.speed_k(water_state, spd)
+	spd *= WaterState.speed_k(water_state, spd) * folk.slow
 	_update_slope(delta)
 	spd *= slope_speed(_slope, dir)
 	spd *= 1.0 - clampf((inventory.weight() - 4.0) / 60.0, 0.0, 0.12)
@@ -861,6 +864,7 @@ func _move_on_foot(delta: float) -> void:
 	move_and_slide()
 	var stopped := _hold_ledge(before)
 	_push_props(Vector3(flow.x, 0.0, flow.y))
+	folk.step(self, delta)
 	var actual := (global_position - before) / delta if stopped else get_real_velocity()
 	var held := Vector2(actual.x - knock.x, actual.z - knock.z)
 	if held.length_squared() < flow.length_squared():
@@ -956,7 +960,12 @@ func _start_ledge(plan: Dictionary) -> void:
 	_ledge = plan
 	_vault_from = global_position
 	_vault_to = plan["to"]
-	_vault_dur = minf(float(plan["dur"]) + load_k, LEDGE_DUR_CAP)
+	var low := float(plan["rise"]) < LOW_LEDGE
+	_vault_dur = minf((LOW_LEDGE_DUR if low else float(plan["dur"])) + load_k, LEDGE_DUR_CAP)
+	body.ledge_low = low
+	body.ledge_normal = plan["normal"]
+	body.ledge_from = global_position
+	body.ledge_to = plan["to"]
 	_vault_climb = false
 	_vault_t = 0.0
 	_vault_push = 0.0
@@ -975,15 +984,48 @@ func _step_ledge(delta: float) -> void:
 	var s := clampf(_vault_t / _vault_dur, 0.0, 1.0)
 	var normal: Vector3 = _ledge["normal"]
 	var whole := Vector2(_vault_to.x - _vault_from.x, _vault_to.z - _vault_from.z).length()
-	var near := clampf(float(_ledge["edge"]) - 0.26, 0.0, whole)
-	var run := near * smoothstep(0.0, 0.22, s) + (whole - near) * smoothstep(0.5, 1.0, s)
-	var flat := _vault_from + normal * run
-	global_position = Vector3(flat.x, lerpf(_vault_from.y, _vault_to.y, smoothstep(0.12, 0.72, s)), flat.z)
+	var near := clampf(float(_ledge["edge"]) - 0.28, 0.0, whole)
+	var more := whole - near
+	var rise := _vault_to.y - _vault_from.y
+	var run_keys := PackedVector2Array([Vector2(0.0, 0.0), Vector2(0.2, near), Vector2(0.36, near), Vector2(0.58, near + more * 0.12),
+		Vector2(0.72, near + more * 0.45), Vector2(0.9, near + more * 0.92), Vector2(1.0, whole)])
+	var rise_keys: PackedVector2Array
+	if body.ledge_low:
+		run_keys = PackedVector2Array([Vector2(0.0, 0.0), Vector2(0.2, whole * 0.2), Vector2(0.5, whole * 0.5), Vector2(0.8, whole * 0.85), Vector2(1.0, whole)])
+		rise_keys = PackedVector2Array([Vector2(0.0, 0.0), Vector2(0.18, 0.0), Vector2(0.5, rise * 0.45), Vector2(0.82, rise), Vector2(1.0, rise)])
+	else:
+		var hang := clampf(rise - 1.6, 0.0, rise)
+		rise_keys = PackedVector2Array([Vector2(0.0, 0.0), Vector2(0.2, hang), Vector2(0.32, hang), Vector2(0.56, maxf(rise - 0.75, hang)),
+			Vector2(0.72, maxf(rise - 0.28, hang)), Vector2(0.9, rise), Vector2(1.0, rise)])
+	var flat := _vault_from + normal * eased(run_keys, s)
+	global_position = Vector3(flat.x, _vault_from.y + eased(rise_keys, s), flat.z)
 	rotation.y = lerp_angle(rotation.y, atan2(-normal.x, -normal.z), 1.0 - exp(-18.0 * delta))
 	velocity = Vector3.ZERO
 	body.ledge_u = s
 	if s >= 1.0:
 		_finish_vault()
+
+
+static func eased(keys: PackedVector2Array, s: float) -> float:
+	var i := 0
+	while i < keys.size() - 2 and s > keys[i + 1].x:
+		i += 1
+	var a := keys[i]
+	var b := keys[i + 1]
+	var h := b.x - a.x
+	var t := clampf((s - a.x) / h, 0.0, 1.0)
+	var t2 := t * t
+	var t3 := t2 * t
+	return (2.0 * t3 - 3.0 * t2 + 1.0) * a.y + (t3 - 2.0 * t2 + t) * h * _key_slope(keys, i) \
+		+ (3.0 * t2 - 2.0 * t3) * b.y + (t3 - t2) * h * _key_slope(keys, i + 1)
+
+
+static func _key_slope(keys: PackedVector2Array, i: int) -> float:
+	if i <= 0 or i >= keys.size() - 1:
+		return 0.0
+	var before := (keys[i].y - keys[i - 1].y) / (keys[i].x - keys[i - 1].x)
+	var after := (keys[i + 1].y - keys[i].y) / (keys[i + 1].x - keys[i].x)
+	return 0.0 if before * after <= 0.0 else 2.0 * before * after / (before + after)
 
 
 func _drop_ledge() -> void:
@@ -1063,6 +1105,7 @@ func _step_vault(delta: float) -> void:
 
 
 func _finish_vault() -> void:
+	var climbed := not _ledge.is_empty()
 	_drop_ledge()
 	_vault_t = -1.0
 	collision_mask = BODY_MASK
@@ -1072,7 +1115,7 @@ func _finish_vault() -> void:
 	_snap_ground(0.0)
 	_vault_wait = 0.3
 	_vault_push = 0.0
-	body.land(0.55)
+	body.land(0.2 if climbed else 0.55)
 	velocity = Vector3.ZERO
 
 

@@ -23,8 +23,8 @@ const LEDGE_KEEP := 0.34
 const LEDGE_SENSE := 0.6
 const LEDGE_REACH := 0.8
 const LEDGE_LAND := 0.45
-const LEDGE_DUR_MIN := 0.72
-const LEDGE_DUR_MAX := 0.9
+const LEDGE_DUR_MIN := 0.82
+const LEDGE_DUR_MAX := 0.95
 const PATH_BAND := 0.5
 
 
