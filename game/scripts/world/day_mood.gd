@@ -6,10 +6,10 @@ enum { GOLD, ROSE, EMBER, VIOLET, MILK }
 const NAMES: Array[String] = ["gold", "rose", "ember", "violet", "milk"]
 const WEIGHTS: Array[float] = [0.34, 0.24, 0.16, 0.14, 0.12]
 const EVE := {
-	GOLD: {"sun": Color(1.0, 0.72, 0.36), "amb": Color(0.44, 0.52, 0.86), "haze": Color(1.0, 0.72, 0.46), "light": Color(1.0, 0.8, 0.5), "shade": Color(0.2, 0.36, 0.62), "after": Color(0.92, 0.5, 0.46)},
-	ROSE: {"sun": Color(1.0, 0.6, 0.44), "amb": Color(0.5, 0.48, 0.86), "haze": Color(0.98, 0.6, 0.6), "light": Color(1.0, 0.7, 0.6), "shade": Color(0.3, 0.32, 0.68), "after": Color(0.9, 0.42, 0.6)},
-	EMBER: {"sun": Color(1.0, 0.5, 0.22), "amb": Color(0.36, 0.46, 0.76), "haze": Color(0.98, 0.52, 0.32), "light": Color(1.0, 0.66, 0.36), "shade": Color(0.12, 0.34, 0.52), "after": Color(0.9, 0.32, 0.24)},
-	VIOLET: {"sun": Color(1.0, 0.64, 0.52), "amb": Color(0.52, 0.42, 0.9), "haze": Color(0.8, 0.54, 0.8), "light": Color(1.0, 0.76, 0.72), "shade": Color(0.36, 0.24, 0.72), "after": Color(0.62, 0.38, 0.82)},
+	GOLD: {"sun": Color(1.0, 0.77, 0.48), "amb": Color(0.44, 0.52, 0.86), "haze": Color(1.0, 0.72, 0.46), "light": Color(1.0, 0.8, 0.5), "shade": Color(0.2, 0.36, 0.62), "after": Color(0.92, 0.5, 0.46)},
+	ROSE: {"sun": Color(1.0, 0.62, 0.6), "amb": Color(0.5, 0.48, 0.86), "haze": Color(0.98, 0.6, 0.6), "light": Color(1.0, 0.7, 0.6), "shade": Color(0.3, 0.32, 0.68), "after": Color(0.9, 0.42, 0.6)},
+	EMBER: {"sun": Color(1.0, 0.59, 0.34), "amb": Color(0.36, 0.46, 0.76), "haze": Color(0.98, 0.52, 0.32), "light": Color(1.0, 0.66, 0.36), "shade": Color(0.12, 0.34, 0.52), "after": Color(0.9, 0.32, 0.24)},
+	VIOLET: {"sun": Color(0.98, 0.64, 0.7), "amb": Color(0.52, 0.42, 0.9), "haze": Color(0.8, 0.54, 0.8), "light": Color(1.0, 0.76, 0.72), "shade": Color(0.36, 0.24, 0.72), "after": Color(0.62, 0.38, 0.82)},
 	MILK: {"sun": Color(1.0, 0.8, 0.58), "amb": Color(0.6, 0.62, 0.78), "haze": Color(0.96, 0.82, 0.66), "light": Color(1.0, 0.88, 0.7), "shade": Color(0.4, 0.44, 0.62), "after": Color(0.78, 0.6, 0.62)},
 }
 
