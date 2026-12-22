@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode cull_disabled;
 
+#include "res://shaders/unmarked.gdshaderinc"
+
 uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 #include "res://shaders/egg_inc.gdshaderinc"
 #include "res://shaders/window_lights.gdshaderinc"
@@ -271,7 +273,7 @@ void fragment() {
 		vec3 p_emis;
 		panel_surface(int(st + 0.5), UV, wpos, COLOR.rgb, seed, grain, base, p_alb, p_rough, p_spec, p_emis);
 		ALBEDO = p_alb;
-		ROUGHNESS = p_rough;
+		ROUGHNESS = unmarked(p_rough);
 		SPECULAR = p_spec;
 		EMISSION = p_emis;
 		float plit = window_random(ivec3(int(floor(wpos.x + wpos.z)), 4, light_seed)) >= 40 ? 1.0 : 0.0;
@@ -613,7 +615,7 @@ void fragment() {
 	col = mix(col, glass, inwin);
 
 	ALBEDO = col * (1.0 - 0.12 * wetness);
-	ROUGHNESS = mix(0.9, 0.25, inwin);
+	ROUGHNESS = unmarked(mix(0.9, 0.25, inwin));
 	SPECULAR = mix(0.3, 0.6, inwin);
 
 	float lit = window_random(ivec3(ivec2(cell), light_seed)) >= (shopwin ? 35 : 55) ? 1.0 : 0.0;

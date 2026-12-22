@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode cull_disabled;
 
+#include "res://shaders/unmarked.gdshaderinc"
+
 #include "res://shaders/egg_inc.gdshaderinc"
 
 uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -83,5 +85,5 @@ void fragment() {
 		EMISSION = COLOR.rgb * smoothstep(0.1,0.55,night)*2.1;
 	}
 	ALBEDO = COLOR.rgb * t * pat;
-	ROUGHNESS = rough;
+	ROUGHNESS = unmarked(rough);
 }

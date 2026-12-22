@@ -1,3 +1,4 @@
+#include "res://shaders/unmarked.gdshaderinc"
 uniform vec3 base_color : source_color = vec3(0.3, 0.3, 0.32);
 uniform vec3 base_color_b : source_color = vec3(0.3, 0.3, 0.32);
 uniform int pattern = 0;
@@ -381,7 +382,7 @@ void fragment() {
 #ifdef MARKS
 	ALPHA = mark_alpha;
 #endif
-	ROUGHNESS = rough;
+	ROUGHNESS = unmarked(rough);
 	SPECULAR = mix(mix(0.2, 0.4, wet), 0.75, pud);
 	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(wnrm), 0.0)).xyz);
 }

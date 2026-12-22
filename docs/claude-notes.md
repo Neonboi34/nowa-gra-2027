@@ -642,3 +642,10 @@ The breakable chunk hooks cover streamed props and tree trunks, including kind 2
 - Items: `ItemDefs` (combat/item_defs.gd), `Inventory.add_item(id, count) -> leftover`, saved as `items`.
 - Anything that must get the white ring has to use `CharMesh.outline_material()`; a StandardMaterial strap was painted over by the ring.
 - Do not shrink the entry `reach_down` bend: `test_vehicle_exit` needs the hand on the rotating handle.
+## Camera clearance, ring mark, tyre marks (n22-snaps)
+
+- The white character ring is keyed on ROUGHNESS 0.4314 in the normal buffer: any other surface near that value gets ringed (wet roads, car edges). World shaders must pass roughness through `unmarked()`; the screen-space roughness limiter stays off.
+- Camera clearance is `Sight.camera_lift` (also checks buildings spilling over a chunk edge and towers) plus `_lift_step`, which lifts ahead of yaw/zoom/motion and lets the eye lag instead of jumping. Checked by `tests/test_camera_clear.gd`.
+- `TopDownCamera` screenshots and tests of the town need `start_at_track` false; the testmap starts at the test track.
+- Tyre marks are `blend_mul` so fog and shadows cannot end up lighter than the mark.
+- Test map driveways are capped to the 2.7 m gate opening; `ROAD_ZONES` in `build_testmap.py` forces road profiles.
