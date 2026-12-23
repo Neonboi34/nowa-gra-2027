@@ -486,7 +486,12 @@ func _bus_ai_step(delta: float) -> void:
 
 	var want := _curve_speed(spd)
 
-	if next_stop < stops.size():
+	if waiting > 0.0:
+		waiting -= delta
+		if waiting <= 0.0:
+			waiting = 0.0
+			next_stop += 1
+	elif next_stop < stops.size():
 		var sd: float = stops[next_stop]["d"]
 		var dist_to_stop := sd - (progress + wb)
 		if dist_to_stop < -20.0:
@@ -496,14 +501,8 @@ func _bus_ai_step(delta: float) -> void:
 			if dist_to_stop < 2.0:
 				want = 0.0
 				if absf(spd) < 0.4:
-					if waiting <= 0.0:
-						waiting = stop_wait
-						current_stop_name = stops[next_stop]["name"]
-					else:
-						waiting -= delta
-						if waiting <= 0.0:
-							waiting = 0.0
-							next_stop += 1
+					waiting = stop_wait
+					current_stop_name = stops[next_stop]["name"]
 	if progress >= total_len:
 		progress -= total_len
 		next_stop = 0

@@ -131,6 +131,7 @@ func _run() -> void:
 	one = _make(Vector2(0, -6))
 	two = _make(Vector2(0, 6))
 	one.body.look.nervous = 0.1
+	one.body.set(&"_carry_r", false)
 	var car := Car.new()
 	manager.add_child(car)
 	manager._cars.append([car])

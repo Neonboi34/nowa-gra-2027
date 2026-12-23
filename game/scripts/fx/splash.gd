@@ -38,6 +38,7 @@ static func _holder() -> Splash:
 		return null
 	_inst = Splash.new()
 	_inst.name = "SplashPool"
+	_inst.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_pools = []
 	for kind in POOL_SIZES.size():
 		var arr: Array = []

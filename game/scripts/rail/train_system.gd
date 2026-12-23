@@ -18,6 +18,7 @@ const ARRIVAL_SPAWN_MIN := 42.0
 const SEEN_HOLD := 5.0
 const VIEW_MARGIN := 6.0
 const FOLK_GAP := 0.6
+const IDLE_STEP := 0.045
 
 var net: RailNetwork
 var sim: TrainSim
@@ -51,6 +52,7 @@ var conductors: Dictionary = {}
 var _was_riding := false
 var _board_t := 0.0
 var _seek_t := 0.0
+var _slack := 0.0
 
 
 func setup(n: RailNetwork, p: Player, c: TopDownCamera, h: Hud, a: Atmosphere) -> void:
@@ -112,6 +114,11 @@ func _spawn_ok(p: Vector3) -> bool:
 
 
 func _physics_process(delta: float) -> void:
+	_slack += delta
+	if consists.is_empty() and not rider.active and not visuals.busy and _slack < IDLE_STEP:
+		return
+	delta = _slack
+	_slack = 0.0
 	_clock += delta
 	_sync_clock(delta)
 	sim.advance(delta)
@@ -274,13 +281,16 @@ func _collect_obstacles(from: Vector3, radius: float) -> Array:
 		if v == null or not is_instance_valid(v):
 			continue
 		if Vector2(v.global_position.x - from.x, v.global_position.z - from.z).length_squared() < r2:
-			out.append({"pos": v.global_position, "radius": v.length * 0.5, "node": v})
+			var f := v.forward()
+			out.append({"pos": v.global_position, "axis": Vector2(f.x, f.z).normalized(), "half": Vector2(v.width, v.length) * 0.5, "node": v})
 	if player != null and not rider.active and player.vehicle == null and player.riding == null and not player.dead:
 		if Vector2(player.global_position.x - from.x, player.global_position.z - from.z).length_squared() < r2:
 			out.append({"pos": player.global_position, "radius": 0.45, "node": player})
 	for n in get_tree().get_nodes_in_group("pedestrians"):
-		var ped := n as Node3D
-		if ped != null and Vector2(ped.global_position.x - from.x, ped.global_position.z - from.z).length_squared() < r2:
+		var ped := n as Pedestrian
+		if ped == null or ped.state == Pedestrian.State.DOWN:
+			continue
+		if Vector2(ped.global_position.x - from.x, ped.global_position.z - from.z).length_squared() < r2:
 			out.append({"pos": ped.global_position, "radius": 0.4, "node": ped})
 	return out
 

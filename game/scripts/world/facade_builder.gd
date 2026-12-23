@@ -13,6 +13,7 @@ var seed_v: int
 var longest: float
 var main: bool
 var broad: bool
+var street: bool
 var door: float
 var gate_door := false
 var floor_y: float
@@ -84,7 +85,8 @@ func _panel(l: float, r: float, low: float, high: float, z: float, col: Color, k
 
 func wall() -> void:
 	main = c.i == (c.door_i if c.door_i >= 0 else c.main_i)
-	broad = c.ln >= longest * 0.84 or main
+	street = main or c.i in c.fronts
+	broad = c.ln >= longest * 0.84 or street
 	door = -50.0
 	gate_door = false
 	if main and c.door_i >= 0:
@@ -333,14 +335,16 @@ func _block() -> void:
 				balcony = j==count-1 and c.nf>1
 			var setback := 0.0
 			var closed := type in ["tower","retrofit"] and (j==0 or key%2==0)
+			var inner := maxf(start,0.03)
+			var outer := minf(end,x-0.03)
 			if balcony and closed:
 				setback = -0.95
-				_cheeks(start,end,floor_y+c.fh,top,0,setback,accent.darkened(0.34))
+				_cheeks(inner,outer,floor_y+c.fh,top,0,setback,accent.darkened(0.34))
 				_skin(start,end,c.base_y,floor_y+c.fh,0,col,cell+j,1)
 				_skin(start,end,floor_y+c.fh,top,setback,col.darkened(0.27),cell+j,1,1100.0)
 			elif balcony and type == "estate":
 				setback = -0.42
-				_cheeks(start,end,c.base_y,top,0,setback,INK)
+				_cheeks(inner,outer,c.base_y,top,0,setback,INK)
 				_skin(start,end,c.base_y,top,setback,accent,cell+j,1,1100.0)
 			elif type in ["school","familok"] or (not balcony and j==stair-1 and c.nf <= 5):
 				_opening(start,end,c.base_y,top,cell+j,0.46 if type == "familok" else 0.73,col)
@@ -449,12 +453,19 @@ func _tenement() -> void:
 			var half := 1.5
 			_gate(center,half,line-0.29,col,key)
 			_front(center-half,center+half,line-0.29,line,0,trim)
-			_store(l,center-half,line,key,cell)
-			_store(center+half,r,line,key+5,cell+bay+1)
+			_ground_floor(l,center-half,line,key,cell,bay,col)
+			_ground_floor(center+half,r,line,key+5,cell+bay+1,count-bay-1,col)
 		else:
-			_store(l,r,line,key,cell)
+			_ground_floor(l,r,line,key,cell,count,col)
 		if s>0 and c.pitched==0:
 			a.r_box(_p(l,-1.65),c.dir,0.13,1.9,top,cap+0.28,col,STEEL)
+
+
+func _ground_floor(l: float, r: float, line: float, key: int, cell: int, count: int, col: Color) -> void:
+	if street:
+		_store(l,r,line,key,cell)
+	else:
+		_skin(l,r,c.base_y,line,0,col,cell,maxi(1,count))
 
 
 func _gate(center: float, half: float, high: float, col: Color, key: int) -> void:
@@ -481,8 +492,11 @@ func _gate(center: float, half: float, high: float, col: Color, key: int) -> voi
 
 
 func _retail() -> void:
-	if not broad and type not in ["kiosk","grocery"]:
+	if not street and type != "kiosk":
 		_skin(0,c.ln,c.base_y,top,0,tone,0,0)
+		if broad:
+			_ledge(0,c.ln,top+0.12,0.55,0,0.2,c.accent_col)
+			_back_doors()
 		return
 	var count := maxi(1,roundi(c.ln/10.5))
 	for j in count:
@@ -494,6 +508,21 @@ func _retail() -> void:
 	var band := c.accent_col if type != "kiosk" else Color("e67725")
 	var depth := 1.2 if type == "kiosk" else 0.38
 	_ledge(0,c.ln,top+0.12,0.55,0,depth,band)
+
+
+func _back_doors() -> void:
+	var count := maxi(1,roundi(c.ln/14.0))
+	for j in count:
+		var mid := c.ln*(j+0.5)/count
+		var high := minf(floor_y+2.2,top-0.4)
+		_front(mid-0.52,mid+0.52,c.base_y,high,0.06,STEEL)
+		_front(mid-0.42,mid+0.42,floor_y+0.12,high-0.1,0.09,STEEL.lightened(0.14))
+		_front(mid+0.24,mid+0.3,floor_y+0.9,floor_y+1.15,0.13,INK)
+		for side: float in [-1.0,1.0]:
+			var x := mid+side*2.1
+			if x > 0.9 and x < c.ln-0.9 and floor_y+3.0 < top-0.3:
+				_front(x-0.62,x+0.62,floor_y+2.25,floor_y+2.85,0.05,STEEL)
+				_front(x-0.54,x+0.54,floor_y+2.33,floor_y+2.77,0.08,Color("344855"))
 
 
 func _store(l: float, r: float, line: float, key: int, cell: int) -> void:

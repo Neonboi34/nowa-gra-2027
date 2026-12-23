@@ -6,6 +6,7 @@ const SEG_LEN := 0.5
 const POLE_H := 5.0
 const R_BASE := 0.3
 const R_TIP := 0.14
+const SEEN_SQ := 260.0 * 260.0
 
 var _pivot: Node3D
 var _segs: Array[MeshInstance3D] = []
@@ -83,7 +84,7 @@ func _build() -> void:
 
 
 func _process(delta: float) -> void:
-	if _pivot == null:
+	if _pivot == null or global_position.distance_squared_to(Vehicle.focus) > SEEN_SQ:
 		return
 	var v := WindField.velocity_at(global_position + Vector3(0, POLE_H, 0))
 	var s := Vector2(v.x, v.z).length()

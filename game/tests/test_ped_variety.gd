@@ -52,6 +52,22 @@ func _clear(manager: PedestrianManager) -> void:
 	manager.peds.clear()
 
 
+func _empty_streets(scene: Node) -> void:
+	var traffic: TrafficManager = scene.get("traffic")
+	var parking: ParkingManager = scene.get("parking")
+	traffic.enabled = false
+	parking.process_mode = Node.PROCESS_MODE_DISABLED
+	for v in Vehicle.all.duplicate():
+		if v.driver is TrafficDriver:
+			traffic.release_all(v.driver)
+		elif v.driver != null:
+			continue
+		v.queue_free()
+	traffic.cars.clear()
+	parking.cars.clear()
+	await _settle(0.2)
+
+
 func _lateral(p: Vector2, a: Vector2, b: Vector2) -> float:
 	var d := (b - a).normalized()
 	return (p - a).dot(Vector2(-d.y, d.x))
@@ -350,6 +366,7 @@ func _run() -> void:
 	await _settle(4.0)
 	manager.max_peds = 0
 	_clear(manager)
+	await _empty_streets(scene)
 	var ei := _walk_edge(manager.net)
 	_check(ei >= 0, "a long straight sidewalk exists near the town")
 	if ei >= 0:

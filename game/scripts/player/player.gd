@@ -54,6 +54,7 @@ const STUNT_FALL_CAP := 10.0
 const BLOCK_TIME := 0.2
 const BLOCK_ENTER := 0.08
 const BLOCK_LEAVE := 0.25
+const LOW_HULL := 2.0
 const FOCUS_TIME := 1.0
 const FOCUS_DECAY := 6.0
 const FOCUS_MOVE := 0.4
@@ -236,7 +237,9 @@ func _update_rifle(delta: float) -> void:
 	rifle.reloading = holding and inventory.reload_t > 0.0 and not working
 	rifle.one_hand_on = one_hand
 	rifle.blocked = move_toward(rifle.blocked, 1.0 if _gun_blocked and holding else 0.0, delta / BLOCK_TIME)
-	var climbing := _exit != null or (is_instance_valid(_entry_car) and _entry_time >= 0.0)
+	var climbing := is_instance_valid(_entry_car) and _entry_time >= 0.0 and not _entry_car.two_wheel
+	if _exit != null:
+		climbing = not (is_instance_valid(_exit.vehicle) and _exit.vehicle.two_wheel)
 	rifle.set_state(carrying() and not climbing, global_basis.inverse() * velocity, delta)
 	body.stride_k = 1.0 - 0.2 * gun_aim
 	if camera is TopDownCamera:
@@ -425,10 +428,18 @@ func _physics_process(delta: float) -> void:
 	_slide = move_toward(_slide, 1.0 if _sliding and on_foot else 0.0, delta * 4.0)
 	body.slide = _slide
 	_update_rifle(delta)
-	bag.update_pose(body, body.global_basis.inverse() * velocity, browsing, delta)
+	_bag_dt += delta
+	if _bag_frame != Engine.get_process_frames() or _bag_dt > 0.06:
+		_bag_frame = Engine.get_process_frames()
+		bag.update_pose(body, body.global_basis.inverse() * velocity, browsing, _bag_dt)
+		_bag_dt = 0.0
 	if browsing and bag.progress >= 1.0 and not bag_ui.visible:
 		bag_ui.open()
 	Prof.add(&"player", t0)
+
+
+var _bag_dt := 0.0
+var _bag_frame := -1
 
 
 func _sync_interpolation() -> void:
@@ -603,8 +614,19 @@ func _probe_gun(able: bool, want: bool) -> void:
 
 
 func _gun_ray(from: Vector3, to: Vector3) -> bool:
-	var q := PhysicsRayQueryParameters3D.create(from, to, 1 | 2, [get_rid()])
-	return not get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+	var skip: Array[RID] = [get_rid()]
+	var q := PhysicsRayQueryParameters3D.create(from, to, 1 | 2, skip)
+	var space := get_world_3d().direct_space_state
+	for i in 3:
+		var hit := space.intersect_ray(q)
+		if hit.is_empty():
+			return false
+		var car := hit["collider"] as Vehicle
+		if car == null or car.body_height > LOW_HULL:
+			return true
+		skip.append(car.get_rid())
+		q.exclude = skip
+	return true
 
 
 func _chest_of(b: CharBody) -> Vector3:
@@ -862,9 +884,8 @@ func _move_on_foot(delta: float) -> void:
 		_loco.vel = flow
 	else:
 		_slide_speed = 0.0
-	var wind_push := WindField.walk_push(global_position)
-	velocity = Vector3(flow.x, 0, flow.y) + _knock + wind_push
-	var knock := _knock + wind_push
+	velocity = Vector3(flow.x, 0, flow.y) + _knock
+	var knock := _knock
 	_knock = _knock.move_toward(Vector3.ZERO, 18.0 * delta)
 	var before := global_position
 	move_and_slide()
@@ -1328,6 +1349,9 @@ func _reset_actions() -> void:
 	_stick_aim = false
 	aiming = false
 	target = null
+	if _shot_w >= 0:
+		inventory.mag[_shot_w] += 1
+		_shot_w = -1
 	inventory.reload_t = 0.0
 	inventory.cooldown = 0.0
 	inventory.select(WeaponDefs.FISTS)
@@ -1380,6 +1404,11 @@ func place_at(pos: Vector3) -> void:
 
 func _leave_vehicle_now() -> void:
 	_cancel_entry()
+	_exit_hit = {}
+	if is_instance_valid(_exit):
+		_exit.cancel()
+	if in_train():
+		rider.force_exit()
 	_tumble_t = 0.0
 	if vehicle:
 		var v := vehicle
@@ -1518,8 +1547,8 @@ func _find_entry_path(v: Vehicle, side: float) -> Array[Vector3]:
 
 
 func _entry_segment_clear(from: Vector3, to: Vector3) -> bool:
-	var start := Terrain.at(from, 0.95)
-	var motion := Terrain.at(to, 0.95) - start
+	var start := RailNetwork.deck_at(from, 0.95)
+	var motion := RailNetwork.deck_at(to, 0.95) - start
 	if motion.length_squared() < 0.0025:
 		return true
 	var query := PhysicsShapeQueryParameters3D.new()
@@ -1606,8 +1635,8 @@ func _animate_entry(v: Vehicle, delta: float) -> void:
 	var angle := DOOR_SWING * open * (1.0 - shut)
 	v.set_entry_door(angle if door else 0.0, _entry_side)
 	var stand := v.to_global(v.entry_stand(_entry_side))
-	var sill := v.to_global(v.entry_sill(_entry_side))
-	var ground := Terrain.at(stand)
+	var sill := v.to_global(v.entry_sill(_entry_side)) + Vector3.UP * v.deck
+	var ground := RailNetwork.deck_at(stand)
 	var seat := sill - v.global_basis.x * (_entry_side * (0.36 if door else 0.0))
 	seat.y = ground.y + (maxf(sill.y - ground.y, 0.0) * 0.22 if door else sin(mount * PI) * 0.16)
 	if v.two_wheel:
@@ -1927,7 +1956,7 @@ func _blocked(p: Vector3) -> bool:
 	var sph := SphereShape3D.new()
 	sph.radius = 0.4
 	q.shape = sph
-	q.transform = Transform3D(Basis(), Terrain.at(p, 0.9))
+	q.transform = Transform3D(Basis(), RailNetwork.deck_at(p, 0.9))
 	q.collision_mask = 1 | 2
 	return not space.intersect_shape(q, 1).is_empty()
 

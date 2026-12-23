@@ -4,6 +4,7 @@ extends Control
 signal teleport_requested(world: Vector2)
 
 const LABEL_MERGE_DISTANCE := 2.0
+const RAIL_RUN := 32
 
 var player: Player
 var markers: Array = []
@@ -17,6 +18,9 @@ var debug_teleport := false
 
 var _pieces: Array[MapPiece] = []
 var _bounds := Rect2()
+var _rail_line: RailLine
+var _rail_runs: Array[PackedVector2Array] = []
+var _rail_boxes: Array[Rect2] = []
 
 
 func setup(region_dir: String, region: Dictionary) -> void:
@@ -178,7 +182,7 @@ func _minimap_draw() -> void:
 			if big or (area.has_point(s0) and area.has_point(s1)):
 				draw_line(s0, s1, Color(0.97, 0.95, 0.85, 0.95), 3.0 if big else 2.0)
 	if rail != null and rail.net != null:
-		_draw_rail(to_screen, area)
+		_draw_rail(to_screen, area, world_view, scale_to_screen)
 	if big:
 		for l in labels:
 			var sp: Vector2 = to_screen.call(l[1])
@@ -187,9 +191,9 @@ func _minimap_draw() -> void:
 			draw_string_outline(font, sp - Vector2(tw * 0.5, 0), l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 5, Color(0, 0, 0, 0.8))
 			draw_string(font, sp - Vector2(tw * 0.5, 0), l[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 0.92))
 	for m in markers:
-		var node: Node3D = m[0]
-		if not is_instance_valid(node):
+		if not is_instance_valid(m[0]):
 			continue
+		var node: Node3D = m[0]
 		var sp: Vector2 = to_screen.call(Vector2(node.global_position.x, node.global_position.z))
 		var edge: bool = m.size() < 3 or bool(m[2])
 		if not big and not area.has_point(sp):
@@ -249,17 +253,37 @@ func _minimap_draw() -> void:
 		draw_string(font, Vector2(size.x * 0.5 - 4, 14), "N", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 1, 1, 0.8))
 
 
-func _draw_rail(to_screen: Callable, area: Rect2) -> void:
+func _split_rail(line: RailLine) -> void:
+	_rail_line = line
+	_rail_runs.clear()
+	_rail_boxes.clear()
+	var run := PackedVector2Array()
+	for i in range(0, line.points.size(), 3):
+		run.append(Vector2(line.points[i].x, line.points[i].z))
+		if run.size() == RAIL_RUN + 1 or i + 3 >= line.points.size():
+			var box := Rect2(run[0], Vector2.ZERO)
+			for q in run:
+				box = box.expand(q)
+			_rail_runs.append(run)
+			_rail_boxes.append(box.grow(1.0))
+			run = PackedVector2Array([run[run.size() - 1]])
+
+
+func _draw_rail(to_screen: Callable, area: Rect2, view: Rect2, k: Vector2) -> void:
 	var line := rail.net.line
-	var prev := Vector2.INF
-	var count := line.points.size()
-	for i in range(0, count, 3):
-		var p3 := line.points[i]
-		var sp: Vector2 = to_screen.call(Vector2(p3.x, p3.z))
-		if prev != Vector2.INF and (big or area.has_point(sp) or area.has_point(prev)):
-			draw_line(prev, sp, Color(0.12, 0.12, 0.14, 0.95), 4.0 if big else 3.0)
-			draw_line(prev, sp, Color(0.92, 0.9, 0.82, 0.95) if (i / 3) % 2 == 0 else Color(0.2, 0.2, 0.24, 0.95), 2.0 if big else 1.4)
-		prev = sp
+	if line != _rail_line:
+		_split_rail(line)
+	for r in _rail_runs.size():
+		if not big and not view.intersects(_rail_boxes[r]):
+			continue
+		var run := _rail_runs[r]
+		for i in range(1, run.size()):
+			if not big and not view.has_point(run[i]) and not view.has_point(run[i - 1]):
+				continue
+			var from := area.position + (run[i - 1] - view.position) * k
+			var to := area.position + (run[i] - view.position) * k
+			draw_line(from, to, Color(0.12, 0.12, 0.14, 0.95), 4.0 if big else 3.0)
+			draw_line(from, to, Color(0.92, 0.9, 0.82, 0.95) if i % 2 == 0 else Color(0.2, 0.2, 0.24, 0.95), 2.0 if big else 1.4)
 	for st: Dictionary in rail.net.stations:
 		var q := line.pos(float(st["s"]))
 		var sp: Vector2 = to_screen.call(Vector2(q.x, q.z))

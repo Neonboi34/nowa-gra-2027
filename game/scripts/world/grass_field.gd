@@ -10,6 +10,7 @@ const REFRESH := 0.2
 const REACH_RATE := 0.5
 const KEEP_MARGIN := 22.0
 const STAMP_ACTORS := 12
+const STAMP_HOLD := 0.25
 const LIFE_WALKER := 2.4
 const LIFE_VEHICLE := 14.0
 
@@ -29,8 +30,9 @@ var _jobs: Dictionary[Vector3i, Dictionary] = {}
 var _focus := Vector3.ZERO
 var _refresh_t := 0.0
 var _clock := 0.0
-var _trail := PackedFloat32Array()
 var _trail_image: Image
+var _stamped := PackedVector3Array()
+var _lod_key := Vector4.ZERO
 var _trail_texture: ImageTexture
 var _trail_dirty := false
 var _trail_t := 0.0
@@ -47,11 +49,11 @@ static func unregister(key: Vector2i, owner_id: int) -> void:
 
 
 func _ready() -> void:
-	_trail.resize(TRAIL_SIDE * TRAIL_SIDE * 4)
-	for i in TRAIL_SIDE * TRAIL_SIDE:
-		_trail[i * 4] = -1.0e6
-	_trail_image = Image.create_from_data(TRAIL_SIDE, TRAIL_SIDE, false, Image.FORMAT_RGBAF, _trail.to_byte_array())
+	_trail_image = Image.create_empty(TRAIL_SIDE, TRAIL_SIDE, false, Image.FORMAT_RGBAF)
+	_trail_image.fill(Color(-1.0e6, 0.0, 0.0, 0.0))
 	_trail_texture = ImageTexture.create_from_image(_trail_image)
+	_stamped.resize(STAMP_ACTORS)
+	_stamped.fill(Vector3(INF, INF, -INF))
 	RenderingServer.global_shader_parameter_set(&"grass_trail", _trail_texture)
 	RenderingServer.global_shader_parameter_set(&"grass_focus", Vector4(0.0, 0.0, 0.0, 0.0))
 	GrassMeshes.prewarm()
@@ -85,7 +87,6 @@ func update(focus: Vector3, bend: PlantBend, delta: float, zoom: float = 1.0) ->
 	if _trail_dirty and _trail_t <= 0.0:
 		_trail_t = TRAIL_PERIOD
 		_trail_dirty = false
-		_trail_image.set_data(TRAIL_SIDE, TRAIL_SIDE, false, Image.FORMAT_RGBAF, _trail.to_byte_array())
 		_trail_texture.update(_trail_image)
 	_collect_jobs()
 	_refresh_t -= delta
@@ -120,6 +121,11 @@ func stamp_discs(bend: PlantBend, now: float) -> void:
 			continue
 		if i > 0 and (i + _stamp_n) % 3 != 0:
 			continue
+		var last := _stamped[i]
+		var step := disc.b * 0.22
+		if now - last.z < STAMP_HOLD and (disc.r - last.x) * (disc.r - last.x) + (disc.g - last.y) * (disc.g - last.y) < step * step:
+			continue
+		_stamped[i] = Vector3(disc.r, disc.g, now)
 		var vehicle := disc.b > 1.6
 		stamp(Vector2(disc.r, disc.g), disc.b * (0.8 if vehicle else 0.6), now, LIFE_VEHICLE if vehicle else LIFE_WALKER)
 
@@ -130,32 +136,33 @@ func stamp(center: Vector2, radius: float, now: float, life: float) -> void:
 	var tx1 := floori(center.x / TRAIL_CELL + r_tex)
 	var tz0 := floori(center.y / TRAIL_CELL - r_tex)
 	var tz1 := floori(center.y / TRAIL_CELL + r_tex)
+	var inner := radius * 0.45
 	for tz in range(tz0, tz1 + 1):
+		var dz := (float(tz) + 0.5) * TRAIL_CELL - center.y
+		var row := posmod(tz, TRAIL_SIDE)
 		for tx in range(tx0, tx1 + 1):
-			var p := Vector2((float(tx) + 0.5) * TRAIL_CELL, (float(tz) + 0.5) * TRAIL_CELL)
-			var off := p - center
-			var d := off.length()
+			var dx := (float(tx) + 0.5) * TRAIL_CELL - center.x
+			var d := sqrt(dx * dx + dz * dz)
 			if d > radius:
 				continue
-			var strength := 1.0 - smoothstep(radius * 0.45, radius, d)
-			var o := (posmod(tz, TRAIL_SIDE) * TRAIL_SIDE + posmod(tx, TRAIL_SIDE)) * 4
-			var age := now - _trail[o]
-			if age < 0.25 and _trail[o + 3] > 0.0 and absf(_trail[o + 1]) + absf(_trail[o + 2]) >= strength:
+			var strength := 1.0 - smoothstep(inner, radius, d)
+			var col := posmod(tx, TRAIL_SIDE)
+			var old := _trail_image.get_pixel(col, row)
+			if now - old.r < 0.25 and old.a > 0.0 and absf(old.g) + absf(old.b) >= strength:
 				continue
-			var dir := off / maxf(d, 0.05) if d > 0.05 else Vector2(0.0, 1.0)
-			_trail[o] = now
-			_trail[o + 1] = dir.x * strength
-			_trail[o + 2] = dir.y * strength
-			_trail[o + 3] = life
+			if d > 0.05:
+				_trail_image.set_pixel(col, row, Color(now, dx / d * strength, dz / d * strength, life))
+			else:
+				_trail_image.set_pixel(col, row, Color(now, 0.0, strength, life))
 			_trail_dirty = true
 
 
 func trail_value(p: Vector2, now: float) -> Vector2:
-	var o := (posmod(floori(p.y / TRAIL_CELL), TRAIL_SIDE) * TRAIL_SIDE + posmod(floori(p.x / TRAIL_CELL), TRAIL_SIDE)) * 4
-	var age := now - _trail[o]
-	if age < 0.0 or age >= _trail[o + 3]:
+	var texel := _trail_image.get_pixel(posmod(floori(p.x / TRAIL_CELL), TRAIL_SIDE), posmod(floori(p.y / TRAIL_CELL), TRAIL_SIDE))
+	var age := now - texel.r
+	if age < 0.0 or age >= texel.a:
 		return Vector2.ZERO
-	return Vector2(_trail[o + 1], _trail[o + 2])
+	return Vector2(texel.g, texel.b)
 
 
 func _reset(q: int) -> void:
@@ -318,9 +325,12 @@ func _free_cell(key: Vector3i) -> void:
 func _apply_lod() -> void:
 	var total := 0
 	var n := 0
+	var look := Vector4(quality, reach_scale, near_fraction, density_mul)
+	var moved := look != _lod_key
+	_lod_key = look
 	for key: Vector3i in _cells:
 		var cell: Dictionary = _cells[key]
-		_apply_cell(cell)
+		_apply_cell(cell, moved)
 		if cell["node"] != null:
 			n += 1
 			total += (cell["node"] as MultiMeshInstance3D).multimesh.visible_instance_count
@@ -328,12 +338,15 @@ func _apply_lod() -> void:
 	instance_total = total
 
 
-func _apply_cell(cell: Dictionary) -> void:
+func _apply_cell(cell: Dictionary, moved := true) -> void:
 	var node: MultiMeshInstance3D = cell["node"]
 	if node == null:
 		return
 	var rect: Rect2 = cell["rect"]
 	var d := _near_dist(rect)
+	if not moved and absf(d - float(cell.get("d", INF))) < 0.04:
+		return
+	cell["d"] = d
 	var thin := GrassBuilder.thin_at(d, quality, reach_scale, near_fraction, density_mul)
 	var mm := node.multimesh
 	var visible_n := GrassBuilder.visible_count(cell["ranks"], thin)

@@ -8,16 +8,15 @@ const SWITCH_FADE_OUT_FRAMES := 256
 const RING_CAPACITY := RadioSynth.RATE * 150
 
 class FrameRing extends RefCounted:
-	const COPY_FRAMES := 2048
-
-	var _frames := PackedFloat32Array()
+	var _capacity := 0
+	var _parts: Array[PackedFloat32Array] = []
 	var _head := 0
 	var _size := 0
 	var _generation := 0
 	var _mutex := Mutex.new()
 
-	func _init(capacity: int) -> void:
-		_frames.resize(capacity)
+	func _init(frames: int) -> void:
+		_capacity = frames
 
 	func available() -> int:
 		_mutex.lock()
@@ -26,7 +25,7 @@ class FrameRing extends RefCounted:
 		return result
 
 	func capacity() -> int:
-		return _frames.size()
+		return _capacity
 
 	func generation() -> int:
 		_mutex.lock()
@@ -37,45 +36,43 @@ class FrameRing extends RefCounted:
 	func reset() -> void:
 		_mutex.lock()
 		_generation += 1
+		_parts.clear()
 		_head = 0
 		_size = 0
 		_mutex.unlock()
 
 	func append(samples: PackedFloat32Array, generation_id: int) -> void:
-		var offset := 0
-		while offset < samples.size():
-			_mutex.lock()
-			if generation_id != _generation:
-				_mutex.unlock()
-				return
-			var capacity := _frames.size()
-			var count := mini(mini(COPY_FRAMES, samples.size() - offset), capacity - _size)
-			var tail := (_head + _size) % capacity
-			for i in count:
-				_frames[tail] = samples[offset + i]
-				tail = (tail + 1) % capacity
-			_size += count
-			_mutex.unlock()
-			assert(count > 0, "Radio ring must fit a full song and its prefetch lead")
-			if count == 0:
-				return
-			offset += count
+		if samples.is_empty():
+			return
+		var part := samples.duplicate()
+		_mutex.lock()
+		var fits := _size + part.size() <= _capacity
+		if fits and generation_id == _generation:
+			_parts.append(part)
+			_size += part.size()
+		_mutex.unlock()
+		assert(fits, "Radio ring must fit a full song and its prefetch lead")
 
 	func read(output: PackedVector2Array) -> int:
 		var copied := 0
 		while copied < output.size():
 			_mutex.lock()
-			var count := mini(mini(COPY_FRAMES, output.size() - copied), _size)
-			var capacity := _frames.size()
-			for i in count:
-				var sample := _frames[_head]
-				output[copied + i] = Vector2(sample, sample)
-				_head = (_head + 1) % capacity
-			_size -= count
-			_mutex.unlock()
-			copied += count
-			if count < COPY_FRAMES:
+			if _parts.is_empty():
+				_mutex.unlock()
 				break
+			var part := _parts[0]
+			var from := _head
+			var count := mini(output.size() - copied, part.size() - from)
+			_head += count
+			_size -= count
+			if _head == part.size():
+				_parts.pop_front()
+				_head = 0
+			_mutex.unlock()
+			for i in count:
+				var sample := part[from + i]
+				output[copied + i] = Vector2(sample, sample)
+			copied += count
 		for i in range(copied, output.size()):
 			output[i] = Vector2.ZERO
 		return copied

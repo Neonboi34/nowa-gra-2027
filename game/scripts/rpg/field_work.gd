@@ -157,7 +157,7 @@ func _physics_process(delta: float) -> void:
 	var held := Input.is_action_pressed("work")
 	if not held:
 		_armed = true
-	var moving := Input.get_vector("move_left", "move_right", "move_up", "move_down").length() > 0.2 or (player.velocity - WindField.walk_push(player.global_position)).length() > 0.3
+	var moving := Input.get_vector("move_left", "move_right", "move_up", "move_down").length() > 0.2 or player.velocity.length() > 0.3
 	if _gesture == CharBody.Gesture.NONE:
 		if held and _armed and not moving and (_car != null or not _lock.is_empty()):
 			_start()

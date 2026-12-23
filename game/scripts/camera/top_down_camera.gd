@@ -467,19 +467,9 @@ func _building_limit(actor: Vector3, eye: Vector3) -> float:
 	var length := span.length()
 	if length < 0.1:
 		return INF
-	var origin := Vector2(actor.x, actor.z)
 	var steps := clampi(ceili(length / 0.45), 1, 96)
-	for i in range(1, steps + 1):
-		var t := float(i) / steps
-		var point := origin + span * t
-		var h := Sight.height_at(point)
-		if h <= 0.0:
-			continue
-		var roof := Terrain.height(point.x, point.y) + h + 1.0
-		if roof > lerpf(actor.y, eye.y, t):
-			var gap := maxf(length * (i - 1.0) / steps - 2.1, 0.0)
-			return gap
-	return INF
+	var hit := Sight.first_roof(Vector2(actor.x, actor.z), span, actor.y, eye.y, steps)
+	return INF if hit < 0 else maxf(length * (hit - 1.0) / steps - 2.1, 0.0)
 
 
 func _place(shake_off: Vector2, delta := 0.0, instant := false) -> void:

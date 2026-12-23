@@ -46,6 +46,7 @@ const SETTLE_CYCLE := 0.5
 const SETTLE_AMP := 0.5
 const SETTLE_H := 0.22
 const MAX_SOLE_TILT := 0.48
+const SOLE_DRIFT := 0.04
 const BRUSH_TIME := 0.55
 const SPRINT_FROM := 5.2
 const SPRINT_TO := 7.5
@@ -215,6 +216,7 @@ var _ws := 0.0
 var _balance := Vector2.ZERO
 var _stride_length := 0.0
 var _anchors := PackedVector3Array([Vector3.INF, Vector3.INF])
+var _firm := PackedByteArray([0, 0])
 var _last_cycle := Vector2(-1, -1)
 var _targets := PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
 var _soles: Array[Quaternion] = [Quaternion.IDENTITY, Quaternion.IDENTITY]
@@ -1276,17 +1278,22 @@ func _plan_contacts(dt: float, travel: Vector3, weight: float, pivot: float) -> 
 		pitch *= -travel.z * _walk
 		var foot := Quaternion(Vector3.UP, -side * lerpf(0.09,0.035,weight) - travel.x*0.22*_walk)
 		_soles[i] = foot * Quaternion(Vector3.RIGHT, pitch)
-		if grounded and refresh:
-			_sample_ground(i, xf, point + foot * Vector3.BACK * CharMesh.SHOE_SOLE.w * _s, foot)
-		var goal := _normal_goals[i] if grounded and (idle or cycle < stance) else Vector3.UP
+		var center_off := foot * Vector3.BACK * CharMesh.SHOE_SOLE.w * _s
+		var firm := idle or cycle < stance
+		var moved := xf * (point + center_off) - _ground_at[i]
+		if grounded and refresh and (idle or not firm or _pose_snap or _firm[i] == 0 or moved.x * moved.x + moved.z * moved.z > SOLE_DRIFT * SOLE_DRIFT):
+			_sample_ground(i, xf, point + center_off, foot, firm)
+			moved = Vector3.ZERO
+		var goal := _normal_goals[i] if grounded and firm else Vector3.UP
 		_normals[i] = goal if _pose_snap else _normals[i].lerp(goal, 1.0 - exp(-14.0 * dt)).normalized()
 		var up := (inv.basis * _normals[i]).normalized()
 		_soles[i] = Quaternion(Vector3.UP, up) * foot * Quaternion(Vector3.RIGHT, pitch)
-		var center_off := foot * Vector3.BACK * CharMesh.SHOE_SOLE.w * _s
-		var moved := xf * (point + center_off) - _ground_at[i]
 		var tilt := _normal_goals[i]
 		var surface := _idle_surfaces[i] - (tilt.x * moved.x + tilt.z * moved.z) / tilt.y
 		var ground := clampf(surface-xf.origin.y,-0.27*_s,0.27*_s) if grounded else 0.0
+		var ledge := smoothstep(0.1*_s, 0.17*_s, absf(ground)) * (1.0 - clampf(weight*4.0, 0.0, 1.0))
+		ground *= 1.0 - ledge
+		point.x -= side * 0.055 * _s * ledge
 		slope += ground * clampf((point-neutral).dot(travel)/maxf(half,0.1),-1.0,1.0)
 		var ankle_h := _jp[leg+2].y
 		var seat := (ankle_h + up.x * center_off.x + up.z * center_off.z) / maxf(up.y, 0.7) - ankle_h
@@ -1298,11 +1305,19 @@ func _plan_contacts(dt: float, travel: Vector3, weight: float, pivot: float) -> 
 	_terrain_pitch = lerpf(_terrain_pitch, clampf(slope,-0.2,0.3),1.0-exp(-7.0*dt))
 
 
-func _sample_ground(i: int, xf: Transform3D, center: Vector3, foot: Quaternion) -> void:
+func _sample_ground(i: int, xf: Transform3D, center: Vector3, foot: Quaternion, firm: bool) -> void:
 	var ahead := foot * Vector3.FORWARD * 0.11 * _s
-	var side := foot * Vector3.RIGHT * 0.055 * _s
 	var at := xf * center
 	var floor_y := WorldChunk.ground_height(at.x, at.z)
+	_ground_at[i] = at
+	_firm[i] = int(firm)
+	if not firm:
+		var tip := xf * (center + ahead)
+		var front := WorldChunk.ground_height(tip.x, tip.z)
+		_idle_surfaces[i] = front if front > floor_y + 0.13 * _s else floor_y
+		_normal_goals[i] = Vector3.UP
+		return
+	var side := foot * Vector3.RIGHT * 0.055 * _s
 	var heights := PackedFloat32Array()
 	for off: Vector3 in [ahead, -ahead, side, -side]:
 		var p := xf * (center + off)
@@ -1321,7 +1336,6 @@ func _sample_ground(i: int, xf: Transform3D, center: Vector3, foot: Quaternion) 
 		normal = (xf.basis * local).normalized()
 	_idle_surfaces[i] = floor_y
 	_normal_goals[i] = normal
-	_ground_at[i] = at
 
 
 func _solve_contacts(dt: float) -> void:
@@ -2547,7 +2561,13 @@ static func _is_arm_bone(i: int) -> bool:
 func _spring(i: int, dt: float, wmul: float, zmin: float, zset := -1.0) -> void:
 	var w := float(FREQ[i]) * wmul
 	var z := clampf(maxf(float(ZETA[i]) if zset < 0.0 else zset, zmin), 0.05, 0.98)
-	var e := _qlog(_q[i] * _tq[i].inverse())
+	var goal := _tq[i]
+	var gap := _q[i] * goal.inverse()
+	if gap.w < 0.0:
+		gap = -gap
+	var e := Vector3(gap.x, gap.y, gap.z)
+	var half := e.length()
+	e *= 2.0 if half < 1e-7 else 2.0 * atan2(half, gap.w) / half
 	var v := _av[i] + _kick[i] * dt
 	var wd := w * sqrt(1.0 - z * z)
 	var ex := exp(-z * w * dt)
@@ -2555,11 +2575,13 @@ func _spring(i: int, dt: float, wmul: float, zmin: float, zset := -1.0) -> void:
 	var sn := sin(wd * dt) / wd
 	var e1 := (e * c + (v + e * (z * w)) * sn) * ex
 	var v1 := (v * c - (e * (w * w) + v * (z * w)) * sn) * ex
-	if e1.length() > 2.6:
-		e1 = e1.normalized() * 2.6
+	var turn := e1.length()
+	if turn > 2.6:
+		e1 *= 2.6 / turn
+		turn = 2.6
 		v1 = Vector3.ZERO
 	_av[i] = v1.limit_length(40.0)
-	_q[i] = (_qexp(e1) * _tq[i]).normalized()
+	_q[i] = goal if turn < 1e-7 else (Quaternion(e1 / turn, turn) * goal).normalized()
 
 
 static func _qlog(q: Quaternion) -> Vector3:

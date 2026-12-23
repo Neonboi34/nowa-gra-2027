@@ -194,7 +194,15 @@ func _physics_process(delta: float) -> void:
 		_try_throw()
 
 
+func _sweep() -> void:
+	for prop: Breakables.Prop in fill.keys():
+		if not is_instance_valid(prop.body):
+			fill.erase(prop)
+			_clear_overflow(prop)
+
+
 func _try_throw() -> void:
+	_sweep()
 	if pedestrians == null or _flying.size() > 3:
 		return
 	var at := Vector2(player.global_position.x, player.global_position.z)

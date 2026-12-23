@@ -8,6 +8,8 @@ const REACH := 14.0
 const LANE_W := 3.3
 const MIN_DECAL_W := 4.5
 const LIFT := 0.035
+const STREET_FAR := 45.0
+const STREET_NEAR := 9.0
 const TRI_CELL := 8.0
 const MANHOLE := 0
 const GRATE := 1
@@ -61,6 +63,56 @@ static func set_roads(roads: Dictionary) -> void:
 			var r := float(jr[n]) if n < jr.size() else 8.0
 			juncs.append_array(PackedFloat32Array([float(nodes[n][0]), float(nodes[n][1]), r * 0.9]))
 	_state = {"segs": segs, "grid": grid, "edges": edges, "juncs": juncs}
+
+
+static func street_walls(ring: PackedVector2Array) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	var n := ring.size()
+	if _state.is_empty() or n < 3:
+		return out
+	var lo := ring[0]
+	var hi := ring[0]
+	var area := 0.0
+	var longest := 0.0
+	for i in n:
+		var a := ring[i]
+		var b := ring[(i + 1) % n]
+		lo = lo.min(a)
+		hi = hi.max(a)
+		area += a.cross(b)
+		longest = maxf(longest, a.distance_to(b))
+	var segs: PackedFloat32Array = _state["segs"]
+	var grid: Dictionary = _state["grid"]
+	var ids := {}
+	for cx in range(floori((lo.x - STREET_FAR) / CELL), floori((hi.x + STREET_FAR) / CELL) + 1):
+		for cz in range(floori((lo.y - STREET_FAR) / CELL), floori((hi.y + STREET_FAR) / CELL) + 1):
+			for id: int in grid.get(Vector2i(cx, cz), []):
+				ids[id] = true
+	var side := 1.0 if area >= 0.0 else -1.0
+	var best := STREET_FAR
+	var gaps := PackedFloat32Array()
+	for i in n:
+		var a := ring[i]
+		var e := ring[(i + 1) % n] - a
+		var ln := e.length()
+		var gap := INF
+		if ln >= maxf(4.0, longest * 0.4):
+			var out_dir := Vector2(e.y, -e.x) / ln * side
+			var mid := a + e * 0.5
+			for id: int in ids:
+				var at := Geometry2D.get_closest_point_to_segment(mid, Vector2(segs[id * 6], segs[id * 6 + 1]), Vector2(segs[id * 6 + 2], segs[id * 6 + 3]))
+				var d := at.distance_to(mid)
+				if d > 0.1 and (at - mid).dot(out_dir) >= d * 0.7:
+					gap = minf(gap, d - segs[id * 6 + 4])
+		gaps.append(gap)
+		if gap < best:
+			best = gap
+			out.clear()
+			out.append(i)
+	for i in n:
+		if gaps[i] <= STREET_NEAR and i != out[0]:
+			out.append(i)
+	return out
 
 
 static func chunk_ctx(origin: Array, size: float) -> Dictionary:

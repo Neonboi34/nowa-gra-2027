@@ -21,6 +21,7 @@ var _floor_y := 0.0
 var _last_seen := Vector3.ZERO
 var _rotor: Node3D
 var _beam: MeshInstance3D
+var _beam_cut := 1.0
 var _light: SpotLight3D
 var _sound: AudioStreamPlayer3D
 var _smoke: CPUParticles3D
@@ -169,6 +170,7 @@ func _physics_process(delta: float) -> void:
 	var pp := target.target_position()
 	_angle = fposmod(_angle + delta * 0.4, TAU)
 	var me := global_position
+	_aim_light(me, pp + Vector3.UP)
 	_shot_cd -= delta
 	_sight_cd -= delta
 	if _sight_cd <= 0.0:
@@ -215,15 +217,21 @@ func _observe(me: Vector3, aim: Vector3) -> void:
 	var lit := Atmosphere.night > 0.2 and horizontal < 35.0
 	_light.visible = lit
 	_beam.visible = lit
-	if lit:
-		var beam_end: Vector3 = hit.get("position", aim - Vector3.UP)
-		var beam_length := me.distance_to(beam_end)
-		if beam_length > 0.1:
-			var down := me.direction_to(aim)
-			_light.look_at(aim, Vector3.FORWARD if absf(down.y) > 0.95 else Vector3.UP)
-			_light.spot_range = beam_length + 0.35
-			_beam.global_position = me.lerp(beam_end, 0.5)
-			_beam.global_basis = Basis(Quaternion(Vector3.UP, (me - beam_end).normalized())).scaled_local(Vector3(beam_length, beam_length, beam_length))
+	_beam_cut = 1.0 if hit.is_empty() else me.distance_to(hit["position"]) / maxf(me.distance_to(aim), 0.1)
+
+
+func _aim_light(me: Vector3, aim: Vector3) -> void:
+	if not _light.visible:
+		return
+	var beam_end := me.lerp(aim, _beam_cut) if _beam_cut < 1.0 else aim - Vector3.UP
+	var beam_length := me.distance_to(beam_end)
+	if beam_length < 0.1:
+		return
+	var down := me.direction_to(aim)
+	_light.look_at(aim, Vector3.FORWARD if absf(down.y) > 0.95 else Vector3.UP)
+	_light.spot_range = beam_length * 1.5
+	_beam.global_position = me.lerp(beam_end, 0.5)
+	_beam.global_basis = Basis(Quaternion(Vector3.UP, (me - beam_end).normalized())).scaled_local(Vector3(beam_length, beam_length, beam_length))
 
 
 func _crash(delta: float) -> void:

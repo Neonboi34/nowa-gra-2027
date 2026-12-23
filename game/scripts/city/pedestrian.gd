@@ -145,6 +145,7 @@ var _back_wait := 0.0
 var _pause_phone := false
 var _pending_back := false
 var _safe_t := 0.0
+var _car_t := 0.0
 var _bld_exit := Vector2.INF
 var _c_on := false
 var _c_step := -1
@@ -484,7 +485,11 @@ func _corner_point(d: float) -> Vector2:
 
 func _arrive() -> void:
 	if exit_on_arrive:
-		manager.release_ped(self)
+		if not manager._in_view(global_position):
+			manager.release_ped(self)
+			return
+		exit_on_arrive = false
+		manager.rejoin(self)
 		return
 	mode = Mode.IDLE
 	_anchor = _pos
@@ -634,6 +639,8 @@ func take_damage(amount: float, info: Dictionary) -> void:
 		Wanted.crime_at(0.4, global_position)
 	if state == State.KNOCKED:
 		return
+	if state == State.CALL:
+		end_call()
 	if kind == "melee":
 		var impulse: Vector3 = info.get("push", Vector3.ZERO)
 		_threat = Vector2(from.x, from.z)
@@ -736,14 +743,15 @@ func panic(from: Vector2, duration: float, depth := 0) -> void:
 	_stop_reaction()
 	_end_idle()
 	_drop_tool()
-	manager.break_pair(self)
+	if manager != null:
+		manager.break_pair(self)
 	panic_delay = 0.0
 	generation = depth
 	panic_cooldown = duration + 12.0
 	if state != State.FLEE:
 		escape_path.clear()
 		escape_index = 0
-		if manager.net_ok:
+		if manager != null and manager.net_ok:
 			manager.request_plan(self, false, -1, true)
 		body.look_at_point(Vector3(from.x, global_position.y + 1.2, from.y), 0.7)
 		if _rng.randf() < 0.25 + body.look.nervous * 0.45:
@@ -806,7 +814,9 @@ func _snap_feet(delta: float) -> void:
 	var was_swimming := _wstate == WaterState.SWIM
 	_wstate = WaterState.char_state(WaterState.depth_at(p.x, p.z), _wstate)
 	var snap := was_swimming != (_wstate == WaterState.SWIM)
-	global_position.y = WaterState.foot_y(p, _wstate, _surface, 0.0 if snap else delta)
+	var y := WaterState.foot_y(p, _wstate, _surface, 0.0 if snap else delta)
+	if absf(y - p.y) > 0.0004:
+		global_position.y = y
 
 
 func separate_from(p: Vector2, min_d: float) -> void:
@@ -842,6 +852,12 @@ func shove(by: Vector2) -> bool:
 
 
 func _recover_building(delta: float) -> bool:
+	if _bld_exit == Vector2.INF:
+		_car_t -= delta
+		if _car_t <= 0.0:
+			_car_t = 0.35
+			if manager != null and (state != State.WALK or mode != Mode.MOVE):
+				_bld_exit = manager.car_exit(global_position)
 	if _bld_exit == Vector2.INF:
 		_safe_t -= delta
 		if _safe_t > 0.0:
@@ -1434,11 +1450,15 @@ func _tick_call(delta: float) -> void:
 			_turn_to(atan2(-d.x, -d.y), delta)
 		body.look_at_node(Combat.inst.player, 0.5)
 	if timer <= 0.0:
-		_close_phone()
 		if Wanted.inst:
 			Wanted.inst.report(call_sev, global_position)
-		state = State.WALK
-		manager.rejoin(self)
+		end_call()
+
+
+func end_call() -> void:
+	_close_phone()
+	state = State.WALK
+	manager.rejoin(self)
 
 
 func dodge(away: Vector2, t: float) -> void:

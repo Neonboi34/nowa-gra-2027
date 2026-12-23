@@ -666,6 +666,7 @@ func _board_walk(delta: float, pace: float) -> void:
 	if is_instance_valid(return_driver):
 		if d.length() < 0.65:
 			c.driver = return_driver
+			c.freeze = false
 			return_driver.enabled = true
 			c.set_indicator(0)
 			c.clear_controls()

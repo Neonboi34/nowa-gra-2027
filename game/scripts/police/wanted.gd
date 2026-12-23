@@ -116,8 +116,22 @@ func cop_sees_player() -> bool:
 	return false
 
 
+static func _flat(a: Vector3, b: Vector3) -> float:
+	return Vector2(a.x - b.x, a.z - b.z).length()
+
+
+func _cancel_reports() -> void:
+	if is_instance_valid(pedestrians):
+		pedestrians.cancel_calls()
+	for v in Vehicle.all:
+		var drv := v.driver as TrafficDriver
+		if drv != null:
+			drv.response.hush()
+
+
 func clear() -> void:
 	_clear_escalation()
+	_cancel_reports()
 	level = 0.0
 	busted_t = 0.0
 	unseen = 0.0
@@ -228,7 +242,7 @@ func _update_escalation(st: int, delta: float) -> void:
 	if is_instance_valid(heavy_vehicle):
 		if heavy_vehicle.wrecked or heavy_vehicle.flooded:
 			_heavy_wreck_t += delta
-		if _heavy_wreck_t > 12.0 or heavy_vehicle.global_position.distance_squared_to(pp) > 220.0 * 220.0:
+		if _heavy_wreck_t > 12.0 or _flat(heavy_vehicle.global_position, pp) > 220.0:
 			_remove_heavy()
 	else:
 		_heavy_wreck_t = 0.0
@@ -357,7 +371,7 @@ func _spawn_cars(st: int) -> void:
 		var driving := v.driver is PoliceDriver and (v.driver as PoliceDriver).active()
 		if v.wrecked or not (driving or (v.driver == null and crewed.has(v.get_instance_id()))):
 			continue
-		if v.global_position.distance_to(pp) < 220.0:
+		if _flat(v.global_position, pp) < 220.0:
 			count += 1
 	if count >= mini(st, 5):
 		_car_cd = 0.25

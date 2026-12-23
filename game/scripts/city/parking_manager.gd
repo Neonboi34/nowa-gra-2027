@@ -34,6 +34,7 @@ var _tick := 0.0
 var _fill := ArrivalFill.new()
 var _wake_tick := 0.0
 var _calm: Dictionary = {}
+var _loose: Array = []
 var _mix := TrafficMix.new()
 
 
@@ -160,11 +161,13 @@ func _parking_step(delta: float) -> void:
 	spawn_radius = clampf(vr + 35.0, 60.0, 140.0)
 	despawn_radius = spawn_radius + 30.0
 	var parked: Array = []
+	_sweep_loose(fp)
 	for i in cars.keys():
-		var v: Vehicle = cars[i]
-		if not is_instance_valid(v):
+		var raw: Variant = cars[i]
+		if not is_instance_valid(raw):
 			cars.erase(i)
 			continue
+		var v := raw as Vehicle
 		var vp := Vector2(v.global_position.x, v.global_position.z)
 		var sp: Array = _spots[i]
 		var moved := vp.distance_to(Vector2(sp[0], sp[1])) > 3.0
@@ -175,6 +178,8 @@ func _parking_step(delta: float) -> void:
 				cars.erase(i)
 			elif driven:
 				cars.erase(i)
+				_loose.erase(v)
+				_loose.append(v)
 			continue
 		var dist := vp.distance_to(fp)
 		if dist > despawn_radius:
@@ -218,6 +223,27 @@ func _parking_step(delta: float) -> void:
 			continue
 		_spawn(ci, p, Vector2(sp[2], sp[3]))
 		made += 1
+
+
+func _sweep_loose(fp: Vector2) -> void:
+	var ridden: Vehicle = (focus as Player).riding if focus is Player else null
+	for i in range(_loose.size() - 1, -1, -1):
+		var raw: Variant = _loose[i]
+		if not is_instance_valid(raw):
+			_loose.remove_at(i)
+			continue
+		if i == _loose.size() - 1:
+			continue
+		var v := raw as Vehicle
+		if v.driver is Player:
+			_loose.remove_at(i)
+			_loose.append(v)
+			continue
+		if v.driver != null or v == ridden or is_instance_valid(v.entry_user):
+			continue
+		if Vector2(v.global_position.x, v.global_position.z).distance_to(fp) > despawn_radius:
+			_loose.remove_at(i)
+			v.queue_free()
 
 
 static func park_offset(i: int, length: float, width: float, others: PackedVector2Array) -> Vector3:

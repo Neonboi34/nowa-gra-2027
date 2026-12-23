@@ -70,6 +70,7 @@ func _ready() -> void:
 	if OS.get_cmdline_user_args().has("--editor"):
 		get_tree().change_scene_to_file.call_deferred("res://scenes/map_editor.tscn")
 		return
+	InteriorState.reset()
 	world_name = _pick_world()
 	world_dir = WORLDS_DIR.path_join(world_name)
 	region_dir = world_dir.path_join(String(WorldPieces.read_json(world_dir.path_join("world.json")).get("spawn_region", DEFAULT_REGION)))
@@ -314,7 +315,7 @@ func _ready() -> void:
 	interiors.hud = hud
 	interiors.atmosphere = atmosphere
 	interiors.sight = sight
-	interiors.outside = [streamer, traffic, pedestrians, birds, wind_litter, wind_props, clouds, airstrip, aircraft, yard_animals, parking, special, grass, pickups]
+	interiors.outside = [streamer, traffic, pedestrians, birds, wind_litter, wind_props, clouds, airstrip, aircraft, yard_animals, parking, special, grass]
 	add_child(interiors)
 	interact.interiors = interiors
 	var field_work := FieldWork.new()
@@ -450,6 +451,7 @@ func _debug_teleport(p: Vector2) -> void:
 		v.linear_velocity = Vector3.ZERO
 		v.angular_velocity = Vector3.ZERO
 	else:
+		interiors.force_exit()
 		player.place_at(Vector3(p.x, 0.0, p.y))
 	streamer.update_focus(Vector3(p.x, 0.0, p.y))
 	cam.snap()
@@ -637,8 +639,11 @@ func _quick_load() -> bool:
 	if player.dead:
 		_respawn_t = -1.0
 		player.respawn(spawn_point, false)
+	missions.abort()
 	wanted.clear()
 	interiors.force_exit()
+	InteriorState.alarmed.clear()
+	pickups.clear_drops()
 	var pd: Dictionary = data.get("player", {})
 	var pos: Array = pd.get("pos", [spawn_point.x, spawn_point.z])
 	player.place_at(Vector3(float(pos[0]), 0, float(pos[1])))
@@ -696,6 +701,7 @@ func _bus_state() -> int:
 
 
 func _exit_tree() -> void:
+	InteriorState.reset()
 	_plant_bend.clear()
 	if _next_bus != null and is_instance_valid(_next_bus.vehicle):
 		_next_bus.vehicle.free()
@@ -759,6 +765,8 @@ func _replace_bus(d: float, fp: Vector2) -> void:
 			ov.driver = null
 		if player.vehicle != ov and not traffic._on_screen(ov.global_position, fp):
 			ov.queue_free()
+		else:
+			traffic.cars.append(ov)
 	_spawn_bus(_next_bus, d)
 	_next_bus = null
 	_hook_vehicle(bus)

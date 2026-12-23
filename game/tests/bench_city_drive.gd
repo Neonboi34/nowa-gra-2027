@@ -14,6 +14,7 @@ var lane := -1
 var visited: Dictionary = {}
 var secs := 25.0
 var deep := false
+var prof := false
 var deep_t: Dictionary = {}
 var deep_n: Dictionary = {}
 var owned: Dictionary = {}
@@ -118,6 +119,8 @@ func _run() -> void:
 			off = a.substr(6).split(",")
 		elif a == "--deep":
 			deep = true
+		elif a == "--prof":
+			prof = EngineDebugger.is_active()
 		elif a.begins_with("--hz="):
 			Engine.physics_ticks_per_second = int(a.substr(5))
 	seed(5)
@@ -156,6 +159,9 @@ func _run() -> void:
 		_adopt(root)
 		physics_frame.connect(func() -> void: _deep_tick(2, 1.0 / Engine.physics_ticks_per_second))
 		process_frame.connect(func() -> void: _deep_tick(1, 1.0 / 60.0))
+	if prof:
+		Prof.on = false
+		EngineDebugger.profiler_enable(&"scripts", true)
 	var walls: Array[float] = []
 	var bodies := 0.0
 	var veh := 0.0
@@ -203,6 +209,8 @@ func _run() -> void:
 		if last - start > 100000000:
 			frames = i + 1
 			break
+	if prof:
+		EngineDebugger.profiler_enable(&"scripts", false)
 	var total := 0.0
 	for w in walls:
 		total += w

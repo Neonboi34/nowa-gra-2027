@@ -7,6 +7,8 @@ const BUILD_RADIUS_FAR := 140.0
 const FREE_MARGIN := 27.0
 const URGENT_RADIUS := 40.0
 const BUILD_BUDGET_US := 1500
+const URGENT_BUDGET_US := 3500
+const LOOK_AHEAD := 30.0
 const RANGE := 320.0
 const MAX_LIGHTS := 4
 const MAX_EMITTERS := 8
@@ -30,6 +32,7 @@ class Cell:
 	var lines: Array = []
 	var haunts: Array[Vector2] = []
 	var body: StaticBody3D
+	var racked := false
 
 var player: Node3D
 var streamer: WorldStreamer
@@ -49,6 +52,7 @@ class Job:
 	var stage := 0
 
 var _job: Job
+var _urgent := false
 var _tick := 0.0
 var _fx_t := 0.0
 var _lights: Array[OmniLight3D] = []
@@ -158,29 +162,38 @@ func _process(delta: float) -> void:
 	Prof.add(&"street_life", t0)
 
 
+func _build_some() -> void:
+	var end := Time.get_ticks_usec() + (URGENT_BUDGET_US if _urgent else BUILD_BUDGET_US)
+	while _job != null and Time.get_ticks_usec() < end:
+		_advance()
+
+
 func _stream(at: Vector2) -> void:
 	if _job != null:
-		var end := Time.get_ticks_usec() + BUILD_BUDGET_US
-		while _job != null and Time.get_ticks_usec() < end:
-			_advance()
+		_build_some()
 		return
+	var ahead := at
+	var who := player as Player
+	if who != null and is_instance_valid(who.vehicle):
+		var v := who.vehicle.linear_velocity
+		ahead += Vector2(v.x, v.z).limit_length(LOOK_AHEAD)
 	var reach := build_reach()
 	var lo := Vector2i(floori((at.x - reach) / CELL), floori((at.y - reach) / CELL))
 	var hi := Vector2i(floori((at.x + reach) / CELL), floori((at.y + reach) / CELL))
 	var best := Vector2i.MAX
-	var best_d := reach
+	var best_d := INF
 	for x in range(lo.x, hi.x + 1):
 		for z in range(lo.y, hi.y + 1):
 			var k := Vector2i(x, z)
-			var d := ((Vector2(k) + Vector2(0.5, 0.5)) * CELL).distance_to(at)
-			if d < best_d and not cells.has(k) and _ready_cell(k):
+			var mid := (Vector2(k) + Vector2(0.5, 0.5)) * CELL
+			var d := mid.distance_squared_to(ahead)
+			if d < best_d and not cells.has(k) and mid.distance_to(at) < reach and _ready_cell(k):
 				best = k
 				best_d = d
+				_urgent = mid.distance_to(at) < URGENT_RADIUS
 	if best != Vector2i.MAX:
 		_begin(best)
-		if best_d < URGENT_RADIUS:
-			while _job != null:
-				_advance()
+		_build_some()
 		return
 	for k: Vector2i in cells:
 		if ((Vector2(k) + Vector2(0.5, 0.5)) * CELL).distance_to(at) > reach + FREE_MARGIN:
@@ -309,7 +322,7 @@ const SOLIDS := {
 }
 
 
-func solid(c: Cell, at: Vector3, size: Vector3, yaw: float) -> void:
+func solid(c: Cell, at: Vector3, size: Vector3, yaw: float) -> CollisionShape3D:
 	if c.body == null:
 		c.body = StaticBody3D.new()
 		c.body.collision_layer = 1
@@ -321,6 +334,7 @@ func solid(c: Cell, at: Vector3, size: Vector3, yaw: float) -> void:
 	cs.shape = box
 	cs.transform = Transform3D(Basis(Vector3.UP, yaw), at + Vector3(0.0, size.y * 0.5, 0.0))
 	c.body.add_child(cs)
+	return cs
 
 
 func _net() -> PedNetwork:
@@ -373,7 +387,7 @@ func _begin(k: Vector2i) -> void:
 			var b := ring[(i + 1) % ring.size()]
 			var mid := (a + b) * 0.5
 			if rect.has_point(mid) and a.distance_to(b) >= 3.0:
-				_job.edges.append([rec, a, b])
+				_job.edges.append([rec, a, b, i])
 		var centre := (rec["box"] as Rect2).get_center()
 		if rect.has_point(centre) and rec["k"] in ["kamienica", "house"] and _job.rng.randf() < 0.45 and Sight.inside_building(centre):
 			c.emitters.append([ground(centre, float(rec["h"]) + 3.2), Color(0.55, 0.56, 0.6)])
@@ -388,7 +402,7 @@ func _advance() -> void:
 				_job.stage = 1
 				return
 			var e: Array = _job.edges.pop_front()
-			_edge(c, e[0], e[1], e[2])
+			_edge(c, e[0], e[1], e[2], e[3])
 		1:
 			if _job.recs.is_empty() and (_net() == null or _net().nearest(rect.get_center(), 34.0).is_empty()):
 				_country(c, rect, _job.rng)
@@ -406,7 +420,22 @@ func _advance() -> void:
 			_fx_t = 0.0
 
 
-func _edge(c: Cell, rec: Dictionary, a: Vector2, b: Vector2) -> void:
+func _entrance(rec: Dictionary) -> int:
+	if not rec.has("main"):
+		var ring: PackedVector2Array = rec["ring"]
+		var fronts := RoadDetail.street_walls(ring) if rec["k"] in ["kamienica", "shop"] else PackedInt32Array()
+		var pick := 0
+		if not fronts.is_empty():
+			pick = fronts[0]
+		else:
+			for i in ring.size():
+				if ring[i].distance_squared_to(ring[(i + 1) % ring.size()]) > ring[pick].distance_squared_to(ring[(pick + 1) % ring.size()]):
+					pick = i
+		rec["main"] = pick
+	return rec["main"]
+
+
+func _edge(c: Cell, rec: Dictionary, a: Vector2, b: Vector2, wall: int) -> void:
 	var ln := a.distance_to(b)
 	var dir := (b - a) / ln
 	var mid := (a + b) * 0.5
@@ -428,6 +457,9 @@ func _edge(c: Cell, rec: Dictionary, a: Vector2, b: Vector2) -> void:
 	var door: Vector2 = rec["door"]
 	if door != Vector2.INF and Geometry2D.get_closest_point_to_segment(door, a, b).distance_to(door) < 0.6:
 		c.taken.append(Vector3(door.x, door.y, 1.3))
+	elif door == Vector2.INF and wall == _entrance(rec):
+		for d: float in [0.3, 1.5, 2.6]:
+			c.taken.append(Vector3(mid.x + n.x * d, mid.y + n.y * d, 1.1))
 	var e := {"a": a, "dir": dir, "n": n, "len": ln, "h": float(rec["h"]), "k": String(rec["k"])}
 	if gap > 0.0:
 		_alley(c, e, gap, rng)
@@ -607,28 +639,29 @@ func _back(c: Cell, e: Dictionary, rng: RandomNumberGenerator) -> void:
 			if _prop(c, e, t, 0.55, 1.05, &"sofa", [Color.WHITE, Color(0.6, 0.8, 1.0), Color(0.8, 1.0, 0.7)][rng.randi() % 3], rng.randf_range(-0.1, 0.1)):
 				solid(c, ground(_at(e, t, 0.55)), Vector3(2.1, 0.8, 0.85), atan2(e["n"].x, e["n"].y))
 				c.haunts.append(_at(e, t, 1.3))
-		elif roll < 0.22:
-			_prop(c, e, t, 1.8, 1.0, &"beater")
-		elif roll < 0.3:
+		elif roll < 0.07:
+			if not c.racked and e["k"] in ["blok", "kamienica"]:
+				c.racked = _prop(c, e, t, 1.8, 1.0, &"beater")
+		elif roll < 0.15:
 			if _prop(c, e, t, 1.3, 0.6, &"spool"):
 				solid(c, ground(_at(e, t, 1.3)), Vector3(0.9, 0.62, 0.9), 0.0)
 				_put(c, "all", &"pot", Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.7), ground(_at(e, t, 1.3), 0.63)))
-		elif roll < 0.42:
+		elif roll < 0.25:
 			if free_spot(c, _at(e, t, 0.6), 1.25, 0.6):
 				_put(c, "all", &"garage_door", _wall(e, t, 0.0, 0.3), [Color(0.4, 0.55, 0.45), Color(0.6, 0.3, 0.25), Color(0.35, 0.45, 0.6), Color(0.62, 0.62, 0.6)][rng.randi() % 4])
-		elif roll < 0.5:
+		elif roll < 0.33:
 			_put(c, "all", &"tag", _wall(e, t, rng.randf_range(1.0, 1.7), 0.3), PAINTS[rng.randi() % PAINTS.size()])
-		elif roll < 0.58:
+		elif roll < 0.41:
 			_wall_lamp(c, e, t, rng)
-		elif roll < 0.64:
+		elif roll < 0.45:
 			_prop(c, e, t, 2.6, 0.35, &"feeder")
-		elif roll < 0.7:
+		elif roll < 0.5:
 			if free_spot(c, _at(e, t, 2.0), 0.9):
 				_put(c, "chalk", &"hopscotch", Transform3D(facing(e["dir"]), ground(_at(e, t - 1.4, 2.0), 0.035)))
-		elif roll < 0.8:
+		elif roll < 0.6:
 			_prop(c, e, t, 0.45, 0.34, &"crate", Color.WHITE, rng.randf_range(-0.4, 0.4))
 			_prop(c, e, t + 0.7, 0.34, 0.26, &"pot")
-		elif roll < 0.9:
+		elif roll < 0.7:
 			_prop(c, e, t, 0.75, 0.6, &"bike", PAINTS[rng.randi() % PAINTS.size()])
 		t += rng.randf_range(2.4, 3.8)
 	if rng.randf() < 0.08:
@@ -644,11 +677,14 @@ func _lawn_spot(c: Cell, p: Vector2, r: float, walk_gap := 1.6) -> bool:
 
 
 func _yard(c: Cell, rect: Rect2, rng: RandomNumberGenerator) -> void:
-	var dense := streamer.buildings_near(rect.get_center(), CELL * 0.8).any(func(r: Dictionary) -> bool: return r["k"] in ["kamienica", "shop", "blok"])
+	var near := streamer.buildings_near(rect.get_center(), CELL * 0.8)
+	var dense := near.any(func(r: Dictionary) -> bool: return r["k"] in ["kamienica", "shop", "blok"])
+	var flats := near.any(func(r: Dictionary) -> bool: return r["k"] in ["kamienica", "blok"])
 	var wanted: Array[StringName] = []
 	if rng.randf() < 0.16:
 		wanted.append(&"line")
-	if dense and rng.randf() < 0.25:
+	if rng.randf() < 0.1 and flats and not c.racked:
+		c.racked = true
 		wanted.append(&"beater")
 	if rng.randf() < 0.3:
 		wanted.append(&"feeder")

@@ -60,10 +60,12 @@ func _step(body: CharBody, side: int, run: float) -> void:
 		dist = Vector2(pos.x - player.global_position.x, pos.z - player.global_position.z).length()
 		if dist > PED_RANGE:
 			return
-	var depth := WaterState.depth_at(pos.x, pos.z)
-	if depth > WaterState.SWIM_OUT:
-		return
-	var kind := "water" if depth > WaterState.WADE_IN else _kind(String(streamer.surface_at(pos)["name"]))
+	var kind := "wood"
+	if not InteriorState.active:
+		var depth := WaterState.depth_at(pos.x, pos.z)
+		if depth > WaterState.SWIM_OUT:
+			return
+		kind = "water" if depth > WaterState.WADE_IN else _kind(String(streamer.surface_at(pos)["name"]))
 	var vol := lerpf(-9.0, -3.0, run)
 	if not is_player:
 		vol = lerpf(-17.0, -12.0, run) - dist * 0.35

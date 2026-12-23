@@ -11,6 +11,7 @@ const SAFE := 26.0
 const GRANT_DIST := 150.0
 const SCAN_PERIOD := 0.2
 const TRACK_HALF := 1.9
+const TRACK_CLEAR := 3.5
 const NOMINAL_SPEED := 15.0
 const NOMINAL_PAD := 20.0
 const LAYOUT := [0, 1, 2, 1]
@@ -391,6 +392,9 @@ func _freight_wait(t: Train) -> void:
 		return
 	var east := t.trip % 2 == 0
 	var block := "X1" if east else "X2"
+	if can_spawn.is_valid() and not bool(can_spawn.call(line.lane_pos(0.0 if east else line.length, 0 if east else 1))):
+		freight_reserve = ""
+		return
 	freight_reserve = block
 	if owner_of[block] != BLOCK_NONE:
 		return
@@ -401,8 +405,6 @@ func _freight_wait(t: Train) -> void:
 		var e := o.extent()
 		if (east and e.x < span) or (not east and e.y > line.length - span):
 			return
-	if can_spawn.is_valid() and not bool(can_spawn.call(line.lane_pos(0.0 if east else line.length, 0 if east else 1))):
-		return
 	freight_reserve = ""
 	var want_dir := 1.0 if east else -1.0
 	if want_dir != t.dir:
@@ -524,9 +526,21 @@ func _scan_obstacles(t: Train) -> void:
 	for o: Dictionary in obstacles.call(head3, look + 12.0):
 		var p: Vector3 = o["pos"]
 		var info := line.nearest(p, t.lane(), maxf(lo - 6.0, 0.0), minf(hi + 6.0, line.length))
-		if absf(float(info["lateral"])) > TRACK_HALF + float(o.get("radius", 1.0)):
+		if absf(p.y - (info["pos"] as Vector3).y) > TRACK_CLEAR:
 			continue
-		var ahead := (float(info["s"]) - t.head) * t.dir - float(o.get("radius", 1.0)) * 0.5
+		var across := float(o.get("radius", 1.0))
+		var along := across * 0.5
+		if o.has("axis"):
+			var way := line.flat_tangent(float(info["s"]))
+			var axis: Vector2 = o["axis"]
+			var half: Vector2 = o["half"]
+			var c := absf(axis.x * way.x + axis.y * way.z)
+			var x := absf(axis.x * way.z - axis.y * way.x)
+			across = c * half.x + x * half.y
+			along = c * half.y + x * half.x
+		if absf(float(info["lateral"])) > TRACK_HALF + across:
+			continue
+		var ahead := (float(info["s"]) - t.head) * t.dir - along
 		if ahead < -1.0 or ahead > look:
 			continue
 		if ahead < t.obstacle_d:
