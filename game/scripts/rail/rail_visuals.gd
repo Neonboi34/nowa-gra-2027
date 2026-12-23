@@ -107,7 +107,7 @@ func _add_mesh(mesh: Mesh, xf: Transform3D, parent: Node3D = null) -> MeshInstan
 	return mi
 
 
-func _add_box_body(center: Vector3, size: Vector3, basis: Basis) -> void:
+func _add_box_body(center: Vector3, size: Vector3, basis: Basis) -> StaticBody3D:
 	var body := StaticBody3D.new()
 	body.collision_layer = 1
 	body.collision_mask = 0
@@ -118,6 +118,12 @@ func _add_box_body(center: Vector3, size: Vector3, basis: Basis) -> void:
 	body.add_child(cs)
 	body.transform = Transform3D(basis, center)
 	add_child(body)
+	return body
+
+
+func _exit_tree() -> void:
+	if net != null:
+		net.slabs.clear()
 
 
 func _track_points(a: float, b: float, lane: int) -> PackedVector3Array:
@@ -179,7 +185,7 @@ func _build_station(i: int) -> void:
 		var c2: Vector2 = (pf["origin"] as Vector2) + t * (len * 0.5) + o * mid_l
 		var top := float(pf["y"]) + RailNetwork.FLOOR
 		var along := Vector3(t.x, 0.0, t.y)
-		_add_box_body(Vector3(c2.x, top - 0.12 - 0.5, c2.y), Vector3(float(pf["l1"]) - float(pf["l0"]), 1.0, len), Basis.looking_at(along, Vector3.UP))
+		net.slabs.append(_add_box_body(Vector3(c2.x, top - 0.12 - 0.5, c2.y), Vector3(float(pf["l1"]) - float(pf["l0"]), 1.0, len), Basis.looking_at(along, Vector3.UP)))
 	var pf0: Dictionary = (st["platforms"] as Array)[0]
 	var o0: Vector2 = pf0["o"]
 	var t0: Vector2 = pf0["t"]

@@ -690,11 +690,12 @@ func _sleep() -> void:
 
 
 func force_exit() -> void:
+	_after = Callable()
 	if inside:
-		_busy = false
-		_after = Callable()
-		_busy = true
 		_do_exit()
-		_fade_a = 0.0
-		_fade_goal = 0.0
-		_fade.color.a = 0.0
+	elif not _busy:
+		return
+	_busy = false
+	_fade_a = 0.0
+	_fade_goal = 0.0
+	_fade.color.a = 0.0

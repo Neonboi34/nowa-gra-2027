@@ -50,6 +50,8 @@ var _creep_until := -1.0
 var _ignore: Dictionary = {}
 var _bypass_from := -1.0
 var _bypass_to := -1.0
+var _bypass_by := 3.0
+var _bypass_ramp := 8.0
 var _evade_off := 0.0
 var _astray_t := 0.0
 var _evade_target := 0.0
@@ -439,6 +441,8 @@ func heading() -> Vector2:
 
 const THINK_EVERY := 2
 const OPEN_ROAD := 17.0
+const PARKED_GAP := 0.14
+const PARKED_STOP := 6.5
 
 var _think_acc := 0.0
 var _think_i := -1
@@ -554,9 +558,14 @@ func _traffic_ai_step(delta: float) -> void:
 		_scan_lead(front_off)
 		_predict_conflicts(spd)
 		_overtake_scan(front_off, spd)
+	var empty_lead := is_empty_car(_lead_obj)
 	if _wait_for_person(spd, front_off, delta):
 		if _lead_gap < 3.0:
 			want = 0.0
+	elif empty_lead and _lead_gap < PARKED_STOP + 2.0 and absf(spd) < 0.4:
+		_lead_block_t += delta
+		if _lead_block_t > 1.2 and _pass_parked(_lead_obj as Vehicle, front_off, _lead_block_t > 9.0):
+			_lead_block_t = 0.0
 	elif _lead_gap < 4.0 and is_instance_valid(_lead_obj) and absf(spd) < 0.4:
 		_lead_block_t += delta
 		if _lead_block_t > 5.0 and is_instance_valid(_lead_obj):
@@ -584,7 +593,7 @@ func _traffic_ai_step(delta: float) -> void:
 		_follow_id = 0
 		_follow_t = 0.0
 	if _lead_gap < INF:
-		var free := _lead_gap - 2.2 - maxf(spd, 0.0) * headway
+		var free := _lead_gap - (PARKED_STOP if empty_lead else 2.2) - maxf(spd, 0.0) * headway
 		var v_allow := sqrt(maxf(0.0, 2.0 * 4.0 * free) + maxf(_lead_speed, 0.0) * maxf(_lead_speed, 0.0)) if free > 0.0 else 0.0
 		if v_allow < want:
 			reason = "lead %.1f" % _lead_gap
@@ -602,7 +611,7 @@ func _traffic_ai_step(delta: float) -> void:
 		want = _yield_v
 		reason = "yield"
 	if bypass_offset(progress + front_off) > 0.0:
-		want = minf(want, 6.0)
+		want = minf(want, 6.0 if _bypass_by < 1.5 or _bypass_by >= 3.0 else 5.0)
 	if _pass_cap_t > 0.0:
 		want = minf(want, _pass_cap)
 	if dead_end and total_len() - progress - front_off < 6.0:
@@ -934,8 +943,137 @@ func _corridor_blocked(lo: float, reach: float, lead: Vehicle) -> bool:
 func bypass_offset(d: float) -> float:
 	if d < _bypass_from or d > _bypass_to:
 		return 0.0
-	var k := smoothstep(_bypass_from, _bypass_from + 8.0, d) * (1.0 - smoothstep(_bypass_to - 8.0, _bypass_to, d))
-	return 3.0 * k
+	var k := smoothstep(_bypass_from, _bypass_from + _bypass_ramp, d) * (1.0 - smoothstep(_bypass_to - _bypass_ramp, _bypass_to, d))
+	return _bypass_by * k
+
+
+static func is_empty_car(o: Variant) -> bool:
+	if not is_instance_valid(o) or not (o is Vehicle):
+		return false
+	var v := o as Vehicle
+	return v.driver == null and not v.jack_active() and v.linear_velocity.length_squared() < 0.4
+
+
+func _beside(car: Vehicle) -> Vector4:
+	var at := Vector2(car.global_position.x, car.global_position.z)
+	var me := Vector2(vehicle.global_position.x, vehicle.global_position.z)
+	var s := progress + vehicle.cg_to_rear + (at - me).dot(heading())
+	var t := Vector2.ZERO
+	var off := 0.0
+	for i in 3:
+		s = maxf(s, 0.6)
+		t = (point_at(s + 0.6) - point_at(s - 0.6)).normalized()
+		off = (at - point_at(s)).dot(t)
+		if i < 2:
+			s += off
+	if t == Vector2.ZERO or absf(off) > 0.6:
+		return Vector4(INF, INF, INF, INF)
+	var f3 := car.forward()
+	var f := Vector2(f3.x, f3.z).normalized()
+	var c := absf(f.dot(t))
+	var x := absf(f.cross(t))
+	var half := (car.width * c + car.length * x) * 0.5
+	var along := (car.length * c + car.width * x) * 0.5
+	var lat := (at - point_at(s)).dot(Vector2(-t.y, t.x))
+	return Vector4(s - along, s + along, lat - half, lat + half)
+
+
+func _side_room() -> Vector2:
+	var lane := _lane_at(progress)
+	if lane < 0:
+		return Vector2.ZERO
+	var e: Dictionary = net.edges[lane >> 1]
+	var half := float(e["w"]) * 0.5 - vehicle.width * 0.5
+	if int(e.get("ow", 0)) != 0:
+		return Vector2.ONE * maxf(half - 0.1, 0.0)
+	var lo := net.lane_offset(lane)
+	return Vector2(maxf(lo - vehicle.width * 0.5 - 0.1, 0.0), maxf(half - lo, 0.0))
+
+
+func _squeeze(box: Vector4, room: Vector2) -> float:
+	var half := vehicle.width * 0.5 + PARKED_GAP
+	if box.z >= half or box.w <= -half:
+		return 0.0
+	var left := half - box.z
+	var right := half + box.w
+	if left <= right:
+		return -left if left <= room.x else INF
+	return right if right <= room.y else INF
+
+
+func _stretch_bypass(box: Vector4, front_off: float) -> bool:
+	if box.x > _bypass_to or _bypass_to - progress < _bypass_ramp + 1.0:
+		return false
+	var by := vehicle.width * 0.5 + 0.3 - box.z
+	if by > _bypass_by:
+		by = minf(by, _bypass_by + 0.8)
+		if by < vehicle.width * 0.5 + 0.1 - box.z:
+			return false
+		_bypass_by = by
+	_bypass_to = maxf(_bypass_to, box.y + vehicle.length - front_off + 0.5 + _bypass_ramp)
+	return true
+
+
+func _oncoming(reach: float, lane: int) -> bool:
+	if int((net.edges[lane >> 1] as Dictionary).get("ow", 0)) != 0:
+		return false
+	var fwd := heading()
+	var left := Vector2(fwd.y, -fwd.x)
+	var mp := Vector2(vehicle.global_position.x, vehicle.global_position.z)
+	var span := 2.0 * net.lane_offset(lane) + 1.5
+	for o in manager.near_obstacles(mp, reach):
+		if not is_instance_valid(o) or o == vehicle or not (o is Vehicle):
+			continue
+		var ov := o as Vehicle
+		if ov.driver == null:
+			continue
+		var rel := Vector2(ov.global_position.x, ov.global_position.z) - mp
+		var along := rel.dot(fwd)
+		var lat := rel.dot(left)
+		if along < -2.0 or along > reach or lat < 0.4 or lat > span + along * 0.08:
+			continue
+		var f := ov.forward()
+		if Vector2(f.x, f.z).dot(fwd) < 0.3:
+			return true
+	return false
+
+
+func _pass_parked(car: Vehicle, front_off: float, force: bool) -> bool:
+	var lane := _lane_at(progress)
+	if lane < 0 or progress < _bypass_to or _ot_state != 0:
+		return false
+	var box := _beside(car)
+	if not box.is_finite():
+		if force:
+			_start_bypass(front_off)
+		return force
+	var mine := vehicle.width * 0.5
+	var e: Dictionary = net.edges[lane >> 1]
+	var edge := float(e["w"]) * 0.5 - mine + 0.3
+	if int(e.get("ow", 0)) == 0:
+		edge += net.lane_offset(lane)
+	var by := minf(mine + 0.32 - box.z, edge)
+	if by <= 0.0 or by < mine + 0.1 - box.z:
+		return false
+	var ramp := clampf(by * 4.0, 5.0, 11.0) * clampf((vehicle.cg_to_front + vehicle.cg_to_rear) / 2.6, 1.0, 1.7)
+	var from := box.x - front_off + 1.0 - ramp
+	var to := box.y + vehicle.length - front_off + 0.5 + ramp
+	if not force:
+		for ev in events:
+			var d := float(ev["d"])
+			if d > progress and d < to:
+				return false
+		if _oncoming(to - progress + 30.0, lane):
+			return false
+	_bypass_by = by
+	_bypass_ramp = ramp
+	_bypass_from = from
+	_bypass_to = to
+	var short := progress - from
+	if short > 1.2 and absf(vehicle.speed()) < 0.6:
+		_recover_t = clampf(short / 1.7, 0.6, 2.4)
+		_recover_steer = 0.0
+	return true
 
 
 func _is_parked_obstacle(o: Node3D) -> bool:
@@ -965,6 +1103,8 @@ func _start_bypass(front_off: float) -> void:
 	if _lead_obj is Vehicle:
 		len_o = (_lead_obj as Vehicle).length
 	_ignore[_lead_obj.get_instance_id()] = manager.time + 14.0
+	_bypass_by = 3.0
+	_bypass_ramp = 8.0
 	_bypass_from = progress + 1.0
 	_bypass_to = progress + front_off + _lead_gap + len_o + 16.0
 	_recover_t = 0.9
@@ -1206,6 +1346,10 @@ func _scan_lead(front_off: float) -> void:
 	var fwd := heading()
 	var my_hw := vehicle.width * 0.5 + 0.32
 	var look := clampf(vehicle.speed() * vehicle.speed() / 7.0 + 18.0, 46.0, 100.0)
+	var passing := progress < _bypass_to
+	var room := _side_room()
+	var ease_l := 0.0
+	var ease_r := 0.0
 	for o in manager.near_obstacles(Vector2(my_pos.x, my_pos.z), look + 8.0):
 		if o == vehicle or not is_instance_valid(o):
 			continue
@@ -1221,6 +1365,22 @@ func _scan_lead(front_off: float) -> void:
 		var half_w := 0.45
 		var half_l := 0.4
 		var ov := Vector2.ZERO
+		var empty := is_empty_car(o)
+		if empty:
+			var box := _beside(o as Vehicle)
+			if box.is_finite():
+				var need := _squeeze(box, room)
+				if need == 0.0 and not passing:
+					continue
+				if passing and need != 0.0 and _stretch_bypass(box, front_off):
+					continue
+				if not passing and is_finite(need):
+					if box.x - progress - front_off > maxf(vehicle.speed() * 2.2, 10.0):
+						continue
+					ease_l = minf(ease_l, need)
+					ease_r = maxf(ease_r, need)
+					if absf(_nudge - need) < 0.2:
+						continue
 		if o is Vehicle:
 			half_w = o.width * 0.5
 			half_l = o.length * 0.5
@@ -1233,11 +1393,11 @@ func _scan_lead(front_off: float) -> void:
 		if o is Vehicle:
 			var of3 := (o as Vehicle).forward()
 			ax = Vector2(of3.x, of3.z).normalized() * maxf(half_l - half_w, 0.0)
-		var lim := half_w + my_hw
+		var lim := half_w + (vehicle.width * 0.5 + 0.08 if empty else my_hw)
 		var k := maxf(front_off, ahead - 8.0 - half_l)
 		var k_end := minf(front_off + look - 4.0, ahead + 14.0)
 		while k < k_end:
-			var p := _line_at(progress + k) if progress < _creep_until else point_at(progress + k)
+			var p := _line_at(progress + k) if empty or progress < _creep_until else point_at(progress + k)
 			var body := Geometry2D.get_closest_point_to_segment(p, o2 - ax, o2 + ax).distance_to(p) < lim
 			if body or (ov.length() > 1.0 and p.distance_to(o3) < lim - 0.25):
 				var gap := k - front_off - (half_l if not body else -0.3)
@@ -1251,6 +1411,13 @@ func _scan_lead(front_off: float) -> void:
 					_lead_obj = o
 				break
 			k += 2.0
+	if ease_l != 0.0 or ease_r != 0.0:
+		_nudge_target = ease_l + ease_r
+		_nudge_t = 0.7
+	if _lead_gap > 3.5 and _lead_gap < 26.0 and _recover_t <= 0.0 and is_empty_car(_lead_obj) and _pass_parked(_lead_obj as Vehicle, front_off, false):
+		_lead_gap = INF
+		_lead_speed = 0.0
+		_lead_obj = null
 
 
 func approach_to(node: int) -> Array:
@@ -1280,7 +1447,7 @@ func _predict_conflicts(spd: float) -> void:
 		if not is_instance_valid(o) or not (o is Vehicle) or o == me:
 			continue
 		var ov := o as Vehicle
-		if float(_ignore.get(ov.get_instance_id(), -1.0)) > manager.time:
+		if float(_ignore.get(ov.get_instance_id(), -1.0)) > manager.time or is_empty_car(ov):
 			continue
 		var op := Vector2(ov.global_position.x, ov.global_position.z)
 		var rel := op - mp

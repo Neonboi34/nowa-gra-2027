@@ -75,7 +75,7 @@ static func spot_blocked(rig: Node3D, p: Vector3) -> bool:
 	var sphere := SphereShape3D.new()
 	sphere.radius = CLEAR_RADIUS
 	query.shape = sphere
-	query.transform = Transform3D(Basis(), Terrain.at(p, 0.9))
+	query.transform = Transform3D(Basis(), RailNetwork.deck_at(p, 0.9))
 	query.collision_mask = 1 | 2
 	var shell := rig as CollisionObject3D
 	if shell != null:
@@ -90,7 +90,7 @@ static func door_clear(v: Vehicle, door_side_sign: float, exclude: Array[RID]) -
 	var query := PhysicsRayQueryParameters3D.new()
 	query.exclude = exclude
 	query.collision_mask = 1 | 2
-	var hinge := v.to_global(v.entry_sill(door_side_sign))
+	var hinge := v.to_global(v.entry_sill(door_side_sign)) + Vector3.UP * v.deck
 	for height: float in [0.20, 0.65]:
 		for angle: float in [0.3, 0.6, 0.9, Player.DOOR_SWING]:
 			query.from = Vector3(hinge.x, hinge.y + height, hinge.z)
@@ -131,8 +131,8 @@ static func fallback_spot(rig: Node3D, v: Vehicle) -> Vector3:
 		for offset: Vector3 in [right * lateral, -right * lateral, along * longitudinal, -along * longitudinal]:
 			var p := v.global_position + offset
 			if not spot_blocked(rig, p):
-				return Terrain.at(p)
-	return Terrain.at(v.exit_point(int(door_side(v))))
+				return RailNetwork.deck_at(p)
+	return RailNetwork.deck_at(v.exit_point(int(door_side(v))))
 
 
 func start() -> void:
@@ -188,8 +188,8 @@ func _begin_step() -> void:
 
 
 func _seat_point(s: float) -> Vector3:
-	var sill := vehicle.to_global(vehicle.entry_sill(s))
-	var ground := Terrain.at(vehicle.to_global(vehicle.entry_stand(s)))
+	var sill := vehicle.to_global(vehicle.entry_sill(s)) + Vector3.UP * vehicle.deck
+	var ground := RailNetwork.deck_at(vehicle.to_global(vehicle.entry_stand(s)))
 	var seat := sill - vehicle.global_basis.x * (s * (0.36 if vehicle.has_entry_door(s) else 0.0))
 	seat.y = ground.y + (maxf(sill.y - ground.y, 0.0) * 0.22 if vehicle.has_entry_door(s) else 0.0)
 	if vehicle.two_wheel:
@@ -257,8 +257,8 @@ func _pose(t: float) -> void:
 	var angle := Player.DOOR_SWING * open * (1.0 - shut) if door else 0.0
 	v.set_entry_door(angle, side)
 	var stand := v.to_global(v.entry_stand(side))
-	var sill := v.to_global(v.entry_sill(side))
-	var ground := Terrain.at(stand)
+	var sill := v.to_global(v.entry_sill(side)) + Vector3.UP * v.deck
+	var ground := RailNetwork.deck_at(stand)
 	var seat := sill - v.global_basis.x * (side * (0.36 if door else 0.0))
 	seat.y = ground.y + (maxf(sill.y - ground.y, 0.0) * 0.22 if door else sin(mount * PI) * 0.16)
 	if v.two_wheel:
@@ -294,14 +294,15 @@ func _pose(t: float) -> void:
 
 func _end_step() -> void:
 	vehicle.set_entry_door(0.0)
-	host.global_position = Terrain.at(vehicle.to_global(vehicle.entry_stand(side)))
+	host.global_position = RailNetwork.deck_at(vehicle.to_global(vehicle.entry_stand(side)))
 	host.global_rotation.y = _yaw_out
 	body.visible = true
 	body.clear_entry_pose()
 	CarOccupants.ride_out(body)
 	_release_vehicle()
-	vehicle.roll.rider = false
-	vehicle.roll.rest_on_stand()
+	if vehicle.roll != null:
+		vehicle.roll.rider = false
+		vehicle.roll.rest_on_stand()
 	_finish()
 
 
@@ -337,7 +338,7 @@ func _launch() -> void:
 	var outward := v.global_basis.x * side
 	var lin := Vector3(v.linear_velocity.x, 0.0, v.linear_velocity.z)
 	dive_speed = lin.length()
-	var sill := v.to_global(v.entry_sill(side))
+	var sill := v.to_global(v.entry_sill(side)) + Vector3.UP * v.deck
 	var spot := sill + outward * 0.25
 	host.global_position = Vector3(spot.x, maxf(Terrain.height(spot.x, spot.z), sill.y - 0.5), spot.z)
 	host.global_rotation.y = _yaw_out
@@ -362,6 +363,10 @@ func _release_vehicle() -> void:
 	vehicle.set_entry_door(0.0)
 	vehicle.clear_controls()
 	CarOccupants.clear(vehicle)
+
+
+func cancel() -> void:
+	_abort()
 
 
 func _abort() -> void:

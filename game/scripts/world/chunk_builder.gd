@@ -881,6 +881,7 @@ class BldCtx:
 	var ext_done := false
 	var roof_mat := 0
 	var mixb := false
+	var fronts := PackedInt32Array()
 
 	func reserve_roof(center: Vector2, half_size: Vector2, clearance: float = 0.12) -> bool:
 		var offset := center - roof_center
@@ -1543,6 +1544,13 @@ static func _add_building(acc: BldAcc, pts: PackedVector2Array, tris: Array, h: 
 		if l < short:
 			short = l
 			cx.short_i = i
+	if kid in [2, 3]:
+		var ring := PackedVector2Array()
+		for p in pts:
+			ring.append(p + acc.origin)
+		cx.fronts = RoadDetail.street_walls(ring)
+		if not cx.fronts.is_empty():
+			cx.main_i = cx.fronts[0]
 	var door: Array = info.get("door", [])
 	cx.enter = bool(info.get("enter", false))
 	if door.size() == 2:

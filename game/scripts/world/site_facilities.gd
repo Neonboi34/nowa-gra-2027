@@ -388,8 +388,8 @@ static func _ptm(batch: Meshes.Batch) -> void:
 	batch.top_sign(Vector3(-6.5, 6.72, -8), "PTM", Vector2(7.5, 2.4))
 	batch.box(Vector3(4.5, 2.4, -3), Vector3(0.3, 4.8, 0.3), Meshes.STEEL, true)
 	_wheel_mark(batch, Vector3(4.5, 6.0, -3), 1.5)
-	batch.box(Vector3(4.5, 4.35, -3), Vector3(3.2, 0.7, 0.2), PTM_BLUE, true)
-	batch.sign(Vector3(4.5, 4.35, -2.88), "PTM", Vector2(2.6, 0.55))
+	batch.box(Vector3(4.5, 4.35, -2.9), Vector3(3.2, 0.7, 0.2), PTM_BLUE, true)
+	batch.sign(Vector3(4.5, 4.35, -2.78), "PTM", Vector2(2.6, 0.55))
 	for x: float in [7.6, 12.0]:
 		batch.box(Vector3(x, 1.4, -3), Vector3(0.14, 2.8, 0.14), Meshes.STEEL, true)
 	batch.box(Vector3(9.8, 2.0, -3), Vector3(4.8, 1.9, 0.14), PTM_BLUE, true)

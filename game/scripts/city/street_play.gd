@@ -27,6 +27,9 @@ var _actor_t := 0.0
 var _toy_t := 0.0
 var _tune_t := 0.0
 var _cloth_mats: Dictionary = {}
+var _plain_mats: Dictionary = {}
+var _fruit: SphereMesh
+var _drop_mesh: BoxMesh
 
 
 func setup(owner_life: StreetLife) -> void:
@@ -141,8 +144,8 @@ func add_stand(c: StreetLife.Cell, xf: Transform3D, goods: StringName) -> void:
 	root.global_transform = xf
 	_part(root, &"stand_table", Vector3.ZERO)
 	var wares := _part(root, goods, Vector3.ZERO)
-	c.toys.append({"kind": "stand", "pos": Vector2(xf.origin.x, xf.origin.z), "radius": 1.25, "node": root, "wares": wares, "down": false})
-	life.solid(c, xf.origin, Vector3(1.8, 0.75, 0.6), xf.basis.get_euler().y)
+	var shape := life.solid(c, xf.origin, Vector3(1.8, 0.75, 0.6), xf.basis.get_euler().y)
+	c.toys.append({"kind": "stand", "pos": Vector2(xf.origin.x, xf.origin.z), "radius": 1.25, "node": root, "wares": wares, "down": false, "shape": shape})
 
 
 func _cloth_material(colour: Color) -> ShaderMaterial:
@@ -393,12 +396,33 @@ func _step_toys(at: Vector3) -> void:
 		var v := n as RigidBody3D
 		if v != null and v.linear_velocity.length_squared() > 6.0 and v.global_position.distance_squared_to(at) < 3600.0:
 			cars.append(v)
+	_run_over(cars)
 	var now := Time.get_ticks_msec() * 0.001
 	for c: StreetLife.Cell in life.cells.values():
 		for toy: Dictionary in c.toys:
 			_toy(toy, here, speed, cars, now)
 		for line: Dictionary in c.lines:
 			_line(line, cars)
+
+
+static func _reaches(car: Vehicle, at: Vector2, pad: float) -> bool:
+	var local := car.global_transform.affine_inverse() * Vector3(at.x, car.global_position.y, at.y)
+	return absf(local.x) < car.width * 0.5 + minf(pad, 0.9) and absf(local.z) < car.length * 0.5 + pad
+
+
+func _run_over(cars: Array) -> void:
+	if cars.is_empty() or Combat.inst == null or Combat.inst.pedestrians == null:
+		return
+	for actor: Actor in actors.values():
+		var at := actor.root.global_position
+		for v: RigidBody3D in cars:
+			var car := v as Vehicle
+			if car == null or absf(car.global_position.y - at.y) > 2.5 or not _reaches(car, Vector2(at.x, at.z), 0.3):
+				continue
+			var ped := turn_loose(actor, Vector2(car.global_position.x, car.global_position.z))
+			if ped != null:
+				Combat.inst.pedestrians._hit(ped, car, Vector2(car.linear_velocity.x, car.linear_velocity.z))
+			break
 
 
 func _toy(toy: Dictionary, here: Vector2, speed: float, cars: Array, now: float) -> void:
@@ -440,17 +464,24 @@ func _toy(toy: Dictionary, here: Vector2, speed: float, cars: Array, now: float)
 				return
 			(toy["wares"] as MeshInstance3D).visible = Atmosphere.hour >= 8.0 and Atmosphere.hour < 18.6
 			var from := Vector2.INF
+			var mine := false
 			if near and speed > 4.2:
 				from = here
+				mine = true
 			for v: RigidBody3D in cars:
-				if Vector2(v.global_position.x, v.global_position.z).distance_to(pos) < 2.4:
-					from = Vector2(v.global_position.x, v.global_position.z)
+				var car := v as Vehicle
+				if car != null and _reaches(car, pos, 0.6 + car.linear_velocity.length() * 0.13):
+					from = Vector2(car.global_position.x, car.global_position.z)
+					mine = mine or car.driver is Player
 			if from != Vector2.INF:
-				knock_stand(toy, from)
+				knock_stand(toy, from, mine)
 
 
-func knock_stand(toy: Dictionary, from: Vector2) -> void:
+func knock_stand(toy: Dictionary, from: Vector2, mine := true) -> void:
 	toy["down"] = true
+	var shape: Variant = toy.get("shape")
+	if is_instance_valid(shape):
+		(shape as CollisionShape3D).set_deferred("disabled", true)
 	var node: Node3D = toy["node"]
 	var at := node.global_position
 	var away := (Vector2(at.x, at.z) - from).normalized()
@@ -460,17 +491,16 @@ func knock_stand(toy: Dictionary, from: Vector2) -> void:
 	tween.tween_method(func(a: float) -> void:
 		node.global_transform = Transform3D(Basis(axis, a) * start.basis, start.origin + Vector3(0.0, sin(a) * 0.25, 0.0)), 0.0, 1.45, 0.35)
 	(toy["wares"] as MeshInstance3D).visible = false
+	if _fruit == null:
+		_fruit = SphereMesh.new()
+		_fruit.radius = 0.07
+		_fruit.height = 0.14
+		_fruit.radial_segments = 6
+		_fruit.rings = 3
 	for i in 10:
 		var mi := MeshInstance3D.new()
-		var sphere := SphereMesh.new()
-		sphere.radius = 0.07
-		sphere.height = 0.14
-		sphere.radial_segments = 6
-		sphere.rings = 3
-		mi.mesh = sphere
-		var m := StandardMaterial3D.new()
-		m.albedo_color = StreetLife.PAINTS[i % StreetLife.PAINTS.size()]
-		mi.material_override = m
+		mi.mesh = _fruit
+		mi.material_override = _plain(StreetLife.PAINTS[i % StreetLife.PAINTS.size()])
 		add_child(mi)
 		mi.global_position = at + Vector3(_rng.randf_range(-0.7, 0.7), 0.85, _rng.randf_range(-0.2, 0.2))
 		var push := Vector3(away.x, 0.0, away.y) * _rng.randf_range(0.8, 2.6)
@@ -480,7 +510,16 @@ func knock_stand(toy: Dictionary, from: Vector2) -> void:
 		if a.spot["kind"] == "keeper" and a.root.global_position.distance_to(at) < 3.0:
 			a.body.play(CharBody.Gesture.FIST, 3.0)
 			a.next = 5.0
-	Wanted.crime_at(0.25, at)
+	if mine:
+		Wanted.crime_at(0.25, at)
+
+
+func _plain(colour: Color) -> StandardMaterial3D:
+	if not _plain_mats.has(colour):
+		var m := StandardMaterial3D.new()
+		m.albedo_color = colour
+		_plain_mats[colour] = m
+	return _plain_mats[colour]
 
 
 func _line(line: Dictionary, cars: Array) -> void:
@@ -504,14 +543,13 @@ func _line(line: Dictionary, cars: Array) -> void:
 
 func _splash(at: Vector3) -> void:
 	sound("splash", at, _rng.randf_range(0.9, 1.15), -10.0)
+	if _drop_mesh == null:
+		_drop_mesh = BoxMesh.new()
+		_drop_mesh.size = Vector3(0.05, 0.08, 0.05)
 	for i in 8:
 		var mi := MeshInstance3D.new()
-		var box := BoxMesh.new()
-		box.size = Vector3(0.05, 0.08, 0.05)
-		mi.mesh = box
-		var m := StandardMaterial3D.new()
-		m.albedo_color = Color(0.7, 0.8, 0.9)
-		mi.material_override = m
+		mi.mesh = _drop_mesh
+		mi.material_override = _plain(Color(0.7, 0.8, 0.9))
 		add_child(mi)
 		mi.global_position = at
 		var a := i * TAU / 8.0

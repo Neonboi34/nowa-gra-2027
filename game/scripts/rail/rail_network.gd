@@ -27,6 +27,7 @@ var stations: Array[Dictionary] = []
 var crossings: Array[Dictionary] = []
 var signals: Array[Dictionary] = []
 var platforms: Array[Dictionary] = []
+var slabs: Array[StaticBody3D] = []
 
 
 static func from_region(region: Dictionary) -> RailNetwork:
@@ -115,6 +116,10 @@ func _build_platforms() -> void:
 				rec["box"] = rect.grow(0.5)
 			platforms.append(rec)
 			(st["platforms"] as Array).append(rec)
+
+
+static func deck_at(p: Vector3, lift := 0.0) -> Vector3:
+	return Terrain.at(p, surface_offset(p.x, p.z) + lift)
 
 
 static func surface_offset(x: float, z: float) -> float:

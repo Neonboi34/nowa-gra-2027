@@ -1287,6 +1287,9 @@ func _plan_contacts(dt: float, travel: Vector3, weight: float, pivot: float) -> 
 		var tilt := _normal_goals[i]
 		var surface := _idle_surfaces[i] - (tilt.x * moved.x + tilt.z * moved.z) / tilt.y
 		var ground := clampf(surface-xf.origin.y,-0.27*_s,0.27*_s) if grounded else 0.0
+		var ledge := smoothstep(0.1*_s, 0.17*_s, absf(ground)) * (1.0 - clampf(weight*4.0, 0.0, 1.0))
+		ground *= 1.0 - ledge
+		point.x -= side * 0.055 * _s * ledge
 		slope += ground * clampf((point-neutral).dot(travel)/maxf(half,0.1),-1.0,1.0)
 		var ankle_h := _jp[leg+2].y
 		var seat := (ankle_h + up.x * center_off.x + up.z * center_off.z) / maxf(up.y, 0.7) - ankle_h

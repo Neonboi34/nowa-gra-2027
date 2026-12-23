@@ -247,6 +247,8 @@ func _process(delta: float) -> void:
 	if not enabled or player == null or not is_instance_valid(player):
 		_flush_render()
 		return
+	if InteriorState.active:
+		return
 	var day := Atmosphere.night < 0.4
 	var pp := Vector2(player.global_position.x, player.global_position.z)
 	_spawn_t -= delta

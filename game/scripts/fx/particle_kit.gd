@@ -75,6 +75,7 @@ static func kit() -> ParticleKit:
 		return null
 	_inst = ParticleKit.new()
 	_inst.name = "ParticleKit"
+	_inst.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_inst._build()
 	if tree.root.is_node_ready():
 		tree.root.add_child(_inst)

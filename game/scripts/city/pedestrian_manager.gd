@@ -57,6 +57,7 @@ var _rays := 12
 var _pending := {}
 var _last_event := 0
 var _seen_bodies := {}
+var _linked := {}
 var _incident_tick := 0.0
 var _r_push := Vector2.ZERO
 var _r_cap := INF
@@ -511,6 +512,7 @@ func _plan(ped: Pedestrian, keep_goal: bool, avoid: int) -> void:
 			opts.append(ei)
 	if opts.is_empty():
 		ped.clear_route()
+		ped.wait_t = _rng.randf_range(2.0, 4.0)
 		return
 	var pick: int = opts[_rng.randi() % opts.size()]
 	ped.set_route(PackedInt32Array([pick * 2 + (0 if net.e_a[pick] == from else 1)]), -1)
@@ -798,10 +800,17 @@ func _skirt_free(samples: Array, off: float, near: Array) -> bool:
 func _scan_cars() -> Array:
 	_cars.clear()
 	var moving := []
+	if _linked.size() > Vehicle.all.size() * 2 + 64:
+		_linked.clear()
 	for veh in Vehicle.all:
-		var callback := _impact.bind(veh)
-		if not veh.impact.is_connected(callback):
-			veh.impact.connect(callback)
+		var id := veh.get_instance_id()
+		if not _linked.has(id):
+			_linked[id] = true
+			var callback := _impact.bind(veh)
+			if not veh.impact.is_connected(callback):
+				veh.impact.connect(callback)
+		if veh is Aircraft and (veh as Aircraft).altitude > 2.0:
+			continue
 		var vel := Vector2(veh.linear_velocity.x, veh.linear_velocity.z)
 		var speed := vel.length()
 		var reach := veh.length * 0.5 + speed * 1.8 + 2.0
@@ -851,6 +860,8 @@ func _vehicle_check(ped: Pedestrian, cars: Array, avoid: bool) -> void:
 		var veh: Vehicle = c[0]
 		var cv: Vector2 = c[2]
 		var local: Vector3 = veh.global_transform.affine_inverse() * ped.global_position
+		if absf(local.y) > 2.8:
+			continue
 		if absf(local.x) < veh.width * 0.5 + 0.3 and absf(local.z) < veh.length * 0.5 + 0.3:
 			_hit(ped, veh, cv)
 			return
@@ -885,6 +896,44 @@ func _vehicle_check(ped: Pedestrian, cars: Array, avoid: bool) -> void:
 			ped.cross_retreat(1.9)
 
 
+func car_exit(p: Vector3) -> Vector2:
+	var at := Vector2(p.x, p.z)
+	for c: Array in _cars:
+		if (c[1] as Vector2).distance_squared_to(at) > 49.0 or not is_instance_valid(c[0]):
+			continue
+		var veh: Vehicle = c[0]
+		if veh.two_wheel:
+			continue
+		var local := veh.global_transform.affine_inverse() * p
+		var hx := veh.width * 0.5
+		var hz := veh.length * 0.5
+		if absf(local.y) > 2.0 or absf(local.x) >= hx - 0.1 or absf(local.z) >= hz - 0.1:
+			continue
+		var side := 1.0 if local.x >= 0.0 else -1.0
+		var tail := 1.0 if local.z >= 0.0 else -1.0
+		var tries: Array[Vector3] = [Vector3(side * (hx + 0.45), 0.0, local.z), Vector3(-side * (hx + 0.45), 0.0, local.z),
+			Vector3(local.x, 0.0, tail * (hz + 0.45)), Vector3(local.x, 0.0, -tail * (hz + 0.45))]
+		for q in tries:
+			var w := veh.global_transform * q
+			var spot := Vector2(w.x, w.z)
+			if not Sight.inside_building(spot) and _car_free(spot, veh):
+				return spot
+		var first := veh.global_transform * tries[0]
+		return Vector2(first.x, first.z)
+	return Vector2.INF
+
+
+func _car_free(p: Vector2, skip: Vehicle) -> bool:
+	for c: Array in _cars:
+		if not is_instance_valid(c[0]) or c[0] == skip or (c[1] as Vector2).distance_squared_to(p) > 49.0:
+			continue
+		var veh: Vehicle = c[0]
+		var local := veh.global_transform.affine_inverse() * Vector3(p.x, veh.global_position.y, p.y)
+		if absf(local.x) < veh.width * 0.5 + 0.2 and absf(local.z) < veh.length * 0.5 + 0.2:
+			return false
+	return true
+
+
 func _hit(ped: Pedestrian, veh: Vehicle, cv: Vector2) -> void:
 	ped.knock(veh, cv)
 	var dv := cv.length()
@@ -902,6 +951,8 @@ func panic_around(p: Vector2, r: float, dur: float) -> void:
 
 
 func call_witnesses(p: Vector2, r: float, sev: float) -> int:
+	if InteriorState.active:
+		return 0
 	var n := 0
 	for o in peds:
 		var ped := o as Pedestrian
@@ -911,6 +962,13 @@ func call_witnesses(p: Vector2, r: float, sev: float) -> int:
 			ped.start_call(sev)
 			n += 1
 	return n
+
+
+func cancel_calls() -> void:
+	for o in peds:
+		var ped := o as Pedestrian
+		if is_instance_valid(ped) and ped.state == Pedestrian.State.CALL:
+			ped.end_call()
 
 
 func spawn_loose(p: Vector2, threat: Vector2, adopt: CharBody = null) -> Pedestrian:
@@ -968,10 +1026,10 @@ func _panic_around(p: Vector2, r: float, dur: float) -> void:
 		if is_instance_valid(ped) and ped.state != Pedestrian.State.DOWN and ped.pos2().distance_to(p) < r:
 			var duration := dur * _reactions.randf_range(0.8, 1.3)
 			if ped.pos2().distance_squared_to(p) < 64.0:
-				_pending.erase(ped)
+				_pending.erase(ped.get_instance_id())
 				ped.panic(p, duration)
 			elif ped.state != Pedestrian.State.FLEE:
-				_pending[ped] = [p, duration]
+				_pending[ped.get_instance_id()] = [p, duration]
 	_drain_panic()
 
 
@@ -994,6 +1052,7 @@ func _lead_along(ei: int, d: float, fwd: bool) -> PackedVector2Array:
 func rejoin(ped: Pedestrian) -> void:
 	if not net_ok:
 		ped.clear_route()
+		ped.wait_t = _rng.randf_range(2.0, 4.0)
 		return
 	var pp := ped.pos2()
 	var best := net.nearest(pp, 30.0)
@@ -1003,6 +1062,7 @@ func rejoin(ped: Pedestrian) -> void:
 			best = []
 	if best.is_empty():
 		ped.clear_route()
+		ped.wait_t = _rng.randf_range(2.0, 4.0)
 		return
 	var ei: int = best[0]
 	var fwd := _rng.randf() < 0.5
@@ -1406,15 +1466,15 @@ func _impact(strength: float, vehicle: Vehicle) -> void:
 func _drain_panic() -> void:
 	if _pending.is_empty():
 		return
-	for key in _pending.keys():
+	for key: int in _pending.keys():
 		if _rays <= 0:
 			break
 		var data: Array = _pending[key]
 		_pending.erase(key)
-		if not is_instance_valid(key):
+		if not is_instance_id_valid(key):
 			continue
-		var ped := key as Pedestrian
-		if clear_step(ped, data[0]):
+		var ped := instance_from_id(key) as Pedestrian
+		if ped != null and clear_step(ped, data[0]):
 			ped.panic(data[0], data[1])
 
 
@@ -1505,8 +1565,9 @@ func _stimuli(walkers: Array[Pedestrian]) -> void:
 	var seen := {}
 	for body: CharBody in CharBody.downed:
 		if is_instance_valid(body):
-			seen[body] = true
-			if not _seen_bodies.has(body):
+			var id := body.get_instance_id()
+			seen[id] = true
+			if not _seen_bodies.has(id):
 				CharEvents.incident(body.ground_pos(), CharEvents.Kind.BODY)
 	_seen_bodies = seen
 	for ped in walkers:

@@ -191,6 +191,12 @@ var _tilt_key := Vector4.ZERO
 var _ground_key := Vector3(INF, 0.0, 0.0)
 var _ground_b := Basis()
 var _ground_dy := 0.0
+var deck := 0.0
+var _on_slab := false
+var _slab_t := 0.0
+var _rise := 0.0
+var _fall_y := 0.0
+var _fall_v := 0.0
 var _lod_tick := 0
 var _tilt_pos := Vector3(INF, 0.0, 0.0)
 var _tilt_fwd := Vector3.ZERO
@@ -351,7 +357,8 @@ func _ground_tilt() -> bool:
 		var a := _suspension.angles
 		var dy := _suspension.heave
 		if not track_airborne:
-			dy += WorldChunk.ground_height(p.x, p.z) - Terrain.height(p.x, p.z)
+			dy += _floor_rise(p)
+			a.x += _deck_pitch(p, f)
 		var pose := Vector3(a.x, a.y, dy)
 		if pose.is_equal_approx(_ground_key):
 			return false
@@ -380,8 +387,10 @@ func _ground_tilt() -> bool:
 	var h_r := Terrain.height(p.x + r.x * hw, p.z + r.z * hw)
 	var h_l := Terrain.height(p.x - r.x * hw, p.z - r.z * hw)
 	var key := Vector3(atan2(h_f - h_b, 2.0 * hl), atan2(h_r - h_l, 2.0 * hw), (h_f + h_b + h_r + h_l) * 0.25 - p.y)
+	var rise := _floor_rise(p)
 	if not two_wheel:
-		key.z += WorldChunk.ground_height(p.x, p.z) - Terrain.height(p.x, p.z)
+		key.z += rise
+		key.x += _deck_pitch(p, f)
 	if key.is_equal_approx(_ground_key):
 		return false
 	_ground_key = key
@@ -390,12 +399,63 @@ func _ground_tilt() -> bool:
 	return true
 
 
+func _floor_rise(p: Vector3) -> float:
+	var rise := WorldChunk._ground_offset(p.x, p.z)
+	if _rise - rise > 0.4 and not freeze:
+		_fall_y = _rise - rise
+		_fall_v = 0.0
+	_rise = rise
+	return rise
+
+
+func _deck_pitch(p: Vector3, f: Vector3) -> float:
+	if deck <= 0.0:
+		return 0.0
+	var hl := length * 0.4
+	var climb := RailNetwork.surface_offset(p.x + f.x * hl, p.z + f.z * hl) - RailNetwork.surface_offset(p.x - f.x * hl, p.z - f.z * hl)
+	return atan2(clampf(climb, -0.6, 0.6), 2.0 * hl)
+
+
+func _deck_step(delta: float) -> void:
+	_slab_t -= delta
+	if _slab_t > 0.0:
+		return
+	_slab_t = 0.1
+	var net := RailNetwork.inst
+	if net == null or net.slabs.is_empty():
+		return
+	var p := global_position
+	deck = RailNetwork.surface_offset(p.x, p.z)
+	var on := deck > 0.0
+	if on == _on_slab:
+		return
+	if not on:
+		for sx: float in [-1.0, 1.0]:
+			for sz: float in [-1.0, 1.0]:
+				var c := global_transform * Vector3(sx * (width * 0.5 + 0.1), 0.0, sz * (length * 0.5 + 0.1))
+				if RailNetwork.surface_offset(c.x, c.z) > 0.0:
+					return
+	_on_slab = on
+	for slab in net.slabs:
+		if not is_instance_valid(slab):
+			continue
+		if on:
+			add_collision_exception_with(slab)
+		else:
+			remove_collision_exception_with(slab)
+
+
 func _update_tilt(force := false, delta := 0.0) -> void:
 	if _tilt == null or roll == null:
 		return
 	var moved := _ground_tilt()
+	if force:
+		_fall_y = 0.0
+	elif _fall_y > 0.0:
+		_fall_v += 9.8 * delta
+		_fall_y = maxf(_fall_y - _fall_v * delta, 0.0)
 	var key := Vector4(roll.phi, roll.lean, roll.pitch, roll.cg_now)
-	var dy := _sink_dy + _skip_dy
+	var dy := _sink_dy + _skip_dy + _fall_y
 	_step_sag(force, delta)
 	var same := not force and not moved and not _sag_moving and key.is_equal_approx(_tilt_key) and is_equal_approx(dy, _tilt_sink)
 	if not same or two_wheel:
@@ -643,9 +703,10 @@ func take_damage(amount: float, info: Dictionary) -> void:
 	else:
 		hp -= amount
 	if parts and info.has("from") and not crash:
-		parts.hit_from(info["from"], amount / 12.0)
+		var struck: Vector3 = info.get("at", info["from"])
+		parts.hit_from(struck, amount / 12.0)
 		if systems:
-			var lf := to_local(info["from"])
+			var lf := to_local(struck)
 			var k := minf((width * 0.5) / maxf(absf(lf.x), 0.01), (length * 0.5) / maxf(absf(lf.z), 0.01))
 			systems.shot(Vector2(lf.x, lf.z) * minf(k, 1.0), amount)
 	var src: Variant = info.get("source")
@@ -703,7 +764,7 @@ func repaint(col: Color) -> void:
 		deform.reset()
 	if parts:
 		parts.rebuild()
-	_body.mesh = VehicleBody.mesh(model, livery, variant)
+	_body.mesh = VehicleBody.entry_meshes(model, livery, variant)["body"]
 	_apply_paint()
 
 
@@ -790,7 +851,7 @@ func _update_damage(delta: float) -> void:
 		var lk := systems.leak()
 		if lk > 0.0:
 			fuel = maxf(0.0, fuel - lk * delta)
-		if systems.tank_ruptured and _burn_t <= 0.0:
+		if systems.tank_ruptured and _burn_t <= 0.0 and not flooded:
 			_burn_t = 0.001
 	if _burn_t > 0.0 and not wrecked:
 		var held := driver is Player and Growth.has("long_fuse")
@@ -814,7 +875,7 @@ func _update_damage(delta: float) -> void:
 		_dmg_smoke = _make_fx(false)
 	if _dmg_smoke:
 		_dmg_smoke.emitting = smoking
-		_dmg_smoke.color = Color(0.12, 0.12, 0.12, 0.6) if r < 0.2 or wrecked or eng < 0.2 else (Color(0.85, 0.87, 0.9, 0.4) if r >= 0.4 and systems.steaming() else Color(0.55, 0.55, 0.55, 0.45))
+		_dmg_smoke.color = Color(0.12, 0.12, 0.12, 0.6) if r < 0.2 or wrecked or eng < 0.2 else (Color(0.85, 0.87, 0.9, 0.4) if r >= 0.4 and systems != null and systems.steaming() else Color(0.55, 0.55, 0.55, 0.45))
 	if burning and _dmg_fire == null:
 		_dmg_fire = _make_fx(true)
 	if _dmg_fire:
@@ -1652,6 +1713,7 @@ func _vehicle_step(delta: float) -> void:
 		_update_damage(delta)
 		return
 	_impact_cool = maxf(0.0, _impact_cool - delta)
+	_deck_step(delta)
 	_surface_timer -= delta
 	if _surface_timer <= 0.0 and surface_query.is_valid():
 		_surface_timer = 0.12
@@ -1681,6 +1743,8 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	Prof.add(&"vehicle_forces", t0)
 
 
+const LODGE_STEP := 0.05
+const LODGE_SPEED := 1.2
 const FILTER_HZ := 120.0
 const LOWSIDE_SPEED := 6.5
 const LOWSIDE_SLIP := 0.62
@@ -2157,10 +2221,14 @@ func _settle_fallen(state: PhysicsDirectBodyState3D, dt: float) -> void:
 
 
 func _depenetrate(state: PhysicsDirectBodyState3D) -> void:
+	var push := Vector3.ZERO
+	var lodged := 0.0
+	var seen: Array[Vehicle] = []
 	for i in state.get_contact_count():
 		var other := state.get_contact_collider_object(i) as Vehicle
-		if other == null or other == self or other.vehicle_mass < vehicle_mass * 1.5:
+		if other == null or other == self or other.vehicle_mass < vehicle_mass * 1.5 or seen.has(other):
 			continue
+		seen.append(other)
 		var lp := other.global_transform.affine_inverse() * state.transform.origin
 		var hx := other.width * 0.5 + width * 0.25
 		var hz := other.length * 0.5 + length * 0.25
@@ -2171,13 +2239,22 @@ func _depenetrate(state: PhysicsDirectBodyState3D) -> void:
 		var local_dir := Vector3(signf(lp.x) if lp.x != 0.0 else 1.0, 0.0, 0.0) if px < pz else Vector3(0.0, 0.0, signf(lp.z) if lp.z != 0.0 else -1.0)
 		var dir := other.global_transform.basis * local_dir
 		dir.y = 0.0
-		dir = dir.normalized()
 		var pen := minf(px, pz)
-		state.transform.origin += dir * minf(pen, 0.3)
-		var out := state.linear_velocity.dot(dir)
-		if out < 3.0:
-			state.linear_velocity += dir * (3.0 - out)
+		push += dir.normalized() * pen
+		lodged = maxf(lodged, pen)
+	if lodged <= 0.0:
 		return
+	var depth := push.length()
+	if depth < lodged * 0.35:
+		state.linear_velocity *= 0.8
+		return
+	var way := push / depth
+	state.transform.origin += way * minf(depth, LODGE_STEP)
+	var out := state.linear_velocity.dot(way)
+	if out < LODGE_SPEED:
+		state.linear_velocity += way * (LODGE_SPEED - out)
+	elif out > LODGE_SPEED * 2.0 and depth > 0.05:
+		state.linear_velocity -= way * (out - LODGE_SPEED * 2.0) * 0.5
 
 
 func _slide_off(state: PhysicsDirectBodyState3D, fk: float) -> void:

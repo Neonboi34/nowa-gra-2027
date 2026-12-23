@@ -7,6 +7,7 @@ const IMPACT_MIN_SPEED := 2.5
 const ShotFx := preload("res://scripts/combat/shot_fx.gd")
 const PIERCE_REACH := 6.0
 const PIERCE_MASS := 60.0
+const LEVEL_SLACK := 3.5
 
 signal shot_fired(pos: Vector3)
 
@@ -24,7 +25,9 @@ var kills := 0
 var wrecks := 0
 
 var _tracer_mat: StandardMaterial3D
+var _tracer_mesh: BoxMesh
 var _flash_mat: StandardMaterial3D
+var _flash_mesh: QuadMesh
 var effects: ShotFx
 var _decals: Array[Node3D] = []
 var _hit_cool: Dictionary = {}
@@ -257,6 +260,7 @@ func fire(shooter: Node3D, origin: Vector3, dir2: Vector2, w: int, accuracy: flo
 			elif not seated.is_empty():
 				var car: Vehicle = seated["car"]
 				hit_pos = seated["point"]
+				info["at"] = hit_pos
 				car.occupants.damage(seated["seat"], dmg, info)
 				car.take_damage(float(def.get("car_dmg", dmg * 0.8)) * 0.25, info)
 				_impact("spark", hit_pos, d2, heavy)
@@ -274,6 +278,7 @@ func fire(shooter: Node3D, origin: Vector3, dir2: Vector2, w: int, accuracy: flo
 				dmg *= 0.6
 			elif collider and collider.has_method("take_damage"):
 				if collider is Vehicle:
+					info["at"] = hit_pos
 					collider.take_damage(float(def.get("car_dmg", dmg * 0.8)), info)
 					_impact("spark", hit_pos, d2, heavy)
 					struck = true
@@ -390,7 +395,8 @@ func _ped_on_ray(a: Vector3, b: Vector3, max_t: float, shooter: Node, check_heig
 			continue
 		if (p - ab * t).length() < 0.42:
 			var height := lerpf(a.y, b.y, t) - ped.global_position.y
-			if check_height and (height < 0.0 or height > 1.85 * CharLook.VIS):
+			var slack := 0.0 if check_height else LEVEL_SLACK
+			if height < -slack or height > 1.85 * CharLook.VIS + slack:
 				continue
 			best_t = t
 			best = ped
@@ -740,7 +746,7 @@ func free_spot(p: Vector3) -> bool:
 	var sph := SphereShape3D.new()
 	sph.radius = 0.45
 	q.shape = sph
-	q.transform = Transform3D(Basis(), Terrain.at(p, 0.9))
+	q.transform = Transform3D(Basis(), RailNetwork.deck_at(p, 0.9))
 	q.collision_mask = 1 | 2
 	return space.intersect_shape(q, 1).is_empty()
 
@@ -755,12 +761,14 @@ func _tracer(a: Vector3, b: Vector3, width: float) -> void:
 	var len_ab := a.distance_to(b)
 	if len_ab < 0.3:
 		return
+	if _tracer_mesh == null:
+		_tracer_mesh = BoxMesh.new()
+		_tracer_mesh.size = Vector3.ONE
 	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(width, width, len_ab)
-	mi.mesh = bm
+	mi.mesh = _tracer_mesh
 	mi.material_override = _tracer_mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.scale = Vector3(width, width, len_ab)
 	add_child(mi)
 	mi.global_position = (a + b) * 0.5
 	mi.look_at(b, Vector3.UP if absf((b - a).normalized().y) < 0.99 else Vector3.RIGHT)
@@ -770,10 +778,11 @@ func _tracer(a: Vector3, b: Vector3, width: float) -> void:
 
 
 func _flash(p: Vector3) -> void:
+	if _flash_mesh == null:
+		_flash_mesh = QuadMesh.new()
+		_flash_mesh.size = Vector2(0.9, 0.9)
 	var mi := MeshInstance3D.new()
-	var q := QuadMesh.new()
-	q.size = Vector2(0.9, 0.9)
-	mi.mesh = q
+	mi.mesh = _flash_mesh
 	mi.material_override = _flash_mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)

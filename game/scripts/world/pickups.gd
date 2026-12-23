@@ -122,9 +122,21 @@ func drop_item(pos: Vector3, id: String, count: int) -> void:
 	_drop({"type": "item", "item": id, "n": count, "wait": true, "life": RESPAWN}, pos)
 
 
+func clear_drops() -> void:
+	for d: Dictionary in _drops:
+		var node: Variant = d["node"]
+		if is_instance_valid(node):
+			(node as Node).queue_free()
+	_drops.clear()
+
+
 func _drop(data: Dictionary, pos: Vector3) -> void:
-	var off := Vector2(_rng.randf_range(-0.6, 0.6), _rng.randf_range(-0.6, 0.6))
+	var inside := InteriorState.active
+	var off := Vector2(_rng.randf_range(-0.6, 0.6), _rng.randf_range(-0.6, 0.6)) * (0.4 if inside else 1.0)
 	data["pos"] = Vector2(pos.x, pos.z) + off
+	data["inside"] = inside
+	if inside:
+		data["y"] = InteriorState.floor_y
 	data["until"] = _time + float(data.get("life", DROP_LIFE))
 	data["node"] = _make_node(data)
 	_drops.append(data)
@@ -134,7 +146,7 @@ func _make_node(data: Dictionary) -> Node3D:
 	var root := Node3D.new()
 	add_child(root)
 	var p: Vector2 = data["pos"]
-	root.global_position = Terrain.at2(p)
+	root.global_position = Vector3(p.x, float(data["y"]), p.y) if data.has("y") else Terrain.at2(p)
 	var mi := MeshInstance3D.new()
 	mi.mesh = _box
 	var col := Color(0.3, 0.85, 0.35)
@@ -189,17 +201,20 @@ func _pickups_step(delta: float) -> void:
 	if player.dead:
 		return
 	var reach := 1.3 if player.vehicle == null and player.riding == null else 2.8
-	for k in _nodes.keys():
-		var data: Dictionary = spots[k]
-		if (data["pos"] as Vector2).distance_to(p2) < reach and _apply(data):
-			_taken[k] = _time + RESPAWN
-			(_nodes[k] as Node).queue_free()
-			_nodes.erase(k)
+	if not InteriorState.active:
+		for k in _nodes.keys():
+			var data: Dictionary = spots[k]
+			if (data["pos"] as Vector2).distance_to(p2) < reach and _apply(data):
+				data.erase("left")
+				_taken[k] = _time + RESPAWN
+				(_nodes[k] as Node).queue_free()
+				_nodes.erase(k)
 	var i := 0
 	while i < _drops.size():
 		var d: Dictionary = _drops[i]
 		var expired := _time > float(d["until"])
-		var near := (d["pos"] as Vector2).distance_to(p2) < reach
+		var near: bool = (d["pos"] as Vector2).distance_to(p2) < reach and bool(d["inside"]) == InteriorState.active \
+				and (not d.has("y") or absf(float(d["y"]) - InteriorState.floor_y) < 1.0)
 		if d.get("wait", false):
 			d["wait"] = near
 			near = false
@@ -225,7 +240,7 @@ func _stream(p2: Vector2) -> void:
 
 
 func _apply(data: Dictionary) -> bool:
-	var n: int = data["n"]
+	var n: int = data.get("left", data["n"])
 	var msg := ""
 	match String(data["type"]):
 		"health":
@@ -245,7 +260,7 @@ func _apply(data: Dictionary) -> bool:
 			var left := player.inventory.add_item(data["item"], n)
 			if left == n:
 				return false
-			data["n"] = left
+			data["left"] = left
 			msg = "+%d %s" % [n - left, ItemDefs.def(data["item"])["name"]]
 			if left > 0:
 				Sfx.play_at("pickup", player.global_position, -6.0)

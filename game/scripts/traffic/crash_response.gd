@@ -103,6 +103,11 @@ func impact(driver: TrafficDriver, dv: float, involved: bool, player: Player) ->
 	v.set_controls(0, 1, 0, false)
 
 
+func hush() -> void:
+	if action == Action.REPORT:
+		action = Action.STOP
+
+
 func cancel() -> void:
 	remaining = 0.0
 	if is_instance_valid(horn):

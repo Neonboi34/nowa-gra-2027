@@ -7,6 +7,7 @@ signal finished(title: String, passed: bool)
 const GIVER_COL := Color(1.0, 0.4, 0.85)
 const GOAL_COL := Color(0.6, 1.0, 0.3)
 const GIVER_R := 2.2
+const STRAY_RANGE := 150.0
 
 static var inst: MissionManager
 
@@ -32,6 +33,8 @@ var _reward := 0
 var _timed := false
 var _cooldown := 0.0
 var _goal_node: Node3D
+var _strays: Array = []
+var _stray_t := 0.0
 var _time := 0.0
 var _rng := RandomNumberGenerator.new()
 
@@ -125,6 +128,10 @@ func _process(delta: float) -> void:
 		return
 	if _goal_node:
 		_goal_node.rotation.y = _time * 0.6
+	_stray_t -= delta
+	if _stray_t <= 0.0:
+		_stray_t = 1.0
+		_sweep_strays()
 	if not active():
 		_check_givers()
 		return
@@ -322,6 +329,29 @@ func _update_aggro() -> void:
 					first = false
 
 
+func _leave_cars() -> void:
+	for k in _objs:
+		var o: Variant = _objs[k]
+		if is_instance_valid(o) and o is Vehicle:
+			_strays.append(o)
+
+
+func _sweep_strays(near := Vector2.INF) -> void:
+	var pp := player.target_position()
+	for i in range(_strays.size() - 1, -1, -1):
+		var o: Variant = _strays[i]
+		if not is_instance_valid(o):
+			_strays.remove_at(i)
+			continue
+		var car := o as Vehicle
+		if car == player.vehicle or car == player.riding or car.driver != null or is_instance_valid(car.entry_user):
+			continue
+		var at := Vector2(car.global_position.x, car.global_position.z)
+		if at.distance_to(near) < 14.0 or at.distance_to(Vector2(pp.x, pp.z)) > STRAY_RANGE:
+			_strays.remove_at(i)
+			car.queue_free()
+
+
 func _spawn_car(st: Dictionary) -> void:
 	var p: Vector2 = _spots[String(st["at"])]
 	var rd := streamer.nearest_road(Vector3(p.x, 0, p.y), 40.0)
@@ -334,6 +364,7 @@ func _spawn_car(st: Dictionary) -> void:
 		p = q + (off.normalized() if off.length() > 0.1 else Vector2(-dir.y, dir.x)) * maxf(w, 1.0)
 	var car := VehicleFactory.car(st.get("color", Color(0.5, 0.5, 0.5)), int(st.get("variant", 0)))
 	car.name = "MissionCar"
+	_sweep_strays(p)
 	get_parent().add_child(car)
 	car.global_transform = Transform3D(Basis(Vector3.UP, atan2(-dir.x, -dir.y)), Terrain.at2(p))
 	car.fuel = car.fuel_capacity * 0.6
@@ -493,12 +524,14 @@ func fail(reason: String, quiet := false, record_failure := true) -> void:
 	else:
 		hud.show_big("MISSION FAILED", reason, 4.5, Color(0.85, 0.12, 0.1))
 		Sfx.play_at("fail", player.global_position, -2.0)
+	_leave_cars()
 	_cleanup()
 
 
 func abort() -> void:
 	if active():
 		hud.clear_lines()
+		_leave_cars()
 		_cleanup()
 		_cooldown = 0.0
 

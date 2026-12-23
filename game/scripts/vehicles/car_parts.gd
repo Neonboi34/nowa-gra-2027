@@ -55,13 +55,9 @@ func setup(v: Vehicle) -> void:
 	vehicle = v
 	_shared()
 	var sp := VehicleModels.spec(v.model)
-	var pk := "paint_" + v.body_color.to_html()
-	if not _cache.has(pk):
-		var pm := StandardMaterial3D.new()
-		pm.albedo_color = v.body_color
-		pm.roughness = 0.45
-		_cache[pk] = pm
-	_paint = _cache[pk]
+	_paint = StandardMaterial3D.new()
+	_paint.albedo_color = v.body_color
+	_paint.roughness = 0.45
 	var hpk := v.part_hp_k
 	if v.two_wheel:
 		var ride: Dictionary = sp["ride"]

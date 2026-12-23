@@ -258,6 +258,8 @@ func _sound(delta: float) -> void:
 	var g := pow(clampf(1.0 - d / reach, 0.0, 1.0), 2.0) * (0.75 if kind == Kind.HELI else 0.55)
 	_gain = lerpf(_gain, g, 1.0 - exp(-4.0 * delta))
 	_audio.volume_db = linear_to_db(maxf(_gain, 0.0001))
+	if _gain < 0.002 and g < 0.002:
+		return
 	var cutoff := lerpf(0.5, 0.06, clampf(d / reach, 0.0, 1.0))
 	var frames := _pb.get_frames_available()
 	var pan_l := 1.0
@@ -273,6 +275,8 @@ func _sound(delta: float) -> void:
 	var heli := kind == Kind.HELI
 	var f0 := 21.0 if heli else (92.0 if kind == Kind.PLANE else 74.0)
 	f0 *= dopp
+	var out := PackedVector2Array()
+	out.resize(frames)
 	for i in frames:
 		_ph1 = fmod(_ph1 + f0 / RATE, 1.0)
 		_ph2 = fmod(_ph2 + f0 * 2.0 / RATE, 1.0)
@@ -288,7 +292,9 @@ func _sound(delta: float) -> void:
 		_lp += (raw - _lp) * cutoff
 		_lp2 += (_lp - _lp2) * cutoff
 		var s := clampf(_lp2 * 1.4, -1.0, 1.0)
-		_pb.push_frame(Vector2(s * pan_l, s * pan_r))
+		out[i] = Vector2(s * pan_l, s * pan_r)
+	if frames > 0:
+		_pb.push_buffer(out)
 
 
 func end() -> void:

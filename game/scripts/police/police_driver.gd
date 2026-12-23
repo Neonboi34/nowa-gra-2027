@@ -201,6 +201,7 @@ func resume() -> void:
 	deployed = false
 	enabled = true
 	vehicle.driver = self
+	vehicle.freeze = false
 	vehicle.handbrake = false
 	vehicle.clear_controls()
 	_direct = false

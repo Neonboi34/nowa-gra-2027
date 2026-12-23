@@ -274,13 +274,16 @@ func _collect_obstacles(from: Vector3, radius: float) -> Array:
 		if v == null or not is_instance_valid(v):
 			continue
 		if Vector2(v.global_position.x - from.x, v.global_position.z - from.z).length_squared() < r2:
-			out.append({"pos": v.global_position, "radius": v.length * 0.5, "node": v})
+			var f := v.forward()
+			out.append({"pos": v.global_position, "axis": Vector2(f.x, f.z).normalized(), "half": Vector2(v.width, v.length) * 0.5, "node": v})
 	if player != null and not rider.active and player.vehicle == null and player.riding == null and not player.dead:
 		if Vector2(player.global_position.x - from.x, player.global_position.z - from.z).length_squared() < r2:
 			out.append({"pos": player.global_position, "radius": 0.45, "node": player})
 	for n in get_tree().get_nodes_in_group("pedestrians"):
-		var ped := n as Node3D
-		if ped != null and Vector2(ped.global_position.x - from.x, ped.global_position.z - from.z).length_squared() < r2:
+		var ped := n as Pedestrian
+		if ped == null or ped.state == Pedestrian.State.DOWN:
+			continue
+		if Vector2(ped.global_position.x - from.x, ped.global_position.z - from.z).length_squared() < r2:
 			out.append({"pos": ped.global_position, "radius": 0.4, "node": ped})
 	return out
 
