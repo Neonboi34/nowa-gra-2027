@@ -21,6 +21,8 @@ class BrokenArm extends RigidBody3D:
 class Barrier extends StaticBody3D:
 	const BREAK_SPEED := 1.5
 	var broken := false
+	var _lift := INF
+	var _base := Basis.IDENTITY
 
 	func _init() -> void:
 		collision_layer = 0
@@ -33,8 +35,13 @@ class Barrier extends StaticBody3D:
 		add_child(col)
 
 	func pose(base: Basis, lift: float) -> void:
-		transform.basis = base * Basis(Vector3.RIGHT, -lift)
-		collision_layer = 1 if not broken and lift < 0.18 else 0
+		if lift != _lift or base != _base:
+			_lift = lift
+			_base = base
+			transform.basis = base * Basis(Vector3.RIGHT, -lift)
+		var layer := 1 if not broken and lift < 0.18 else 0
+		if collision_layer != layer:
+			collision_layer = layer
 
 	func strike(speed: float, velocity: Vector3, pushed := false) -> bool:
 		if broken or collision_layer == 0 or (speed < BREAK_SPEED and not pushed):
@@ -79,6 +86,7 @@ var boards: Array[Dictionary] = []
 var machines: Array[Dictionary] = []
 var _blink := 0.0
 var _lights_on := false
+var busy := false
 
 
 static func frame(origin: Vector3, z: Vector3) -> Transform3D:
@@ -496,10 +504,12 @@ func _build_catenary() -> void:
 func update_state(delta: float, lights_on: bool) -> void:
 	_blink += delta
 	var blink_a := fmod(_blink, 0.8) < 0.4
+	busy = false
 	for cn: Dictionary in crossing_nodes:
 		var c: Dictionary = cn["c"]
 		var state: int = c["state"]
 		var arm := float(c["arm"])
+		busy = busy or (arm > 0.0 and arm < 1.0)
 		var arms: Array[Node3D] = cn["arms"]
 		var bases: Array[Basis] = cn["bases"]
 		for k in arms.size():

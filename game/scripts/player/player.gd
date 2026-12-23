@@ -428,10 +428,18 @@ func _physics_process(delta: float) -> void:
 	_slide = move_toward(_slide, 1.0 if _sliding and on_foot else 0.0, delta * 4.0)
 	body.slide = _slide
 	_update_rifle(delta)
-	bag.update_pose(body, body.global_basis.inverse() * velocity, browsing, delta)
+	_bag_dt += delta
+	if _bag_frame != Engine.get_process_frames() or _bag_dt > 0.06:
+		_bag_frame = Engine.get_process_frames()
+		bag.update_pose(body, body.global_basis.inverse() * velocity, browsing, _bag_dt)
+		_bag_dt = 0.0
 	if browsing and bag.progress >= 1.0 and not bag_ui.visible:
 		bag_ui.open()
 	Prof.add(&"player", t0)
+
+
+var _bag_dt := 0.0
+var _bag_frame := -1
 
 
 func _sync_interpolation() -> void:

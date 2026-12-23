@@ -7,6 +7,8 @@ const BUILD_RADIUS_FAR := 140.0
 const FREE_MARGIN := 27.0
 const URGENT_RADIUS := 40.0
 const BUILD_BUDGET_US := 1500
+const URGENT_BUDGET_US := 3500
+const LOOK_AHEAD := 30.0
 const RANGE := 320.0
 const MAX_LIGHTS := 4
 const MAX_EMITTERS := 8
@@ -50,6 +52,7 @@ class Job:
 	var stage := 0
 
 var _job: Job
+var _urgent := false
 var _tick := 0.0
 var _fx_t := 0.0
 var _lights: Array[OmniLight3D] = []
@@ -159,29 +162,38 @@ func _process(delta: float) -> void:
 	Prof.add(&"street_life", t0)
 
 
+func _build_some() -> void:
+	var end := Time.get_ticks_usec() + (URGENT_BUDGET_US if _urgent else BUILD_BUDGET_US)
+	while _job != null and Time.get_ticks_usec() < end:
+		_advance()
+
+
 func _stream(at: Vector2) -> void:
 	if _job != null:
-		var end := Time.get_ticks_usec() + BUILD_BUDGET_US
-		while _job != null and Time.get_ticks_usec() < end:
-			_advance()
+		_build_some()
 		return
+	var ahead := at
+	var who := player as Player
+	if who != null and is_instance_valid(who.vehicle):
+		var v := who.vehicle.linear_velocity
+		ahead += Vector2(v.x, v.z).limit_length(LOOK_AHEAD)
 	var reach := build_reach()
 	var lo := Vector2i(floori((at.x - reach) / CELL), floori((at.y - reach) / CELL))
 	var hi := Vector2i(floori((at.x + reach) / CELL), floori((at.y + reach) / CELL))
 	var best := Vector2i.MAX
-	var best_d := reach
+	var best_d := INF
 	for x in range(lo.x, hi.x + 1):
 		for z in range(lo.y, hi.y + 1):
 			var k := Vector2i(x, z)
-			var d := ((Vector2(k) + Vector2(0.5, 0.5)) * CELL).distance_to(at)
-			if d < best_d and not cells.has(k) and _ready_cell(k):
+			var mid := (Vector2(k) + Vector2(0.5, 0.5)) * CELL
+			var d := mid.distance_squared_to(ahead)
+			if d < best_d and not cells.has(k) and mid.distance_to(at) < reach and _ready_cell(k):
 				best = k
 				best_d = d
+				_urgent = mid.distance_to(at) < URGENT_RADIUS
 	if best != Vector2i.MAX:
 		_begin(best)
-		if best_d < URGENT_RADIUS:
-			while _job != null:
-				_advance()
+		_build_some()
 		return
 	for k: Vector2i in cells:
 		if ((Vector2(k) + Vector2(0.5, 0.5)) * CELL).distance_to(at) > reach + FREE_MARGIN:

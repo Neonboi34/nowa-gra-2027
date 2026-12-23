@@ -11,6 +11,7 @@ const SPILL := 8.0
 const CAM_MARGIN := 2.5
 const CAM_APPROACH := 6.0
 const CAM_ROOF_PAD := 5.0
+const CELL_SLOPE := 8.0
 const INV_STEP := float(RAYS) / TAU
 
 static var chunks: Dictionary = {}
@@ -29,6 +30,9 @@ static var cs := PackedFloat32Array()
 static var sn := PackedFloat32Array()
 static var _uid := 0
 static var _stamp := 0
+static var _high: Array[Array] = []
+static var _high_home := Vector2i.MAX
+static var _high_version := -1
 
 
 static func ensure() -> void:
@@ -241,42 +245,69 @@ static func camera_lift(eye_pos: Vector3, anticipate := true) -> float:
 	var low := ((p - pad) / CELL).floor()
 	var high := ((p + pad) / CELL).floor()
 	var lift := 0.0
-	var checked := {}
 	for x in range(int(low.x), int(high.x) + 1):
 		for z in range(int(low.y), int(high.y) + 1):
 			var chunk: Dictionary = chunks.get(Vector2i(x >> 4, z >> 4), {})
 			if chunk.is_empty():
 				continue
 			var ids: PackedInt32Array = chunk["rcells"][(z & 15) * CELLS + (x & 15)]
+			if ids.is_empty():
+				continue
+			var tops := _tops(chunk)
 			for id in ids:
-				var key := Vector2i(chunk["uid"], id)
-				if checked.has(key):
-					continue
-				checked[key] = true
-				lift = _ring_lift(chunk, id, p, eye_pos.y, anticipate, lift)
+				if tops[id] - eye_pos.y > lift:
+					lift = _ring_lift(chunk["rings"][id], tops[id] - eye_pos.y, p, anticipate, lift)
 	var home := Vector2i(floori(p.x / CHUNK), floori(p.y / CHUNK))
+	if home != _high_home or version != _high_version:
+		_gather_high(home)
+	for item: Array in _high:
+		var raise_by := float(item[0]) - eye_pos.y
+		if raise_by <= lift:
+			break
+		if item[1] is Vector2:
+			var distance := maxf(p.distance_to(item[1]) - float(item[2]), 0.0)
+			lift = maxf(lift, _faded(raise_by, distance, anticipate))
+		elif (item[2] as Rect2).has_point(p):
+			lift = _ring_lift(item[1], raise_by, p, anticipate, lift)
+	return lift
+
+
+static func _tops(chunk: Dictionary) -> PackedFloat64Array:
+	var tops: PackedFloat64Array = chunk.get("tops", PackedFloat64Array())
+	var rings: Array = chunk["rings"]
+	if tops.size() == rings.size():
+		return tops
+	var hts: PackedFloat32Array = chunk["hts"]
+	for i in rings.size():
+		var at: Vector2 = rings[i][0]
+		tops.append(Terrain.height(at.x, at.y) + hts[i] + CAM_ROOF_PAD)
+	chunk["tops"] = tops
+	return tops
+
+
+static func _gather_high(home: Vector2i) -> void:
+	_high_home = home
+	_high_version = version
+	_high.clear()
 	for x in range(home.x - 1, home.x + 2):
 		for z in range(home.y - 1, home.y + 2):
 			var chunk: Dictionary = chunks.get(Vector2i(x, z), {})
 			if chunk.is_empty():
 				continue
+			var tops := _tops(chunk)
 			for id: int in chunk.get("spill", PackedInt32Array()):
-				if not checked.has(Vector2i(chunk["uid"], id)):
-					lift = _ring_lift(chunk, id, p, eye_pos.y, anticipate, lift)
+				var ring: PackedVector2Array = chunk["rings"][id]
+				var box := Rect2(ring[0], Vector2.ZERO)
+				for q in ring:
+					box = box.expand(q)
+				_high.append([tops[id], ring, box.grow(CAM_APPROACH + 0.01)])
 			for tower: Array in chunk.get("towers", []):
 				var at: Vector2 = tower[0]
-				var distance := maxf(p.distance_to(at) - float(tower[1]), 0.0)
-				var raise_by := Terrain.height(at.x, at.y) + float(tower[2]) + CAM_ROOF_PAD - eye_pos.y
-				lift = maxf(lift, _faded(raise_by, distance, anticipate))
-	return lift
+				_high.append([Terrain.height(at.x, at.y) + float(tower[2]) + CAM_ROOF_PAD, at, tower[1]])
+	_high.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
 
 
-static func _ring_lift(chunk: Dictionary, id: int, p: Vector2, eye_y: float, anticipate: bool, lift: float) -> float:
-	var ring: PackedVector2Array = chunk["rings"][id]
-	var roof := Terrain.height(ring[0].x, ring[0].y) + float(chunk["hts"][id])
-	var raise_by := roof + CAM_ROOF_PAD - eye_y
-	if raise_by <= lift:
-		return lift
+static func _ring_lift(ring: PackedVector2Array, raise_by: float, p: Vector2, anticipate: bool, lift: float) -> float:
 	var distance := CAM_APPROACH
 	if Geometry2D.is_point_in_polygon(p, ring):
 		distance = 0.0
@@ -310,6 +341,41 @@ static func height_at(p: Vector2) -> float:
 		if bid < hts.size() and hts[bid] > best and Geometry2D.is_point_in_polygon(p, rings[bid]):
 			best = hts[bid]
 	return best
+
+
+static func first_roof(from: Vector2, span: Vector2, y0: float, y1: float, steps: int) -> int:
+	var cell := Vector2i.MAX
+	var list := PackedInt32Array()
+	var rings: Array = []
+	var hts := PackedFloat32Array()
+	var clear_y := -INF
+	for i in range(1, steps + 1):
+		var t := float(i) / steps
+		var x := from.x + span.x * t
+		var z := from.y + span.y * t
+		var at := Vector2i(floori(x / CELL), floori(z / CELL))
+		if at != cell:
+			cell = at
+			clear_y = -INF
+			var chunk: Dictionary = chunks.get(Vector2i(at.x >> 4, at.y >> 4), {})
+			if not chunk.is_empty():
+				list = chunk["rcells"][(at.y & 15) * CELLS + (at.x & 15)]
+				if not list.is_empty():
+					rings = chunk["rings"]
+					hts = chunk["hts"]
+					var tall := 0.0
+					for bid in list:
+						tall = maxf(tall, hts[bid])
+					clear_y = Terrain.height(x, z) + tall + 1.0 + CELL_SLOPE
+		var y := lerpf(y0, y1, t)
+		if y >= clear_y:
+			continue
+		var ground := Terrain.height(x, z) + 1.0
+		var p := Vector2(x, z)
+		for bid in list:
+			if ground + hts[bid] > y and Geometry2D.is_point_in_polygon(p, rings[bid]):
+				return i
+	return -1
 
 
 static func inside_building(p: Vector2) -> bool:

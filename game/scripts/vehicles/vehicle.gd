@@ -1611,10 +1611,11 @@ func _physics_process(delta: float) -> void:
 		sleeping = false
 	if _resting():
 		return
-	if _lod_k > 1:
+	var gap := maxi(_lod_k, 4) if settled() else _lod_k
+	if gap > 1:
 		_step_acc += delta
 		_step_n += 1
-		if (_step_n + _step_phase) % _lod_k != 0:
+		if (_step_n + _step_phase) % gap != 0:
 			return
 		delta = _step_acc
 		_step_acc = 0.0
@@ -1647,10 +1648,11 @@ func _process(delta: float) -> void:
 		if _vfx:
 			_vfx.stop()
 		return
-	if _lod_k > 1 and not freeze:
+	var gap := maxi(_lod_k, 3) if settled() else _lod_k
+	if gap > 1 and not freeze:
 		_vis_acc += delta
 		_vis_n += 1
-		if (_vis_n + _step_phase) % _lod_k != 0:
+		if (_vis_n + _step_phase) % gap != 0:
 			return
 		delta = _vis_acc
 		_vis_acc = 0.0
@@ -1742,6 +1744,11 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	_vehicle_forces_step(state)
 	Prof.add(&"vehicle_forces", t0)
 
+
+const SETTLE_TICKS := 75
+var _still_n := 0
+var _ride_dt := 0.0
+var _perch := 0.0
 
 const LODGE_STEP := 0.05
 const LODGE_SPEED := 1.2
@@ -1836,16 +1843,50 @@ func _touchdown(state: PhysicsDirectBodyState3D, speed_y: float) -> void:
 	_crash_dmg += minf(excess * excess * 2.5 * crash_k, max_hp * 0.2)
 
 
+func settled() -> bool:
+	return _still_n >= SETTLE_TICKS and driver != null and not is_instance_valid(entry_user)
+
+
+func _hold_still(state: PhysicsDirectBodyState3D) -> bool:
+	if throttle > 0.01 or (brake < 0.05 and not handbrake) or state.get_contact_count() > 0 \
+			or state.linear_velocity.length_squared() > 0.0036 or absf(state.angular_velocity.y) > 0.03:
+		_still_n = 0
+		return false
+	_still_n += 1
+	if _still_n < SETTLE_TICKS or _still_n % 8 == 0:
+		return false
+	state.linear_velocity = Vector3.ZERO
+	state.angular_velocity = Vector3.ZERO
+	_tick_vel = Vector3.ZERO
+	_tick_spin = Vector3.ZERO
+	_ride_dt = 0.0
+	return true
+
+
 func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 	var o := state.transform.origin
 	var local := Vector2(o.x, o.z) - Terrain.track_center
 	var on_course := Terrain.Track.COURSE.has_point(local)
-	var every := mini(_lod_k, 2)
-	if not on_course and not track_airborne and _lod_k >= 3 and _lod_tick + 1 < every and state.get_contact_count() == 0:
+	var relaxed := driver is TrafficDriver and not driver is PoliceDriver and not two_wheel and not flooded and not on_course
+	if not relaxed:
+		_still_n = 0
+	elif _hold_still(state):
+		return
+	var every := 2 if relaxed else mini(_lod_k, 2)
+	_ride_dt += state.step
+	if not on_course and not track_airborne and (_lod_k >= 3 or relaxed) and _lod_tick + 1 < every and state.get_contact_count() == 0:
 		_lod_tick += 1
 		_tick_vel = state.linear_velocity
 		_tick_spin = state.angular_velocity
+		if _lod_k < 3:
+			var level := Terrain.height(o.x, o.z) + _perch
+			if absf(o.y - level) > 0.0005:
+				state.transform = Transform3D(state.transform.basis, Vector3(o.x, level, o.z))
+		else:
+			_ride_dt = 0.0
 		return
+	var ride_dt := _ride_dt
+	_ride_dt = 0.0
 	_hy_age += 1
 	var detailed := not two_wheel and not flooded and not is_skipping() and (_lod_k < 3 or on_course or track_airborne)
 	if detailed or on_course or _hy_age > 30 or absf(o.x - _hy_x) > 0.05 or absf(o.z - _hy_z) > 0.05:
@@ -1861,7 +1902,9 @@ func _vehicle_forces_step(state: PhysicsDirectBodyState3D) -> void:
 			o = state.transform.origin
 			gy = Terrain.height(o.x, o.z)
 	if detailed:
-		gy = _suspension.step(self, state.transform, state.linear_velocity.length(), gy, state.step)
+		var flat_y := gy
+		gy = _suspension.step(self, state.transform, state.linear_velocity.length(), gy, ride_dt)
+		_perch = gy - flat_y
 		track_airborne = _suspension.airborne
 		if _suspension.landing_speed > 2.5:
 			_touchdown(state, _suspension.landing_speed)

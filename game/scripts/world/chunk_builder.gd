@@ -6,7 +6,7 @@ const DOOR_GATE_REACH := 30.0
 const VILLAGE_LIME := Color(0.86, 0.83, 0.74)
 const VILLAGE_MOSS := Color(0.36, 0.38, 0.27)
 const GROUND_LAYERS := ["shore", "marsh", "rail", "road", "parking_asphalt", "parking_concrete", "gravel", "flower", "plaza", "sidewalk", "curb", "marks"]
-const GROUND_GRID_DIVISIONS := 32
+const GROUND_GRID_DIVISIONS := 64
 const SUBMERGE_LAYERS := ["marsh", "parking_asphalt", "parking_concrete", "gravel", "flower", "plaza"]
 const SUBMERGE_TRAFFIC := ["road", "sidewalk", "curb", "marks", "rail"]
 const SUNK := 0.3
@@ -444,7 +444,9 @@ static func _index_ground(source: Dictionary, size_m: float) -> Array:
 	for cell in buckets.size():
 		buckets[cell] = []
 	var cells_per_metre := GROUND_GRID_DIVISIONS / size_m
-	for layer: Array in source.values():
+	var layers: Array = source.values()
+	layers.sort_custom(func(a: Array, b: Array) -> bool: return float(a[1]) > float(b[1]))
+	for layer: Array in layers:
 		var points: Array = layer[0]
 		var triangle := offsets.size()
 		var layer_offsets := PackedFloat64Array()
@@ -455,9 +457,17 @@ static func _index_ground(source: Dictionary, size_m: float) -> Array:
 			var a := Vector2(points[i], points[i + 1])
 			var b := Vector2(points[i + 2], points[i + 3])
 			var c := Vector2(points[i + 4], points[i + 5])
+			var ab := b - a
+			var ac := c - a
+			var area := ab.cross(ac)
 			vertices.append(a)
-			vertices.append(b)
-			vertices.append(c)
+			if absf(area) < 1e-12:
+				vertices.append(Vector2.ZERO)
+				vertices.append(Vector2.ZERO)
+				triangle += 1
+				continue
+			vertices.append(Vector2(ac.y, -ac.x) / area)
+			vertices.append(Vector2(-ab.y, ab.x) / area)
 			var low := Vector2i((a.min(b).min(c) * cells_per_metre).floor())
 			var high := Vector2i((a.max(b).max(c) * cells_per_metre).floor())
 			if low == high and low.x >= 0 and low.y >= 0 and low.x < GROUND_GRID_DIVISIONS and low.y < GROUND_GRID_DIVISIONS:

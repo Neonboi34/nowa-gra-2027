@@ -18,6 +18,7 @@ const ARRIVAL_SPAWN_MIN := 42.0
 const SEEN_HOLD := 5.0
 const VIEW_MARGIN := 6.0
 const FOLK_GAP := 0.6
+const IDLE_STEP := 0.045
 
 var net: RailNetwork
 var sim: TrainSim
@@ -51,6 +52,7 @@ var conductors: Dictionary = {}
 var _was_riding := false
 var _board_t := 0.0
 var _seek_t := 0.0
+var _slack := 0.0
 
 
 func setup(n: RailNetwork, p: Player, c: TopDownCamera, h: Hud, a: Atmosphere) -> void:
@@ -112,6 +114,11 @@ func _spawn_ok(p: Vector3) -> bool:
 
 
 func _physics_process(delta: float) -> void:
+	_slack += delta
+	if consists.is_empty() and not rider.active and not visuals.busy and _slack < IDLE_STEP:
+		return
+	delta = _slack
+	_slack = 0.0
 	_clock += delta
 	_sync_clock(delta)
 	sim.advance(delta)

@@ -13,6 +13,7 @@ var rumble: AudioStreamPlayer3D
 var cutaway := false
 var night := false
 var folk_count := 0
+var _spot := Vector3.INF
 
 
 func build(t: Train, l: RailLine, rng: RandomNumberGenerator) -> void:
@@ -63,6 +64,10 @@ func spawn_seated(car: TrainCar, seat_i: int, rng: RandomNumberGenerator) -> Tra
 
 func update_pose() -> void:
 	var lane := train.lane()
+	var spot := Vector3(train.head, lane, train.dir)
+	if spot == _spot:
+		return
+	_spot = spot
 	for i in cars.size():
 		var car := cars[i]
 		var s := train.car_s(i)

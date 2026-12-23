@@ -190,9 +190,54 @@ func _apply_style() -> void:
 	_style_con = float(p["env_con"])
 
 
-func _apply(_delta: float) -> void:
+const SKY_STEP: Array[float] = [0.002, 0.01, 0.01, 0.01, 0.01, 0.004, 0.0, 0.0, 0.0, 0.0, 0.0]
+var _sky := PackedFloat64Array()
+
+
+func _sky_moved() -> bool:
+	var now := PackedFloat64Array([hour, rain, gloom, pollution, wetness, CloudLayer.sun_factor(), _shadow_max,
+		GameDate.day, float(Settings.look), float(Settings.sun_beams), float(indoors)])
+	if _sky.size() == now.size():
+		var moved := false
+		for i in now.size():
+			if absf(now[i] - _sky[i]) > SKY_STEP[i]:
+				moved = true
+				break
+		if not moved:
+			return false
+	_sky = now
+	return true
+
+
+func _apply(delta: float) -> void:
+	_update_shadow_range()
 	if _style_rev != LookStyle.rev:
 		_apply_style()
+		_sky.clear()
+	if _sky_moved() or delta == 0.0:
+		_apply_sky()
+	if _rain_fx:
+		_follow_rain()
+
+
+func _follow_rain() -> void:
+	var wet := rain > 0.03
+	if _rain_fx.emitting != wet:
+		_rain_fx.emitting = wet
+	if not wet:
+		return
+	var rw := WindField.dir() * minf(WindField.speed() * 0.9, 22.0)
+	_rain_mat.direction = Vector3(rw.x, -44.0, rw.y).normalized()
+	_rain_fx.amount_ratio = clampf(rain, 0.05, 1.0)
+	if camera:
+		var cp := camera.global_position
+		if camera is TopDownCamera:
+			var fp := (camera as TopDownCamera).focus_point()
+			cp = Vector3(fp.x, cp.y, fp.z)
+		_rain_fx.global_position = Vector3(cp.x, maxf(cp.y - 4.0, 8.0), cp.z)
+
+
+func _apply_sky() -> void:
 	var day_t := (hour - 6.0) / 12.0
 	var elev := sin(day_t * PI)
 	var light := clampf(elev * 2.2 + 0.25, 0.0, 1.0)
@@ -242,7 +287,6 @@ func _apply(_delta: float) -> void:
 	split_k = DayMood.split_amount(hour) * (1.0 - 0.65 * overcast)
 	halation = lerpf(0.16, 0.34, maxf(warm, night)) * (1.0 - 0.3 * overcast)
 	_update_beams(warm, overcast, g[AtmosphereGrade.K.SUN_COLOR])
-	_update_shadow_range()
 	var want_lights := night > 0.2
 	if want_lights != lights_on:
 		lights_on = want_lights
@@ -260,17 +304,6 @@ func _apply(_delta: float) -> void:
 	RenderingServer.global_shader_parameter_set("night", night)
 	RenderingServer.global_shader_parameter_set("wetness", wetness)
 	RenderingServer.global_shader_parameter_set("rain", rain)
-	if _rain_fx:
-		var rw := WindField.dir() * minf(WindField.speed() * 0.9, 22.0)
-		_rain_mat.direction = Vector3(rw.x, -44.0, rw.y).normalized()
-		_rain_fx.emitting = rain > 0.03
-		_rain_fx.amount_ratio = clampf(rain, 0.05, 1.0)
-		if camera:
-			var cp := camera.global_position
-			if camera is TopDownCamera:
-				var fp := (camera as TopDownCamera).focus_point()
-				cp = Vector3(fp.x, cp.y, fp.z)
-			_rain_fx.global_position = Vector3(cp.x, maxf(cp.y - 4.0, 8.0), cp.z)
 
 
 func _update_beams(warm: float, overcast: float, tint: Color) -> void:

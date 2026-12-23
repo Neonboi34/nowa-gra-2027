@@ -255,6 +255,9 @@ static func water_level(x: float, z: float) -> float:
 
 
 static func water_depth(x: float, z: float) -> float:
+	var known: Dictionary = water_chunks.get(Vector2i(floori(x / WATER_CHUNK), floori(z / WATER_CHUNK)), {})
+	if not known.is_empty() and (known["grid"] as Dictionary).is_empty():
+		return 0.0
 	var lv := water_level(x, z)
 	if lv <= NO_WATER * 0.5:
 		return 0.0

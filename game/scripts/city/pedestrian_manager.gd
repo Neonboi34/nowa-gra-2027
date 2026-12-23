@@ -31,6 +31,7 @@ var chat_min_density := 0.6
 var pair_share := 0.07
 var spawn_max := 140.0
 const BENCH_RANGE := 30.0
+const CAR_CHECK := 0.033
 const PATH_SHARE := 0.4
 var despawn_dist := 185.0
 var enabled := true
@@ -48,6 +49,7 @@ var _target := 0
 var _time := 0.0
 var _avoid_tick := 0.0
 var _odd := false
+var _owed := 0.0
 var _skirt_t := 0.0
 var _crowd_t := 0.0
 var _pair_t := 0.0
@@ -126,7 +128,7 @@ func _validate_walks() -> void:
 
 
 func on_road(p: Vector2) -> bool:
-	return streamer.on_carriageway(p)
+	return streamer != null and streamer.on_carriageway(p)
 
 
 func _off_road_link(a: Vector2, b: Vector2) -> bool:
@@ -173,9 +175,7 @@ func _view_radius() -> float:
 
 
 func _physics_process(delta: float) -> void:
-	var t0 := Prof.t()
-	_peds_step(delta)
-	Prof.add(&"peds_phys", t0)
+	_owed += delta
 
 
 func _walker_pos() -> Vector2:
@@ -208,9 +208,9 @@ func _peds_step(delta: float) -> void:
 		_pair_t = 0.1
 		_update_pairs()
 	_avoid_tick -= delta
-	var check_avoid := _avoid_tick <= 0.0
-	if check_avoid:
-		_avoid_tick = 0.05
+	var check_cars := _avoid_tick <= 0.001
+	if check_cars:
+		_avoid_tick = CAR_CHECK
 	for p in peds:
 		var ped := p as Pedestrian
 		if not is_instance_valid(ped):
@@ -233,23 +233,30 @@ func _peds_step(delta: float) -> void:
 		if ped.state != Pedestrian.State.DOWN and ped.state != Pedestrian.State.KNOCKED:
 			if has_walker:
 				ped.separate_from(walker, WALKER_GAP)
-			_vehicle_check(ped, cars, check_avoid)
+			if check_cars or step != delta:
+				_vehicle_check(ped, cars, true)
 	_resolve_contacts()
 
 
 func _resolve_contacts() -> void:
 	var active: Array[Pedestrian] = []
-	for ped: Pedestrian in peds:
-		if is_instance_valid(ped) and ped.state != Pedestrian.State.DOWN and ped.state != Pedestrian.State.KNOCKED:
+	var order := PackedVector2Array()
+	for p in peds:
+		if not is_instance_valid(p):
+			continue
+		var ped := p as Pedestrian
+		if ped.state != Pedestrian.State.DOWN and ped.state != Pedestrian.State.KNOCKED:
+			order.append(Vector2(ped.global_position.x, active.size()))
 			active.append(ped)
-	active.sort_custom(func(a: Pedestrian, b: Pedestrian) -> bool: return a.global_position.x < b.global_position.x)
-	for i in active.size():
-		var a := active[i]
-		for j in range(i + 1, active.size()):
-			var b := active[j]
-			var rel := b.pos2() - a.pos2()
-			if rel.x >= PED_GAP:
+	order.sort()
+	for i in order.size():
+		var x := order[i].x
+		var a := active[int(order[i].y)]
+		for j in range(i + 1, order.size()):
+			if order[j].x - x >= PED_GAP:
 				break
+			var b := active[int(order[j].y)]
+			var rel := b.pos2() - a.pos2()
 			if rel.length_squared() >= PED_GAP * PED_GAP or absf(a.global_position.y - b.global_position.y) > 1.0:
 				continue
 			var dist := rel.length()
@@ -262,6 +269,12 @@ func _resolve_contacts() -> void:
 
 func _process(delta: float) -> void:
 	var t0 := Prof.t()
+	if _owed > 0.0:
+		var step := _owed
+		_owed = 0.0
+		_peds_step(step)
+		Prof.add(&"peds_phys", t0)
+		t0 = Prof.t()
 	_peds_spawn_step(delta)
 	_run_plans()
 	Prof.add(&"peds_spawn", t0)
@@ -811,10 +824,12 @@ func _scan_cars() -> Array:
 				veh.impact.connect(callback)
 		if veh is Aircraft and (veh as Aircraft).altitude > 2.0:
 			continue
-		var vel := Vector2(veh.linear_velocity.x, veh.linear_velocity.z)
+		var raw := veh.linear_velocity
+		var at := veh.global_position
+		var vel := Vector2(raw.x, raw.z)
 		var speed := vel.length()
 		var reach := veh.length * 0.5 + speed * 1.8 + 2.0
-		var entry := [veh, Vector2(veh.global_position.x, veh.global_position.z), vel, reach * reach]
+		var entry := [veh, Vector2(at.x, at.z), vel, reach * reach]
 		_cars.append(entry)
 		if speed > 2.0:
 			moving.append(entry)
@@ -853,9 +868,8 @@ func _vehicle_check(ped: Pedestrian, cars: Array, avoid: bool) -> void:
 	var crossing: bool = ped.state == Pedestrian.State.WALK and ped.mode == Pedestrian.Mode.MOVE and ped.cur_kind == PedNetwork.CROSSING
 	var cross_win: float = cross_reacts(ped.body.look if ped.body != null else null, _ped_distracted(ped)) if (avoid and crossing) else 0.0
 	for c: Array in cars:
-		var cp: Vector2 = c[1]
-		var rel: Vector2 = pp - cp
-		if rel.length_squared() > float(c[3]):
+		var rel: Vector2 = pp - c[1]
+		if rel.length_squared() > c[3]:
 			continue
 		var veh: Vehicle = c[0]
 		var cv: Vector2 = c[2]
@@ -897,12 +911,11 @@ func _vehicle_check(ped: Pedestrian, cars: Array, avoid: bool) -> void:
 
 
 func car_exit(p: Vector3) -> Vector2:
-	var at := Vector2(p.x, p.z)
 	for c: Array in _cars:
-		if (c[1] as Vector2).distance_squared_to(at) > 49.0 or not is_instance_valid(c[0]):
+		if not is_instance_valid(c[0]):
 			continue
-		var veh: Vehicle = c[0]
-		if veh.two_wheel:
+		var veh := c[0] as Vehicle
+		if veh == null or veh.two_wheel or veh.global_position.distance_squared_to(p) > 100.0:
 			continue
 		var local := veh.global_transform.affine_inverse() * p
 		var hx := veh.width * 0.5
@@ -925,10 +938,15 @@ func car_exit(p: Vector3) -> Vector2:
 
 func _car_free(p: Vector2, skip: Vehicle) -> bool:
 	for c: Array in _cars:
-		if not is_instance_valid(c[0]) or c[0] == skip or (c[1] as Vector2).distance_squared_to(p) > 49.0:
+		if not is_instance_valid(c[0]) or c[0] == skip:
 			continue
-		var veh: Vehicle = c[0]
-		var local := veh.global_transform.affine_inverse() * Vector3(p.x, veh.global_position.y, p.y)
+		var veh := c[0] as Vehicle
+		if veh == null:
+			continue
+		var spot := Vector3(p.x, veh.global_position.y, p.y)
+		if veh.global_position.distance_squared_to(spot) > 100.0:
+			continue
+		var local := veh.global_transform.affine_inverse() * spot
 		if absf(local.x) < veh.width * 0.5 + 0.2 and absf(local.z) < veh.length * 0.5 + 0.2:
 			return false
 	return true

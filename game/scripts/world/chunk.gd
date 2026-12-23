@@ -462,22 +462,13 @@ func _surface_offset(x: float, z: float) -> float:
 	var row := floori(p.y * cells_per_metre)
 	if col < 0 or col >= divisions or row < 0 or row >= divisions:
 		return 0.0
-	var bucket := _ground_cells[row * divisions + col]
-	var offset := 0.0
-	for triangle: int in bucket:
-		var candidate := _ground_offsets[triangle]
-		if candidate <= offset:
-			continue
+	for triangle: int in _ground_cells[row * divisions + col]:
 		var i := triangle * 3
-		var a := _ground_vertices[i]
-		var ab := _ground_vertices[i + 1] - a
-		var ac := _ground_vertices[i + 2] - a
-		var ap := p - a
-		var area := ab.cross(ac)
-		if absf(area) < 1e-12:
+		var ap := p - _ground_vertices[i]
+		var u := ap.dot(_ground_vertices[i + 1])
+		if u < -1e-8 or u > 1.0 + 1e-8:
 			continue
-		var u := ap.cross(ac) / area
-		var v := ab.cross(ap) / area
-		if u >= -1e-8 and v >= -1e-8 and u + v <= 1.0 + 1e-8:
-			offset = candidate
-	return offset
+		var v := ap.dot(_ground_vertices[i + 2])
+		if v >= -1e-8 and u + v <= 1.0 + 1e-8:
+			return maxf(_ground_offsets[triangle], 0.0)
+	return 0.0

@@ -814,7 +814,9 @@ func _snap_feet(delta: float) -> void:
 	var was_swimming := _wstate == WaterState.SWIM
 	_wstate = WaterState.char_state(WaterState.depth_at(p.x, p.z), _wstate)
 	var snap := was_swimming != (_wstate == WaterState.SWIM)
-	global_position.y = WaterState.foot_y(p, _wstate, _surface, 0.0 if snap else delta)
+	var y := WaterState.foot_y(p, _wstate, _surface, 0.0 if snap else delta)
+	if absf(y - p.y) > 0.0004:
+		global_position.y = y
 
 
 func separate_from(p: Vector2, min_d: float) -> void:

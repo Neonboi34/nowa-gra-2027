@@ -11,6 +11,7 @@ const SPAWN_RADIUS := 66.0
 const DESPAWN_RADIUS := 84.0
 const WILD_DESPAWN := 130.0
 const SCAN_PERIOD := 1.0
+const HIDDEN_STEP := 0.05
 const DOG_SCALE := 1.3
 const CAT_SCALE := 1.45
 const WILD_SCALE := 1.35
@@ -65,6 +66,9 @@ class Animal:
 	var pet := 0.0
 	var visiting := false
 	var ghost := 0.0
+	var owed := 0.0
+	var grounded := Vector2.INF
+	var floor_y := 0.0
 
 var player: Node3D
 var streamer: WorldStreamer
@@ -327,10 +331,16 @@ func _process(delta: float) -> void:
 	var i := _animals.size() - 1
 	while i >= 0:
 		var a: Animal = _animals[i]
-		_update(a, delta, pp)
+		a.owed += delta
+		var seen := _visible(a.pos)
+		if not seen and a.owed < HIDDEN_STEP:
+			i -= 1
+			continue
+		_update(a, a.owed, pp)
+		a.owed = 0.0
 		var at := Vector2(a.pos.x, a.pos.z)
 		var limit := WILD_DESPAWN if a.wild else DESPAWN_RADIUS
-		if at.distance_to(pp) > limit or (Sight.inside_building(at) and not _visible(a.pos)):
+		if at.distance_to(pp) > limit or (not seen and Sight.inside_building(at) and not _visible(a.pos)):
 			_known.erase(a.key)
 			_animals.remove_at(i)
 		i -= 1
@@ -612,6 +622,7 @@ func _update(a: Animal, delta: float, pp: Vector2) -> void:
 	var ap := Vector2(a.pos.x, a.pos.z)
 	if a.check <= 0.0:
 		a.check = 0.2
+		a.grounded = Vector2.INF
 		if a.wild:
 			_sense_wild(a, ap, pp)
 		elif a.cat:
@@ -648,7 +659,11 @@ func _update(a: Animal, delta: float, pp: Vector2) -> void:
 	if a.drop_t > 0.0:
 		a.drop_t = maxf(0.0, a.drop_t - delta * 2.6)
 		a.perch = 1.75 * a.drop_t + sin(a.drop_t * PI) * 0.35
-	a.pos.y = _ground(Vector2(a.pos.x, a.pos.z)) + a.perch
+	ap = Vector2(a.pos.x, a.pos.z)
+	if ap != a.grounded:
+		a.grounded = ap
+		a.floor_y = _ground(ap)
+	a.pos.y = a.floor_y + a.perch
 
 
 func _idle(a: Animal) -> void:
@@ -833,10 +848,13 @@ func _flush() -> void:
 	var legs := 0
 	var tails := [0, 0]
 	var chains: Array = []
+	var middle := player.global_position if player != null and is_instance_valid(player) else Vector3.INF
 	for a: Animal in _animals:
 		var k := int(a.kind)
 		var idx := per_kind[k]
 		if idx >= MAX_DOGS:
+			continue
+		if camera != null and middle.is_finite() and not _visible(a.pos.move_toward(Vector3(middle.x, a.pos.y, middle.z), 3.0)):
 			continue
 		per_kind[k] += 1
 		var spec: Dictionary = AnimalMeshes.SPEC[k]

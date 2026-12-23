@@ -113,6 +113,25 @@ func step(dt: float, a_lat: float, a_long: float, push: float) -> void:
 		pitch_v += ((spt - pitch) * 80.0 - pitch_v * 10.0) * dt
 		pitch = clampf(pitch + pitch_v * dt, -_pitch_grad * 1.8, _pitch_grad * 1.8)
 		return
+	if phi == 0.0 and omega == 0.0 and push == 0.0 and absf(a_lat) * _cg <= G * _pts[1].x:
+		_settling = false
+		cg_now = _cg
+		wheels_down = 2
+		tipped = false
+		flipped = false
+		grip_k = 1.0
+	else:
+		_topple(dt, a_lat, push)
+	var on := 1.0 if wheels_down == 2 else 0.0
+	var lt := clampf(-a_lat / G, -1.3, 1.3) * _lean_grad * on
+	lean_v += ((lt - lean) * 70.0 - lean_v * 9.0) * dt
+	lean = clampf(lean + lean_v * dt, -_lean_grad * 1.6, _lean_grad * 1.6)
+	var pt := clampf(a_long / G, -1.2, 1.2) * _pitch_grad * on
+	pitch_v += ((pt - pitch) * 80.0 - pitch_v * 10.0) * dt
+	pitch = clampf(pitch + pitch_v * dt, -_pitch_grad * 1.8, _pitch_grad * 1.8)
+
+
+func _topple(dt: float, a_lat: float, push: float) -> void:
 	var low := _place(phi)
 	var li := -1
 	var ri := -1
@@ -181,13 +200,6 @@ func step(dt: float, a_lat: float, a_long: float, push: float) -> void:
 	tipped = down == 0
 	flipped = absf(phi) > PI * 0.5
 	grip_k = 1.0 if down == 2 else (0.55 if down == 1 else 0.0)
-	var on := 1.0 if down == 2 else 0.0
-	var lt := clampf(-a_lat / G, -1.3, 1.3) * _lean_grad * on
-	lean_v += ((lt - lean) * 70.0 - lean_v * 9.0) * dt
-	lean = clampf(lean + lean_v * dt, -_lean_grad * 1.6, _lean_grad * 1.6)
-	var pt := clampf(a_long / G, -1.2, 1.2) * _pitch_grad * on
-	pitch_v += ((pt - pitch) * 80.0 - pitch_v * 10.0) * dt
-	pitch = clampf(pitch + pitch_v * dt, -_pitch_grad * 1.8, _pitch_grad * 1.8)
 
 
 func _two_wheel_step(dt: float, a_lat: float) -> void:

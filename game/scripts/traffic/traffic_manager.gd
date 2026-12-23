@@ -39,6 +39,7 @@ var _patrols: Array = []
 var _tick := 0.0
 var _fill := ArrivalFill.new()
 var _obs_tick := 0.0
+var _lamp_t := 0.0
 var _threat_tick := 0.0
 var _seed := 1
 var _lights: Dictionary = {}
@@ -131,7 +132,10 @@ func _traffic_step(delta: float) -> void:
 	if _res_t <= 0.0:
 		_res_t = 0.5
 		_resolve_deadlocks(0.5)
-	_paint_lamps()
+	_lamp_t -= delta
+	if _lamp_t <= 0.0:
+		_lamp_t = 0.1
+		_paint_lamps()
 	net.turns.step_warm()
 
 
@@ -784,6 +788,16 @@ func _update_lights() -> void:
 			_lamp_mats.erase(si)
 
 
+func free_posts(si: int, car: Vehicle) -> Array[Node]:
+	var root: Node3D = _lights.get(si)
+	if root == null:
+		return []
+	var posts := root.find_children("Post*", "StaticBody3D", true, false)
+	for body: StaticBody3D in posts:
+		car.add_collision_exception_with(body)
+	return posts
+
+
 func _build_light(si: int) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Signal%d" % si
@@ -831,6 +845,7 @@ func _build_light(si: int) -> Node3D:
 		cs.shape = _pole_shape
 		cs.position = Vector3(0, 1.7, 0)
 		body.add_child(cs)
+		body.name = "Post"
 		pole.add_child(body)
 		var heads: Array = []
 		for hx in SignalMeshes.head_xforms(arm):
@@ -883,6 +898,7 @@ func _build_far_ped(root: Node3D, poles: Array, site: Vector2, right: Vector2) -
 		cs.shape = _pole_shape
 		cs.position = Vector3(0, 1.7, 0)
 		body.add_child(cs)
+		body.name = "Post"
 		host.add_child(body)
 		pn.transform = SignalMeshes.ped_xform(true)
 		host.add_child(pn)

@@ -11,6 +11,7 @@ const SPAWN_MAX := 66.0
 const ROOF_CLEAR := 0.7
 const ROOF_SHARE := 0.4
 const CEIL_STEP := 0.1
+const FAR_FLY_GAP := 0.15
 
 class Bird:
 	var pos := Vector3.ZERO
@@ -50,6 +51,8 @@ class Flock:
 	var roof := false
 	var rest_t := 0.0
 	var stale := true
+	var seen := false
+	var drawn := true
 
 var player: Node3D
 var streamer: WorldStreamer
@@ -64,6 +67,8 @@ var _warm := 4.0
 var _mm: Array[MultiMesh] = []
 var _space: PhysicsDirectSpaceState3D
 var _still := 0.0
+var _drawn := 0
+var _anchored := false
 
 
 func setup(p: Node3D, s: WorldStreamer, peds: PedestrianManager, cam: Camera3D) -> void:
@@ -263,20 +268,52 @@ func _process(delta: float) -> void:
 		if flock != Vector2.INF:
 			throw_crumbs(pp + (flock - pp).limit_length(2.0), 13.0, 9.0)
 		_still = -6.0
+	_anchored = _visible(player.global_position)
 	var i := _flocks.size() - 1
 	while i >= 0:
 		var f: Flock = _flocks[i]
 		f.owed += delta
-		if not f.flying and f.center.distance_squared_to(pp) > FAR_FLOCK * FAR_FLOCK and f.owed < 0.06:
+		if not f.flying:
+			_look(f)
+		if f.owed < (_flight_gap(f) if f.flying else _calm_gap(f, pp)):
 			i -= 1
 			continue
 		f.stale = true
 		_update_flock(f, f.owed, pp, day)
 		f.owed = 0.0
+		if f.flying:
+			_look(f)
 		if _should_remove(f, pp, day):
 			_flocks.remove_at(i)
 		i -= 1
 	_flush_render()
+
+
+func _calm_gap(f: Flock, pp: Vector2) -> float:
+	if not f.seen:
+		return 0.15
+	return 0.06 if f.center.distance_squared_to(pp) > FAR_FLOCK * FAR_FLOCK else 0.03
+
+
+func _flight_gap(f: Flock) -> float:
+	return 0.0 if f.drawn else FAR_FLY_GAP
+
+
+func _look(f: Flock) -> void:
+	if f.flying:
+		f.drawn = false
+		for b: Bird in f.birds:
+			if _near_view(b.pos, 10.0):
+				f.drawn = true
+				return
+		return
+	var at := Vector3(f.center.x, f.gy, f.center.y)
+	f.drawn = _near_view(at, 5.0)
+	f.seen = f.drawn and _visible(at)
+
+
+func _near_view(p: Vector3, room: float) -> bool:
+	return _visible(p + (player.global_position - p).limit_length(room)) or (not _anchored and _visible(p))
 
 
 func _should_remove(f: Flock, pp: Vector2, day: bool) -> bool:
@@ -546,6 +583,7 @@ func _send(f: Flock, landing: Vector2) -> void:
 			lp = landing
 		_launch(b, Vector3(lp.x, ly, lp.y), f.crow)
 	f.flying = true
+	f.drawn = true
 	f.roof = false
 	f.center = landing
 	f.gy = ly
@@ -590,6 +628,7 @@ func _send_roof(f: Flock, near: Vector2) -> bool:
 			var at := a + dir * along + inward * 0.18
 			_launch(f.birds[i], Vector3(at.x, maxf(y, _ground(at) + Sight.height_at(at) + 0.12), at.y), f.crow)
 		f.flying = true
+		f.drawn = true
 		f.roof = true
 		f.rest_t = _rng.randf_range(12.0, 40.0)
 		f.center = a + dir * u * ln
@@ -709,13 +748,23 @@ func _put(k: int, bi: Array, wi: Array, b: Bird) -> void:
 func _flush_render() -> void:
 	if _mm.is_empty():
 		return
+	var shown: Array[Flock] = []
+	var mark := 1
+	var changed := false
+	for f: Flock in _flocks:
+		if not f.drawn:
+			continue
+		shown.append(f)
+		mark = mark * 31 + f.get_instance_id()
+		changed = changed or f.stale
+	if not changed and mark == _drawn:
+		return
+	_drawn = mark
 	var bi := [0, 0]
 	var wi := [0, 0]
-	for f: Flock in _flocks:
+	for f in shown:
 		var k := 1 if f.crow else 0
 		var sc := 1.6 if f.crow else 1.35
-		if not f.flying and not _visible(Vector3(f.center.x, f.gy, f.center.y)) and not _visible(Vector3(f.center.x, f.gy, f.center.y) + (player.global_position - Vector3(f.center.x, f.gy, f.center.y)).limit_length(5.0)):
-			continue
 		var fresh := f.stale
 		f.stale = false
 		for b: Bird in f.birds:

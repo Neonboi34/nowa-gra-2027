@@ -122,10 +122,17 @@ func speed_limit_of(lane: int) -> float:
 	return manager.lane_limit(lane, boldness) if manager else net.speed_of(lane >> 1)
 
 
+var _posts: Array = []
+
+
 func release() -> void:
 	response.cancel()
 	threat = null
 	enabled = false
+	for post in _posts:
+		if is_instance_valid(post) and is_instance_valid(vehicle):
+			vehicle.remove_collision_exception_with(post)
+	_posts.clear()
 	if manager:
 		manager.release_all(self)
 
@@ -390,14 +397,8 @@ func point_at(dist: float) -> Vector2:
 	if path.size() < 2:
 		return path[0] if path.size() == 1 else Vector2.ZERO
 	dist = clampf(dist, 0.0, total_len())
-	var lo := 0
-	var hi := cum.size() - 1
-	while hi - lo > 1:
-		var mid := lo + ((hi - lo) >> 1)
-		if cum[mid] <= dist:
-			lo = mid
-		else:
-			hi = mid
+	var hi := clampi(cum.bsearch(dist, false), 1, cum.size() - 1)
+	var lo := hi - 1
 	var seg := cum[hi] - cum[lo]
 	var t := 0.0 if seg <= 0.0 else (dist - cum[lo]) / seg
 	return path[lo].lerp(path[hi], t)
@@ -453,7 +454,7 @@ func _physics_process(delta: float) -> void:
 		_think_i = int(get_instance_id() % THINK_EVERY)
 	_think_acc += delta
 	_think_i += 1
-	var every := THINK_EVERY if vehicle == null else THINK_EVERY + mini(vehicle.lod(), 3) - 1
+	var every := THINK_EVERY if vehicle == null else (5 if vehicle.settled() else THINK_EVERY + mini(vehicle.lod(), 3) - 1)
 	if _think_i % every != 0 and _recover_t <= 0.0:
 		return
 	var t0 := Prof.t()
@@ -1123,6 +1124,9 @@ func _event_limit(spd: float, front_off: float, delta: float) -> float:
 				manager.release(int(e["node"]), self)
 			events.remove_at(i)
 			continue
+		if _cls >= 2 and dist < 8.0 and int(e["sig"]) >= 0 and not e.has("posts"):
+			e["posts"] = true
+			_posts.append_array(manager.free_posts(int(e["sig"]), vehicle))
 		if e["committed"] or dist < -1.0:
 			e["committed"] = true
 			i += 1
@@ -1396,10 +1400,15 @@ func _scan_lead(front_off: float) -> void:
 		var lim := half_w + (vehicle.width * 0.5 + 0.08 if empty else my_hw)
 		var k := maxf(front_off, ahead - 8.0 - half_l)
 		var k_end := minf(front_off + look - 4.0, ahead + 14.0)
-		while k < k_end:
+		var moving := ov.length() > 1.0
+		var slack := front_off + maxf(half_l, 0.7)
+		while k < k_end and k - slack < _lead_gap:
 			var p := _line_at(progress + k) if empty or progress < _creep_until else point_at(progress + k)
-			var body := Geometry2D.get_closest_point_to_segment(p, o2 - ax, o2 + ax).distance_to(p) < lim
-			if body or (ov.length() > 1.0 and p.distance_to(o3) < lim - 0.25):
+			var room_at := Geometry2D.get_closest_point_to_segment(p, o2 - ax, o2 + ax).distance_to(p) - lim
+			var body := room_at < 0.0
+			if moving:
+				room_at = minf(room_at, p.distance_to(o3) - lim + 0.25)
+			if room_at < 0.0:
 				var gap := k - front_off - (half_l if not body else -0.3)
 				if body and k > front_off:
 					var p1 := point_at(progress + k - 1.0)
@@ -1410,7 +1419,7 @@ func _scan_lead(front_off: float) -> void:
 					_lead_speed = ov.dot(fwd)
 					_lead_obj = o
 				break
-			k += 2.0
+			k += 2.0 * (floorf(room_at / 3.0) + 1.0)
 	if ease_l != 0.0 or ease_r != 0.0:
 		_nudge_target = ease_l + ease_r
 		_nudge_t = 0.7
