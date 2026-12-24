@@ -118,7 +118,10 @@ func _test_boot() -> void:
 	await _wait_s(1.5)
 	_check(absf(cam.rotation_degrees.x - (-58.0)) < 6.0, "zoom keeps the pitch (%.1f)" % cam.rotation_degrees.x)
 	cam.zoom = z0
-	_check(not cam.rotate_view(1), "manual rotation is ignored in chase")
+	var chosen := cam.yaw_goal_deg()
+	_check(cam.rotate_view(1) and absf(cam.yaw_goal_deg() - chosen - 90.0) < 0.01, "the player can rotate the chase view on foot")
+	cam.rotate_view(-1)
+	await _wait_s(0.8)
 	cam.set_mode(Settings.CamMode.ISO)
 	await _wait_s(1.0)
 	_check(cam.mode() == Settings.CamMode.ISO and absf(cam.rotation_degrees.x + 38.0) < 1.0, "iso mode still reachable")
@@ -190,8 +193,11 @@ func _test_boot() -> void:
 	var seg2 := Vector2(p2.x - p1.x, p2.z - p1.z)
 	_check(absf(rad_to_deg(seg1.angle_to(seg2))) < 12.0, "holding one key walks a straight line (%.1f deg)" % rad_to_deg(seg1.angle_to(seg2)))
 	var heading := rad_to_deg(atan2(-seg2.x, -seg2.y))
+	_check(is_equal_approx(initial, cam.yaw_deg()), "walking sideways never turns the view")
+	_check(cam.face_target(), "the recentre key turns the view behind the character")
+	await _wait_s(0.8)
 	var dh := absf(angle_difference(deg_to_rad(cam.yaw_deg()), deg_to_rad(heading)))
-	_check(dh < deg_to_rad(10.0), "camera ends behind the strafing direction (diff %.1f deg)" % rad_to_deg(dh))
+	_check(dh < deg_to_rad(10.0), "camera ends behind the character after recentring (diff %.1f deg)" % rad_to_deg(dh))
 	await _wait_s(0.5)
 	var car := VehicleFactory.make("sedan", RandomNumberGenerator.new(), "", Color.CORAL, 0)
 	main.add_child(car)
@@ -224,13 +230,15 @@ func _test_boot() -> void:
 	var held := cam.yaw_deg()
 	car.rotation.y += deg_to_rad(40.0)
 	await _drive(car, -6.0, 2.0)
-	_check(cam._base_pitch() < -54.0, "backing up raises the viewing angle")
+	_check(player.vehicle == car and absf(cam._base_pitch() - TopDownCamera.DRIVE_PITCH) < 1.0, "backing up keeps the viewing angle (%.1f)" % cam._base_pitch())
 	_check(absf(angle_difference(deg_to_rad(cam.yaw_deg()), deg_to_rad(held))) < deg_to_rad(3.0), "yaw holds while reversing")
 
 
 func _drive(car: Vehicle, speed: float, sec: float) -> void:
+	var spot := car.global_position
 	var t0 := Time.get_ticks_msec()
 	while Time.get_ticks_msec() - t0 < int(sec * 1000.0):
 		await physics_frame
+		car.global_position = spot
 		car.linear_velocity = -car.global_basis.z * speed
 		car.angular_velocity = Vector3.ZERO

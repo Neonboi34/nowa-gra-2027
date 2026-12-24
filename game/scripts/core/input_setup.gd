@@ -43,6 +43,7 @@ static func ensure() -> void:
 	_key("toggle_view", [KEY_V])
 	_key("rotate_view_left", [KEY_Z])
 	_key("rotate_view_right", [KEY_C])
+	_key("face_view", [KEY_X])
 	_key("tilt_up", [KEY_U])
 	_key("tilt_down", [KEY_J])
 	_key("toggle_auto_tilt", [KEY_N])

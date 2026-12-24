@@ -8,6 +8,7 @@ const PIXEL_PRESETS: Array[int] = [0, 480, 360, 270]
 
 enum Difficulty { EASY, NORMAL, HARD }
 enum CamMode { TOP, ISO, CHASE, COUNT }
+enum WalkMode { STEADY, CHARACTER, COUNT }
 
 const CAM_REV := 3
 
@@ -26,6 +27,7 @@ static var grass_quality := 2
 static var sight := true
 static var iso_view := false
 static var cam_mode := CamMode.CHASE
+static var walk_mode := WalkMode.STEADY
 static var iso_auto_rotate := false
 static var iso_tilt := 0.0
 static var iso_auto_tilt := true
@@ -55,6 +57,7 @@ static func load_all() -> void:
 		radio_volume = clampf(float(cf.get_value("audio", "radio_volume", radio_volume)), 0.0, 1.0)
 		ambient_volume = clampf(float(cf.get_value("audio", "ambient_volume", ambient_volume)), 0.0, 1.0)
 		adaptive_difficulty = bool(cf.get_value("gameplay", "adaptive_difficulty", true))
+		walk_mode = clampi(int(cf.get_value("gameplay", "walk_mode", WalkMode.STEADY)), 0, WalkMode.COUNT - 1) as WalkMode
 		var preset: Variant = cf.get_value("gameplay", "difficulty", Difficulty.NORMAL)
 		difficulty = preset as Difficulty if preset is int and Difficulty.values().has(preset) else Difficulty.NORMAL
 	style = LookStyle.INK
@@ -66,6 +69,10 @@ static func load_all() -> void:
 
 static func cam_mode_label(m: int) -> String:
 	return ["Top-down", "Isometric", "Chase"][clampi(m, 0, CamMode.COUNT - 1)]
+
+
+static func walk_mode_label(m: int) -> String:
+	return ["Steady view", "A/D turn the character"][clampi(m, 0, WalkMode.COUNT - 1)]
 
 
 static func save_all() -> void:
@@ -90,6 +97,7 @@ static func save_all() -> void:
 	cf.set_value("audio", "ambient_volume", ambient_volume)
 	cf.set_value("gameplay", "adaptive_difficulty", adaptive_difficulty)
 	cf.set_value("gameplay", "difficulty", difficulty)
+	cf.set_value("gameplay", "walk_mode", walk_mode)
 	cf.save(PATH)
 
 

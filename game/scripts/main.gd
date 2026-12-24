@@ -149,6 +149,7 @@ func _ready() -> void:
 	cam.target = player
 	add_child(cam)
 	cam.set_mode(Settings.cam_mode, true)
+	cam.face_target(true)
 	cam.snap()
 	pixel = PixelFilter.new()
 	pixel.name = "PixelFilter"
@@ -561,6 +562,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		cam.rotate_view(-1)
 	elif event.is_action_pressed("rotate_view_right") and cam:
 		cam.rotate_view(1)
+	elif event.is_action_pressed("face_view") and cam:
+		cam.face_target()
 	elif event.is_action_pressed("toggle_auto_tilt") and cam:
 		Settings.iso_auto_tilt = not Settings.iso_auto_tilt
 		Settings.save_all()

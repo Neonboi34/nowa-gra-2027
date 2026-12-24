@@ -235,7 +235,7 @@ func _minimap_draw() -> void:
 	draw_colored_polygon(tri, Color(1, 0.25, 0.2))
 	draw_polyline(PackedVector2Array([tri[0], tri[1], tri[2], tri[0]]), Color(0, 0, 0), 1.5)
 	var view_cam := player.camera as TopDownCamera
-	if view_cam != null and view_cam.iso_blend() > 0.5:
+	if view_cam != null:
 		var vd := view_cam.view_forward()
 		draw_line(me + vd * (s + 4.0), me + vd * (s + 11.0), Color(0, 0, 0, 0.8), 5.0)
 		draw_line(me + vd * (s + 4.0), me + vd * (s + 11.0), Color(1, 0.9, 0.35), 3.0)

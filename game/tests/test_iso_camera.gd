@@ -315,15 +315,21 @@ func _test_steepen(main: Node, player: Player, cam: TopDownCamera) -> void:
 func _test_topdown_keys(main: Node, player: Player, cam: TopDownCamera) -> void:
 	Settings.iso_auto_rotate = true
 	var goal := cam.yaw_goal_deg()
-	_check(not cam.rotate_view(1) and not cam.rotate_view(-1), "rotate does nothing in top-down")
+	_check(cam.rotate_view(1) and absf(cam.yaw_goal_deg() - goal - 90.0) < 0.01, "the player can rotate the top-down view")
+	cam.rotate_view(-1)
+	await _wait_s(0.8)
 	var w := _wall(main, player, goal)
 	await _wait_s(2.5)
-	_check(absf(cam.yaw_goal_deg() - goal) < 0.01 and absf(cam.rotation_degrees.y) < 0.01, "no auto rotation in top-down")
+	_check(absf(cam.yaw_goal_deg() - goal) < 0.01 and _yaw_ok(cam), "no auto rotation in top-down")
 	_drop(w)
 	Settings.iso_auto_rotate = true
 
 
 func _test_fixed_movement(player: Player, cam: TopDownCamera) -> void:
+	cam._yaw = 0.0
+	cam._yaw_from = 0.0
+	cam._yaw_goal = 0.0
+	await physics_frame
 	Input.action_press("move_up")
 	Input.action_press("move_right")
 	for i in 12:
@@ -368,7 +374,7 @@ func _test_boot() -> void:
 	await _frames(60)
 	_check(InputMap.has_action("toggle_view"), "toggle_view action exists")
 	_check(cam != null and not cam.is_iso(), "starts top-down")
-	_check(absf(cam.rotation_degrees.x + 90.0) < 0.01 and absf(cam.rotation_degrees.y) < 0.01, "top-down pitch is -90")
+	_check(absf(cam.rotation_degrees.x + 90.0) < 0.01 and _yaw_ok(cam), "top-down looks straight down and shares the yaw")
 	_check(absf(cam.fov - TopDownCamera.TOP_FOV) < 0.01, "top-down fov unchanged")
 	var egg: Vector4 = cam.egg_values[0]
 	_check(egg.w == 0.0, "egg is off in top-down")
@@ -425,7 +431,7 @@ func _test_boot() -> void:
 	cam.set_iso(false)
 	await _frames(TWEEN_FRAMES + 120)
 	_check(not cam.is_iso() and cam.iso_blend() == 0.0, "tween returns to top-down")
-	_check(absf(cam.rotation_degrees.x + 90.0) < 0.01 and absf(cam.rotation_degrees.y) < 0.01 and absf(cam.fov - TopDownCamera.TOP_FOV) < 0.01, "top-down pose restored")
+	_check(absf(cam.rotation_degrees.x + 90.0) < 0.01 and _yaw_ok(cam) and absf(cam.fov - TopDownCamera.TOP_FOV) < 0.01, "top-down pose restored with the same yaw")
 	egg = cam.egg_values[0]
 	_check(egg.w == 0.0, "egg is off again")
 	await _test_topdown_keys(main, player, cam)

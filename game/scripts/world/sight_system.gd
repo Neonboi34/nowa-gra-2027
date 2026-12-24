@@ -208,7 +208,7 @@ func _process(delta: float) -> void:
 func _footprint(e: Vector2, ey: float) -> void:
 	var vs := get_viewport().get_visible_rect().size
 	var t := tan(deg_to_rad(camera.fov) * 0.5)
-	if camera is TopDownCamera and (camera as TopDownCamera).iso_blend() > 0.0:
+	if camera is TopDownCamera:
 		_footprint_iso(e, ey)
 		return
 	var cp := camera.global_position

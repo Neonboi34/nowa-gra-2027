@@ -49,6 +49,7 @@ func _ready() -> void:
 	add_child(cursor)
 	cursor.global_position = Terrain.at(Vector3(sp[0], 0, sp[1]))
 	cam = TopDownCamera.new()
+	cam.iso_yaw = 0.0
 	cam.target = cursor
 	cam.zoom_max = 8.0
 	cam.zoom_min = 0.3
