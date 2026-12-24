@@ -543,8 +543,32 @@ func _apply_drive_input() -> void:
 	vehicle.sprint_want = vehicle.kind == "bike" and Input.is_action_pressed("run")
 
 
+const WALK_TURN := 3.6
+const RUN_TURN := 2.7
+const TURN_RAMP := 24.0
+const BACK_PACE := 0.7
+
+var _turn_rate := 0.0
 var _move_latch := InputLatch.new()
 var move_intent := Vector2.ZERO
+
+
+func turns_with_keys() -> bool:
+	return Settings.walk_mode == Settings.WalkMode.CHARACTER and not InteriorState.active and not in_train()
+
+
+func _walk_dir(delta: float) -> Vector2:
+	var raw := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	if phone_input_locked:
+		raw = Vector2.ZERO
+	if aiming or not turns_with_keys():
+		_turn_rate = 0.0
+		return _move_latch.map(raw, _view_yaw())
+	var top := lerpf(WALK_TURN, RUN_TURN, clampf((velocity.length() - walk_speed) / (run_speed - walk_speed), 0.0, 1.0))
+	_turn_rate = move_toward(_turn_rate, -raw.x * top, TURN_RAMP * delta)
+	if _roll_t <= 0.0 and not _sliding:
+		rotation.y = wrapf(rotation.y + _turn_rate * delta, -PI, PI)
+	return Vector2.UP.rotated(-rotation.y) * -raw.y
 
 
 func _view_yaw() -> float:
@@ -792,7 +816,9 @@ func _move_on_foot(delta: float) -> void:
 			_tumble_t = 0.0
 			_knock = Vector3.ZERO
 		return
-	var dir := Vector2.ZERO if phone_input_locked else _move_latch.map(Input.get_vector("move_left", "move_right", "move_up", "move_down"), _view_yaw())
+	var dir := _walk_dir(delta)
+	var steering := turns_with_keys() and not aiming
+	var backing := steering and Input.get_axis("move_up", "move_down") > 0.1
 	if _roll_t > 0.0:
 		_roll_t -= delta
 		velocity = Vector3(_roll_dir.x, 0, _roll_dir.y) * roll_speed
@@ -841,7 +867,7 @@ func _move_on_foot(delta: float) -> void:
 		return
 	move_intent = dir
 	var free_stride := not aiming and not duel.committed() and duel.recovery <= 0.0 and duel.guard <= 0.0
-	var running := free_stride and Input.is_action_pressed("run") and dir.length() > 0.1 and not _exhausted and water_state == WaterState.DRY
+	var running := free_stride and not backing and Input.is_action_pressed("run") and dir.length() > 0.1 and not _exhausted and water_state == WaterState.DRY
 	var night := Atmosphere.night > 0.5
 	var run_cost := Growth.mod("night_run_cost") if night else 1.0
 	if running:
@@ -853,6 +879,8 @@ func _move_on_foot(delta: float) -> void:
 		if stamina > 25.0:
 			_exhausted = false
 	var spd := run_speed * (CARRY_PACE if carrying() else 1.0) if running else walk_speed
+	if backing:
+		spd *= BACK_PACE
 	if aiming:
 		spd = minf(spd, walk_speed * (AIM_PACE if rifle_selected() else 0.95))
 	elif rifle_selected():
@@ -874,7 +902,7 @@ func _move_on_foot(delta: float) -> void:
 	_loco.turn_idle = 16.0 * agility
 	_loco.turn_run = 9.0 * agility
 	_loco.turn_acc = 135.0 * agility
-	var flow := _loco.step(dir, spd * dir.length(), delta, aiming)
+	var flow := _loco.step(dir, spd * dir.length(), delta, aiming or steering)
 	if _sliding:
 		var down := -_slope.normalized()
 		var theta := atan(_slope.length())
@@ -904,6 +932,9 @@ func _move_on_foot(delta: float) -> void:
 			rotation.y += clampf(turn, -6.5 * delta, 6.5 * delta)
 		else:
 			rotation.y = facing
+		_loco.snap(rotation.y, _loco.vel)
+	elif steering:
+		_facing = Vector2.UP.rotated(-rotation.y)
 		_loco.snap(rotation.y, _loco.vel)
 	elif dir.length() > 0.1:
 		_facing = dir.normalized()

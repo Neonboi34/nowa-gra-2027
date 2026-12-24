@@ -25,11 +25,11 @@ const CHASE_DIST := 0.72
 const CHASE_AHEAD := 0.13
 const CHASE_MAX_PITCH := 70.0
 const CHASE_OMEGA_FOOT := 4.3
-const FOOT_TURN_DELAY := 0.19
-const FOOT_BACK_DELAY := 0.42
 const FOOT_TURN_LIMIT := 138.0
 const CHASE_OMEGA_VEH := 3.6
 const CHASE_FOOT_SPEED := 1.2
+const FACE_MIN_TURN := 4.0
+const DRIVE_PITCH := -48.0
 const CHASE_VEH_SPEED := 1.5
 const CHASE_TIME := 0.6
 const MIN_RAY_Y := -0.14
@@ -88,8 +88,6 @@ const LOW_FALL := 3.5
 const SAMPLE_FRACS: Array[float] = [0.0, 0.34, 0.67, 1.0]
 const SAMPLE_WEIGHTS: Array[float] = [2.0, 1.5, 1.0, 0.7]
 
-var _stride := Vector2.ZERO
-var _stride_time := 0.0
 var _frame_ahead := 0.0
 var _clearance_pitch := 0.0
 var _roof_lift := 0.0
@@ -113,10 +111,9 @@ var _iso_p := 0.0
 var _chase := false
 var _chase_p := 0.0
 var _drive_mix := 0.0
-var _road_pitch := -48.0
+var _road_pitch := DRIVE_PITCH
 var _drive_zoom := 0.0
 var _drive_trim := 0.0
-var _drive_side := 0.0
 var _chase_goal := 45.0
 var _yaw_vel := 0.0
 var _e := 0.0
@@ -228,7 +225,7 @@ func set_mode(m: int, instant := false) -> void:
 	var was_iso := is_iso()
 	_chase = m == Settings.CamMode.CHASE
 	if _chase:
-		if instant and target != null:
+		if instant and target != null and _turns_with_target():
 			var src: Node3D = _current_vehicle() if _current_vehicle() else target
 			_yaw = chase_heading_deg(src)
 			_yaw_from = _yaw
@@ -300,7 +297,7 @@ func _low_need() -> float:
 
 
 func input_yaw() -> float:
-	return deg_to_rad(_yaw) * _e
+	return deg_to_rad(_yaw)
 
 
 func tilt() -> float:
@@ -360,12 +357,37 @@ func is_rotating() -> bool:
 
 
 func view_forward() -> Vector2:
-	var f := -global_basis.z
-	return Vector2(f.x, f.z).normalized()
+	return Vector2.UP.rotated(-input_yaw())
+
+
+func _turns_with_target() -> bool:
+	if interior:
+		return false
+	if _current_vehicle() != null:
+		return _chase
+	return target is Player and (target as Player).turns_with_keys()
+
+
+func face_target(instant := false) -> bool:
+	if target == null or interior or _turns_with_target():
+		return false
+	var src: Node3D = _current_vehicle() if _current_vehicle() else target
+	var left := wrapf(chase_heading_deg(src) - _yaw, -180.0, 180.0)
+	if instant:
+		_yaw_goal = _yaw + left
+		_settle_yaw()
+		_hold_heading()
+		return true
+	if absf(left) < FACE_MIN_TURN:
+		return false
+	_yaw_goal = _yaw
+	_turn(left)
+	_suppress = MANUAL_SUPPRESS
+	return true
 
 
 func rotate_view(dir: int) -> bool:
-	if not is_iso() or _chase or dir == 0:
+	if dir == 0 or _turns_with_target():
 		return false
 	_turn(signf(float(dir)) * 90.0)
 	_suppress = MANUAL_SUPPRESS
@@ -395,7 +417,6 @@ func set_iso(on: bool, instant := false) -> void:
 func _set_iso_goal(on: bool, instant: bool) -> void:
 	_iso_goal = 1.0 if on else 0.0
 	if not on:
-		_settle_yaw()
 		_blocked = false
 		_blocked_t = 0.0
 	if instant:
@@ -475,7 +496,7 @@ func _building_limit(actor: Vector3, eye: Vector3) -> float:
 func _place(shake_off: Vector2, delta := 0.0, instant := false) -> void:
 	var e := _e
 	var pitch := lerpf(-90.0, _view_pitch(), e)
-	var yaw := lerpf(0.0, _yaw, e)
+	var yaw := _yaw
 	rotation_degrees = Vector3(pitch, yaw, 0.0)
 	fov = lerpf(TOP_FOV, lerpf(lerpf(_base_fov(), TOP_FOV, _tilt), LOW_FOV, _low), e)
 	_dist = _height * _zoom_s * lerpf(1.0, _view_dist(), e)
@@ -624,7 +645,7 @@ func _update_egg(delta: float) -> void:
 	var right := b.x
 	var up := b.y
 	var fwd := -b.z
-	var yaw := deg_to_rad(lerpf(0.0, _yaw, _e))
+	var yaw := deg_to_rad(_yaw)
 	var fh := Vector3(-sin(yaw), 0.0, -cos(yaw))
 	var steep := EggMath.steepness(rotation_degrees.x)
 	var radius := EggMath.radius_for(_zoom_s, _egg_extent)
@@ -721,14 +742,10 @@ func _camera_step(delta: float) -> void:
 	view_speed = speed
 	var cruise := smoothstep(3.0, 22.0, speed)
 	if driving:
-		var turn := smoothstep(0.22, 1.05, absf(v.angular_velocity.y))
-		var backing := smoothstep(0.0, 3.0, v.linear_velocity.dot(v.global_basis.z))
-		var desired := lerpf(lerpf(-46.0, -40.0, cruise), -57.0, maxf(turn, backing))
-		desired = clampf(desired - _drive_trim, -64.0, -36.0)
+		var desired := clampf(DRIVE_PITCH - _drive_trim, -64.0, -36.0)
 		_road_pitch = lerpf(_road_pitch, desired, 1.0 - exp(-2.8 * delta))
 	else:
 		_drive_trim = 0.0
-		_drive_side = 0.0
 	_drive_mix = lerpf(_drive_mix, 1.0 if driving and _chase else 0.0, 1.0 - exp(-3.5 * delta))
 	_drive_zoom = lerpf(_drive_zoom, drive_zoom_floor(v.two_wheel, speed) if driving else 0.0, 1.0 - exp(-4.0 * delta))
 	_zoom_s = lerpf(_zoom_s, maxf(zoom, _drive_zoom), 1.0 - exp(-8.0 * delta))
@@ -829,40 +846,18 @@ static func spring_angle(cur: float, vel: float, goal: float, omega: float, delt
 
 
 func _hold_heading() -> void:
-	_stride = Vector2.ZERO
-	_stride_time = 0.0
 	_chase_goal = _yaw
 	_yaw_vel = 0.0
 
 
-func _follow_stride(player: Player, delta: float) -> bool:
-	var intent := player.move_intent
-	if player.aiming or player.dead or player.rolling() or intent.length() < 0.25:
-		_hold_heading()
-		return false
-	var direction := intent.normalized()
-	if _stride.dot(direction) < 0.86:
-		_hold_heading()
-		_stride = direction
-	var actual := player.get_real_velocity()
-	if Vector2(actual.x, actual.z).dot(direction) < CHASE_FOOT_SPEED:
-		_hold_heading()
-		return false
-	_stride_time += delta
-	var forward := Vector2.UP.rotated(-deg_to_rad(_yaw))
-	var delay := FOOT_BACK_DELAY if forward.dot(direction) < -0.5 else FOOT_TURN_DELAY
-	return _stride_time >= delay
-
-
 func _chase_yaw_step(delta: float) -> void:
-	if not _chase or target == null or interior or _yaw_p < 1.0 or _iso_goal < 0.5:
+	if target == null or _yaw_p < 1.0 or not _turns_with_target():
 		_hold_heading()
 		return
 	var v := _current_vehicle()
 	var vel := Vector2.ZERO
 	var fwd := Vector2.ZERO
 	if v:
-		_stride = Vector2.ZERO
 		vel = Vector2(v.linear_velocity.x, v.linear_velocity.z)
 		var f := -v.global_basis.z
 		fwd = Vector2(f.x, f.z).normalized()
@@ -871,20 +866,13 @@ func _chase_yaw_step(delta: float) -> void:
 			return
 	elif target is Player:
 		var player := target as Player
-		if not _follow_stride(player, delta):
+		if player.aiming or player.dead or player.rolling():
+			_hold_heading()
 			return
-		vel = player.move_intent.normalized() * player.walk_speed
-	elif target is CharacterBody3D:
-		var b := target as CharacterBody3D
-		vel = Vector2(b.velocity.x, b.velocity.z)
+		var ahead := -target.global_basis.z
+		vel = Vector2(ahead.x, ahead.z).normalized() * CHASE_FOOT_SPEED * 2.0
 	var omega := CHASE_OMEGA_VEH if v else CHASE_OMEGA_FOOT
 	_chase_goal = chase_goal_for(vel, fwd, _yaw, _chase_goal, v != null, false)
-	if v and not (v is Aircraft) and not fwd.is_zero_approx():
-		var heading := rad_to_deg(atan2(-fwd.x, -fwd.y))
-		if _drive_side == 0.0:
-			_drive_side = -1.0 if wrapf(_yaw - heading, -180.0, 180.0) < 0.0 else 1.0
-		var quarter := 23.0 * (1.0 - smoothstep(2.0, 11.0, vel.length()))
-		_chase_goal = heading + _drive_side * quarter
 	var r := spring_angle(_yaw, _yaw_vel, _chase_goal, omega, minf(delta, 0.1))
 	if not v:
 		r.x = clampf(r.x, _yaw - FOOT_TURN_LIMIT * delta, _yaw + FOOT_TURN_LIMIT * delta)
@@ -976,7 +964,7 @@ func _scan_occluders() -> Vector2:
 func _auto_step(delta: float) -> void:
 	_suppress = maxf(_suppress - delta, 0.0)
 	_cooldown = maxf(_cooldown - delta, 0.0)
-	if target == null or not Settings.iso_auto_rotate or not is_iso() or _chase or _e < 0.99 or _yaw_p < 1.0 or _tilt > 0.9 or _flying or interior:
+	if target == null or not Settings.iso_auto_rotate or not is_iso() or _chase or _turns_with_target() or _e < 0.99 or _yaw_p < 1.0 or _tilt > 0.9 or _flying or interior:
 		_blocked = false
 		_blocked_t = 0.0
 		return

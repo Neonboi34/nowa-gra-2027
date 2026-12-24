@@ -813,7 +813,7 @@ static func _refresh_view(vp: Viewport) -> void:
 	if cam == null:
 		_view_half = Vector2(INF, INF)
 		return
-	if cam is TopDownCamera and (cam as TopDownCamera).iso_blend() > 0.0:
+	if cam is TopDownCamera:
 		var tc := cam as TopDownCamera
 		var fp := tc.focus_point()
 		var r := tc.ground_rect(fp.y)
